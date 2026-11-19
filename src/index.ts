@@ -133,3 +133,5 @@ export type {
   EventsListParams,
   EventsPage,
 } from './backfill/backfill.js';
+export { createEventsApi, createStripeEventsApi } from './backfill/stripe-events.js';
+export type { EventsListClient } from './backfill/stripe-events.js';
