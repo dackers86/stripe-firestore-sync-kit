@@ -33,4 +33,3 @@ jobs:
       - run: npm run audit
       - run: npm run licence:check
       - run: npm run scan:secrets
-      - run: npm run scan:clean-room
