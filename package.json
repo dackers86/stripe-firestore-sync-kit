@@ -39,8 +39,10 @@
     "audit": "npm audit --audit-level=high",
     "licence:check": "node scripts/check-licences.mjs",
     "scan:secrets": "node scripts/scan-secrets.mjs",
+    "standards:check": "node scripts/standards-check.mjs",
+    "test:standards": "node --test scripts/standards-check.test.mjs",
     "scan:clean-room": "node scripts/scan-clean-room.mjs",
-    "ci": "npm run lint && npm run format:check && npm run typecheck && npm run okf:check && npm run test:okf && npm run test:coverage && npm run build && npm run pack:check && npm run audit && npm run licence:check && npm run scan:secrets && npm run scan:clean-room",
+    "ci": "npm run lint && npm run format:check && npm run typecheck && npm run okf:check && npm run test:okf && npm run test:coverage && npm run build && npm run pack:check && npm run audit && npm run licence:check && npm run scan:secrets && npm run scan:clean-room && npm run test:standards",
     "okf:check": "node scripts/okf-check.mjs okf --package package.json",
     "test:okf": "node --test scripts/okf-check.test.mjs"
   },
