@@ -1,6 +1,7 @@
 # Bundle update log
 
 ## 2026-11-19
+* **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the Firestore event store, what was verified with a fake and what was not.
 * **Added**: the concept [Engineering standards](/concepts/engineering-standards.md) and the playbook [Commit and branch](/playbooks/commit-and-branch.md); updated [Raise an issue or a pull request](/playbooks/raise-an-issue-or-pull-request.md) to the three part pull request format (draft).
 * **Initialization**: Created the bundle: four playbooks, three concepts and two decisions. All pages are drafts.
 * **Added**: the concept page [Webhook handler](/concepts/webhook-handler.md).

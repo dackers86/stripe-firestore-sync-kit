@@ -12,7 +12,13 @@ sources:
   - id: stripe-signature
     resource: https://docs.stripe.com/webhooks/signature
     title: Resolve webhook signature verification errors
-tags: [webhook, security]
+  - id: firestore-ttl
+    resource: https://firebase.google.com/docs/firestore/ttl
+    title: Time to live overview (Firestore documentation)
+  - id: firestore-transactions
+    resource: https://firebase.google.com/docs/firestore/manage-data/transactions
+    title: Transactions and batched writes (Firestore documentation)
+tags: [webhook, security, firestore]
 ---
 # Webhook handler
 
@@ -48,11 +54,21 @@ Answers and log lines carry fixed codes only. The event id and type appear in th
 
 Each accepted event gets one record: id, type, time received, time it may be deleted, and whether it was applied or skipped. No event body is kept. The record and the work for the event succeed together or not at all. If the work fails, nothing is recorded and the handler answers 500, so Stripe delivers the event again and the work runs again. A repeat of an event that was recorded gets 200 and does no work. An event type with no handler is recorded as skipped.
 
-The record's `expiresAt` field is for a time-to-live policy on the real store; the in-memory store used in tests does not delete anything.
+The record's `expiresAt` field is for a time-to-live policy; the in-memory store used in tests does not delete anything.
+
+### The Firestore store
+
+`createFirestoreEventStore(db)` keeps the records in a Firestore collection (`stripeEvents` by default), one document per event id. The caller passes in a database it created with `firebase-admin`, which is an optional peer dependency; the package imports nothing from it. One call runs one transaction: it reads the event document, stops with "already recorded" when it exists, otherwise runs the work and then creates the document. A failure in the work or the commit records nothing, so the handler answers 500 and Stripe sends the event again.
+
+* The transaction function may run more than once when a concurrent edit touches a document it read, and reads must come before writes, so the work must be safe to repeat.[^firestore-transactions]
+* `expiresAt` is written as a date. A time-to-live policy on that field deletes expired documents, typically within 24 hours of the time; expired documents can still be read until then.[^firestore-ttl]
+* The document holds the type, the time received, the outcome and `expiresAt`; never the event body.
+
+Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Not verified against the Firestore emulator or a real Firestore database, and the time-to-live policy has not been created anywhere.
 
 ## Checked against real Stripe test events (one run)
 
-On 19 Nov 2026 the handler verified five real, signed test events forwarded by the Stripe CLI, using the whole `whsec_` string, prefix included, as the HMAC key. The run used the in-memory store and only four of the seven handled event types. It does not cover the real Firestore store, Stripe retries or reordering, or the other three types; those are not covered. See `docs/smoke-results-2026-11-19.md`.
+On 19 Nov 2026 the handler verified five real, signed test events forwarded by the Stripe CLI, using the whole `whsec_` string, prefix included, as the HMAC key. The run used the in-memory store and only four of the seven handled event types. It does not cover the Firestore store, Stripe retries or reordering, or the other three types; those are not covered. See `docs/smoke-results-2026-11-19.md`.
 
 ## Test mode only
 
@@ -60,3 +76,5 @@ A signed event with `livemode` true is refused. Only test-mode events reach a ha
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-signature]: Resolve webhook signature verification errors (Stripe documentation, read 19 Nov 2026).
+[^firestore-ttl]: Time to live overview (Firestore documentation, read 19 Nov 2026).
+[^firestore-transactions]: Transactions and batched writes (Firestore documentation, read 19 Nov 2026).
