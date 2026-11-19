@@ -50,9 +50,9 @@ Each accepted event gets one record: id, type, time received, time it may be del
 
 The record's `expiresAt` field is for a time-to-live policy on the real store; the in-memory store used in tests does not delete anything.
 
-## Untested against real Stripe events
+## Checked against real Stripe test events (one run)
 
-The handler is untested against real Stripe events. It is tested only against fixtures signed inside the tests. In particular, using the whole `whsec_` string, prefix included, as the HMAC key (`src/webhook/signature.ts`, the `secret` field and the `createHmac` call) is proven only in S3, with events forwarded by the Stripe CLI. Do not describe the handler as verified against Stripe until that has passed.
+On 19 Nov 2026 the handler verified five real, signed test events forwarded by the Stripe CLI, using the whole `whsec_` string, prefix included, as the HMAC key. The run used the in-memory store and only four of the seven handled event types. It does not cover the real Firestore store, Stripe retries or reordering, or the other three types; those wait for the emulator slice. See `docs/smoke-results-2026-11-19.md`. Do not describe the kit as verified against Stripe beyond that.
 
 ## Test mode only
 
