@@ -45,3 +45,7 @@ Public documentation the code and configuration rely on, with what each page was
 | Firebase: connect your app to the Cloud Firestore Emulator | https://firebase.google.com/docs/emulator-suite/connect_firestore | demo project ids, the Admin SDK connects through `FIRESTORE_EMULATOR_HOST` | 2026-11-19 |
 | npm: trusted publishing for npm packages | https://docs.npmjs.com/trusted-publishers | publishing from a pipeline with short-lived OpenID Connect credentials instead of long-lived tokens | 2026-11-19 |
 | npm: generating provenance statements | https://docs.npmjs.com/generating-provenance-statements | provenance records where a package was built; needs a supported cloud CI provider and a matching `repository` field | 2026-11-19 |
+| Firebase: structuring Cloud Firestore Security Rules | https://firebase.google.com/docs/firestore/security/rules-structure | rules version, service and match structure | 2026-11-19 |
+| Firebase: securely query data | https://firebase.google.com/docs/firestore/security/rules-query | rules are not filters; a query that could return a document the client may not read fails | 2026-11-19 |
+| Firebase: test your Cloud Firestore Security Rules | https://firebase.google.com/docs/firestore/security/test-rules-emulator | the emulator loads the rules from `firebase.json`; open rules without them | 2026-11-19 |
+| Firebase: get started with Cloud Firestore Security Rules | https://firebase.google.com/docs/firestore/security/get-started | deploying with `firebase deploy --only firestore`; server libraries bypass the rules | 2026-11-19 |

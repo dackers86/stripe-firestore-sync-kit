@@ -8,3 +8,4 @@
 * [Payment events](/concepts/payment-events.md) - what is handled, what is written, what is not
 * [Subscription sync](/concepts/subscription-sync.md) - re-fetch, stored fields and ordering
 * [Invoice events](/concepts/invoice-events.md) - what is handled, what is written, what is not
+* [Security rules](/concepts/security-rules.md) - what clients may read and write

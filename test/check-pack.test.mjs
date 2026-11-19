@@ -19,6 +19,7 @@ const good = [
   'LICENSE',
   'NOTICE',
   'README.md',
+  'firestore.rules',
   'package.json',
   'dist/index.js',
   'dist/index.cjs',
@@ -72,6 +73,12 @@ describe('check-pack', () => {
         pkg,
       ),
     ).toEqual(['missing from the package: NOTICE']);
+    expect(
+      evaluatePack(
+        good.filter((p) => p !== 'firestore.rules'),
+        pkg,
+      ),
+    ).toEqual(['missing from the package: firestore.rules']);
   });
 });
 

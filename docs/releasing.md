@@ -34,6 +34,7 @@ These are the standard for publishing this package; none of them is set up here 
 
 - `stripe-firestore-sync-kit@0.0.0`, 8 files: `LICENSE`, `NOTICE`, `README.md`, `package.json` and `dist/index.js`, `dist/index.cjs`, `dist/index.d.ts`, `dist/index.d.cts`;
 - package size 44.3 kB, unpacked size 179.7 kB;
+- since that run the package also ships `firestore.rules`, so it holds 9 files.
 - no sources, tests, scripts, lockfile, emulator files or maps.
 
 `npm run pack:check` asserts this file list, the manifest (no runtime dependencies; `firebase-admin`, `firebase-functions` and `stripe` as peer dependencies only, the first two optional) and that the built files import only Node's own modules and `stripe`. `npm run pack:install` installs the packed tarball from a local file into a scratch project and checks the exports through `import` and `require` and the type declarations. See [Run the tests](../okf/playbooks/run-the-tests.md).

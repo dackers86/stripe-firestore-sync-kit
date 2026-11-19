@@ -26,7 +26,8 @@
   },
   "files": [
     "dist",
-    "NOTICE"
+    "NOTICE",
+    "firestore.rules"
   ],
   "scripts": {
     "lint": "eslint .",
