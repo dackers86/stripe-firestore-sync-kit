@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // standards-check: deterministic checks for the engineering standards (standard library only, no network, no model, writes nothing).
 //   node scripts/standards-check.mjs commit  "<message>" | @file     semantic commit message
+//   node scripts/standards-check.mjs branch  <name> [--usernames a,b]   branch name rule (main exempt)
 // Exit 0 = no violations, 1 = violations, 2 = usage error. Output never prints a matched secret, only the rule id.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -115,17 +116,57 @@ export function checkCommit(message) {
   return out;
 }
 
+export function checkBranch(name, usernames = []) {
+  const out = [];
+  if (name === 'main') return out; // main is exempt
+  const m = /^([a-z0-9]+(?:-[a-z0-9]+)*)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(name);
+  if (!m) {
+    out.push(
+      v(
+        'branch-format',
+        'use username/short-name or feature-name/short-description: lower case, dashes, one slash',
+      ),
+    );
+    return out;
+  }
+  for (const [label, part] of [
+    ['first part', m[1]],
+    ['second part', m[2]],
+  ])
+    if (part.split('-').length > 3)
+      out.push(
+        v(
+          'branch-length',
+          `${label} has ${part.split('-').length} words (at most three, joined by dashes)`,
+        ),
+      );
+  if (name.length > 50) out.push(v('branch-length', 'branch name is longer than 50 characters'));
+  if (
+    usernames.length &&
+    !usernames.includes(m[1]) &&
+    /^(?:fix|feat|docs|chore|test|ci|refactor)$/.test(m[1])
+  )
+    out.push(v('branch-kind', 'a commit type is not a feature name or a username'));
+  return out;
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
-  const pos = rest.filter((x) => !x.startsWith('--'));
+  const opt = (n) => {
+    const i = rest.indexOf(n);
+    return i >= 0 ? rest[i + 1] : null;
+  };
+  const pos = rest.filter((x, i) => !x.startsWith('--') && !['--usernames'].includes(rest[i - 1]));
   let res;
   try {
     if (cmd === 'commit')
       res = checkCommit(
         pos[0]?.startsWith('@') ? readFileSync(pos[0].slice(1), 'utf8') : (pos[0] ?? ''),
       );
+    else if (cmd === 'branch')
+      res = checkBranch(pos[0] ?? '', (opt('--usernames') ?? '').split(',').filter(Boolean));
     else {
-      console.error('usage: standards-check <commit> ...');
+      console.error('usage: standards-check <commit|branch> ...');
       return 2;
     }
   } catch (e) {
