@@ -9,6 +9,7 @@ export interface KitPlaceholder {
 export { createWebhookHandler, defineWebhookConfig } from './webhook/handler.js';
 export type {
   EventHandler,
+  HandlerSkip,
   LogEntry,
   WebhookConfig,
   WebhookConfigInput,
