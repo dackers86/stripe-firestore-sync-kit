@@ -7,6 +7,7 @@ A Firebase function kit (an npm package that exports Cloud Functions factories) 
 - Not affiliated with or endorsed by Stripe or Google.
 - Test mode only and emulators only. No live keys, no accounts, no card data: card numbers must never reach this code, its logs or its storage.
 - Written from public documentation only; see [docs/SOURCES.md](docs/SOURCES.md).
+- The webhook handler (slice 1) verifies the signature on the raw body, answers with fixed codes and records each event once; if the work fails nothing is recorded and it answers 500, so Stripe's retry runs again. See the webhook handler page in the knowledge bundle (`okf/concepts/webhook-handler.md`). It is not yet wired to a Cloud Function.
 
 ## Run the gates
 

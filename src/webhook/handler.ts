@@ -1,0 +1,218 @@
+import { verifySignature } from './signature.js';
+import type { EventRecord, EventStore } from './store.js';
+
+/** The part of a verified Stripe event that handlers receive. Only test-mode events ever reach a handler. */
+export interface WebhookEvent {
+  readonly id: string;
+  readonly type: string;
+  readonly livemode: false;
+  readonly data: unknown;
+}
+
+export type EventHandler = (event: WebhookEvent) => Promise<void>;
+
+/** A log line: a fixed code and, once the body was verified and checked, the event id and type. Nothing else, ever. */
+export interface LogEntry {
+  readonly code: string;
+  readonly eventId?: string;
+  readonly type?: string;
+}
+
+export interface WebhookConfigInput {
+  /** The endpoint signing secret (`whsec_...`). Supplied from a secret parameter at run time, never written to a file or a log. */
+  readonly endpointSecret: string;
+  readonly store: EventStore;
+  /** Seconds between the signing time and now that are still accepted. 1 to 3600, default 300. Zero is refused. */
+  readonly toleranceSeconds?: number;
+  /** Days an event record is kept before its `expiresAt` allows deletion. 1 to 365, default 30. */
+  readonly ttlDays?: number;
+  /** Largest accepted request body in bytes, checked before any signature work. Default 1 MiB. */
+  readonly maxBodyBytes?: number;
+  /** Work to do per event type. A type without a handler is recorded as skipped. */
+  readonly handlers?: Readonly<Record<string, EventHandler>>;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
+  readonly log?: (entry: LogEntry) => void;
+}
+
+export interface WebhookConfig extends WebhookConfigInput {
+  readonly toleranceSeconds: number;
+  readonly ttlDays: number;
+  readonly maxBodyBytes: number;
+}
+
+export interface WebhookRequest {
+  readonly method: string;
+  readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
+  /** The request body exactly as received. Not parsed, not re-serialised, not decoded by a framework. */
+  readonly rawBody: string | Uint8Array;
+}
+
+export interface WebhookResponse {
+  readonly status: number;
+  readonly body: Readonly<Record<string, string | boolean>>;
+}
+
+const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
+const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/;
+const EVENT_TYPE = /^[a-z0-9_.]{1,100}$/;
+const DAY_MS = 86_400_000;
+
+function integerInRange(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+  name: string,
+): number {
+  const chosen = value ?? fallback;
+  if (!Number.isInteger(chosen) || chosen < min || chosen > max) {
+    throw new RangeError(`${name} must be a whole number from ${String(min)} to ${String(max)}`);
+  }
+  return chosen;
+}
+
+/** Checks the config and fills in the defaults. Error messages never contain the secret. */
+export function defineWebhookConfig(input: WebhookConfigInput): WebhookConfig {
+  if (typeof input.endpointSecret !== 'string' || !SECRET_SHAPE.test(input.endpointSecret)) {
+    throw new TypeError('endpointSecret is not a webhook signing secret');
+  }
+  if (typeof (input.store as Partial<EventStore> | undefined)?.runOnce !== 'function') {
+    throw new TypeError('store must provide runOnce');
+  }
+  return {
+    ...input,
+    toleranceSeconds: integerInRange(input.toleranceSeconds, 300, 1, 3600, 'toleranceSeconds'),
+    ttlDays: integerInRange(input.ttlDays, 30, 1, 365, 'ttlDays'),
+    maxBodyBytes: integerInRange(input.maxBodyBytes, 1_048_576, 1, 16_777_216, 'maxBodyBytes'),
+  };
+}
+
+function reply(status: number, body: WebhookResponse['body']): WebhookResponse {
+  return { status, body };
+}
+
+function signatureHeader(headers: WebhookRequest['headers']): string | undefined | null {
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() !== 'stripe-signature') continue;
+    if (typeof value === 'string' || value === undefined) return value;
+    return value.length === 1 ? value[0] : null; // more than one header value is not something Stripe sends
+  }
+  return undefined;
+}
+
+type ParsedEvent =
+  | { readonly kind: 'event'; readonly event: WebhookEvent }
+  | {
+      readonly kind: 'invalid_body' | 'invalid_event' | 'live_event_refused';
+      readonly eventId?: string;
+      readonly type?: string;
+    };
+
+function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
+  let text: string;
+  try {
+    text =
+      typeof rawBody === 'string'
+        ? rawBody
+        : new TextDecoder('utf-8', { fatal: true }).decode(rawBody);
+  } catch {
+    return { kind: 'invalid_body' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { kind: 'invalid_body' };
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+    return { kind: 'invalid_body' };
+  const fields = parsed as Record<string, unknown>;
+  const id = fields['id'];
+  const type = fields['type'];
+  const livemode = fields['livemode'];
+  if (typeof id !== 'string' || !EVENT_ID.test(id)) return { kind: 'invalid_event' };
+  if (typeof type !== 'string' || !EVENT_TYPE.test(type)) return { kind: 'invalid_event' };
+  if (typeof livemode !== 'boolean') return { kind: 'invalid_event' };
+  if (livemode) return { kind: 'live_event_refused', eventId: id, type };
+  return { kind: 'event', event: { id, type, livemode: false, data: fields['data'] } };
+}
+
+/**
+ * Builds the request handler. The order is fixed: method, size, signature on the raw body, age, event shape, mode, then the
+ * one record per event, written with the work. Every refusal is a fixed code; nothing from the request is ever echoed or logged.
+ */
+export function createWebhookHandler(
+  input: WebhookConfigInput,
+): (request: WebhookRequest) => Promise<WebhookResponse> {
+  const config = defineWebhookConfig(input);
+  const now = config.now ?? Date.now;
+  const log = config.log ?? (() => undefined);
+
+  return async (request) => {
+    if (request.method.toUpperCase() !== 'POST') {
+      log({ code: 'method_not_allowed' });
+      return reply(405, { error: 'method_not_allowed' });
+    }
+    const size =
+      typeof request.rawBody === 'string'
+        ? Buffer.byteLength(request.rawBody, 'utf8')
+        : request.rawBody.byteLength;
+    if (size > config.maxBodyBytes) {
+      log({ code: 'body_too_large' });
+      return reply(413, { error: 'body_too_large' });
+    }
+
+    const header = signatureHeader(request.headers);
+    if (header === null) {
+      log({ code: 'malformed_header' });
+      return reply(400, { error: 'malformed_header' });
+    }
+    const receivedMs = now();
+    const verdict = verifySignature({
+      rawBody: request.rawBody,
+      header,
+      secret: config.endpointSecret,
+      nowSeconds: Math.floor(receivedMs / 1000),
+      toleranceSeconds: config.toleranceSeconds,
+    });
+    if (!verdict.ok) {
+      log({ code: verdict.reason });
+      return reply(400, { error: verdict.reason });
+    }
+
+    const parsed = parseEvent(request.rawBody);
+    if (parsed.kind !== 'event') {
+      log({
+        code: parsed.kind,
+        ...(parsed.eventId === undefined ? {} : { eventId: parsed.eventId }),
+        ...(parsed.type === undefined ? {} : { type: parsed.type }),
+      });
+      return reply(400, { error: parsed.kind });
+    }
+
+    const { event } = parsed;
+    const handler = config.handlers?.[event.type];
+    const record: EventRecord = {
+      id: event.id,
+      type: event.type,
+      receivedAt: new Date(receivedMs).toISOString(),
+      expiresAt: new Date(receivedMs + config.ttlDays * DAY_MS).toISOString(),
+      outcome: handler === undefined ? 'skipped' : 'applied',
+    };
+    try {
+      const first = await config.store.runOnce(record, async () => {
+        if (handler !== undefined) await handler(event);
+      });
+      if (!first) {
+        log({ code: 'duplicate', eventId: event.id, type: event.type });
+        return reply(200, { received: true, duplicate: true });
+      }
+    } catch {
+      log({ code: 'processing_failed', eventId: event.id, type: event.type });
+      return reply(500, { error: 'processing_failed' }); // nothing was recorded: Stripe's retry runs the work again
+    }
+    log({ code: record.outcome, eventId: event.id, type: event.type });
+    return reply(200, { received: true, outcome: record.outcome });
+  };
+}
