@@ -45,6 +45,10 @@ Stripe does not guarantee the order of events and may send one more than once.[^
 * A payment that is `succeeded` or `canceled` is never moved back to an unfinished state.
 * Writing is a merge, so fields that other events add to the same document are kept.
 
+## Wiring it with other handlers
+
+`checkout.session.completed` is also a subscription event. Pass both registries through `composeHandlers(paymentHandlers, subscriptionHandlers)`: the payment handler skips a session that is not in payment mode and the other handler does its own part, and the event is recorded once. See [Webhook handler](/concepts/webhook-handler.md).
+
 ## Skipped events
 
 An event is recorded as skipped, and nothing is written, when: the payment has no `firebaseUid` in its metadata (`no_user_id`); the body names no payment id of the form `pi_...` (`no_payment_id`); the fetched object is not test mode (`live_object`) or is not the payment named (`object_mismatch`); the session is not in payment mode (`not_a_payment`). The code is in the log line, not on the event record. If the fetch or the write fails, nothing is recorded and the handler answers 500 so that Stripe delivers the event again.

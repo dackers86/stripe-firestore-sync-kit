@@ -76,3 +76,4 @@ export type {
   PaymentStripeClient,
 } from './payments/types.js';
 export { createPaymentStripeClient } from './payments/stripe-client.js';
+export { composeHandlers } from './webhook/compose.js';
