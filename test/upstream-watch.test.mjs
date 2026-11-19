@@ -1,0 +1,179 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { FAILURES_BEFORE_ISSUE, INSTALL_DATE, MAX_NEW, run } from '../scripts/upstream-watch.mjs';
+
+const fx = (name) => readFileSync(new URL(`./fixtures/upstream/${name}`, import.meta.url), 'utf8');
+const TODAY = '2026-11-20';
+const NOW = Date.parse(`${TODAY}T07:00:00Z`);
+
+describe('the limits', () => {
+  it('has an install date that is a plain date, and the limits the design names', () => {
+    expect(INSTALL_DATE).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(MAX_NEW).toBe(5);
+    expect(FAILURES_BEFORE_ISSUE).toBe(3);
+  });
+});
+
+/** A fake of the `gh` calls the script uses. It records every write; nothing here reaches GitHub. */
+function fakeGh(existing = [], status = null) {
+  const calls = [];
+  let n = 100;
+  return {
+    calls,
+    issues: existing,
+    status,
+    ensureLabel: async () => {
+      calls.push(['ensureLabel']);
+    },
+    listIssues: async () => existing,
+    createIssue: async (issue) => {
+      calls.push(['createIssue', issue.title]);
+      n += 1;
+      existing.push({ number: n, title: issue.title, body: issue.body, state: 'open' });
+      return n;
+    },
+    findStatus: async () => status,
+    saveStatus: async (body) => {
+      calls.push(['saveStatus', body]);
+      status = { number: 900, body };
+    },
+  };
+}
+const fixtureFetch =
+  (overrides = {}) =>
+  async (url) => {
+    const files = {
+      'https://github.com/stripe/stripe-node/releases.atom': 'stripe-node.atom',
+      'https://github.com/firebase/firebase-functions/releases.atom': 'firebase-tools.atom',
+      'https://github.com/firebase/firebase-tools/releases.atom': 'firebase-tools.atom',
+      'https://github.com/firebase/firebase-admin-node/releases.atom': 'firebase-tools.atom',
+      'https://firebase.blog/rss.xml': 'firebase-blog.rss',
+      'https://docs.stripe.com/changelog': 'stripe-changelog.html',
+      'https://docs.stripe.com/upgrades': 'stripe-upgrades.html',
+      'https://cloud.google.com/firestore/docs/release-notes': 'firestore-release-notes.html',
+      'https://firebase.google.com/support/releases': 'firebase-releases.html',
+      'https://firebase.google.com/docs/extensions': 'firebase-extensions.html',
+    };
+    if (url in overrides) {
+      const v = overrides[url];
+      if (v instanceof Error) throw v;
+      return v;
+    }
+    return fx(files[url]);
+  };
+const quiet = () => {};
+const go = (gh, over = {}) =>
+  run({ fetchText: fixtureFetch(), gh, now: NOW, installDate: '2026-11-01', log: quiet, ...over });
+
+describe('a run', () => {
+  it('opens one issue per new change, each with the label applied by the gh layer, and skips prereleases', async () => {
+    const gh = fakeGh();
+    const result = await go(gh, { installDate: '2026-10-01', cap: 100 });
+    const titles = gh.calls.filter((c) => c[0] === 'createIssue').map((c) => c[1]);
+    expect(titles).toContain('stripe-node v23.2.0 released');
+    expect(titles.some((t) => /beta|alpha/.test(t))).toBe(false);
+    expect(result.prereleasesSkipped).toBeGreaterThanOrEqual(2);
+    expect(new Set(titles).size).toBe(titles.length);
+  });
+
+  it('does not open an issue twice: a second run finds the markers of the first, open or closed', async () => {
+    const gh = fakeGh();
+    await go(gh, { cap: 100 });
+    const opened = gh.calls.filter((c) => c[0] === 'createIssue').length;
+    expect(opened).toBeGreaterThan(0);
+    gh.issues.forEach((i, k) => {
+      if (k % 2) i.state = 'closed';
+    }); // closed ones count as seen too
+    const again = await go(gh, { cap: 100 });
+    expect(gh.calls.filter((c) => c[0] === 'createIssue')).toHaveLength(opened);
+    expect(again.opened).toBe(0);
+    expect(again.alreadySeen).toBeGreaterThan(0);
+  });
+
+  it('reports only entries from the install date on (the baseline rule)', async () => {
+    const gh = fakeGh();
+    const result = await go(gh, { installDate: '2026-11-19', cap: 100 });
+    const titles = gh.calls.filter((c) => c[0] === 'createIssue').map((c) => c[1]);
+    expect(titles).not.toContain('stripe-node v23.1.0 released'); // dated 2026-10-29
+    expect(titles).toContain('stripe-node v23.2.0 released'); // dated 2026-11-19, the install date itself
+    expect(result.beforeInstall).toBeGreaterThan(0);
+  });
+
+  it('opens at most 5 issues in a run, oldest first, with one summary line, and leaves the rest for the next run', async () => {
+    const gh = fakeGh();
+    const lines = [];
+    const result = await go(gh, { installDate: '2026-01-01', log: (l) => lines.push(l) });
+    expect(gh.calls.filter((c) => c[0] === 'createIssue')).toHaveLength(MAX_NEW);
+    expect(result.opened).toBe(MAX_NEW);
+    expect(result.leftForNextRun).toBeGreaterThan(0);
+    expect(lines.filter((l) => /left for the next run/.test(l))).toHaveLength(1);
+    const next = await go(gh, { installDate: '2026-01-01' });
+    expect(next.opened).toBe(MAX_NEW); // the rest, five at a time, nothing opened twice
+    const all = gh.issues.map((i) => i.title);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('records a page without dates once, and opens another only when its headings change', async () => {
+    const gh = fakeGh();
+    await go(gh, { cap: 100 });
+    const first = gh.issues.filter((i) => i.title.startsWith('Stripe upgrade notes'));
+    expect(first.map((i) => i.title)).toEqual(['Stripe upgrade notes: headings recorded']);
+    await go(gh, { cap: 100 });
+    expect(gh.issues.filter((i) => i.title.startsWith('Stripe upgrade notes'))).toHaveLength(1);
+    await go(gh, {
+      cap: 100,
+      fetchText: fixtureFetch({
+        'https://docs.stripe.com/upgrades': fx('stripe-upgrades-changed.html'),
+      }),
+    });
+    expect(
+      gh.issues.filter((i) => i.title.startsWith('Stripe upgrade notes')).map((i) => i.title),
+    ).toEqual([
+      'Stripe upgrade notes: headings recorded',
+      'Stripe upgrade notes: headings changed',
+    ]);
+    await go(gh, {
+      cap: 100,
+      fetchText: fixtureFetch({
+        'https://docs.stripe.com/upgrades': fx('stripe-upgrades-text-only.html'),
+      }),
+    });
+    expect(gh.issues.filter((i) => i.title.startsWith('Stripe upgrade notes'))).toHaveLength(2); // text outside the headings is not a change
+  });
+
+  it('dry run prints what it would open and writes nothing: no issue, no label, no status', async () => {
+    const gh = fakeGh();
+    const lines = [];
+    const result = await go(gh, {
+      dryRun: true,
+      cap: 100,
+      log: (l) => lines.push(l),
+      fetchText: fixtureFetch({ 'https://docs.stripe.com/changelog': new Error('down') }),
+    });
+    expect(gh.calls).toEqual([]);
+    expect(result.opened).toBe(0);
+    expect(result.wouldOpen).toBeGreaterThan(0);
+    expect(lines.some((l) => l.startsWith('would open: stripe-node v23.2.0 released'))).toBe(true);
+  });
+
+  it('keeps going when one source cannot be read, and says which', async () => {
+    const gh = fakeGh();
+    const result = await go(gh, {
+      cap: 100,
+      fetchText: fixtureFetch({ 'https://firebase.blog/rss.xml': new Error('HTTP 500') }),
+    });
+    expect(result.failed).toEqual(['firebase-blog']);
+    expect(gh.calls.filter((c) => c[0] === 'createIssue').length).toBeGreaterThan(0);
+  });
+
+  it('treats a body that parses to nothing as a failed read, so a changed layout is noticed', async () => {
+    const gh = fakeGh();
+    const result = await go(gh, {
+      cap: 100,
+      fetchText: fixtureFetch({
+        'https://docs.stripe.com/changelog': '<html><body>Moved</body></html>',
+      }),
+    });
+    expect(result.failed).toContain('stripe-changelog');
+  });
+});
