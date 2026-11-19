@@ -1,0 +1,15 @@
+import type { CustomerStore } from './types.js';
+
+/** An in-memory customer store for tests and local runs. The first customer written for a user id is kept. */
+export function createMemoryCustomerStore(): CustomerStore {
+  const customers = new Map<string, string>();
+  return {
+    get: (uid) => Promise.resolve(customers.get(uid)),
+    putIfAbsent: (uid, customerId) => {
+      const existing = customers.get(uid);
+      if (existing !== undefined) return Promise.resolve(existing);
+      customers.set(uid, customerId);
+      return Promise.resolve(customerId);
+    },
+  };
+}

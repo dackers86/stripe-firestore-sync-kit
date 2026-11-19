@@ -1,0 +1,51 @@
+/** The two Checkout modes this kit creates. Which one applies is decided by the allowlisted price, never by the caller. */
+export type CheckoutMode = 'payment' | 'subscription';
+
+/** The parameters sent to Stripe to create a hosted Checkout Session. Every value is built by the kit from its own config. */
+export interface CheckoutSessionParams {
+  readonly mode: CheckoutMode;
+  /** The Stripe customer mapped to the signed-in user. */
+  readonly customer: string;
+  readonly line_items: readonly { readonly price: string; readonly quantity: number }[];
+  readonly success_url: string;
+  readonly cancel_url: string;
+  /** Carries the user id, written by the server only. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** Payment mode: the same metadata on the payment, so later events carry the user id. */
+  readonly payment_intent_data?: { readonly metadata: Readonly<Record<string, string>> };
+  /** Subscription mode: the same metadata on the subscription. */
+  readonly subscription_data?: { readonly metadata: Readonly<Record<string, string>> };
+}
+
+/**
+ * The two Stripe calls the kit makes, as a small interface. The real client (see `createStripeClient`) and the fakes in
+ * the tests both fit it, so no test needs a key or a network.
+ */
+export interface StripeClient {
+  readonly customers: {
+    create(
+      params: { readonly metadata: Readonly<Record<string, string>> },
+      options: { readonly idempotencyKey: string },
+    ): Promise<{ readonly id: string }>;
+  };
+  readonly checkout: {
+    readonly sessions: {
+      create(
+        params: CheckoutSessionParams,
+      ): Promise<{ readonly id: string; readonly url: string | null; readonly livemode: boolean }>;
+    };
+  };
+}
+
+/**
+ * Where the user-id to Stripe-customer mapping lives. The kit trusts this table, never anything the caller sends.
+ * A Firestore store writes one document per user id; the in-memory store is for tests.
+ */
+export interface CustomerStore {
+  get(uid: string): Promise<string | undefined>;
+  /**
+   * Records `customerId` for `uid` unless a customer is already recorded, and resolves the customer id that is recorded
+   * afterwards (the existing one when another call was first). The first writer wins.
+   */
+  putIfAbsent(uid: string, customerId: string): Promise<string>;
+}

@@ -50,10 +50,14 @@
     "@vitest/coverage-v8": "5.1.1",
     "eslint": "10.15.0",
     "prettier": "3.10.1",
+    "stripe": "23.2.0",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.73.0",
     "vitest": "5.1.1",
     "yaml": "2.9.1"
+  },
+  "peerDependencies": {
+    "stripe": ">=23.2.0 <24"
   }
 }

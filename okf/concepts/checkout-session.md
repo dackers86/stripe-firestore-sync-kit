@@ -1,0 +1,56 @@
+---
+type: Reference
+title: Checkout session
+description: How the checkout function turns a signed-in user and an allowlisted price into a hosted Stripe Checkout url, what it refuses, and what is not proven yet.
+status: draft
+generated: { by: lead_developer/slice-2, at: "2026-11-19T18:30:00Z" }
+stale_after: "2027-02-19T00:00:00Z"
+sources:
+  - id: stripe-idempotency
+    resource: https://docs.stripe.com/api/idempotent_requests
+    title: Idempotent requests (Stripe API reference)
+  - id: stripe-checkout-create
+    resource: https://docs.stripe.com/api/checkout/sessions/create
+    title: Create a Checkout Session (Stripe API reference)
+tags: [checkout, security]
+---
+# Checkout session
+
+`createCheckoutSession` is a plain function: it takes the signed-in user's id and a price choice and returns a result. It does not depend on Firebase; wiring it into a callable Cloud Function is a later slice. The Stripe client and the customer store are passed in as small interfaces, so the tests use fakes and need no key or network.
+
+## What one call does
+
+1. The user id must be present (a visible string of 1 to 128 characters). In a callable function it comes from the platform's verified auth context, never from the request data.
+2. The price id must be on the allowlist in the config. The allowlist also fixes the mode: a price is sold in `payment` or `subscription` mode, and the caller cannot change that.[^stripe-checkout-create]
+3. The success and cancel urls must be exact entries of their allowlists (the first entry is the default). There is no prefix or pattern matching, so a lookalike host, a trailing slash or a query string is refused.
+4. Only then does the function touch the customer store and Stripe. It looks up the Stripe customer for the user id; if there is none it creates one, with the user id in the customer metadata and an idempotency key made from a hash of the user id (Stripe advises against personal identifiers in keys), and records the mapping (the first writer wins). Stripe does not save the result of a request that conflicts with one still running under the same key, so a concurrent first call can be refused although the other call worked: the function then looks the stored customer up again before it answers an error.[^stripe-idempotency] The kit trusts this mapping, not anything the caller sends.
+5. It creates a hosted Checkout Session for one unit of the price, with the user id in the session metadata and in the payment or subscription metadata, so later events carry it.[^stripe-checkout-create]
+6. It returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session that is not in test mode is refused.
+
+## Answers
+
+| Situation | Code |
+|---|---|
+| No usable user id | `unauthenticated` |
+| Price or url is not a string | `invalid_request` |
+| Price id not on the allowlist | `price_not_allowed` |
+| Success or cancel url not on the allowlist | `url_not_allowed` |
+| Stripe or the store failed, or the url is missing or not https | `upstream_error` |
+| Stripe answers a live-mode session | `live_mode_refused` |
+
+A refusal carries the code and nothing else. Log lines carry a fixed code (and the mode on success), never a user id, price, customer, url or error message.
+
+## The Stripe client and the key
+
+`createStripeClient` is the one place the kit reads a Stripe key. It calls `assertTestModeKey` first, so a live key, a restricted key or anything malformed throws before a client exists, and the message never contains the value. It sends the API version in `STRIPE_API_VERSION`, which is the version the locked `stripe` package pins; a test fails when a package upgrade moves that pin.
+
+## Untested against the real Stripe API
+
+The function is tested only against a fake Stripe client and an in-memory store. Nothing here has run against Stripe's API, not even in test mode, until a smoke run is done on purpose with a test key. In particular the behaviour of two simultaneous first calls (the same customer, or a conflict that the lookup recovers from) is modelled by the fake, not proven. Do not describe the function as verified against Stripe until that run has passed.
+
+## Not in this slice
+
+A Firestore store, App Check, a per-user rate limit, the callable wrapper and the emulator suite arrive with the Firebase binding. Quantity is fixed at one.
+
+[^stripe-checkout-create]: Create a Checkout Session (Stripe API reference, read 19 Nov 2026).
+[^stripe-idempotency]: Idempotent requests (Stripe API reference, read 19 Nov 2026).

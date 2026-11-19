@@ -1,0 +1,222 @@
+import { createHash } from 'node:crypto';
+import type { CheckoutMode, CustomerStore, StripeClient } from './types.js';
+
+/** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
+export type CheckoutErrorCode =
+  | 'unauthenticated'
+  | 'invalid_request'
+  | 'price_not_allowed'
+  | 'url_not_allowed'
+  | 'upstream_error'
+  | 'live_mode_refused';
+
+export type CheckoutResult =
+  | { readonly ok: true; readonly url: string }
+  | { readonly ok: false; readonly code: CheckoutErrorCode };
+
+/** A log line: a fixed code and, on success, the mode. Never a user id, price, customer, url or message. */
+export interface CheckoutLogEntry {
+  readonly code: CheckoutErrorCode | 'session_created';
+  readonly mode?: CheckoutMode;
+}
+
+export interface CheckoutConfigInput {
+  readonly stripe: StripeClient;
+  readonly store: CustomerStore;
+  /** The price allowlist: each price id the kit may sell, with the Checkout mode it is sold in. */
+  readonly prices: Readonly<Record<string, CheckoutMode>>;
+  /** Where Stripe may send a customer after paying. The first entry is the default. Exact matches only. */
+  readonly successUrls: readonly string[];
+  /** Where Stripe may send a customer who backs out. The first entry is the default. Exact matches only. */
+  readonly cancelUrls: readonly string[];
+  readonly log?: (entry: CheckoutLogEntry) => void;
+}
+
+export type CheckoutConfig = CheckoutConfigInput;
+
+/**
+ * What the caller supplies. `uid` is the id of the signed-in user as the platform verified it (for a callable function,
+ * the auth context): it is never read from the request data. Price and urls are choices from the allowlists.
+ */
+export interface CheckoutRequest {
+  readonly uid: string | undefined;
+  readonly priceId: unknown;
+  readonly successUrl?: unknown;
+  readonly cancelUrl?: unknown;
+}
+
+const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
+const UID = /^[^\p{C}\s]{1,128}$/u;
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function checkedUrls(value: unknown, name: string): readonly string[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new TypeError(`${name} must be a non-empty list of urls`);
+  }
+  const out: string[] = [];
+  for (const item of value as unknown[]) {
+    let parsed: URL | undefined;
+    try {
+      parsed = typeof item === 'string' ? new URL(item) : undefined;
+    } catch {
+      parsed = undefined;
+    }
+    const secure =
+      parsed?.protocol === 'https:' ||
+      (parsed?.protocol === 'http:' && LOCAL_HOSTS.has(parsed.hostname));
+    if (
+      typeof item !== 'string' ||
+      parsed === undefined ||
+      !secure ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.hash !== ''
+    ) {
+      throw new TypeError(
+        `${name} must hold https urls (http only for localhost) without credentials or a fragment`,
+      );
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+/** Checks the config and copies the allowlists, so editing the objects passed in later cannot widen them. */
+export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig {
+  const stripe = input.stripe as Partial<StripeClient> | undefined;
+  if (
+    typeof stripe?.customers?.create !== 'function' ||
+    typeof stripe.checkout?.sessions.create !== 'function'
+  ) {
+    throw new TypeError('stripe must provide customers.create and checkout.sessions.create');
+  }
+  const store = input.store as Partial<CustomerStore> | undefined;
+  if (typeof store?.get !== 'function' || typeof store.putIfAbsent !== 'function') {
+    throw new TypeError('store must provide get and putIfAbsent');
+  }
+  const entries = Object.entries(input.prices as Readonly<Record<string, unknown>>);
+  if (entries.length === 0) throw new TypeError('prices must list at least one price id');
+  const prices: Record<string, CheckoutMode> = {};
+  for (const [id, mode] of entries) {
+    if (!PRICE_ID.test(id) || (mode !== 'payment' && mode !== 'subscription')) {
+      throw new TypeError('prices must map price ids (price_...) to payment or subscription');
+    }
+    prices[id] = mode;
+  }
+  return {
+    ...input,
+    prices,
+    successUrls: checkedUrls(input.successUrls, 'successUrls'),
+    cancelUrls: checkedUrls(input.cancelUrls, 'cancelUrls'),
+  };
+}
+
+/**
+ * The idempotency key for creating a user's customer: the same user always gets the same key, and the key holds a hash,
+ * not the user id (Stripe advises against personal identifiers in keys; keys may be 255 characters long).
+ */
+export function customerIdempotencyKey(uid: string): string {
+  return `kit-customer-${createHash('sha256').update(uid).digest('hex')}`;
+}
+
+function isHostedPage(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The Stripe customer mapped to this user: the stored one, else a new one recorded in the store (the first writer wins).
+ * Stripe does not save the result of a request that conflicts with one still running under the same idempotency key,
+ * so a concurrent first call can be refused although the other call worked: look the stored customer up again before
+ * giving up.
+ */
+async function ensureCustomer(config: CheckoutConfig, uid: string): Promise<string> {
+  const known = await config.store.get(uid);
+  if (known !== undefined) return known;
+  try {
+    const created = await config.stripe.customers.create(
+      { metadata: { firebaseUid: uid } },
+      { idempotencyKey: customerIdempotencyKey(uid) },
+    );
+    return await config.store.putIfAbsent(uid, created.id);
+  } catch (error) {
+    const winner = await config.store.get(uid);
+    if (winner === undefined) throw error;
+    return winner;
+  }
+}
+
+/**
+ * Builds the checkout function: for a signed-in user it creates (or reuses) the Stripe customer mapped to that user,
+ * creates a hosted Checkout Session for an allowlisted price, and returns only the session url.
+ * The mode comes from the allowlist, quantity is 1, the user id goes into the metadata from the server side, and the
+ * allowlists are checked before Stripe or the store is touched.
+ */
+export function createCheckoutSession(
+  input: CheckoutConfigInput,
+): (request: CheckoutRequest) => Promise<CheckoutResult> {
+  const config = defineCheckoutConfig(input);
+  const successUrls = new Set(config.successUrls);
+  const cancelUrls = new Set(config.cancelUrls);
+
+  const say = (entry: CheckoutLogEntry): void => {
+    try {
+      config.log?.(entry);
+    } catch {
+      /* a failing logger never changes an answer */
+    }
+  };
+  const refuse = (code: CheckoutErrorCode): CheckoutResult => {
+    say({ code });
+    return { ok: false, code };
+  };
+
+  return async (request) => {
+    const uid: unknown = request.uid;
+    if (typeof uid !== 'string' || !UID.test(uid)) return refuse('unauthenticated');
+
+    const { priceId, successUrl, cancelUrl } = request;
+    if (
+      typeof priceId !== 'string' ||
+      priceId === '' ||
+      (successUrl !== undefined && typeof successUrl !== 'string') ||
+      (cancelUrl !== undefined && typeof cancelUrl !== 'string')
+    ) {
+      return refuse('invalid_request');
+    }
+    if (!Object.hasOwn(config.prices, priceId)) return refuse('price_not_allowed');
+    const mode = config.prices[priceId];
+    const success = successUrl ?? config.successUrls[0];
+    const cancel = cancelUrl ?? config.cancelUrls[0];
+    if (mode === undefined || success === undefined || cancel === undefined) {
+      return refuse('invalid_request');
+    }
+    if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
+
+    try {
+      const customer = await ensureCustomer(config, uid);
+      const metadata = { firebaseUid: uid };
+      const session = await config.stripe.checkout.sessions.create({
+        mode,
+        customer,
+        line_items: [{ price: priceId, quantity: 1 }],
+        success_url: success,
+        cancel_url: cancel,
+        metadata,
+        ...(mode === 'payment'
+          ? { payment_intent_data: { metadata } }
+          : { subscription_data: { metadata } }),
+      });
+      if (session.livemode) return refuse('live_mode_refused');
+      if (!isHostedPage(session.url)) return refuse('upstream_error');
+      say({ code: 'session_created', mode });
+      return { ok: true, url: session.url };
+    } catch {
+      return refuse('upstream_error');
+    }
+  };
+}
