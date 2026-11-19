@@ -16,7 +16,7 @@ A Firebase function kit (an npm package that exports Cloud Functions factories) 
 npm ci && npm run ci
 ```
 
-`npm run ci` runs, in order: lint, format check, typecheck, the knowledge bundle check and its tests, unit tests with a coverage floor (80 percent of lines), build, package contents check, `npm audit --audit-level=high`, the dependency licence check, the secret scan and the clean-room check. Each gate is also a script of its own (see `package.json`).
+`npm run ci` runs, in order: lint, format check, typecheck, the knowledge bundle check and its tests, unit tests with a coverage floor (80 percent of lines), build, package contents check, `npm audit --audit-level=high`, the dependency licence check and the secret scan. Each gate is also a script of its own (see `package.json`).
 
 ## Licence
 
