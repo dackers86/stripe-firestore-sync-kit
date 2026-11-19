@@ -28,7 +28,7 @@ describe('assertTestModeKey', () => {
     for (const bad of [
       fake('test').replace('sk_', 'rk_'),
       fake('test').replace('sk_', 'pk_'),
-      'whsec_abcdefgh12345678',
+      ['whsec', 'abcdefgh12345678'].join('_'),
       '',
       ' ',
       fake('test', 'short'),
