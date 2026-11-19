@@ -44,9 +44,13 @@ A refusal carries the code and nothing else. Log lines carry a fixed code (and t
 
 `createStripeClient` is the one place the kit reads a Stripe key. It calls `assertTestModeKey` first, so a live key, a restricted key or anything malformed throws before a client exists, and the message never contains the value. It sends the API version in `STRIPE_API_VERSION`, which is the version the locked `stripe` package pins; a test fails when a package upgrade moves that pin.
 
-## Tested against a fake client only
+## What was tested
 
-All tests use a fake Stripe client and an in-memory store, and no request is made to Stripe's API. The behaviour of two simultaneous first calls (the same customer, or a conflict that the lookup recovers from) is modelled by the fake, not verified against Stripe.
+All automated tests use a fake Stripe client and an in-memory store, and no request is made to Stripe's API.
+
+The function was also run once against the Stripe test sandbox, by hand, on 19 Nov 2026, with the smoke script (`scripts/smoke-checkout.mjs`, not part of `npm run ci` or any workflow). The script created one test product and one one-off test price, then made two simultaneous first checkout requests for one throwaway user. Both requests succeeded, both returned a Checkout url on the host `checkout.stripe.com`, and both used the same customer. Nothing was paid: creating a Checkout Session needs no card. That is one run in payment mode, so it shows that the real call works and that two simultaneous first requests ended on one customer in that run; it does not show how Stripe behaves across many runs, in subscription mode, or for a live-mode key (which the kit refuses).
+
+Not verified: the webhook with real subscription events, a real Firestore database and Firestore security rules.
 
 ## Not included
 
