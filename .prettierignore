@@ -1,0 +1,10 @@
+dist
+coverage
+node_modules
+package-lock.json
+LICENSE
+# the knowledge bundle and its checker are written by the Lab Director and kept byte for byte
+okf
+skills
+scripts/okf-check.mjs
+scripts/okf-check.test.mjs

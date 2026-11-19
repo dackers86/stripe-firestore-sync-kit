@@ -1,0 +1,36 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run okf:check
+      - run: npm run test:okf
+      - run: npm run test:coverage
+      - run: npm run build
+      - run: npm run pack:check
+      - run: npm run audit
+      - run: npm run licence:check
+      - run: npm run scan:secrets
+      - run: npm run scan:clean-room
