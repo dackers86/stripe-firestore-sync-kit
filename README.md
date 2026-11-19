@@ -7,8 +7,9 @@ A Firebase function kit (an npm package that exports Cloud Functions factories) 
 - Not affiliated with or endorsed by Stripe or Google.
 - Test mode only and emulators only. No live keys, no accounts, no card data: card numbers must never reach this code, its logs or its storage.
 - The public pages the code relies on are listed in [docs/SOURCES.md](docs/SOURCES.md).
-- The webhook handler verifies the signature on the raw body, answers with fixed codes and records each event once; if the work fails nothing is recorded and it answers 500, so Stripe's retry runs again. See the webhook handler page in the knowledge bundle (`okf/concepts/webhook-handler.md`). It is verified with real Stripe test events forwarded by the CLI (see [docs/smoke-results-2026-11-19.md](docs/smoke-results-2026-11-19.md)) and is not yet wired to a Cloud Function.
+- The webhook handler verifies the signature on the raw body, answers with fixed codes and records each event once; if the work fails nothing is recorded and it answers 500, so Stripe's retry runs again. See the webhook handler page in the knowledge bundle (`okf/concepts/webhook-handler.md`). It is verified with real Stripe test events forwarded by the CLI (see [docs/smoke-results-2026-11-19.md](docs/smoke-results-2026-11-19.md)) and is not yet deployed as a Cloud Function: a wrapper (`createWebhookFunction`) and an event store on Firestore exist and are verified with fakes only.
 - The checkout function turns a signed-in user and an allowlisted price into a hosted Checkout url: prices and urls come from allowlists in the config, never from the caller, and a live key or a live-mode session is refused. All its tests use a fake Stripe client; the real API is not exercised. Success and cancel urls are exact-match allowlist entries (no prefixes or patterns), so an app with several return pages lists each of them.
+- The subscription sync fetches a subscription from Stripe on subscription and invoice events and stores its state in Firestore, keeping newer state and cancellations. See `okf/concepts/subscription-sync.md`. It is verified with fakes only.
 
 ## Run the gates
 
