@@ -3,8 +3,10 @@
 //   node scripts/standards-check.mjs commit  "<message>" | @file     semantic commit message
 //   node scripts/standards-check.mjs branch  <name> [--usernames a,b]   branch name rule (main exempt)
 //   node scripts/standards-check.mjs pr      <file> [--require-ticked]  pull request body: three parts, criteria are checkboxes
+//   node scripts/standards-check.mjs terms   <file...> [--terms FILE] [--hash-terms FILE]   internal notes that must not appear on GitHub
 // Exit 0 = no violations, 1 = violations, 2 = usage error. Output never prints a matched secret, only the rule id.
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 export const COMMIT_TYPES = [
@@ -71,7 +73,25 @@ const THIRD_PERSON_OK = new Set([
   'witness',
 ]);
 
+// Generic internal-note patterns. Specific names (people, agents, teams, employers) are NOT in this file: pass them with --terms or as hashes with --hash-terms.
+export const INTERNAL_PATTERNS = [
+  { id: 'slice-or-sprint-label', re: /\b(?:slice|sprint|iteration|milestone)\s*#?\d+[a-z]?\b/i },
+  {
+    id: 'review-chatter',
+    re: /\b(?:cleared|approved|signed[- ]off|reviewed)\s+by\b|\bsign-?off from\b|\bper (?:the )?(?:review|approval)\b|\bsee (?:the )?review comment\b|\bas agreed with\b/i,
+  },
+  {
+    id: 'internal-path',
+    re: /(?:\/Users\/|~\/|\bops\/|\bJobSearch\b|\bOpenBot\b|\/\.claude\/|\.claude\b|\bshared\/portfolio\b)/i,
+  },
+  {
+    id: 'tool-or-model-name',
+    re: /\b(?:claude|anthropic|chatgpt|gpt-?\d|openai|gemini|copilot|llm|ai[- ]generated|generated (?:with|by))\b/i,
+  },
+  { id: 'bot-attribution', re: /co-authored-by\s*:/i },
+];
 const v = (rule, message) => ({ rule, message });
+const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 export function checkCommit(message) {
   const out = [];
@@ -114,6 +134,9 @@ export function checkCommit(message) {
   }
   if (lines.length > 1 && lines[1].trim() !== '')
     out.push(v('commit-blank-line', 'leave a blank line between the subject and the body'));
+  for (const p of INTERNAL_PATTERNS)
+    if (p.re.test(message))
+      out.push(v(p.id, 'internal note, tool or model name, or attribution in a commit message'));
   return out;
 }
 
@@ -211,6 +234,9 @@ export function checkPr(body, { requireTicked = false } = {}) {
   }
   const tg = sect('testing');
   if (tg !== null) out.push(...checkTesting(tg));
+  for (const p of INTERNAL_PATTERNS)
+    if (p.re.test(text))
+      out.push(v(p.id, 'internal note, tool or model name, or attribution in a pull request'));
   return out;
 }
 
@@ -297,14 +323,41 @@ export function checkTesting(text) {
   return out;
 }
 
+export function checkTerms(text, { terms = [], hashTerms = new Set() } = {}) {
+  const out = [];
+  const lines = String(text).split('\n');
+  lines.forEach((line, i) => {
+    for (const p of INTERNAL_PATTERNS)
+      if (p.re.test(line)) out.push({ ...v(p.id, 'internal note'), line: i + 1 });
+    for (const t of terms)
+      if (
+        t &&
+        new RegExp('(?<![\\w])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i').test(
+          line,
+        )
+      )
+        out.push({ ...v('private-term', 'a term from the private list'), line: i + 1 });
+    if (hashTerms.size) {
+      const w = line.toLowerCase().match(/[a-z0-9][a-z0-9'-]*/g) ?? [];
+      for (let n = 1; n <= 3; n++)
+        for (let k = 0; k + n <= w.length; k++)
+          if (hashTerms.has(sha(w.slice(k, k + n).join(' '))))
+            out.push({ ...v('hashed-term', 'a term from the hashed list'), line: i + 1 });
+    }
+  });
+  return out;
+}
 function main(argv) {
   const [cmd, ...rest] = argv;
   const opt = (n) => {
     const i = rest.indexOf(n);
     return i >= 0 ? rest[i + 1] : null;
   };
-  const pos = rest.filter((x, i) => !x.startsWith('--') && !['--usernames'].includes(rest[i - 1]));
-  let res;
+  const pos = rest.filter(
+    (x, i) =>
+      !x.startsWith('--') && !['--usernames', '--terms', '--hash-terms'].includes(rest[i - 1]),
+  );
+  let res = [];
   try {
     if (cmd === 'commit')
       res = checkCommit(
@@ -316,8 +369,26 @@ function main(argv) {
       res = checkPr(readFileSync(pos[0], 'utf8'), {
         requireTicked: rest.includes('--require-ticked'),
       });
-    else {
-      console.error('usage: standards-check <commit|branch|pr> ...');
+    else if (cmd === 'terms') {
+      const terms = opt('--terms')
+        ? readFileSync(opt('--terms'), 'utf8')
+            .split('\n')
+            .map((s) => s.trim())
+            .filter((s) => s && !s.startsWith('#'))
+        : [];
+      const ht = new Set(
+        opt('--hash-terms')
+          ? readFileSync(opt('--hash-terms'), 'utf8')
+              .split('\n')
+              .map((s) => s.trim())
+              .filter((s) => /^[0-9a-f]{64}$/.test(s))
+          : [],
+      );
+      for (const f of pos)
+        for (const r of checkTerms(readFileSync(f, 'utf8'), { terms, hashTerms: ht }))
+          res.push({ ...r, message: `${f}:${r.line}: ${r.message}` });
+    } else {
+      console.error('usage: standards-check <commit|branch|pr|terms> ...');
       return 2;
     }
   } catch (e) {

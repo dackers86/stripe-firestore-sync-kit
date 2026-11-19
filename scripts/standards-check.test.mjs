@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCommit, checkBranch, checkPr } from './standards-check.mjs';
+import { createHash } from 'node:crypto';
+import { checkCommit, checkBranch, checkPr, checkTerms } from './standards-check.mjs';
 
 const rules = (r) => r.map((x) => x.rule);
 const has = (r, id) => rules(r).includes(id);
@@ -36,6 +37,12 @@ test('semantic commits: missing type, unknown type, capital letter, full stop, l
   assert.ok(has(checkCommit('fix: adds a retry'), 'commit-imperative'));
   assert.ok(!has(checkCommit('fix: address a retry'), 'commit-imperative'));
   assert.ok(!has(checkCommit('feat: embed the schema'), 'commit-imperative'));
+});
+test('commit messages carry no trailers, tool or model names or internal notes', () => {
+  assert.ok(has(checkCommit('fix: x\n\nCo-authored-by: Someone <a@b.c>'), 'bot-attribution'));
+  assert.ok(has(checkCommit('fix: ask the model to retry'), 'ok') === false);
+  assert.ok(has(checkCommit('feat: add retry (generated with Claude)'), 'tool-or-model-name'));
+  assert.ok(has(checkCommit('docs: note slice 3 is cleared by review'), 'slice-or-sprint-label'));
 });
 test('branch names: main is exempt; two kinds; at most three words per part; lower case', () => {
   assert.deepEqual(checkBranch('main'), []);
@@ -136,4 +143,31 @@ test('Testing holds only usable notes: a command, plain behaviours, what was not
     ),
     [],
   );
+});
+test('internal notes are kept off GitHub: slice labels, review chatter, internal paths, agent attribution', () => {
+  for (const [text, id] of [
+    ['Part of slice 4 of the work.', 'slice-or-sprint-label'],
+    ['Cleared by the quality review.', 'review-chatter'],
+    ['See ~/OpenBot/Shared/JobSearch/ops/x.md', 'internal-path'],
+    ['Co-authored-by: bot', 'bot-attribution'],
+  ])
+    assert.ok(has(checkTerms(text), id), id);
+  assert.deepEqual(
+    checkTerms('Adds retry with backoff and a test for the stale timestamp case.'),
+    [],
+  );
+  assert.ok(has(checkPr(GOOD_PR + '\nSprint 3 notes\n'), 'slice-or-sprint-label'));
+});
+test('private term lists work as plain words and as hashes, so the list itself can stay out of a repository', () => {
+  assert.ok(
+    has(
+      checkTerms('Thanks to the Chief of Staff for the go.', { terms: ['chief of staff'] }),
+      'private-term',
+    ),
+  );
+  const h = createHash('sha256').update('lead developer').digest('hex');
+  assert.ok(
+    has(checkTerms('The Lead Developer pushed it.', { hashTerms: new Set([h]) }), 'hashed-term'),
+  );
+  assert.deepEqual(checkTerms('The developer pushed it.', { hashTerms: new Set([h]) }), []);
 });
