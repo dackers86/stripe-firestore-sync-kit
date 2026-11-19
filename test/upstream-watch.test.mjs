@@ -1,6 +1,21 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { FAILURES_BEFORE_ISSUE, INSTALL_DATE, MAX_NEW, run } from '../scripts/upstream-watch.mjs';
+import { readFileSync, readFileSync as read } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+
+// Safety: a test must never start the real gh command. Any attempt fails the test.
+vi.mock('node:child_process', () => ({
+  execFile: () => {
+    throw new Error('a test tried to start a real command');
+  },
+}));
+import {
+  FAILURES_BEFORE_ISSUE,
+  INSTALL_DATE,
+  MAX_NEW,
+  makeFetchText,
+  makeGh,
+  parseArgs,
+  run,
+} from '../scripts/upstream-watch.mjs';
 
 const fx = (name) => readFileSync(new URL(`./fixtures/upstream/${name}`, import.meta.url), 'utf8');
 const TODAY = '2026-11-20';
@@ -226,5 +241,176 @@ describe('failure counter', () => {
     const saved = gh.calls.find((c) => c[0] === 'saveStatus')[1];
     expect(saved).toContain('<!-- upstream-failures:{"firebase-blog":1} -->');
     expect(saved).not.toMatch(/HTTP 500|down/);
+  });
+});
+
+describe('the fetch layer', () => {
+  const response = (body, init = {}) => ({
+    ok: true,
+    status: 200,
+    url: 'https://example.test/x',
+    text: async () => body,
+    ...init,
+  });
+  it('returns the text of a successful https response and sends a plain user agent', async () => {
+    let seen;
+    const fetchText = makeFetchText(async (url, options) => {
+      seen = { url, options };
+      return response('hello');
+    });
+    expect(await fetchText('https://example.test/x')).toBe('hello');
+    expect(seen.options.headers['user-agent']).toMatch(/^[a-z-]+\/\d/);
+    expect(seen.options.signal).toBeDefined();
+  });
+  it('refuses a non-https address, a failing status and a body over the size limit', async () => {
+    await expect(makeFetchText(async () => response('x'))('http://example.test/x')).rejects.toThrow(
+      /https/,
+    );
+    await expect(
+      makeFetchText(async () => response('x', { ok: false, status: 503 }))(
+        'https://example.test/x',
+      ),
+    ).rejects.toThrow('HTTP 503');
+    await expect(
+      makeFetchText(async () => response('x'.repeat(9_000_000)))('https://example.test/x'),
+    ).rejects.toThrow(/too large/);
+    await expect(
+      makeFetchText(async () => response('x', { url: 'http://elsewhere.test/x' }))(
+        'https://example.test/x',
+      ),
+    ).rejects.toThrow(/https/);
+  });
+});
+
+describe('the gh layer', () => {
+  it('runs gh with an argument list and no shell, lists issues of the label in every state, and applies the label on create', async () => {
+    const calls = [];
+    const gh = makeGh({
+      runGh: async (args, input) => {
+        calls.push({ args, input });
+        return args.includes('list')
+          ? JSON.stringify([{ number: 4, title: 't', body: 'b', state: 'OPEN' }])
+          : 'https://github.com/o/r/issues/7\n';
+      },
+    });
+    expect(await gh.listIssues()).toEqual([{ number: 4, title: 't', body: 'b', state: 'open' }]);
+    expect(calls[0].args).toEqual(
+      expect.arrayContaining([
+        'issue',
+        'list',
+        '--label',
+        'upstream-change',
+        '--state',
+        'all',
+        '--json',
+      ]),
+    );
+    expect(await gh.createIssue({ title: 'T', body: 'B' })).toBe(7);
+    const create = calls.at(-1);
+    expect(create.args).toEqual(
+      expect.arrayContaining([
+        'issue',
+        'create',
+        '--title',
+        'T',
+        '--label',
+        'upstream-change',
+        '--body-file',
+        '-',
+      ]),
+    );
+    expect(create.input).toBe('B');
+    for (const c of calls) expect(c.args.every((a) => typeof a === 'string')).toBe(true);
+  });
+  it('finds and saves the status issue by its title, and gives it no label', async () => {
+    const calls = [];
+    const gh = makeGh({
+      runGh: async (args, input) => {
+        calls.push({ args, input });
+        return args.includes('list')
+          ? JSON.stringify([
+              { number: 9, title: 'Upstream watcher status', body: 'old', state: 'OPEN' },
+            ])
+          : '';
+      },
+    });
+    expect(await gh.findStatus()).toMatchObject({ number: 9, body: 'old' });
+    await gh.saveStatus('new');
+    expect(calls.at(-1).args).toEqual(
+      expect.arrayContaining(['issue', 'edit', '9', '--body-file', '-']),
+    );
+    expect(calls.flatMap((c) => c.args)).not.toContain('--label');
+  });
+  it('creates the status issue when there is none, and the label when it is missing', async () => {
+    const calls = [];
+    const gh = makeGh({
+      runGh: async (args) => {
+        calls.push(args);
+        return args.includes('list') ? '[]' : 'https://github.com/o/r/issues/5\n';
+      },
+    });
+    await gh.saveStatus('first');
+    expect(
+      calls.some(
+        (a) =>
+          a.includes('create') && a.includes('Upstream watcher status') && !a.includes('--label'),
+      ),
+    ).toBe(true);
+    await gh.ensureLabel();
+    expect(
+      calls.some(
+        (a) =>
+          a.includes('label') &&
+          a.includes('create') &&
+          a.includes('upstream-change') &&
+          a.includes('--force'),
+      ),
+    ).toBe(true);
+  });
+  it('passes --repo only when one is given', async () => {
+    const seen = [];
+    await makeGh({
+      repo: 'owner/name',
+      runGh: async (args) => {
+        seen.push(args);
+        return '[]';
+      },
+    }).listIssues();
+    await makeGh({
+      runGh: async (args) => {
+        seen.push(args);
+        return '[]';
+      },
+    }).listIssues();
+    expect(seen[0]).toEqual(expect.arrayContaining(['--repo', 'owner/name']));
+    expect(seen[1]).not.toContain('--repo');
+  });
+});
+
+describe('the command line and the source', () => {
+  it('reads --dry-run, --repo and --since, and refuses anything else', () => {
+    expect(parseArgs([])).toEqual({ dryRun: false });
+    expect(parseArgs(['--dry-run', '--repo', 'o/r', '--since', '2026-11-19'])).toEqual({
+      dryRun: true,
+      repo: 'o/r',
+      installDate: '2026-11-19',
+    });
+    for (const bad of [
+      ['--nope'],
+      ['--repo'],
+      ['--repo', 'bad repo'],
+      ['--since', 'yesterday'],
+      ['extra'],
+    ])
+      expect(() => parseArgs(bad)).toThrow(/usage/);
+  });
+  it('never runs fetched text and starts nothing but the gh command', () => {
+    const src = ['text', 'sources', 'issue', 'watch']
+      .map((name) => read(new URL(`../scripts/upstream-${name}.mjs`, import.meta.url), 'utf8'))
+      .join('\n');
+    expect(src).not.toMatch(/\beval\s*\(|new Function|node:vm|\bimport\s*\(|require\(/);
+    expect(src).not.toMatch(/(?<![\w.])exec\s*\(|execSync|spawnSync|shell\s*:\s*true/);
+    expect((src.match(/execFile\(/g) ?? []).length).toBe(1);
+    expect(src).not.toMatch(/writeFile|appendFile|mkdir|rmSync|unlink|process\.env/);
   });
 });

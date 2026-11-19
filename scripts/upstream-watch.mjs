@@ -7,6 +7,8 @@
 // A dry run prints what would be opened and writes nothing. Nothing is written to the repository. Fetched text is treated as untrusted:
 // it is parsed with plain string rules, never run, and everything that reaches an issue is stripped of markup, links, mentions and
 // references and cut to a fixed length. The only command it starts is `gh`, with an argument list and no shell.
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { keyOf } from './upstream-text.mjs';
 import { PRERELEASE, SOURCES, extractEntries } from './upstream-sources.mjs';
 import {
@@ -21,6 +23,8 @@ import {
 export const INSTALL_DATE = '2026-11-19';
 export const MAX_NEW = 5;
 export const FAILURES_BEFORE_ISSUE = 3;
+const LABEL = 'upstream-change';
+const STATUS_TITLE = 'Upstream watcher status';
 
 /**
  * One run. `fetchText(url)` and `gh` (listIssues, createIssue, ensureLabel, findStatus, saveStatus) are injected so tests need no network.
@@ -144,3 +148,121 @@ export async function run({
   );
   return result;
 }
+
+const MAX_BYTES = 8_000_000;
+
+/** A fetch of one https address as text: a time limit, a size limit, and nothing but a successful response. */
+export function makeFetchText(fetchImpl = globalThis.fetch, { timeoutMs = 20_000 } = {}) {
+  return async (url) => {
+    if (!String(url).startsWith('https://')) throw new Error('only https addresses are read');
+    const response = await fetchImpl(url, {
+      headers: { 'user-agent': 'upstream-watch/1', accept: '*/*' },
+      signal: globalThis.AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (response.url && !String(response.url).startsWith('https://'))
+      throw new Error('redirected away from https');
+    const text = await response.text();
+    if (text.length > MAX_BYTES) throw new Error('response too large');
+    return text;
+  };
+}
+
+function defaultRunGh(args, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      'gh',
+      args,
+      { maxBuffer: 20_000_000, timeout: 60_000 },
+      (error, stdout) => (error ? reject(new Error('gh failed')) : resolve(stdout)),
+    );
+    child.stdin?.end(input ?? '');
+  });
+}
+
+/** The `gh` calls the script needs. `runGh(args, input)` is injected in tests; the default starts `gh` with an argument list and no shell. */
+export function makeGh({ repo, runGh = defaultRunGh } = {}) {
+  const withRepo = (args) => (repo ? [...args, '--repo', repo] : args);
+  const list = async (extra) =>
+    JSON.parse(
+      await runGh(withRepo(['issue', 'list', ...extra, '--json', 'number,title,body,state'])),
+    ).map((i) => ({
+      number: i.number,
+      title: i.title,
+      body: i.body ?? '',
+      state: String(i.state).toLowerCase(),
+    }));
+  const created = async (args, body) =>
+    Number(
+      /\/issues\/(\d+)/.exec(
+        await runGh(withRepo(['issue', 'create', ...args, '--body-file', '-']), body),
+      )?.[1],
+    );
+  return {
+    ensureLabel: () =>
+      runGh(
+        withRepo([
+          'label',
+          'create',
+          LABEL,
+          '--force',
+          '--description',
+          'A change in something this repository depends on',
+          '--color',
+          'ededed',
+        ]),
+      ).then(() => undefined),
+    listIssues: () => list(['--label', LABEL, '--state', 'all', '--limit', '1000']),
+    createIssue: ({ title, body }) => created(['--title', title, '--label', LABEL], body),
+    findStatus: async () =>
+      (
+        await list(['--state', 'open', '--limit', '5', '--search', `"${STATUS_TITLE}" in:title`])
+      ).find((i) => i.title === STATUS_TITLE) ?? null,
+    async saveStatus(body) {
+      const found = await this.findStatus();
+      if (found)
+        await runGh(withRepo(['issue', 'edit', String(found.number), '--body-file', '-']), body);
+      else await created(['--title', STATUS_TITLE], body);
+    },
+  };
+}
+
+const USAGE = 'usage: upstream-watch [--dry-run] [--repo owner/name] [--since YYYY-MM-DD]';
+
+export function parseArgs(argv) {
+  const out = { dryRun: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--dry-run') out.dryRun = true;
+    else if (a === '--repo' && /^[\w.-]+\/[\w.-]+$/.test(argv[i + 1] ?? '')) out.repo = argv[++i];
+    else if (a === '--since' && /^\d{4}-\d{2}-\d{2}$/.test(argv[i + 1] ?? ''))
+      out.installDate = argv[++i];
+    else throw new Error(USAGE);
+  }
+  return out;
+}
+
+async function main(argv) {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  try {
+    await run({
+      fetchText: makeFetchText(),
+      gh: makeGh({ repo: options.repo }),
+      dryRun: options.dryRun,
+      ...(options.installDate ? { installDate: options.installDate } : {}),
+    });
+    return 0;
+  } catch {
+    console.error('upstream-watch: could not talk to GitHub');
+    return 1;
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  process.exitCode = await main(process.argv.slice(2));
