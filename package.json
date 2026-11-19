@@ -41,7 +41,9 @@
     "scan:secrets": "node scripts/scan-secrets.mjs",
     "standards:check": "node scripts/standards-check.mjs",
     "test:standards": "node --test scripts/standards-check.test.mjs",
-    "ci": "npm run lint && npm run format:check && npm run typecheck && npm run okf:check && npm run test:okf && npm run test:coverage && npm run build && npm run pack:check && npm run audit && npm run licence:check && npm run scan:secrets && npm run test:standards",
+    "eval:standards": "node evals/standards/run.mjs --check",
+    "test:evals": "node --test evals/standards/standards-eval.test.mjs",
+    "ci": "npm run lint && npm run format:check && npm run typecheck && npm run okf:check && npm run test:okf && npm run test:coverage && npm run build && npm run pack:check && npm run audit && npm run licence:check && npm run scan:secrets && npm run test:standards && npm run test:evals && npm run eval:standards",
     "okf:check": "node scripts/okf-check.mjs okf --package package.json",
     "test:okf": "node --test scripts/okf-check.test.mjs"
   },
