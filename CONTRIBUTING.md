@@ -5,7 +5,7 @@
 - Branch names are `<github-user>/<short-description>`, for example `dackers86/add-webhook-handler`.
 - Make small, atomic commits: one logical change each, with its tests and documentation, building and passing on its own. Each commit has one semantic message (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `test(scope): ...`, `chore: ...`). No work-in-progress or fixup commits.
 - One change per pull request, kept small. Pull requests are squash-merged.
-- The pull request title is a semantic commit line. The description has these sections: what changed and why, how to test it, acceptance criteria (tick one only when you have verified it) and limits of the code.
+- The pull request title is a semantic commit line. The description has three sections: Description (what changed and why), Acceptance criteria (tick one only when you have verified it) and Testing (the commands to run, what was checked in plain words, and what was not tested, stated as a fact).
 - The title, the description and the commit messages describe only the system and the change.
 
 ## Checks
