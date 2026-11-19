@@ -11,7 +11,7 @@ export interface WebhookEvent {
 
 /**
  * What a handler may answer: nothing (the work was done), or `{ skipped: code }` when it deliberately did nothing, for example because
- * the event carries no user id. The event is then recorded as skipped and the fixed code goes to the log.
+ * the event carries no user id. The event is then recorded as skipped, with the code on the record and in the log.
  */
 export interface HandlerSkip {
   readonly skipped: string;
@@ -68,7 +68,7 @@ export interface WebhookResponse {
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
 const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/;
 const EVENT_TYPE = /^[a-z0-9_.]{1,100}$/;
-const SKIP_CODE = /^[a-z0-9_]{1,40}$/;
+const SKIP_CODE = /^[a-z_]{1,40}$/;
 const DAY_MS = 86_400_000;
 
 function integerInRange(
@@ -220,6 +220,7 @@ export function createWebhookHandler(
         if (result !== undefined && typeof result === 'object') {
           record.outcome = 'skipped'; // set before the store writes the record, which happens after this work
           skipReason = SKIP_CODE.test(result.skipped) ? result.skipped : 'invalid_reason';
+          record.skipCode = skipReason; // kept on the record so it can be read later, not only in the log
         }
       });
       if (!first) {

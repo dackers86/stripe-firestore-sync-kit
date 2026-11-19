@@ -36,6 +36,51 @@ describe('createFirestoreEventStore', () => {
     ]);
   });
 
+  it('stores the skip code of a skipped record as one more short field', async () => {
+    const db = createFakeFirestore();
+    await createFirestoreEventStore(db).runOnce(
+      { ...RECORD, outcome: 'skipped', skipCode: 'no_user_id' },
+      () => Promise.resolve(),
+    );
+    expect(db.docs.get('stripeEvents/evt_test_0001')).toEqual({
+      type: 'customer.subscription.updated',
+      receivedAt: '2026-11-19T12:00:00.000Z',
+      expiresAt: new Date('2026-12-19T12:00:00.000Z'),
+      outcome: 'skipped',
+      skipCode: 'no_user_id',
+    });
+  });
+
+  it('stores the code the handler sets while the work runs, because the record is written after the work', async () => {
+    const db = createFakeFirestore();
+    const record: { -readonly [K in keyof EventRecord]: EventRecord[K] } = { ...RECORD };
+    await createFirestoreEventStore(db).runOnce(record, () => {
+      record.outcome = 'skipped';
+      record.skipCode = 'live_object';
+      return Promise.resolve();
+    });
+    expect(db.docs.get('stripeEvents/evt_test_0001')).toMatchObject({
+      outcome: 'skipped',
+      skipCode: 'live_object',
+    });
+  });
+
+  it('writes no skip code for an applied record, and leaves out a code that is not plain', async () => {
+    for (const record of [
+      RECORD,
+      { ...RECORD, outcome: 'applied' as const, skipCode: 'no_user_id' },
+      { ...RECORD, outcome: 'skipped' as const, skipCode: 'Not Plain Text' },
+      { ...RECORD, outcome: 'skipped' as const, skipCode: 'x'.repeat(41) },
+      { ...RECORD, outcome: 'skipped' as const },
+    ]) {
+      const db = createFakeFirestore();
+      await createFirestoreEventStore(db).runOnce(record, () => Promise.resolve());
+      expect(Object.keys(db.docs.get('stripeEvents/evt_test_0001') ?? {})).not.toContain(
+        'skipCode',
+      );
+    }
+  });
+
   it('answers false and does no work for an event that was already recorded', async () => {
     const db = createFakeFirestore();
     const store = createFirestoreEventStore(db);

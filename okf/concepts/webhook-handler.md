@@ -55,9 +55,9 @@ Answers and log lines carry fixed codes only. The event id and type appear in th
 
 ## One record per event, and the retry rule
 
-Each accepted event gets one record: id, type, time received, time it may be deleted, and whether it was applied or skipped. No event body is kept. The record and the work for the event succeed together or not at all. If the work fails, nothing is recorded and the handler answers 500, so Stripe delivers the event again and the work runs again. A repeat of an event that was recorded gets 200 and does no work. An event type with no handler is recorded as skipped.
+Each accepted event gets one record: id, type, time received, time it may be deleted, and whether it was applied or skipped (with the skip code, when a handler gave one). No event body is kept. The record and the work for the event succeed together or not at all. If the work fails, nothing is recorded and the handler answers 500, so Stripe delivers the event again and the work runs again. A repeat of an event that was recorded gets 200 and does no work. An event type with no handler is recorded as skipped.
 
-A handler may answer `{ skipped: code }` when it deliberately did nothing, for example because an event carries no user id. The event is then recorded as skipped (it is not retried) and the log line carries the fixed code as `reason`. The code is not kept on the event record.
+A handler may answer `{ skipped: code }` when it deliberately did nothing, for example because an event carries no user id. The event is then recorded as skipped (it is not retried). The code is kept on the event record as `skipCode` and the log line carries it as `reason`. A code is lower case letters and underscores, at most 40 long; anything else is replaced by `invalid_reason`. An applied event, and an event type with no handler, has no `skipCode`. When several handlers share a type and all of them skip, the first code is kept.
 
 The handler takes one handler per event type. When two parts of a kit need the same type, `composeHandlers(a, b)` joins their registries. For a shared type it runs each handler in order and the event is still recorded once. A handler that skips does not stop the others, and the event is recorded as skipped only when every handler skipped. If any handler fails, the others still run, then the error is thrown: nothing is recorded, the answer is 500 and Stripe delivers the event again, so every handler must be safe to run twice.
 
@@ -69,9 +69,9 @@ The record's `expiresAt` field is for a time-to-live policy; the in-memory store
 
 * The transaction function may run more than once when a concurrent edit touches a document it read, and reads must come before writes, so the work must be safe to repeat.[^firestore-transactions]
 * `expiresAt` is written as a date. A time-to-live policy on that field deletes expired documents, typically within 24 hours of the time; expired documents can still be read until then.[^firestore-ttl]
-* The document holds the type, the time received, the outcome and `expiresAt`; never the event body.
+* The document holds the type, the time received, the outcome and `expiresAt`, and `skipCode` on a skipped event whose handler gave a code; never the event body.
 
-Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Also verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the store accepts the real `firebase-admin` database, records the event once, stores `expiresAt` as a Firestore timestamp, records nothing when the work fails, and records one document when two deliveries arrive together (the work may run twice then, so it must be safe to repeat). Not verified against a real Firestore database, and the time-to-live policy has not been created anywhere.
+Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Also verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the store accepts the real `firebase-admin` database, records the event once, stores `expiresAt` as a Firestore timestamp, records nothing when the work fails, and records one document when two deliveries arrive together (the work may run twice then, so it must be safe to repeat). The emulator tests also check that `skipCode` is stored on a skipped record, is absent on an applied one, and is kept for a skip through the webhook handler. Not verified against a real Firestore database, and the time-to-live policy has not been created anywhere.
 
 ## The function wrapper
 
