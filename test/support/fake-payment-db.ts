@@ -1,0 +1,55 @@
+import type {
+  PaymentDatabase,
+  PaymentDocumentRef,
+  PaymentSnapshot,
+  PaymentTransaction,
+} from '../../src/payments/firestore-payment-store.js';
+
+export interface FakePaymentDb extends PaymentDatabase {
+  /** Every stored document as `collection/id` to its data. */
+  readonly docs: Map<string, Record<string, unknown>>;
+  transactions: number;
+  /** When set, the next commit fails with this error and nothing is written. */
+  failNextCommit?: Error | undefined;
+}
+
+/** A small fake of a Firestore database: transactions run one after another, writes are staged until the function returns. */
+export function createFakePaymentDb(): FakePaymentDb {
+  const docs = new Map<string, Record<string, unknown>>();
+  let queue: Promise<unknown> = Promise.resolve();
+  const pathOf = (ref: PaymentDocumentRef): string => (ref as unknown as { path: string }).path;
+  const fake: FakePaymentDb = {
+    docs,
+    transactions: 0,
+    collection(path: string) {
+      return { doc: (id: string) => ({ id, path: `${path}/${id}` }) as PaymentDocumentRef };
+    },
+    runTransaction<T>(update: (transaction: PaymentTransaction) => Promise<T>): Promise<T> {
+      const run = async (): Promise<T> => {
+        fake.transactions += 1;
+        const staged: [string, Record<string, unknown>][] = [];
+        const transaction: PaymentTransaction = {
+          get: (ref): Promise<PaymentSnapshot> => {
+            const data = docs.get(pathOf(ref));
+            return Promise.resolve({ exists: data !== undefined, data: () => data });
+          },
+          set: (ref, data) => {
+            staged.push([pathOf(ref), data]);
+          },
+        };
+        const result = await update(transaction);
+        if (fake.failNextCommit !== undefined) {
+          const error = fake.failNextCommit;
+          fake.failNextCommit = undefined;
+          throw error;
+        }
+        for (const [path, data] of staged) docs.set(path, { ...docs.get(path), ...data }); // set with merge
+        return result;
+      };
+      const next = queue.then(run, run);
+      queue = next.catch(() => undefined);
+      return next;
+    },
+  };
+  return fake;
+}

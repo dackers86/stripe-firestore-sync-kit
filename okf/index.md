@@ -18,6 +18,7 @@ license: Apache-2.0
 * [Project scope](/concepts/project-scope.md) - what the kit is and what is not built yet
 * [Engineering standards](/concepts/engineering-standards.md) - the rules for commits, branches and pull requests
 * [Webhook handler](/concepts/webhook-handler.md) - verification, answers and the retry rule
+* [Payment events](/concepts/payment-events.md) - one-off payments: what is handled, written and not handled
 
 # Decisions
 

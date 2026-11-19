@@ -9,13 +9,25 @@ export interface WebhookEvent {
   readonly data: unknown;
 }
 
-export type EventHandler = (event: WebhookEvent) => Promise<void>;
+/**
+ * What a handler may answer: nothing (the work was done), or `{ skipped: code }` when it deliberately did nothing, for example because
+ * the event carries no user id. The event is then recorded as skipped and the fixed code goes to the log.
+ */
+export interface HandlerSkip {
+  readonly skipped: string;
+}
+
+// A handler that has nothing to report answers void, so the union keeps void on purpose.
+// eslint-disable-next-line @typescript-eslint/no-invalid-void-type
+export type EventHandler = (event: WebhookEvent) => Promise<void | HandlerSkip>;
 
 /** A log line: a fixed code and, once the body was verified and checked, the event id and type. Nothing else, ever. */
 export interface LogEntry {
   readonly code: string;
   readonly eventId?: string;
   readonly type?: string;
+  /** For a skipped event: why the handler skipped it, as a fixed lower case code. */
+  readonly reason?: string;
 }
 
 export interface WebhookConfigInput {
@@ -56,6 +68,7 @@ export interface WebhookResponse {
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
 const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/;
 const EVENT_TYPE = /^[a-z0-9_.]{1,100}$/;
+const SKIP_CODE = /^[a-z0-9_]{1,40}$/;
 const DAY_MS = 86_400_000;
 
 function integerInRange(
@@ -193,16 +206,21 @@ export function createWebhookHandler(
 
     const { event } = parsed;
     const handler = config.handlers?.[event.type];
-    const record: EventRecord = {
+    const record: { -readonly [K in keyof EventRecord]: EventRecord[K] } = {
       id: event.id,
       type: event.type,
       receivedAt: new Date(receivedMs).toISOString(),
       expiresAt: new Date(receivedMs + config.ttlDays * DAY_MS).toISOString(),
       outcome: handler === undefined ? 'skipped' : 'applied',
     };
+    let skipReason: string | undefined;
     try {
       const first = await config.store.runOnce(record, async () => {
-        if (handler !== undefined) await handler(event);
+        const result = handler === undefined ? undefined : await handler(event);
+        if (result !== undefined && typeof result === 'object') {
+          record.outcome = 'skipped'; // set before the store writes the record, which happens after this work
+          skipReason = SKIP_CODE.test(result.skipped) ? result.skipped : 'invalid_reason';
+        }
       });
       if (!first) {
         log({ code: 'duplicate', eventId: event.id, type: event.type });
@@ -212,7 +230,12 @@ export function createWebhookHandler(
       log({ code: 'processing_failed', eventId: event.id, type: event.type });
       return reply(500, { error: 'processing_failed' }); // nothing was recorded: Stripe's retry runs the work again
     }
-    log({ code: record.outcome, eventId: event.id, type: event.type });
+    log({
+      code: record.outcome,
+      ...(skipReason === undefined ? {} : { reason: skipReason }),
+      eventId: event.id,
+      type: event.type,
+    });
     return reply(200, { received: true, outcome: record.outcome });
   };
 }

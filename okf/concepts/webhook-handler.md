@@ -57,6 +57,10 @@ Answers and log lines carry fixed codes only. The event id and type appear in th
 
 Each accepted event gets one record: id, type, time received, time it may be deleted, and whether it was applied or skipped. No event body is kept. The record and the work for the event succeed together or not at all. If the work fails, nothing is recorded and the handler answers 500, so Stripe delivers the event again and the work runs again. A repeat of an event that was recorded gets 200 and does no work. An event type with no handler is recorded as skipped.
 
+A handler may answer `{ skipped: code }` when it deliberately did nothing, for example because an event carries no user id. The event is then recorded as skipped (it is not retried) and the log line carries the fixed code as `reason`. The code is not kept on the event record.
+
+The handler takes one handler per event type. When two parts of a kit need the same type, `composeHandlers(a, b)` joins their registries. For a shared type it runs each handler in order and the event is still recorded once. A handler that skips does not stop the others, and the event is recorded as skipped only when every handler skipped. If any handler fails, the others still run, then the error is thrown: nothing is recorded, the answer is 500 and Stripe delivers the event again, so every handler must be safe to run twice.
+
 The record's `expiresAt` field is for a time-to-live policy; the in-memory store used in tests does not delete anything.
 
 ### The Firestore store

@@ -1,0 +1,81 @@
+import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
+import type { PaymentState, PaymentStore, PaymentStripeClient } from './types.js';
+
+export interface PaymentHandlersInput {
+  readonly stripe: PaymentStripeClient;
+  readonly payments: PaymentStore;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
+}
+
+const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
+const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
+const ERROR_CODE = /^[a-z0-9_]{1,60}$/;
+
+function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
+  const data = event.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const object = (data as { object?: unknown }).object;
+  return typeof object === 'object' && object !== null && !Array.isArray(object)
+    ? (object as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * The handlers for one-off payments, to be passed as `handlers` to the webhook handler:
+ * `payment_intent.succeeded`, `payment_intent.payment_failed` and `checkout.session.completed` (payment mode only).
+ *
+ * An event only says which payment changed. The handler fetches the PaymentIntent from Stripe again and writes what Stripe says now,
+ * never what the event body says, so a stale, replayed or forged body cannot set a status. A payment with no user id in its metadata
+ * is skipped (nothing is written); a fetched object that is not test mode, or not the payment the event named, is skipped too.
+ *
+ * `checkout.session.completed` is shared with subscription sessions: this handler skips those with the code `not_a_payment`, so a
+ * caller that also handles subscriptions should call both handlers for that event type.
+ */
+export function createPaymentHandlers(input: PaymentHandlersInput): Record<string, EventHandler> {
+  if (
+    typeof (input.stripe as Partial<PaymentStripeClient> | undefined)?.paymentIntents?.retrieve !==
+    'function'
+  ) {
+    throw new TypeError('stripe must provide paymentIntents.retrieve');
+  }
+  if (typeof (input.payments as Partial<PaymentStore> | undefined)?.apply !== 'function') {
+    throw new TypeError('payments must provide apply');
+  }
+  const now = input.now ?? Date.now;
+
+  async function syncPayment(id: unknown) {
+    if (typeof id !== 'string' || !PAYMENT_ID.test(id)) return { skipped: 'no_payment_id' };
+    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+    const intent = await input.stripe.paymentIntents.retrieve(id);
+    if (intent.livemode) return { skipped: 'live_object' };
+    if (intent.id !== id) return { skipped: 'object_mismatch' };
+    const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
+    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+    const code = intent.last_payment_error?.code;
+    const state: PaymentState = {
+      status: intent.status,
+      amount: intent.amount,
+      currency: intent.currency,
+      firebaseUid: uid,
+      ...(typeof intent.customer === 'string' ? { customerId: intent.customer } : {}),
+      created: intent.created,
+      observedAt,
+      failureCode: typeof code === 'string' && ERROR_CODE.test(code) ? code : null,
+    };
+    await input.payments.apply(id, state);
+    return undefined;
+  }
+
+  const onPaymentIntent: EventHandler = (event) => syncPayment(objectOf(event)?.['id']);
+  const onCheckoutSession: EventHandler = (event) => {
+    const session = objectOf(event);
+    if (session?.['mode'] !== 'payment') return Promise.resolve({ skipped: 'not_a_payment' });
+    return syncPayment(session['payment_intent']);
+  };
+  return {
+    'payment_intent.succeeded': onPaymentIntent,
+    'payment_intent.payment_failed': onPaymentIntent,
+    'checkout.session.completed': onCheckoutSession,
+  };
+}

@@ -306,6 +306,40 @@ describe('the webhook handler: accepted events', () => {
     expect(store.get('evt_test_0001')?.outcome).toBe('applied');
   });
 
+  it('records the event as skipped, with the code in the log, when the handler says it skipped', async () => {
+    const { handle, store, logs } = setup({
+      handlers: {
+        'customer.subscription.updated': () => Promise.resolve({ skipped: 'no_user_id' }),
+      },
+    });
+    expect(await handle(request())).toEqual({
+      status: 200,
+      body: { received: true, outcome: 'skipped' },
+    });
+    expect(store.get('evt_test_0001')?.outcome).toBe('skipped');
+    expect(logs.at(-1)).toEqual({
+      code: 'skipped',
+      reason: 'no_user_id',
+      eventId: 'evt_test_0001',
+      type: 'customer.subscription.updated',
+    });
+  });
+
+  it('keeps a skipped event recorded once: a second delivery is a duplicate and runs nothing', async () => {
+    let runs = 0;
+    const { handle } = setup({
+      handlers: {
+        'customer.subscription.updated': () => {
+          runs += 1;
+          return Promise.resolve({ skipped: 'no_user_id' });
+        },
+      },
+    });
+    await handle(request());
+    expect(await handle(request())).toMatchObject({ body: { duplicate: true } });
+    expect(runs).toBe(1);
+  });
+
   it('accepts a body sent as bytes', async () => {
     const { handle } = setup();
     const body = eventBody();

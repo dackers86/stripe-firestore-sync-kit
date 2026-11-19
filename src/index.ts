@@ -9,6 +9,7 @@ export interface KitPlaceholder {
 export { createWebhookHandler, defineWebhookConfig } from './webhook/handler.js';
 export type {
   EventHandler,
+  HandlerSkip,
   LogEntry,
   WebhookConfig,
   WebhookConfigInput,
@@ -58,3 +59,21 @@ export type {
   CustomerStore,
   StripeClient,
 } from './checkout/types.js';
+export { createPaymentHandlers } from './payments/handlers.js';
+export type { PaymentHandlersInput } from './payments/handlers.js';
+export { createFirestorePaymentStore } from './payments/firestore-payment-store.js';
+export type {
+  FirestorePaymentStoreOptions,
+  PaymentDatabase,
+  PaymentDocumentRef,
+  PaymentSnapshot,
+  PaymentTransaction,
+} from './payments/firestore-payment-store.js';
+export type {
+  PaymentIntentObject,
+  PaymentState,
+  PaymentStore,
+  PaymentStripeClient,
+} from './payments/types.js';
+export { createPaymentStripeClient } from './payments/stripe-client.js';
+export { composeHandlers } from './webhook/compose.js';

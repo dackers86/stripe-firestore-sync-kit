@@ -1,7 +1,10 @@
 # Bundle update log
 
 ## 2026-11-19
+* **Updated**: [Webhook handler](/concepts/webhook-handler.md) and [Payment events](/concepts/payment-events.md) explain how several handlers share one event type.
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the function wrapper and what was verified with a fake request.
+* **Added**: the concept page [Payment events](/concepts/payment-events.md): the handled event types, what each writes and what is not handled.
+* **Updated**: [Webhook handler](/concepts/webhook-handler.md) explains that a handler can skip an event with a code.
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the Firestore event store, what was verified with a fake and what was not.
 * **Added**: the concept [Engineering standards](/concepts/engineering-standards.md) and the playbook [Commit and branch](/playbooks/commit-and-branch.md); updated [Raise an issue or a pull request](/playbooks/raise-an-issue-or-pull-request.md) to the three part pull request format (draft).
 * **Initialization**: Created the bundle: four playbooks, three concepts and two decisions. All pages are drafts.
