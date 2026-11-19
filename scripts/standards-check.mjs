@@ -6,8 +6,10 @@
 //   node scripts/standards-check.mjs terms   <file...> [--terms FILE] [--hash-terms FILE]   internal notes that must not appear on GitHub
 //   node scripts/standards-check.mjs secrets <file...>                  high-signal secret patterns (same list as scan-secrets.mjs)
 //   node scripts/standards-check.mjs repo    <dir>                      the files every repository has
+//   node scripts/standards-check.mjs commits <git range> [--max-files N] [--max-lines N]   every commit in a range: message, atomic size, tests with code, no wip or fixup
 // Exit 0 = no violations, 1 = violations, 2 = usage error. Output never prints a matched secret, only the rule id.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -428,6 +430,83 @@ export function checkRepo(dir) {
   return out;
 }
 
+// ---- small atomic commits, squash merges (heuristics: file and line counts cannot prove "one logical change", they catch the common failures) ----
+export const WIP =
+  /^(?:(?:wip|tmp|temp|todo|oops|asdf|checkpoint|save|fix up|more changes|updates?|changes?|misc)\b|(?:fixup|squash|amend)!)|\bwip\b/i;
+const isTest = (p) =>
+  /(?:^|\/)(?:tests?|__tests__|spec)\//i.test(p) || /\.(?:test|spec)\.[a-z]+$/i.test(p);
+const isDocs = (p) =>
+  /\.(?:md|mdx|txt|rst)$/i.test(p) || /(?:^|\/)docs?\//i.test(p) || /^okf\//.test(p);
+const isCi = (p) =>
+  /^\.github\//.test(p) ||
+  /(?:^|\/)(?:Dockerfile|Makefile)$/.test(p) ||
+  (/\.ya?ml$/.test(p) && /ci|workflow|pipeline/i.test(p));
+const isConfig = (p) =>
+  /(?:^|\/)(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|\.[a-z]*rc[^/]*|[^/]*\.config\.[a-z]+|\.editorconfig|\.gitignore|dependabot\.ya?ml)$/i.test(
+    p,
+  );
+export const fileKind = (p) =>
+  isTest(p) ? 'test' : isDocs(p) ? 'docs' : isCi(p) ? 'ci' : isConfig(p) ? 'config' : 'code';
+export function checkAtomic(commit, { maxFiles = 12, maxLines = 400 } = {}) {
+  const out = [];
+  const subject = String(commit.message).split('\n')[0];
+  const m = SUBJECT.exec(subject);
+  const type = m ? m[1] : null;
+  const files = commit.files ?? [];
+  if (WIP.test(subject))
+    out.push(v('commit-wip', 'a wip, fixup or placeholder commit does not belong in the history'));
+  if (
+    /;|\s\+\s|\s&\s/.test(m ? m[5] : subject) ||
+    (m && SUBJECT.test(m[5].split(/\s(?:and|then)\s/)[1] ?? ''))
+  )
+    out.push(
+      v(
+        'commit-multiple-changes',
+        'the subject describes more than one change; make one commit per logical change',
+      ),
+    );
+  const kinds = new Set(files.map((f) => fileKind(f.path)));
+  const lines = files.reduce((n, f) => n + (f.added ?? 0) + (f.deleted ?? 0), 0);
+  if (files.length > maxFiles)
+    out.push(
+      v('commit-too-many-files', `${files.length} files changed (cap ${maxFiles}); split it`),
+    );
+  if (lines > maxLines)
+    out.push(v('commit-too-many-lines', `${lines} lines changed (cap ${maxLines}); split it`));
+  if (type === 'docs' && files.some((f) => ['code', 'test', 'ci'].includes(fileKind(f.path))))
+    out.push(v('commit-type-mismatch', 'a docs commit changes code, tests or CI'));
+  if (type === 'test' && files.some((f) => fileKind(f.path) !== 'test'))
+    out.push(v('commit-type-mismatch', 'a test commit changes files that are not tests'));
+  if (type === 'ci' && files.some((f) => ['code', 'test'].includes(fileKind(f.path))))
+    out.push(v('commit-type-mismatch', 'a ci commit changes code or tests'));
+  if (
+    (type === 'feat' || type === 'fix') &&
+    files.some((f) => fileKind(f.path) === 'code') &&
+    !files.some((f) => fileKind(f.path) === 'test')
+  )
+    out.push(v('commit-tests-with-code', 'code changed without a test change in the same commit'));
+  if (kinds.has('ci') && kinds.has('code') && type && type !== 'ci' && type !== 'build')
+    out.push(v('commit-mixed-concerns', 'CI files and code changed together'));
+  return out;
+}
+export function readRange(range) {
+  const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 50e6 });
+  return git('rev-list', '--reverse', range)
+    .split('\n')
+    .filter(Boolean)
+    .map((sha) => ({
+      sha: sha.slice(0, 8),
+      message: git('log', '-1', '--format=%B', sha).trim(),
+      files: git('show', '--numstat', '--format=', sha)
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => {
+          const [a, d, ...p] = l.split('\t');
+          return { path: p.join('\t'), added: Number(a) || 0, deleted: Number(d) || 0 };
+        }),
+    }));
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
   const opt = (n) => {
@@ -436,7 +515,10 @@ function main(argv) {
   };
   const pos = rest.filter(
     (x, i) =>
-      !x.startsWith('--') && !['--usernames', '--terms', '--hash-terms'].includes(rest[i - 1]),
+      !x.startsWith('--') &&
+      !['--usernames', '--terms', '--hash-terms', '--max-files', '--max-lines'].includes(
+        rest[i - 1],
+      ),
   );
   let res = [];
   try {
@@ -473,8 +555,25 @@ function main(argv) {
         for (const r of checkSecrets(readFileSync(f, 'utf8')))
           res.push({ ...r, message: `${f}:${r.line}: ${r.message}` });
     else if (cmd === 'repo') res = checkRepo(pos[0] ?? '.');
-    else {
-      console.error('usage: standards-check <commit|branch|pr|terms|secrets|repo> ...');
+    else if (cmd === 'commits') {
+      const o = {
+        maxFiles: Number(opt('--max-files') ?? 12),
+        maxLines: Number(opt('--max-lines') ?? 400),
+      };
+      const cs = readRange(pos[0]);
+      for (const c of cs)
+        for (const r of [...checkCommit(c.message), ...checkAtomic(c, o)])
+          res.push({ ...r, message: `${c.sha}: ${r.message}` });
+      const files = new Set(cs.flatMap((c) => c.files.map((f) => f.path))).size;
+      if (cs.length > 15 || files > 40)
+        res.push(
+          v(
+            'pr-too-large',
+            `${cs.length} commits and ${files} files in one range: a pull request is one change; split it`,
+          ),
+        );
+    } else {
+      console.error('usage: standards-check <commit|branch|pr|terms|secrets|repo|commits> ...');
       return 2;
     }
   } catch (e) {

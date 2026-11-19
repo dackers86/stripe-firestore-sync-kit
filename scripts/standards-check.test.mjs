@@ -11,6 +11,8 @@ import {
   checkTerms,
   checkSecrets,
   checkRepo,
+  checkAtomic,
+  fileKind,
 } from './standards-check.mjs';
 
 // Fake secrets are built at run time so no secret scanner sees one in a file.
@@ -224,4 +226,93 @@ test('repo check lists the files every repository has', () => {
   rmSync(join(d, 'AGENTS.md'));
   assert.equal(checkRepo(d).length, 1);
   rmSync(d, { recursive: true, force: true });
+});
+const F = (...paths) => paths.map((p) => ({ path: p, added: 10, deleted: 2 }));
+test('atomic commits: one change with its tests and docs passes', () => {
+  assert.deepEqual(
+    checkAtomic({
+      message: 'feat(webhook): verify signatures',
+      files: F('src/webhook/verify.ts', 'test/webhook/verify.test.ts', 'docs/webhook.md'),
+    }),
+    [],
+  );
+  assert.equal(fileKind('src/a.ts'), 'code');
+  assert.equal(fileKind('test/a.test.ts'), 'test');
+  assert.equal(fileKind('README.md'), 'docs');
+  assert.equal(fileKind('.github/workflows/ci.yml'), 'ci');
+  assert.equal(fileKind('package.json'), 'config');
+});
+test('atomic commits: tests must change with code; docs, test and ci commits stay in their lane', () => {
+  assert.ok(
+    has(checkAtomic({ message: 'feat: add x', files: F('src/a.ts') }), 'commit-tests-with-code'),
+  );
+  assert.ok(
+    has(checkAtomic({ message: 'fix: y', files: F('src/a.ts') }), 'commit-tests-with-code'),
+  );
+  assert.ok(
+    has(
+      checkAtomic({ message: 'docs: explain', files: F('docs/a.md', 'src/a.ts') }),
+      'commit-type-mismatch',
+    ),
+  );
+  assert.ok(
+    has(
+      checkAtomic({ message: 'test: cover', files: F('test/a.test.ts', 'src/a.ts') }),
+      'commit-type-mismatch',
+    ),
+  );
+  assert.ok(
+    has(
+      checkAtomic({ message: 'ci: run lint', files: F('.github/workflows/ci.yml', 'src/a.ts') }),
+      'commit-type-mismatch',
+    ),
+  );
+  assert.deepEqual(checkAtomic({ message: 'docs: explain', files: F('docs/a.md') }), []);
+});
+test('atomic commits: size caps, multiple changes in a subject, wip and fixup commits', () => {
+  assert.ok(
+    has(
+      checkAtomic({
+        message: 'feat: x',
+        files: F(...Array.from({ length: 13 }, (_, i) => `src/f${i}.ts`), 'test/x.test.ts'),
+      }),
+      'commit-too-many-files',
+    ),
+  );
+  assert.ok(
+    has(
+      checkAtomic({
+        message: 'feat: x',
+        files: [
+          { path: 'src/a.ts', added: 500, deleted: 0 },
+          { path: 'test/a.test.ts', added: 10, deleted: 0 },
+        ],
+      }),
+      'commit-too-many-lines',
+    ),
+  );
+  assert.ok(
+    has(
+      checkAtomic({
+        message: 'feat: add store; fix: retry',
+        files: F('src/a.ts', 'test/a.test.ts'),
+      }),
+      'commit-multiple-changes',
+    ),
+  );
+  for (const m of [
+    'wip',
+    'WIP: stuff',
+    'fixup! feat: add x',
+    'squash! add x',
+    'temp save',
+    'updates',
+  ])
+    assert.ok(has(checkAtomic({ message: m, files: F('src/a.ts') }), 'commit-wip'), m);
+  assert.ok(
+    !has(
+      checkAtomic({ message: 'feat: add updates feed', files: F('src/a.ts', 'test/a.test.ts') }),
+      'commit-wip',
+    ),
+  );
 });
