@@ -112,3 +112,5 @@ export type {
 export { createInvoiceHandlers } from './invoices/handlers.js';
 export type { InvoiceHandlersInput } from './invoices/handlers.js';
 export { createInvoiceStripeClient } from './invoices/stripe-client.js';
+export { createFirestorePaymentFlagStore } from './payments/firestore-payment-flags.js';
+export type { PaymentFlags, PaymentFlagStore } from './payments/types.js';
