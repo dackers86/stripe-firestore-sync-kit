@@ -30,7 +30,7 @@ tags: [webhook, invoices, firestore]
 
 The document holds `status`, `amountDue`, `amountPaid`, `currency`, `firebaseUid`, `customerId` (when there is one), `subscriptionId` (when the invoice belongs to a subscription), `created` and `observedAt`. It holds no email, address, card data or event body. The hosted invoice link is left out: the reference describes it as a page where customers view and pay an invoice and does not say that it is safe to keep, so it is not stored.[^stripe-invoice]
 
-The subscription id is only a reference. Subscription state is kept by the subscription handlers, not here.
+The subscription id is only a reference. Subscription state is kept by the subscription sync, not here.
 
 ## Where the user id and the subscription id come from
 
@@ -39,6 +39,16 @@ The current API puts the subscription id and a snapshot of the subscription meta
 ## Why the invoice is fetched again, order and repeats
 
 Stripe does not guarantee the order of events and may send one more than once.[^stripe-webhooks] The event body is used only to learn which invoice changed. The same rules as for payments apply: a second delivery does no work, a write from an earlier fetch never replaces one from a later fetch, a `paid` or `void` invoice is never moved back to an earlier status, and writing is a merge.
+
+## Wiring it with the subscription sync
+
+The subscription sync handles the same two event types, because an invoice event changes a subscription's status (see [Subscription sync](/concepts/subscription-sync.md)). The webhook handler takes one handler per event type, so the two are joined:
+
+```ts
+handlers: composeHandlers(invoiceHandlers, subscriptionHandlers)
+```
+
+where `invoiceHandlers` is the result of `createInvoiceHandlers` and `subscriptionHandlers` the result of `createSubscriptionHandlers`. For `invoice.paid` and `invoice.payment_failed`, each handler fetches its own object, the invoice handler writes `stripeInvoices/{id}` and the sync writes the subscription, and the event is recorded once. If one handler skips (for example the invoice has no user id), the other still does its work and the event counts as applied. If both skip, the event is recorded as skipped. If either fails, the other still runs, nothing is recorded, the answer is 500 and Stripe delivers the event again. Both write the state of a fresh fetch, so running them twice leaves the same documents. See [Webhook handler](/concepts/webhook-handler.md).
 
 ## Skipped events
 
@@ -50,7 +60,7 @@ Every other event type is recorded as skipped by the webhook handler. Nothing he
 
 ## What was verified
 
-Only with a fake Stripe client and a fake Firestore. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
+Only with a fake Stripe client and a fake Firestore. The pair of handlers was run together for both invoice event types: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-invoice]: The Invoice object (Stripe API reference, read 19 Nov 2026).
