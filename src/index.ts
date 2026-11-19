@@ -6,9 +6,16 @@ export interface KitPlaceholder {
   readonly version: string;
 }
 
-export { createWebhookHandler, defineWebhookConfig } from './webhook/handler.js';
+export {
+  createEventProcessor,
+  createWebhookHandler,
+  defineWebhookConfig,
+  parseEventFields,
+} from './webhook/handler.js';
 export type {
   EventHandler,
+  ParsedEvent,
+  ProcessResult,
   HandlerSkip,
   LogEntry,
   WebhookConfig,
