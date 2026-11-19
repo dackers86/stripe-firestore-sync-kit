@@ -68,7 +68,7 @@ test("commands named in pages must exist in package.json scripts", () => {
 });
 test("the real bundle in this repository passes with the scripts package.json defines", () => {
   const here = dirname(fileURLToPath(import.meta.url)); const d = mkdtempSync(join(tmpdir(), "okf-real-")); const pk = join(d, "package.json");
-  writeFileSync(pk, JSON.stringify({ scripts: { lint: "x", typecheck: "x", test: "x", "okf:check": "x" } }));
+  writeFileSync(pk, JSON.stringify({ scripts: { lint: "x", typecheck: "x", test: "x", "okf:check": "x", ci: "x", "test:standards": "x" } }));
   const r = check(join(here, "..", "okf"), { now: NOW, pkg: pk }); rmSync(d, { recursive: true, force: true });
   assert.deepEqual(r.errors, []);
 });
