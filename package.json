@@ -34,6 +34,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:emulator": "node scripts/test-emulator.mjs",
     "build": "tsup",
     "pack:check": "node scripts/check-pack.mjs",
     "audit": "npm audit --audit-level=high",
