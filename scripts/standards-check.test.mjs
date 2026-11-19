@@ -82,3 +82,58 @@ test('pull requests: an empty description and unticked criteria at merge time ar
   assert.ok(has(checkPr(GOOD_PR, { requireTicked: true }), 'pr-criteria-unticked'));
   assert.deepEqual(checkPr(GOOD_PR.replaceAll('[ ]', '[x]'), { requireTicked: true }), []);
 });
+test('pull requests: an empty Testing section and a bare not applicable are caught', () => {
+  assert.ok(has(checkPr(GOOD_PR.replace(TESTING, '<!-- nothing -->')), 'pr-testing-empty'));
+  assert.ok(has(checkPr(GOOD_PR.replace(TESTING, 'Not applicable.')), 'pr-testing-reason'));
+  assert.deepEqual(
+    checkPr(GOOD_PR.replace(TESTING, 'Not applicable: documentation only change.')),
+    [],
+  );
+});
+test('Testing holds only usable notes: a command, plain behaviours, what was not tested; no jargon, hashes or numbers a reviewer cannot use', () => {
+  const T = (s) => checkPr(GOOD_PR.replace(TESTING, s));
+  assert.ok(
+    has(
+      T('Run: npm test. Checked: a; b is rejected; c works. All fine.'),
+      'pr-testing-no-untested-line',
+    ),
+  );
+  assert.ok(
+    has(
+      T(
+        'Checked: a valid request works; a bad one is rejected; a live key is refused. Not tested against the real service.',
+      ),
+      'pr-testing-no-command',
+    ),
+  );
+  assert.ok(has(T('Run: npm test. Checked: it works. Not tested live.'), 'pr-testing-few-checks'));
+  const bad =
+    'Run: npm run ci on head d9c5715: 110 tests passed, coverage 98.12 percent (floor 80); okf:check 11 concepts; four deliberate breaks were each caught. Checked: a; b; c. Not tested live.';
+  const ids = rules(T(bad));
+  for (const id of [
+    'pr-testing-jargon:head-hash',
+    'pr-testing-jargon:floor',
+    'pr-testing-jargon:gate-or-scan-name',
+    'pr-testing-jargon:mutation-or-deliberate-break',
+    'pr-testing-jargon:coverage-number',
+  ])
+    assert.ok(ids.includes(id), id);
+  assert.ok(
+    has(
+      T('Run: npm test. Checked: ' + 'something happens; '.repeat(60) + ' Not tested live.'),
+      'pr-testing-too-long',
+    ),
+  );
+  assert.deepEqual(
+    T(
+      'Run: npm ci && npm test. Checked: a valid request returns a checkout link; an unknown price is rejected; a live-mode key is refused. Not tested against the real Stripe API.',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    T(
+      'Run: npm test\n- a valid request returns a checkout link\n- an unknown price is rejected\n- a live-mode key is refused\nNot tested against the real Stripe API.',
+    ),
+    [],
+  );
+});

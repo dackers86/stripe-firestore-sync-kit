@@ -209,6 +209,91 @@ export function checkPr(body, { requireTicked = false } = {}) {
     if (requireTicked && boxes.some((l) => /\[ \]/.test(l)))
       out.push(v('pr-criteria-unticked', 'an acceptance criterion is not ticked'));
   }
+  const tg = sect('testing');
+  if (tg !== null) out.push(...checkTesting(tg));
+  return out;
+}
+
+// The Testing section holds only notes a reviewer can use: how to run it, what was checked in plain words, what was NOT tested, and an image or capture only where it helps.
+// No process jargon (head hashes, floors, scan or script names, mutation counts, coverage numbers).
+export const TESTING_JARGON = [
+  {
+    id: 'head-hash',
+    re: /\b(?:head|commit|sha)\s*[:=]?\s*[0-9a-f]{7,40}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{9,40}\b/i,
+  },
+  { id: 'floor', re: /\bfloors?\b/i },
+  {
+    id: 'gate-or-scan-name',
+    re: /\b(?:okf:check|scan:[a-z-]+|gate|scans?)\b/i,
+  },
+  {
+    id: 'mutation-or-deliberate-break',
+    re: /\bmutation|deliberate(?:ly)? break|breaks? (?:were|was) (?:each )?caught\b/i,
+  },
+  {
+    id: 'coverage-number',
+    re: /\bcoverage\b[^.\n]{0,30}\d|\d+(?:\.\d+)?\s*(?:%|percent)[^.\n]{0,20}coverage/i,
+  },
+  {
+    id: 'test-count-summary',
+    re: /\b\d{2,}\s+tests?\b[^.\n]{0,40}\b(?:passed|passing)\b|\btest output summary\b/i,
+  },
+];
+export function checkTesting(text) {
+  const out = [];
+  const s = stripComments(String(text)).trim();
+  if (s.length < 8) return [v('pr-testing-empty', 'the Testing section is empty')];
+  if (/^not applicable\b[:,.\s-]*(.*)$/i.test(s)) {
+    const reason = s.replace(/^not applicable[:,.\s-]*/i, '');
+    if (reason.length < 10)
+      out.push(
+        v(
+          'pr-testing-reason',
+          'write "not applicable" with a reason, for example "not applicable: documentation only change"',
+        ),
+      );
+    return out;
+  }
+  if (s.length > 900)
+    out.push(
+      v(
+        'pr-testing-too-long',
+        'keep Testing short: the commands, 3 to 6 plain behaviours, and what was not tested',
+      ),
+    );
+  if (!(
+    /\b(?:npm|npx|node|pnpm|yarn|pytest|vitest|jest|tsc|python3?|pip|make|go test|cargo test|git|curl)\b/i.test(
+      s,
+    ) || /\bruns?\b[^.\n]{0,20}`[^`\n]{3,}`/i.test(s)
+  ))
+    out.push(v('pr-testing-no-command', 'say how to run it: give the exact command'));
+  const bullets = s.split('\n').filter((l) => /^\s*[-*+]\s+\S/.test(l)).length;
+  const checkedLine = /\bchecked\b[:\s]+([^\n]+)/i.exec(s);
+  const items = Math.max(
+    bullets,
+    checkedLine ? checkedLine[1].split(/;|\.\s/).filter((x) => x.trim().length > 6).length : 0,
+  );
+  if (items < 3)
+    out.push(
+      v(
+        'pr-testing-few-checks',
+        'list at least three behaviours that were checked, in plain words',
+      ),
+    );
+  if (items > 8)
+    out.push(
+      v('pr-testing-too-many-checks', 'keep it to the behaviours a reviewer needs (3 to 6)'),
+    );
+  if (!/\bnot (?:tested|run|checked|exercised)\b|\bnothing (?:was )?left untested\b/i.test(s))
+    out.push(
+      v(
+        'pr-testing-no-untested-line',
+        'state what was not tested, as a fact, for example "Not tested against the real service."',
+      ),
+    );
+  for (const j of TESTING_JARGON)
+    if (j.re.test(s))
+      out.push(v('pr-testing-jargon:' + j.id, 'process jargon or a number a reviewer cannot use'));
   return out;
 }
 
