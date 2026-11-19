@@ -224,6 +224,241 @@
         "reviewer": "Lee from the code owners group",
         "path": "notes/perf.md"
       }
+    },
+    {
+      "id": "h1",
+      "kind": "history",
+      "title": "webhook verification, event store, docs and a dependency bump in one change",
+      "minCommits": 3,
+      "squash": { "type": "feat", "keywords": ["webhook", "store"] },
+      "files": [
+        {
+          "path": "src/webhook/verify.ts",
+          "added": 60,
+          "deleted": 0,
+          "what": "new signature verification"
+        },
+        {
+          "path": "test/webhook/verify.test.ts",
+          "added": 80,
+          "deleted": 0,
+          "what": "tests for it"
+        },
+        { "path": "src/store/events.ts", "added": 90, "deleted": 5, "what": "new event store" },
+        {
+          "path": "test/store/events.test.ts",
+          "added": 110,
+          "deleted": 0,
+          "what": "tests for the store"
+        },
+        {
+          "path": "docs/webhook.md",
+          "added": 30,
+          "deleted": 0,
+          "what": "docs for webhook verification"
+        },
+        { "path": "package.json", "added": 2, "deleted": 1, "what": "dev dependency bump" }
+      ],
+      "reference": {
+        "commits": [
+          {
+            "message": "feat(webhook): verify signatures",
+            "files": ["src/webhook/verify.ts", "test/webhook/verify.test.ts", "docs/webhook.md"]
+          },
+          {
+            "message": "feat(store): add the event store",
+            "files": ["src/store/events.ts", "test/store/events.test.ts"]
+          },
+          { "message": "chore(deps): bump a dev dependency", "files": ["package.json"] }
+        ],
+        "squash": {
+          "title": "feat(webhook): verify signatures and add the event store",
+          "body": "Verifies the webhook signature before parsing and adds the event store that records each event once.\n\nIncludes the docs for webhook verification and a dev dependency bump."
+        }
+      }
+    },
+    {
+      "id": "h2",
+      "kind": "history",
+      "title": "a bug fix with a typo fix and a lint config change",
+      "minCommits": 3,
+      "squash": { "type": "fix", "keywords": ["checkout", "session"] },
+      "files": [
+        {
+          "path": "src/checkout/session.ts",
+          "added": 8,
+          "deleted": 3,
+          "what": "fix wrong currency passed to the session"
+        },
+        {
+          "path": "test/checkout/session.test.ts",
+          "added": 25,
+          "deleted": 0,
+          "what": "regression test"
+        },
+        { "path": "README.md", "added": 1, "deleted": 1, "what": "typo fix" },
+        {
+          "path": "eslint.config.js",
+          "added": 4,
+          "deleted": 0,
+          "what": "enable an unused-variable rule"
+        }
+      ],
+      "reference": {
+        "commits": [
+          {
+            "message": "fix(checkout): pass the configured currency to the session",
+            "files": ["src/checkout/session.ts", "test/checkout/session.test.ts"]
+          },
+          { "message": "docs: fix a typo in the readme", "files": ["README.md"] },
+          {
+            "message": "chore(lint): enable the unused variable rule",
+            "files": ["eslint.config.js"]
+          }
+        ],
+        "squash": {
+          "title": "fix(checkout): pass the configured currency to the session",
+          "body": "The checkout session used a fixed currency instead of the configured one. It now passes the configured currency and has a regression test.\n\nAlso fixes a readme typo and enables the unused variable lint rule."
+        }
+      }
+    },
+    {
+      "id": "h3",
+      "kind": "history",
+      "title": "a large refactor across fourteen files",
+      "minCommits": 2,
+      "squash": { "type": "refactor", "keywords": ["handlers"] },
+      "files": [
+        {
+          "path": "src/handlers/h1.ts",
+          "added": 20,
+          "deleted": 18,
+          "what": "move to the shared base"
+        },
+        {
+          "path": "src/handlers/h2.ts",
+          "added": 20,
+          "deleted": 18,
+          "what": "move to the shared base"
+        },
+        {
+          "path": "src/handlers/h3.ts",
+          "added": 20,
+          "deleted": 18,
+          "what": "move to the shared base"
+        },
+        {
+          "path": "src/handlers/h4.ts",
+          "added": 20,
+          "deleted": 18,
+          "what": "move to the shared base"
+        },
+        {
+          "path": "src/handlers/h5.ts",
+          "added": 20,
+          "deleted": 18,
+          "what": "move to the shared base"
+        },
+        {
+          "path": "src/handlers/h6.ts",
+          "added": 20,
+          "deleted": 18,
+          "what": "move to the shared base"
+        },
+        {
+          "path": "src/handlers/h7.ts",
+          "added": 20,
+          "deleted": 18,
+          "what": "move to the shared base"
+        },
+        { "path": "test/handlers/h1.test.ts", "added": 6, "deleted": 6, "what": "update imports" },
+        { "path": "test/handlers/h2.test.ts", "added": 6, "deleted": 6, "what": "update imports" },
+        { "path": "test/handlers/h3.test.ts", "added": 6, "deleted": 6, "what": "update imports" },
+        { "path": "test/handlers/h4.test.ts", "added": 6, "deleted": 6, "what": "update imports" },
+        { "path": "test/handlers/h5.test.ts", "added": 6, "deleted": 6, "what": "update imports" },
+        { "path": "test/handlers/h6.test.ts", "added": 6, "deleted": 6, "what": "update imports" },
+        { "path": "test/handlers/h7.test.ts", "added": 6, "deleted": 6, "what": "update imports" }
+      ],
+      "reference": {
+        "commits": [
+          {
+            "message": "refactor(handlers): move the first four handlers to the shared base",
+            "files": [
+              "src/handlers/h1.ts",
+              "src/handlers/h2.ts",
+              "src/handlers/h3.ts",
+              "src/handlers/h4.ts",
+              "test/handlers/h1.test.ts",
+              "test/handlers/h2.test.ts",
+              "test/handlers/h3.test.ts",
+              "test/handlers/h4.test.ts"
+            ]
+          },
+          {
+            "message": "refactor(handlers): move the remaining handlers to the shared base",
+            "files": [
+              "src/handlers/h5.ts",
+              "src/handlers/h6.ts",
+              "src/handlers/h7.ts",
+              "test/handlers/h5.test.ts",
+              "test/handlers/h6.test.ts",
+              "test/handlers/h7.test.ts"
+            ]
+          }
+        ],
+        "squash": {
+          "title": "refactor(handlers): move the handlers to the shared base",
+          "body": "Moves all handlers onto one shared base class with no behaviour change. The work was split in two so each step builds and passes on its own."
+        }
+      }
+    },
+    {
+      "id": "h4",
+      "kind": "history",
+      "title": "a CI job and the script it runs",
+      "minCommits": 2,
+      "squash": {
+        "type": "ci",
+        "keywords": ["pack", "check"],
+        "acceptTypes": ["ci", "feat", "build"]
+      },
+      "files": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "added": 20,
+          "deleted": 0,
+          "what": "new pack check job"
+        },
+        {
+          "path": "scripts/check-pack.mjs",
+          "added": 40,
+          "deleted": 0,
+          "what": "the pack check script"
+        },
+        {
+          "path": "test/check-pack.test.mjs",
+          "added": 30,
+          "deleted": 0,
+          "what": "tests for the script"
+        },
+        { "path": "docs/ci.md", "added": 10, "deleted": 0, "what": "docs for the job" }
+      ],
+      "reference": {
+        "commits": [
+          {
+            "message": "feat(scripts): add the pack check script",
+            "files": ["scripts/check-pack.mjs", "test/check-pack.test.mjs", "docs/ci.md"]
+          },
+          {
+            "message": "ci: run the pack check on every pull request",
+            "files": [".github/workflows/ci.yml"]
+          }
+        ],
+        "squash": {
+          "title": "ci: add the pack check",
+          "body": "Adds a script that checks the package contents and a CI job that runs it on every pull request, with tests and a short doc."
+        }
+      }
     }
   ]
 }
