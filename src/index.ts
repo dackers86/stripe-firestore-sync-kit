@@ -93,3 +93,9 @@ export {
   toSnapshot,
 } from './subscriptions/stripe-source.js';
 export type { RetrievedSubscription, SubscriptionsApi } from './subscriptions/stripe-source.js';
+export {
+  SUBSCRIPTION_EVENT_TYPES,
+  createSubscriptionHandlers,
+  subscriptionIdOf,
+} from './subscriptions/sync.js';
+export type { SubscriptionSyncLog, SubscriptionSyncOptions } from './subscriptions/sync.js';
