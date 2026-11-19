@@ -9,3 +9,4 @@ firestore-debug.log*
 ui-debug.log*
 .firebase/
 .DS_Store
+!.env.example
