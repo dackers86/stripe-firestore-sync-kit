@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    // okf-check is the Lab Director's gate, kept byte for byte: two lint nits are reported to its owner.
+    // scripts/okf-check.mjs is a vendored bundle checker, kept as shipped, so it is not linted here.
     ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'scripts/okf-check.mjs'],
   },
   js.configs.recommended,

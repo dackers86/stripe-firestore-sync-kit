@@ -25,6 +25,6 @@ It held. Real events signed by Stripe verified when the whole secret string, `wh
 ## What this does not prove
 
 - Only two trigger commands were run, so only four of the seven handled event types occurred (`customer.subscription.updated`, `customer.subscription.deleted` and `invoice.payment_failed` did not).
-- The store was in memory. The Firestore transaction behaviour is for the emulator slice (S3).
+- The store was in memory. The Firestore transaction behaviour was not exercised; it needs the Firestore emulator.
 - Stripe's retries and reordering were not exercised.
 - A live-mode event cannot come from the CLI; that case is covered by the self-check and the unit tests.

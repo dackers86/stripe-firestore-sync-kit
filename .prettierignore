@@ -3,7 +3,7 @@ coverage
 node_modules
 package-lock.json
 LICENSE
-# the knowledge bundle and its checker are written by the Lab Director and kept byte for byte
+# the knowledge bundle and its checker are kept as shipped
 okf
 skills
 scripts/okf-check.mjs

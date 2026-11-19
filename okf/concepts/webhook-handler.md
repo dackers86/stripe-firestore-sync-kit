@@ -3,7 +3,7 @@ type: Reference
 title: Webhook handler
 description: How the webhook handler verifies a delivery, answers it, and keeps one record per event, and the rule that makes Stripe's retries safe.
 status: draft
-generated: { by: lead_developer_2/slice-1, at: "2026-11-19T17:45:00Z" }
+generated: { by: process:documentation, at: "2026-11-19T17:45:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-webhooks
@@ -16,7 +16,7 @@ tags: [webhook, security]
 ---
 # Webhook handler
 
-The handler is a plain function: it takes a request (method, headers, the raw body) and returns a status and a small body. It uses only Node's standard library. Wiring it into a Cloud Function is a later slice.
+The handler is a plain function: it takes a request (method, headers, the raw body) and returns a status and a small body. It uses only Node's standard library. It is not yet wired into a Cloud Function.
 
 ## Verification
 
@@ -52,7 +52,7 @@ The record's `expiresAt` field is for a time-to-live policy on the real store; t
 
 ## Checked against real Stripe test events (one run)
 
-On 19 Nov 2026 the handler verified five real, signed test events forwarded by the Stripe CLI, using the whole `whsec_` string, prefix included, as the HMAC key. The run used the in-memory store and only four of the seven handled event types. It does not cover the real Firestore store, Stripe retries or reordering, or the other three types; those wait for the emulator slice. See `docs/smoke-results-2026-11-19.md`. Do not describe the kit as verified against Stripe beyond that.
+On 19 Nov 2026 the handler verified five real, signed test events forwarded by the Stripe CLI, using the whole `whsec_` string, prefix included, as the HMAC key. The run used the in-memory store and only four of the seven handled event types. It does not cover the real Firestore store, Stripe retries or reordering, or the other three types; those are not covered. See `docs/smoke-results-2026-11-19.md`.
 
 ## Test mode only
 
