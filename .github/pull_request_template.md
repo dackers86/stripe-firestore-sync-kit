@@ -13,7 +13,7 @@
 - [ ] Nothing is claimed that is not built or run (state what is untested).
 - [ ] The title, description and commit messages describe only the system and the change.
 - [ ] Commits are small and atomic, the pull request is one change, and the squash title is clean and semantic.
-- [ ] Reviewed and merged by the repository owner.
+- [ ] All acceptance criteria are ticked and CI is green on the head of the branch.
 
 ## Supporting docs
 
