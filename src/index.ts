@@ -27,3 +27,20 @@ export type {
 } from './webhook/signature.js';
 export type { EventRecord, EventStore } from './webhook/store.js';
 export { assertTestModeKey } from './test-key.js';
+export { createCheckoutSession, defineCheckoutConfig } from './checkout/create-session.js';
+export type {
+  CheckoutConfig,
+  CheckoutConfigInput,
+  CheckoutErrorCode,
+  CheckoutLogEntry,
+  CheckoutRequest,
+  CheckoutResult,
+} from './checkout/create-session.js';
+export { createMemoryCustomerStore } from './checkout/memory-store.js';
+export { STRIPE_API_VERSION, createStripeClient } from './checkout/stripe-client.js';
+export type {
+  CheckoutMode,
+  CheckoutSessionParams,
+  CustomerStore,
+  StripeClient,
+} from './checkout/types.js';
