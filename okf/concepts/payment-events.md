@@ -1,0 +1,63 @@
+---
+type: Reference
+title: Payment events
+description: How one-off payment events are handled, what is written for each, and what is not handled.
+status: draft
+generated: { by: process:documentation, at: "2026-11-19T21:00:00Z" }
+stale_after: "2027-02-19T00:00:00Z"
+sources:
+  - id: stripe-webhooks
+    resource: https://docs.stripe.com/webhooks
+    title: Receive Stripe events in your webhook endpoint
+  - id: stripe-payment-intent
+    resource: https://docs.stripe.com/api/payment_intents/object
+    title: The PaymentIntent object (Stripe API reference)
+  - id: stripe-session
+    resource: https://docs.stripe.com/api/checkout/sessions/object
+    title: The Checkout Session object (Stripe API reference)
+  - id: stripe-event-types
+    resource: https://docs.stripe.com/api/events/types
+    title: Types of events (Stripe API reference)
+tags: [webhook, payments, firestore]
+---
+# Payment events
+
+`createPaymentHandlers({ stripe, payments })` returns handlers to pass as `handlers` to the [Webhook handler](/concepts/webhook-handler.md). They keep one document per payment, in the `stripePayments` collection, with the PaymentIntent id as the document id.
+
+## What is handled and what is written
+
+| Event type | What happens |
+| --- | --- |
+| `payment_intent.succeeded` | The PaymentIntent is fetched from Stripe and its state is written. |
+| `payment_intent.payment_failed` | The same, with Stripe's short error code in `failureCode` when it gives one. |
+| `checkout.session.completed` in payment mode | The PaymentIntent the session names is fetched and written. A session in any other mode is skipped with the code `not_a_payment`. |
+
+The document holds `status`, `amount`, `currency`, `firebaseUid`, `customerId` (when the payment has a customer), `created`, `observedAt` and `failureCode` (null when there is none). It holds no card data, email, address or event body. Price and product ids are not stored.
+
+## Why the payment is fetched again
+
+Stripe does not guarantee the order of events and may send one more than once.[^stripe-webhooks] The event body is therefore used only to learn which payment changed. The handler fetches the PaymentIntent and writes what Stripe says now, so a late, repeated or forged body cannot set a status.[^stripe-payment-intent]
+
+## Order and repeats
+
+* A second delivery of an event is answered by the event record and does no work.
+* `observedAt` is the time the kit started the fetch. A write from an earlier fetch never replaces one from a later fetch.
+* A payment that is `succeeded` or `canceled` is never moved back to an unfinished state.
+* Writing is a merge, so fields that other events add to the same document are kept.
+
+## Skipped events
+
+An event is recorded as skipped, and nothing is written, when: the payment has no `firebaseUid` in its metadata (`no_user_id`); the body names no payment id of the form `pi_...` (`no_payment_id`); the fetched object is not test mode (`live_object`) or is not the payment named (`object_mismatch`); the session is not in payment mode (`not_a_payment`). The code is in the log line, not on the event record. If the fetch or the write fails, nothing is recorded and the handler answers 500 so that Stripe delivers the event again.
+
+## Not handled
+
+Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions, invoices, refunds or disputes.
+
+## What was verified
+
+Only with a fake Stripe client and a fake Firestore. No real Stripe call and no real database were used. The fields were checked against the Stripe API reference pages.[^stripe-session][^stripe-event-types] The reference page does not describe the `code` of a payment error, so `failureCode` is kept only when it is present and has a plain lower case shape.
+
+[^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
+[^stripe-payment-intent]: The PaymentIntent object (Stripe API reference, read 19 Nov 2026).
+[^stripe-session]: The Checkout Session object (Stripe API reference, read 19 Nov 2026).
+[^stripe-event-types]: Types of events (Stripe API reference, read 19 Nov 2026).
