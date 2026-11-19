@@ -50,9 +50,9 @@ Each accepted event gets one record: id, type, time received, time it may be del
 
 The record's `expiresAt` field is for a time-to-live policy on the real store; the in-memory store used in tests does not delete anything.
 
-## Not yet tested against real Stripe events
+## Untested against real Stripe events
 
-The signature code was written from Stripe's public description and is tested only against fixtures signed inside the tests. One point is unconfirmed until the emulator slice (S3) runs it against events forwarded by the Stripe CLI: the whole `whsec_` string is used as the HMAC key, including its prefix. Do not describe the handler as verified against Stripe until that has passed.
+The handler is untested against real Stripe events. It is tested only against fixtures signed inside the tests. In particular, using the whole `whsec_` string, prefix included, as the HMAC key (`src/webhook/signature.ts`, the `secret` field and the `createHmac` call) is proven only in S3, with events forwarded by the Stripe CLI. Do not describe the handler as verified against Stripe until that has passed.
 
 ## Test mode only
 
