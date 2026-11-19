@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/stripe/stripe-node/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/stripe/stripe-node/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/stripe/stripe-node/releases.atom"/>
+  <title>Release notes from stripe-node</title>
+  <updated>2026-11-19T03:52:04Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/2471804/v23.3.0-beta.1</id>
+    <updated>2026-11-19T03:52:09Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/stripe/stripe-node/releases/tag/v23.3.0-beta.1"/>
+    <title>v23.3.0-beta.1</title>
+    <content type="html">&lt;p&gt;See &lt;a href=&quot;https://github.com/stripe/stripe-node/blob/beta/CHANGELOG.md#23-3-0-beta-1&quot;&gt;the changelog&lt;/a&gt; for the full release notes.&lt;/p&gt;</content>
+    <author>
+      <name>jar-stripe</name>
+    </author>
+  </entry>
+<entry>
+    <id>tag:github.com,2008:Repository/2471804/v23.3.0-alpha.1</id>
+    <updated>2026-11-19T03:55:15Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/stripe/stripe-node/releases/tag/v23.3.0-alpha.1"/>
+    <title>v23.3.0-alpha.1</title>
+    <content type="html">&lt;p&gt;See &lt;a href=&quot;https://github.com/stripe/stripe-node/blob/private-preview/CHANGELOG.md#23-3-0-alpha-1&quot;&gt;the changelog&lt;/a&gt; for the full release notes.&lt;/p&gt;</content>
+    <author>
+      <name>jar-stripe</name>
+    </author>
+  </entry>
+<entry>
+    <id>tag:github.com,2008:Repository/2471804/v23.2.0</id>
+    <updated>2026-11-19T03:46:48Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/stripe/stripe-node/releases/tag/v23.2.0"/>
+    <title>v23.2.0</title>
+    <content type="html">&lt;p&gt;See &lt;a href=&quot;https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#23-2-0&quot;&gt;the changelog&lt;/a&gt; for the full release notes.&lt;/p&gt;</content>
+    <author>
+      <name>jar-stripe</name>
+    </author>
+  </entry>
+<entry>
+    <id>tag:github.com,2008:Repository/2471804/v23.1.0</id>
+    <updated>2026-10-29T19:52:25Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/stripe/stripe-node/releases/tag/v23.1.0"/>
+    <title>v23.1.0</title>
+    <content type="html">&lt;p&gt;See &lt;a href=&quot;https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#23-1-0&quot;&gt;the changelog&lt;/a&gt; for the full release notes.&lt;/p&gt;</content>
+    <author>
+      <name>zacchua-stripe</name>
+    </author>
+  </entry>
+</feed>
