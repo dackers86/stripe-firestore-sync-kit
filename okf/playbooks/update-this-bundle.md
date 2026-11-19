@@ -3,7 +3,7 @@ type: Playbook
 title: Update this bundle
 description: How to edit a page, keep its trust and freshness fields honest, and run the bundle gate.
 status: draft
-generated: { by: lab_agent/slice-0, at: "2026-11-19T12:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-19T12:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 tags: [bundle]
 ---

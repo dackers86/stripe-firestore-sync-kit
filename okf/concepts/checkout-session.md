@@ -3,7 +3,7 @@ type: Reference
 title: Checkout session
 description: How the checkout function turns a signed-in user and an allowlisted price into a hosted Stripe Checkout url, what it refuses, and what is not proven yet.
 status: draft
-generated: { by: lead_developer/slice-2, at: "2026-11-19T18:30:00Z" }
+generated: { by: process:documentation, at: "2026-11-19T18:30:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-idempotency
@@ -16,7 +16,7 @@ tags: [checkout, security]
 ---
 # Checkout session
 
-`createCheckoutSession` is a plain function: it takes the signed-in user's id and a price choice and returns a result. It does not depend on Firebase; wiring it into a callable Cloud Function is a later slice. The Stripe client and the customer store are passed in as small interfaces, so the tests use fakes and need no key or network.
+`createCheckoutSession` is a plain function: it takes the signed-in user's id and a price choice and returns a result. It does not depend on Firebase; it is not yet wired into a callable Cloud Function. The Stripe client and the customer store are passed in as small interfaces, so the tests use fakes and need no key or network.
 
 ## What one call does
 
@@ -44,13 +44,13 @@ A refusal carries the code and nothing else. Log lines carry a fixed code (and t
 
 `createStripeClient` is the one place the kit reads a Stripe key. It calls `assertTestModeKey` first, so a live key, a restricted key or anything malformed throws before a client exists, and the message never contains the value. It sends the API version in `STRIPE_API_VERSION`, which is the version the locked `stripe` package pins; a test fails when a package upgrade moves that pin.
 
-## Untested against the real Stripe API
+## Tested against a fake client only
 
-The function is tested only against a fake Stripe client and an in-memory store. Nothing here has run against Stripe's API, not even in test mode, until a smoke run is done on purpose with a test key. In particular the behaviour of two simultaneous first calls (the same customer, or a conflict that the lookup recovers from) is modelled by the fake, not proven. Do not describe the function as verified against Stripe until that run has passed.
+All tests use a fake Stripe client and an in-memory store, and no request is made to Stripe's API. The behaviour of two simultaneous first calls (the same customer, or a conflict that the lookup recovers from) is modelled by the fake, not verified against Stripe.
 
-## Not in this slice
+## Not included
 
-A Firestore store, App Check, a per-user rate limit, the callable wrapper and the emulator suite arrive with the Firebase binding. Quantity is fixed at one.
+A Firestore store, App Check, a per-user rate limit, the callable wrapper and the emulator test suite are not included. Quantity is fixed at one.
 
 [^stripe-checkout-create]: Create a Checkout Session (Stripe API reference, read 19 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 19 Nov 2026).

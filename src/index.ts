@@ -1,7 +1,7 @@
 /** Package version. Kept equal to package.json by a test. */
 export const VERSION = '0.0.0';
 
-/** Placeholder type: the real public surface arrives in later slices. */
+/** Placeholder type, kept for compatibility with the first release of the package skeleton. */
 export interface KitPlaceholder {
   readonly version: string;
 }

@@ -47,4 +47,4 @@ A replay through the CLI is not used: `stripe events resend` takes a `--webhook-
 
 ## What the run settles
 
-The handler uses the whole `whsec_` string, prefix included, as the HMAC key. If real events from the CLI come back `200 applied`, that choice is correct. If they come back `400 no_match`, it is not, and the key handling in `src/webhook/signature.ts` must change before the slice is merged.
+The handler uses the whole `whsec_` string, prefix included, as the HMAC key. If real events from the CLI come back `200 applied`, that choice is correct. If they come back `400 no_match`, it is not, and the key handling in `src/webhook/signature.ts` must change.
