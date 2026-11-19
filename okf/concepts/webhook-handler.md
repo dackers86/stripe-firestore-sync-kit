@@ -50,6 +50,10 @@ Each accepted event gets one record: id, type, time received, time it may be del
 
 The record's `expiresAt` field is for a time-to-live policy on the real store; the in-memory store used in tests does not delete anything.
 
+## Not yet tested against real Stripe events
+
+The signature code was written from Stripe's public description and is tested only against fixtures signed inside the tests. One point is unconfirmed until the emulator slice (S3) runs it against events forwarded by the Stripe CLI: the whole `whsec_` string is used as the HMAC key, including its prefix. Do not describe the handler as verified against Stripe until that has passed.
+
 ## Test mode only
 
 A signed event with `livemode` true is refused. Only test-mode events reach a handler. See [Test mode only](/concepts/test-mode-only.md).
