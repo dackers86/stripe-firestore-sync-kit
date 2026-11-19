@@ -9,6 +9,7 @@
 - [ ] Test mode only: no live key, no real card data, no secret in any file, log, fixture or image.
 - [ ] Nothing is claimed that is not built or run (state what is untested).
 - [ ] The title, description and commit messages describe only the system and the change.
+- [ ] Commits are small and atomic, the pull request is one change, and the squash title is clean and semantic.
 - [ ] Reviewed and merged by the repository owner.
 
 ## Supporting docs
