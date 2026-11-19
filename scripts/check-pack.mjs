@@ -1,4 +1,4 @@
-// Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, README.md
+// Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md
 // and package.json, the built entry points must be present, and every target of the exports map must be packed.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REQUIRED = [
   'LICENSE',
+  'NOTICE',
   'README.md',
   'package.json',
   'dist/index.js',
@@ -28,6 +29,7 @@ export function evaluatePack(paths, pkg) {
   for (const p of paths) {
     if (!(
       p === 'LICENSE' ||
+      p === 'NOTICE' ||
       p === 'README.md' ||
       p === 'package.json' ||
       /^dist\/[^/]+\.(?:js|cjs|d\.ts|d\.cts)$/.test(p)

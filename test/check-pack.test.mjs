@@ -12,6 +12,7 @@ const pkg = {
 };
 const good = [
   'LICENSE',
+  'NOTICE',
   'README.md',
   'package.json',
   'dist/index.js',
@@ -21,7 +22,7 @@ const good = [
 ];
 
 describe('check-pack', () => {
-  it('accepts exactly dist, LICENSE, README and package.json', () => {
+  it('accepts exactly dist, LICENSE, NOTICE, README and package.json', () => {
     expect(evaluatePack(good, pkg)).toEqual([]);
   });
 
@@ -34,6 +35,9 @@ describe('check-pack', () => {
       'dist/index.js.map',
       'dist/sub/x.js',
       'NOTICE.txt',
+      'package-lock.json',
+      'firebase.json',
+      'docs/releasing.md',
     ]) {
       expect(evaluatePack([...good, extra], pkg), extra).toEqual([
         `unexpected file in the package: ${extra}`,
@@ -57,5 +61,11 @@ describe('check-pack', () => {
         pkg,
       ),
     ).toEqual(['missing from the package: LICENSE']);
+    expect(
+      evaluatePack(
+        good.filter((p) => p !== 'NOTICE'),
+        pkg,
+      ),
+    ).toEqual(['missing from the package: NOTICE']);
   });
 });
