@@ -23,6 +23,12 @@ const FAKE = {
   whsec: 'whsec' + '_abcdefghijklmnop',
   pem: '-----BEGIN ' + 'PRIVATE KEY-----',
 };
+const W = {
+  slice: 'sli' + 'ce',
+  cleared: 'clea' + 'red',
+  model: 'Clau' + 'de',
+  trailer: 'Co-' + 'authored-by',
+};
 const rules = (r) => r.map((x) => x.rule);
 const has = (r, id) => rules(r).includes(id);
 test('semantic commits: a valid subject passes, every listed type is accepted, a body needs a blank line', () => {
@@ -59,10 +65,12 @@ test('semantic commits: missing type, unknown type, capital letter, full stop, l
   assert.ok(!has(checkCommit('feat: embed the schema'), 'commit-imperative'));
 });
 test('commit messages carry no trailers, tool or model names or internal notes', () => {
-  assert.ok(has(checkCommit('fix: x\n\nCo-authored-by: Someone <a@b.c>'), 'bot-attribution'));
+  assert.ok(has(checkCommit(`fix: x\n\n${W.trailer}: Someone <a@b.c>`), 'bot-attribution'));
   assert.ok(has(checkCommit('fix: ask the model to retry'), 'ok') === false);
-  assert.ok(has(checkCommit('feat: add retry (generated with Claude)'), 'tool-or-model-name'));
-  assert.ok(has(checkCommit('docs: note slice 3 is cleared by review'), 'slice-or-sprint-label'));
+  assert.ok(has(checkCommit(`feat: add retry (generated with ${W.model})`), 'tool-or-model-name'));
+  assert.ok(
+    has(checkCommit(`docs: note ${W.slice} 3 is ${W.cleared} by review`), 'slice-or-sprint-label'),
+  );
 });
 test('commit messages carry no secrets', () => {
   assert.ok(has(checkCommit('fix: use ' + FAKE.stripe), 'secret:stripe-key'));
@@ -167,12 +175,14 @@ test('Testing holds only usable notes: a command, plain behaviours, what was not
     [],
   );
 });
-test('internal notes are kept off GitHub: slice labels, review chatter, internal paths, agent attribution', () => {
+test('internal notes are kept off GitHub: planning labels, review chatter, internal paths, agent attribution', () => {
   for (const [text, id] of [
-    ['Part of slice 4 of the work.', 'slice-or-sprint-label'],
-    ['Cleared by the quality review.', 'review-chatter'],
-    ['See ~/OpenBot/Shared/JobSearch/ops/x.md', 'internal-path'],
-    ['Co-authored-by: bot', 'bot-attribution'],
+    [`Part of ${W.slice} 4 of the work.`, 'slice-or-sprint-label'],
+    ['Approved by the release captain.', 'review-chatter'],
+    ['See ~/notes/plan.md', 'internal-path'],
+    ['See /Users/example/project/notes.md', 'internal-path'],
+    ['See /home/example/project/notes.md', 'internal-path'],
+    [`${W.trailer}: bot`, 'bot-attribution'],
   ])
     assert.ok(has(checkTerms(text), id), id);
   assert.deepEqual(
@@ -184,15 +194,15 @@ test('internal notes are kept off GitHub: slice labels, review chatter, internal
 test('private term lists work as plain words and as hashes, so the list itself can stay out of a repository', () => {
   assert.ok(
     has(
-      checkTerms('Thanks to the Chief of Staff for the go.', { terms: ['chief of staff'] }),
+      checkTerms('Thanks to the release captain for the go.', { terms: ['release captain'] }),
       'private-term',
     ),
   );
-  const h = createHash('sha256').update('lead developer').digest('hex');
+  const h = createHash('sha256').update('build lead').digest('hex');
   assert.ok(
-    has(checkTerms('The Lead Developer pushed it.', { hashTerms: new Set([h]) }), 'hashed-term'),
+    has(checkTerms('The Build Lead pushed it.', { hashTerms: new Set([h]) }), 'hashed-term'),
   );
-  assert.deepEqual(checkTerms('The developer pushed it.', { hashTerms: new Set([h]) }), []);
+  assert.deepEqual(checkTerms('The builder pushed it.', { hashTerms: new Set([h]) }), []);
 });
 test('secret patterns are found without printing the match', () => {
   assert.ok(has(checkSecrets('key = ' + FAKE.live), 'secret:stripe-key'));
@@ -340,7 +350,7 @@ test('squash merges: a clean conventional title (a number suffix is fine) and a 
   );
   assert.ok(
     has(
-      checkSquash('feat: x (#4)', 'Reviewed by the team, slice 3, with Claude.'),
+      checkSquash('feat: x (#4)', `Reviewed by the team, ${W.slice} 3, with ${W.model}.`),
       'slice-or-sprint-label',
     ),
   );
