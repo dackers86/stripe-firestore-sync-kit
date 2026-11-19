@@ -1,4 +1,4 @@
-// Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md
+// Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules
 // and package.json, the built entry points must be present, and every target of the exports map must be packed.
 // It also checks the manifest (no runtime dependencies, the three peer dependencies, no install-time scripts, no publishConfig) and that
 // the built files import only Node's own modules and stripe. No workflow may publish: no publish command, no registry token and no
@@ -13,6 +13,7 @@ const REQUIRED = [
   'LICENSE',
   'NOTICE',
   'README.md',
+  'firestore.rules',
   'package.json',
   'dist/index.js',
   'dist/index.cjs',
@@ -34,6 +35,7 @@ export function evaluatePack(paths, pkg) {
     if (!(
       p === 'LICENSE' ||
       p === 'NOTICE' ||
+      p === 'firestore.rules' ||
       p === 'README.md' ||
       p === 'package.json' ||
       /^dist\/[^/]+\.(?:js|cjs|d\.ts|d\.cts)$/.test(p)
