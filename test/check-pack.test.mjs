@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateImports, evaluateManifest, evaluatePack } from '../scripts/check-pack.mjs';
+import {
+  evaluateImports,
+  evaluateManifest,
+  evaluatePack,
+  evaluateWorkflow,
+} from '../scripts/check-pack.mjs';
 
 const pkg = {
   exports: {
@@ -139,5 +144,29 @@ describe('evaluateImports', () => {
       'dist/index.js imports express, which is not a declared dependency',
       'dist/index.js imports firebase-functions, which is not a declared dependency',
     ]);
+  });
+});
+
+describe('evaluateWorkflow', () => {
+  it('accepts a workflow that only runs checks', () => {
+    expect(
+      evaluateWorkflow(
+        '.github/workflows/ci.yml',
+        'permissions:\n  contents: read\nsteps:\n  - run: npm ci\n  - run: npm run build',
+      ),
+    ).toEqual([]);
+  });
+
+  it('rejects a publish command, a registry token and the id-token permission', () => {
+    for (const [text, what] of [
+      ['- run: npm publish --provenance', 'a publish command'],
+      ['- run: pnpm publish', 'a publish command'],
+      ['env:\n  NODE_AUTH_TOKEN: x', 'a registry token'],
+      ['permissions:\n  id-token: write', 'the id-token write permission'],
+    ]) {
+      expect(evaluateWorkflow('w.yml', text), text).toEqual([
+        `w.yml contains ${what}: no workflow may publish`,
+      ]);
+    }
   });
 });
