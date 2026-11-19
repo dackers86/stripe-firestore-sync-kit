@@ -58,7 +58,7 @@ Verified with fakes: the stored fields, state written from the fetch rather than
 
 Verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the stored fields with timestamps for the period end and the fetch time, newer state kept against an older fetch, a cancellation kept, two writes at the same time ending with the later fetch in either order, and the whole path from a signed event through the webhook handler, the event record and the subscription document, including a duplicate, two events racing, a deleted subscription and a failed fetch followed by a retry.
 
-Not verified: real Stripe subscription events, a real Firestore database, or the security rules that keep clients from writing these documents. The pages read do not state how `expand` works on the retrieve call, so the `expand` of the customer is checked only against the object reference.[^stripe-sub-retrieve]
+Not verified: real Stripe subscription events, a real Firestore database, or the security rules deployed to one (the rules are checked on the emulator; see [Security rules](/concepts/security-rules.md)). The pages read do not state how `expand` works on the retrieve call, so the `expand` of the customer is checked only against the object reference.[^stripe-sub-retrieve]
 
 [^stripe-sub-webhooks]: Using webhooks with subscriptions (Stripe documentation, read 19 Nov 2026).
 [^stripe-sub-object]: The Subscription object (Stripe API reference, read 19 Nov 2026).

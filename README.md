@@ -12,6 +12,10 @@ A Firebase function kit (an npm package that exports Cloud Functions factories) 
 - The subscription sync fetches a subscription from Stripe on subscription and invoice events and stores its state in Firestore, keeping newer state and cancellations. See `okf/concepts/subscription-sync.md`. It is verified with fakes and with the Firestore emulator, not with real Stripe events or a real Firestore database.
 - `scripts/smoke-checkout.mjs` is a manual smoke run against Stripe's test mode. It is not part of `npm run ci` or any workflow, refuses anything but an `sk_test_` key and the explicit `--run` flag, and prints only fixed lines (no key, id, header or body).
 
+## Security rules
+
+`firestore.rules` ships with the package: a signed-in client may read its own payment, invoice and subscription documents, and no client may write anything. The kit writes from the server, which bypasses the rules. To deploy, reference the file from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and run `firebase deploy --only firestore`. A list query must filter on the owner field. The rules use the default collection names. They are checked on the Firestore emulator by `npm run test:emulator`; they have not been deployed to a real project. See `okf/concepts/security-rules.md`.
+
 ## Run the gates
 
 ```sh
