@@ -2,6 +2,7 @@
 // standards-check: deterministic checks for the engineering standards (standard library only, no network, no model, writes nothing).
 //   node scripts/standards-check.mjs commit  "<message>" | @file     semantic commit message
 //   node scripts/standards-check.mjs branch  <name> [--usernames a,b]   branch name rule (main exempt)
+//   node scripts/standards-check.mjs pr      <file> [--require-ticked]  pull request body: three parts, criteria are checkboxes
 // Exit 0 = no violations, 1 = violations, 2 = usage error. Output never prints a matched secret, only the rule id.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -150,6 +151,67 @@ export function checkBranch(name, usernames = []) {
   return out;
 }
 
+const stripComments = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
+export function checkPr(body, { requireTicked = false } = {}) {
+  const out = [];
+  const text = String(body).replace(/\r/g, '');
+  const heads = [...text.matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => ({
+    title: m[1].trim().toLowerCase(),
+    at: m.index,
+    end: m.index + m[0].length,
+  }));
+  const need = ['description', 'acceptance criteria', 'testing'];
+  const order = need.map((n) => heads.findIndex((h) => h.title === n));
+  need.forEach((n, i) => {
+    if (order[i] < 0)
+      out.push(
+        v(
+          'pr-section-missing',
+          `missing the "## ${n === 'acceptance criteria' ? 'Acceptance criteria' : n.charAt(0).toUpperCase() + n.slice(1)}" section`,
+        ),
+      );
+  });
+  if (order.every((i) => i >= 0) && !(order[0] < order[1] && order[1] < order[2]))
+    out.push(
+      v(
+        'pr-section-order',
+        'sections must be Description, Acceptance criteria, Testing in that order',
+      ),
+    );
+  const sect = (n) => {
+    const i = heads.findIndex((h) => h.title === n);
+    if (i < 0) return null;
+    const next = heads.find((h, j) => j > i);
+    return stripComments(text.slice(heads[i].end, next ? next.at : undefined)).trim();
+  };
+  const desc = sect('description');
+  if (desc !== null && desc.length < 15)
+    out.push(
+      v(
+        'pr-description-empty',
+        'the Description section is empty or too short to say what and why',
+      ),
+    );
+  const ac = sect('acceptance criteria');
+  if (ac !== null) {
+    const items = ac.split('\n').filter((l) => /^\s*(?:[-*+]|\d+[.)])\s+/.test(l));
+    const boxes = items.filter((l) => /^\s*[-*+]\s+\[[ xX]\]\s+\S/.test(l));
+    if (!items.length) out.push(v('pr-criteria-empty', 'Acceptance criteria has no list items'));
+    else if (boxes.length !== items.length)
+      out.push(
+        v(
+          'pr-criteria-not-checkboxes',
+          `${items.length - boxes.length} criteria item(s) are not checkboxes ("- [ ] ...")`,
+        ),
+      );
+    if (boxes.length && boxes.length < 2)
+      out.push(v('pr-criteria-few', 'list at least two checkable criteria'));
+    if (requireTicked && boxes.some((l) => /\[ \]/.test(l)))
+      out.push(v('pr-criteria-unticked', 'an acceptance criterion is not ticked'));
+  }
+  return out;
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
   const opt = (n) => {
@@ -165,8 +227,12 @@ function main(argv) {
       );
     else if (cmd === 'branch')
       res = checkBranch(pos[0] ?? '', (opt('--usernames') ?? '').split(',').filter(Boolean));
+    else if (cmd === 'pr')
+      res = checkPr(readFileSync(pos[0], 'utf8'), {
+        requireTicked: rest.includes('--require-ticked'),
+      });
     else {
-      console.error('usage: standards-check <commit|branch> ...');
+      console.error('usage: standards-check <commit|branch|pr> ...');
       return 2;
     }
   } catch (e) {

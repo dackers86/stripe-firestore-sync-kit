@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCommit, checkBranch } from './standards-check.mjs';
+import { checkCommit, checkBranch, checkPr } from './standards-check.mjs';
 
 const rules = (r) => r.map((x) => x.rule);
 const has = (r, id) => rules(r).includes(id);
@@ -46,4 +46,39 @@ test('branch names: main is exempt; two kinds; at most three words per part; low
   assert.ok(has(checkBranch('user/fix-the-webhook-retry-bug'), 'branch-length'));
   assert.ok(has(checkBranch('user/Fix-it'), 'branch-format'));
   assert.ok(has(checkBranch('fix/webhook', ['dackers']), 'branch-kind'));
+});
+const TESTING =
+  'Run: npm ci && npm test. Checked: a valid event is accepted; a forged event returns 400; a stale event is rejected. Not tested against the real Stripe API.';
+const GOOD_PR = `## Description\nAdds signature verification to the webhook handler so forged events are rejected.\n\n## Acceptance criteria\n- [ ] Forged events return 400\n- [ ] Tests pass\n\n## Testing\n${TESTING}\n`;
+test('pull requests: three parts in order, criteria are checkboxes', () => {
+  assert.deepEqual(checkPr(GOOD_PR), []);
+  assert.ok(has(checkPr('## What changed\nstuff\n\n## Checks\n- [ ] a'), 'pr-section-missing'));
+  assert.ok(
+    has(checkPr(GOOD_PR.replace('- [ ] Tests pass', '- Tests pass')), 'pr-criteria-not-checkboxes'),
+  );
+  assert.ok(
+    has(
+      checkPr(
+        '## Acceptance criteria\n- [ ] a\n- [ ] b\n\n## Description\nAdds the thing for a reason.\n\n## Testing\n' +
+          TESTING +
+          '',
+      ),
+      'pr-section-order',
+    ),
+  );
+  assert.ok(
+    has(
+      checkPr(
+        GOOD_PR.replace('- [ ] Forged events return 400\n- [ ] Tests pass', '- [ ] Only one'),
+      ),
+      'pr-criteria-few',
+    ),
+  );
+});
+test('pull requests: an empty description and unticked criteria at merge time are caught', () => {
+  assert.ok(
+    has(checkPr(GOOD_PR.replace(/Adds signature.*rejected\./, '')), 'pr-description-empty'),
+  );
+  assert.ok(has(checkPr(GOOD_PR, { requireTicked: true }), 'pr-criteria-unticked'));
+  assert.deepEqual(checkPr(GOOD_PR.replaceAll('[ ]', '[x]'), { requireTicked: true }), []);
 });
