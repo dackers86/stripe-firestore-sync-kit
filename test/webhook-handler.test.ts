@@ -325,6 +325,39 @@ describe('the webhook handler: accepted events', () => {
     });
   });
 
+  it('keeps the skip code on the skipped event record, and no code on an applied or unhandled one', async () => {
+    const skipped = setup({
+      handlers: {
+        'customer.subscription.updated': () => Promise.resolve({ skipped: 'no_user_id' }),
+      },
+    });
+    await skipped.handle(request());
+    expect(skipped.store.get('evt_test_0001')).toMatchObject({
+      outcome: 'skipped',
+      skipCode: 'no_user_id',
+    });
+    const applied = setup({
+      handlers: { 'customer.subscription.updated': () => Promise.resolve() },
+    });
+    await applied.handle(request());
+    expect(applied.store.get('evt_test_0001')).not.toHaveProperty('skipCode');
+    const unhandled = setup();
+    await unhandled.handle(request());
+    expect(unhandled.store.get('evt_test_0001')).toMatchObject({ outcome: 'skipped' });
+    expect(unhandled.store.get('evt_test_0001')).not.toHaveProperty('skipCode');
+  });
+
+  it('stores a fixed code instead of a skip code that is not plain lower case with underscores, at most 40 long', async () => {
+    for (const bad of ['Has Space', 'a'.repeat(41), 'with-dash', 'digits1', '']) {
+      const { handle, store, logs } = setup({
+        handlers: { 'customer.subscription.updated': () => Promise.resolve({ skipped: bad }) },
+      });
+      await handle(request());
+      expect(store.get('evt_test_0001')?.skipCode).toBe('invalid_reason');
+      expect(logs.at(-1)).toMatchObject({ reason: 'invalid_reason' });
+    }
+  });
+
   it('keeps a skipped event recorded once: a second delivery is a duplicate and runs nothing', async () => {
     let runs = 0;
     const { handle } = setup({

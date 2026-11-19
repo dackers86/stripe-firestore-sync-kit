@@ -7,6 +7,8 @@ export interface EventRecord {
   /** ISO 8601 time after which a time-to-live policy may delete the record. */
   readonly expiresAt: string;
   readonly outcome: 'applied' | 'skipped';
+  /** Why a handler skipped the event: a fixed code of lower case letters and underscores, at most 40 long. Only on a skipped record whose handler gave a code. */
+  readonly skipCode?: string;
 }
 
 /**

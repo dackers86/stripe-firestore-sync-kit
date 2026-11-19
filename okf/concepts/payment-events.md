@@ -73,7 +73,7 @@ Flags only go up, so a late or repeated event cannot undo one, and writing a fla
 
 ## Skipped events
 
-An event is recorded as skipped, and nothing is written, when: the payment has no `firebaseUid` in its metadata (`no_user_id`); the body names no payment id of the form `pi_...` (`no_payment_id`); the fetched object is not test mode (`live_object`) or is not the payment named (`object_mismatch`); the session is not in payment mode (`not_a_payment`). The code is in the log line, not on the event record. If the fetch or the write fails, nothing is recorded and the handler answers 500 so that Stripe delivers the event again.
+An event is recorded as skipped, and nothing is written, when: the payment has no `firebaseUid` in its metadata (`no_user_id`); the body names no payment id of the form `pi_...` (`no_payment_id`); the fetched object is not test mode (`live_object`) or is not the payment named (`object_mismatch`); the session is not in payment mode (`not_a_payment`). The code is kept on the event record as `skipCode` and is in the log line. If the fetch or the write fails, nothing is recorded and the handler answers 500 so that Stripe delivers the event again.
 
 ## Not handled
 

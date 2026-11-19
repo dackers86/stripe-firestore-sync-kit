@@ -1,7 +1,9 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 import { createFirestoreEventStore } from '../../src/webhook/firestore-store.js';
+import { createWebhookHandler } from '../../src/webhook/handler.js';
 import type { EventRecord } from '../../src/webhook/store.js';
+import { FAKE_SECRET, eventBody, header } from '../support/sign.js';
 import { emulatorDb, uniqueCollection } from './support.js';
 
 const record = (id: string): EventRecord => ({
@@ -65,6 +67,51 @@ describe('Firestore event store on the emulator', () => {
     ]);
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(runs).toBeGreaterThanOrEqual(1);
+    expect((await db.collection(collection).get()).size).toBe(1);
+  });
+
+  it('stores the skip code of a skipped record as one more field, and none on an applied record', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('events');
+    const store = createFirestoreEventStore(db, { collection });
+    await store.runOnce(
+      { ...record('evt_test_4'), outcome: 'skipped', skipCode: 'no_user_id' },
+      () => Promise.resolve(),
+    );
+    await store.runOnce(record('evt_test_5'), () => Promise.resolve());
+    const skipped = (await db.collection(collection).doc('evt_test_4').get()).data();
+    const applied = (await db.collection(collection).doc('evt_test_5').get()).data();
+    expect(Object.keys(skipped ?? {}).sort()).toEqual([
+      'expiresAt',
+      'outcome',
+      'receivedAt',
+      'skipCode',
+      'type',
+    ]);
+    expect(skipped?.['skipCode']).toBe('no_user_id');
+    expect(Object.keys(applied ?? {})).not.toContain('skipCode');
+  });
+
+  it('keeps the code a handler gave, end to end through the webhook handler, and still answers a repeat from the record', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('events');
+    const nowMs = Date.parse('2026-11-19T12:00:00Z');
+    const handle = createWebhookHandler({
+      endpointSecret: FAKE_SECRET,
+      store: createFirestoreEventStore(db, { collection }),
+      now: () => nowMs,
+      handlers: { 'customer.subscription.updated': () => Promise.resolve({ skipped: 'no_uid' }) },
+    });
+    const body = eventBody({ id: 'evt_test_6' });
+    const request = {
+      method: 'POST',
+      headers: { 'stripe-signature': header(FAKE_SECRET, Math.floor(nowMs / 1000), body) },
+      rawBody: body,
+    };
+    expect((await handle(request)).body).toEqual({ received: true, outcome: 'skipped' });
+    expect((await handle(request)).body).toEqual({ received: true, duplicate: true });
+    const stored = (await db.collection(collection).doc('evt_test_6').get()).data();
+    expect(stored).toMatchObject({ outcome: 'skipped', skipCode: 'no_uid' });
     expect((await db.collection(collection).get()).size).toBe(1);
   });
 });
