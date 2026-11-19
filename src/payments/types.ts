@@ -42,3 +42,49 @@ export interface PaymentStore {
    */
   apply(paymentIntentId: string, state: PaymentState): Promise<'written' | 'stale'>;
 }
+
+/** Flags that refund and dispute events set on a payment document. They only ever go up; no money is moved or decided here. */
+export interface PaymentFlags {
+  /** True once any amount was refunded, including a partial refund. */
+  readonly refunded?: boolean;
+  /** The largest refunded amount seen, in the smallest currency unit. */
+  readonly amountRefunded?: number;
+  /** True once Stripe reports the charge as fully refunded. */
+  readonly fullyRefunded?: boolean;
+  /** True once a customer has disputed the payment. */
+  readonly disputed?: boolean;
+}
+
+/** Where the flags are written: on the payment document, never on a document that does not exist. */
+export interface PaymentFlagStore {
+  /** Raises the flags on one payment. Resolves `missing`, writing nothing, when the payment has no document yet. */
+  applyFlags(paymentIntentId: string, flags: PaymentFlags): Promise<'written' | 'missing'>;
+}
+
+/** The Charge fields the flag handlers read. */
+export interface ChargeObject {
+  readonly id: string;
+  /** The payment this charge belongs to, when there is one. */
+  readonly payment_intent: string | null;
+  readonly amount: number;
+  /** The refunded amount in the smallest currency unit; it can be less than `amount` after a partial refund. */
+  readonly amount_refunded: number;
+  /** True only when the charge is fully refunded; a partial refund leaves it false. */
+  readonly refunded: boolean;
+  readonly livemode: boolean;
+}
+
+/** The Dispute fields the flag handlers read. */
+export interface DisputeObject {
+  readonly id: string;
+  readonly charge: string;
+  readonly payment_intent: string | null;
+  readonly livemode: boolean;
+}
+
+/** The Stripe calls the flag handlers make. Events are never trusted for state: each object is fetched again. */
+export interface FlagStripeClient {
+  readonly charges: { retrieve(id: string): Promise<ChargeObject> };
+  readonly disputes: { retrieve(id: string): Promise<DisputeObject> };
+  readonly paymentIntents: PaymentStripeClient['paymentIntents'];
+}

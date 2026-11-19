@@ -15,6 +15,12 @@ sources:
   - id: stripe-session
     resource: https://docs.stripe.com/api/checkout/sessions/object
     title: The Checkout Session object (Stripe API reference)
+  - id: stripe-charge
+    resource: https://docs.stripe.com/api/charges/object
+    title: The Charge object (Stripe API reference)
+  - id: stripe-dispute
+    resource: https://docs.stripe.com/api/disputes/object
+    title: The Dispute object (Stripe API reference)
   - id: stripe-event-types
     resource: https://docs.stripe.com/api/events/types
     title: Types of events (Stripe API reference)
@@ -32,7 +38,10 @@ tags: [webhook, payments, firestore]
 | `payment_intent.payment_failed` | The same, with Stripe's short error code in `failureCode` when it gives one. |
 | `checkout.session.completed` in payment mode | The PaymentIntent the session names is fetched and written. A session in any other mode is skipped with the code `not_a_payment`. |
 
-The document holds `status`, `amount`, `currency`, `firebaseUid`, `customerId` (when the payment has a customer), `created`, `observedAt` and `failureCode` (null when there is none). It holds no card data, email, address or event body. Price and product ids are not stored.
+| `charge.refunded` | The charge is fetched and the payment document gets refund flags (see below). Stripe sends it for partial refunds too.[^stripe-event-types] |
+| `charge.dispute.created` | The dispute is fetched and the payment document gets `disputed: true`. |
+
+The payment document holds `status`, `amount`, `currency`, `firebaseUid`, `customerId` (when the payment has a customer), `created`, `observedAt` and `failureCode` (null when there is none). It holds no card data, email, address or event body. Price and product ids are not stored.
 
 ## Why the payment is fetched again
 
@@ -44,6 +53,19 @@ Stripe does not guarantee the order of events and may send one more than once.[^
 * `observedAt` is the time the kit started the fetch. A write from an earlier fetch never replaces one from a later fetch.
 * A payment that is `succeeded` or `canceled` is never moved back to an unfinished state.
 * Writing is a merge, so fields that other events add to the same document are kept.
+
+## Refund and dispute flags
+
+`createFlagHandlers({ stripe, flags })` sets flags on the payment document and decides nothing about money.
+
+| Field | Meaning |
+| --- | --- |
+| `refunded` | Some amount was refunded, including a partial refund. |
+| `amountRefunded` | The largest refunded amount seen, in the smallest currency unit. |
+| `fullyRefunded` | Stripe's own flag: the charge is fully refunded. A partial refund leaves it false.[^stripe-charge] |
+| `disputed` | A customer has disputed the payment. |
+
+Flags only go up, so a late or repeated event cannot undo one, and writing a flag leaves the payment's own fields as they are. A dispute can carry no payment id; the handler then reads the payment from the disputed charge.[^stripe-dispute] If the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment handler has written it. A payment with no user id never gets a document, so its refund or dispute event is skipped (`no_user_id`). Other skip codes are `no_charge_id`, `no_dispute_id`, `no_payment_id`, `live_object` and `object_mismatch`. The refund reason, the disputed amount, the dispute reason and any evidence are not stored.
 
 ## Wiring it with other handlers
 
@@ -64,4 +86,6 @@ Only with a fake Stripe client and a fake Firestore. No real Stripe call and no 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-payment-intent]: The PaymentIntent object (Stripe API reference, read 19 Nov 2026).
 [^stripe-session]: The Checkout Session object (Stripe API reference, read 19 Nov 2026).
+[^stripe-charge]: The Charge object (Stripe API reference, read 19 Nov 2026).
+[^stripe-dispute]: The Dispute object (Stripe API reference, read 19 Nov 2026).
 [^stripe-event-types]: Types of events (Stripe API reference, read 19 Nov 2026).
