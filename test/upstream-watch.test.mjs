@@ -177,3 +177,54 @@ describe('a run', () => {
     expect(result.failed).toContain('stripe-changelog');
   });
 });
+
+describe('failure counter', () => {
+  const failing = { 'https://firebase.blog/rss.xml': new Error('HTTP 500') };
+  const failIssues = (gh) =>
+    gh.issues.filter((i) => i.title === 'Upstream watcher cannot read Firebase blog');
+  it('opens one issue after the third failed run in a row, and not before', async () => {
+    const gh = fakeGh();
+    for (let i = 1; i < FAILURES_BEFORE_ISSUE; i += 1) {
+      await go(gh, { fetchText: fixtureFetch(failing) });
+      expect(failIssues(gh)).toHaveLength(0);
+    }
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    expect(failIssues(gh)).toHaveLength(1);
+    expect(failIssues(gh)[0].body).toContain('<!-- upstream-failure:firebase-blog -->');
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    expect(failIssues(gh)).toHaveLength(1); // one, while it is open
+  });
+  it('starts again after a good read', async () => {
+    const gh = fakeGh();
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    await go(gh, {}); // a good run clears the count
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    expect(failIssues(gh)).toHaveLength(0);
+  });
+  it('counts each source on its own', async () => {
+    const gh = fakeGh();
+    const a = { 'https://firebase.blog/rss.xml': new Error('x') },
+      b = { 'https://docs.stripe.com/upgrades': new Error('x') };
+    await go(gh, { fetchText: fixtureFetch(a) });
+    await go(gh, { fetchText: fixtureFetch(b) });
+    await go(gh, { fetchText: fixtureFetch(a) });
+    expect(
+      gh.issues.filter((i) => i.title.startsWith('Upstream watcher cannot read')),
+    ).toHaveLength(0);
+  });
+  it('writes nothing about failures in a dry run', async () => {
+    const gh = fakeGh();
+    for (let i = 0; i < 4; i += 1) await go(gh, { dryRun: true, fetchText: fixtureFetch(failing) });
+    expect(gh.calls).toEqual([]);
+  });
+  it('keeps the counts only in a status issue that holds source ids and numbers', async () => {
+    const gh = fakeGh();
+    await go(gh, { fetchText: fixtureFetch(failing) });
+    const saved = gh.calls.find((c) => c[0] === 'saveStatus')[1];
+    expect(saved).toContain('<!-- upstream-failures:{"firebase-blog":1} -->');
+    expect(saved).not.toMatch(/HTTP 500|down/);
+  });
+});

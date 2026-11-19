@@ -9,7 +9,13 @@
 // references and cut to a fixed length. The only command it starts is `gh`, with an argument list and no shell.
 import { keyOf } from './upstream-text.mjs';
 import { PRERELEASE, SOURCES, extractEntries } from './upstream-sources.mjs';
-import { buildIssue } from './upstream-issue.mjs';
+import {
+  buildIssue,
+  failureIssue,
+  readCounters,
+  sortedJson,
+  statusBody,
+} from './upstream-issue.mjs';
 
 /** Changes dated before this day are history, not news: they are not reported. */
 export const INSTALL_DATE = '2026-11-19';
@@ -17,8 +23,8 @@ export const MAX_NEW = 5;
 export const FAILURES_BEFORE_ISSUE = 3;
 
 /**
- * One run. `fetchText(url)` and `gh` (listIssues, createIssue, ensureLabel) are injected so tests need no network.
- * @returns {Promise<object>} counts: opened, wouldOpen, alreadySeen, beforeInstall, prereleasesSkipped, leftForNextRun, failed
+ * One run. `fetchText(url)` and `gh` (listIssues, createIssue, ensureLabel, findStatus, saveStatus) are injected so tests need no network.
+ * @returns {Promise<object>} counts: opened, wouldOpen, alreadySeen, beforeInstall, prereleasesSkipped, leftForNextRun, failed, failureIssues
  */
 export async function run({
   fetchText,
@@ -34,12 +40,21 @@ export async function run({
   const existing = await gh.listIssues();
   const seen = new Set();
   const withSource = new Set();
+  const openFailures = new Set();
   for (const issue of existing) {
     for (const m of String(issue.body ?? '').matchAll(/<!-- upstream:([0-9a-f]{12}) -->/g))
       seen.add(m[1]);
     for (const m of String(issue.body ?? '').matchAll(/<!-- upstream-source:([a-z-]{1,40}) -->/g))
       withSource.add(m[1]);
+    if (issue.state === 'open')
+      for (const m of String(issue.body ?? '').matchAll(
+        /<!-- upstream-failure:([a-z-]{1,40}) -->/g,
+      ))
+        openFailures.add(m[1]);
   }
+  const status = await gh.findStatus();
+  const counters = readCounters(status);
+  const nextCounters = new Map(Object.entries(counters));
   const result = {
     opened: 0,
     wouldOpen: 0,
@@ -48,6 +63,7 @@ export async function run({
     prereleasesSkipped: 0,
     leftForNextRun: 0,
     failed: [],
+    failureIssues: 0,
   };
   const candidates = [];
 
@@ -58,9 +74,11 @@ export async function run({
       if (entries.length === 0) throw new Error('no entries found');
     } catch {
       result.failed.push(source.id);
+      nextCounters.set(source.id, (counters[source.id] ?? 0) + 1);
       log(`cannot read ${source.id}`);
       continue;
     }
+    nextCounters.delete(source.id);
     for (const entry of entries) {
       if (source.kind === 'atom' && PRERELEASE.test(entry.title)) {
         result.prereleasesSkipped += 1;
@@ -104,6 +122,23 @@ export async function run({
       `${result.leftForNextRun} more change(s) found, left for the next run (at most ${limit} issues per run)`,
     );
 
+  for (const source of sources) {
+    if (
+      (nextCounters.get(source.id) ?? 0) >= FAILURES_BEFORE_ISSUE &&
+      !openFailures.has(source.id)
+    ) {
+      result.failureIssues += 1;
+      const issue = failureIssue(source, nextCounters.get(source.id), today);
+      if (dryRun) log(`would open: ${issue.title}`);
+      else {
+        await gh.ensureLabel();
+        await gh.createIssue(issue);
+        log(`opened: ${issue.title}`);
+      }
+    }
+  }
+  const next = Object.fromEntries(nextCounters);
+  if (!dryRun && sortedJson(next) !== sortedJson(counters)) await gh.saveStatus(statusBody(next));
   log(
     `${dryRun ? 'dry run: ' : ''}${result.opened + result.wouldOpen} issue(s), ${result.alreadySeen} already seen, ${result.failed.length} source(s) not read`,
   );

@@ -1,6 +1,6 @@
 // The title and body of an upstream issue: plain facts only (what changed, the source, the part of the kit, the date read). Every piece
 // of fetched text goes through the text module first, and the excerpt sits inside a code fence.
-import { clean, safeTitle, keyOf, marker, sourceMarker } from './upstream-text.mjs';
+import { clean, safeTitle, keyOf, marker, sourceMarker, failureMarker } from './upstream-text.mjs';
 
 /** The title and body of the issue for one change. Plain facts only: what changed, the source, the part of the kit, the date read. */
 export function buildIssue(source, entry, { today, first }) {
@@ -43,4 +43,41 @@ export function buildIssue(source, entry, { today, first }) {
     sourceMarker(source.id),
   ].join('\n');
   return { title, body, key };
+}
+
+export function failureIssue(source, runs, today) {
+  return {
+    title: `Upstream watcher cannot read ${source.label}`,
+    body: [
+      `The watcher could not read ${source.label} in ${runs} runs in a row, or it read the page but found none of the entries it looks for.`,
+      '',
+      `Source: ${source.url}`,
+      'Check whether the address or the layout of the page changed.',
+      `Date read: ${today}`,
+      '',
+      failureMarker(source.id),
+    ].join('\n'),
+  };
+}
+
+export function readCounters(statusIssue) {
+  const m = /<!-- upstream-failures:(\{[^}]*\}) -->/.exec(statusIssue?.body ?? '');
+  const out = {};
+  if (!m) return out;
+  try {
+    for (const [k, v] of Object.entries(JSON.parse(m[1])))
+      if (/^[a-z-]{1,40}$/.test(k) && Number.isInteger(v) && v > 0 && v < 1000) out[k] = v;
+  } catch {
+    /* an unreadable count starts again at zero */
+  }
+  return out;
+}
+export const sortedJson = (o) =>
+  JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b))));
+export function statusBody(counters) {
+  const list =
+    Object.entries(counters)
+      .map(([id, n]) => `${id} (${n})`)
+      .join(', ') || 'none';
+  return `Sources the watcher could not read, with the number of runs in a row: ${list}.\n\n${`<!-- upstream-failures:${sortedJson(counters)} -->`}`;
 }
