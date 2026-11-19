@@ -1,0 +1,44 @@
+/**
+ * The state of one Stripe subscription as the kit keeps it. Every value comes from a subscription that was fetched from Stripe,
+ * never from a webhook event body. Times are seconds since the epoch, as Stripe sends them.
+ */
+export interface SubscriptionSnapshot {
+  readonly id: string;
+  readonly customerId: string;
+  /** The Firebase user id written by the checkout function (on the subscription, or on its customer). Absent for a subscription the kit did not create. */
+  readonly uid: string | undefined;
+  /** Stripe's own status word, for example `active`, `past_due` or `canceled`. */
+  readonly status: string;
+  readonly priceIds: readonly string[];
+  /** The latest period end over the subscription's items, or null when it has none. */
+  readonly currentPeriodEnd: number | null;
+  readonly cancelAtPeriodEnd: boolean;
+  readonly livemode: boolean;
+}
+
+/** Where a subscription is fetched from. The real source calls Stripe; tests use a fake. Resolves null when Stripe has no such subscription. */
+export interface SubscriptionSource {
+  retrieve(subscriptionId: string): Promise<SubscriptionSnapshot | null>;
+}
+
+/** What is stored for a subscription. */
+export interface StoredSubscription {
+  readonly uid: string;
+  readonly customerId: string;
+  readonly status: string;
+  readonly priceIds: readonly string[];
+  readonly currentPeriodEnd: Date | null;
+  readonly cancelAtPeriodEnd: boolean;
+  /** Milliseconds since the epoch at which the subscription was fetched from Stripe. */
+  readonly syncedAtMs: number;
+}
+
+export type WriteResult = 'written' | 'skipped_older' | 'skipped_terminal';
+
+/** Where subscription state lives. `upsert` keeps newer state: see `decideWrite`. */
+export interface SubscriptionStore {
+  upsert(
+    snapshot: SubscriptionSnapshot & { readonly uid: string },
+    fetchedAtMs: number,
+  ): Promise<WriteResult>;
+}

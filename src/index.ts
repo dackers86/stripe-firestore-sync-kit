@@ -77,3 +77,13 @@ export type {
 } from './payments/types.js';
 export { createPaymentStripeClient } from './payments/stripe-client.js';
 export { composeHandlers } from './webhook/compose.js';
+export { decideWrite } from './subscriptions/order.js';
+export { createMemorySubscriptionStore } from './subscriptions/memory-store.js';
+export type { MemorySubscriptionStore } from './subscriptions/memory-store.js';
+export type {
+  StoredSubscription,
+  SubscriptionSnapshot,
+  SubscriptionSource,
+  SubscriptionStore,
+  WriteResult,
+} from './subscriptions/types.js';
