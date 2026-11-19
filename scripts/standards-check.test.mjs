@@ -1,7 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
-import { checkCommit, checkBranch, checkPr, checkTerms, checkSecrets } from './standards-check.mjs';
+import {
+  checkCommit,
+  checkBranch,
+  checkPr,
+  checkTerms,
+  checkSecrets,
+  checkRepo,
+} from './standards-check.mjs';
 
 // Fake secrets are built at run time so no secret scanner sees one in a file.
 const FAKE = {
@@ -186,4 +196,32 @@ test('secret patterns are found without printing the match', () => {
   assert.ok(has(checkSecrets(FAKE.whsec), 'secret:stripe-webhook-secret'));
   assert.ok(has(checkSecrets(FAKE.pem), 'secret:private-key-block'));
   assert.deepEqual(checkSecrets("const price = 'price_123'; // no secret here"), []);
+});
+test('repo check lists the files every repository has', () => {
+  const d = mkdtempSync(join(tmpdir(), 'std-'));
+  const put = (f, c = 'x') => {
+    mkdirSync(dirname(join(d, f)), { recursive: true });
+    writeFileSync(join(d, f), c);
+  };
+  assert.equal(checkRepo(d).length, 13);
+  for (const f of [
+    'README.md',
+    'CONTRIBUTING.md',
+    '.github/ISSUE_TEMPLATE/bug.md',
+    'LICENSE',
+    'CODE_OF_CONDUCT.md',
+    'SECURITY.md',
+    '.github/pull_request_template.md',
+    'AGENTS.md',
+    '.github/CODEOWNERS',
+    '.github/dependabot.yml',
+    '.editorconfig',
+    'CHANGELOG.md',
+    '.env.example',
+  ])
+    put(f);
+  assert.deepEqual(checkRepo(d), []);
+  rmSync(join(d, 'AGENTS.md'));
+  assert.equal(checkRepo(d).length, 1);
+  rmSync(d, { recursive: true, force: true });
 });

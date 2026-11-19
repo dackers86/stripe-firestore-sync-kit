@@ -5,9 +5,11 @@
 //   node scripts/standards-check.mjs pr      <file> [--require-ticked]  pull request body: three parts, criteria are checkboxes
 //   node scripts/standards-check.mjs terms   <file...> [--terms FILE] [--hash-terms FILE]   internal notes that must not appear on GitHub
 //   node scripts/standards-check.mjs secrets <file...>                  high-signal secret patterns (same list as scan-secrets.mjs)
+//   node scripts/standards-check.mjs repo    <dir>                      the files every repository has
 // Exit 0 = no violations, 1 = violations, 2 = usage error. Output never prints a matched secret, only the rule id.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const COMMIT_TYPES = [
@@ -100,6 +102,48 @@ export const SECRET_PATTERNS = [
   { id: 'github-token', re: /\bgh[pousr]_[A-Za-z0-9]{20,}/ },
   { id: 'generic-bearer', re: /\bBearer\s+[A-Za-z0-9._-]{30,}/ },
 ];
+export const REQUIRED_FILES = [
+  ['README', ['README.md', 'README']],
+  ['CONTRIBUTING', ['CONTRIBUTING.md', '.github/CONTRIBUTING.md']],
+  ['issue template', ['.github/ISSUE_TEMPLATE']],
+  ['LICENSE', ['LICENSE', 'LICENSE.md', 'LICENSE.txt']],
+  ['code of conduct', ['CODE_OF_CONDUCT.md', '.github/CODE_OF_CONDUCT.md']],
+  ['security policy', ['SECURITY.md', '.github/SECURITY.md']],
+  [
+    'PR template',
+    [
+      '.github/pull_request_template.md',
+      '.github/PULL_REQUEST_TEMPLATE.md',
+      'pull_request_template.md',
+    ],
+  ],
+  ['AGENTS.md', ['AGENTS.md']],
+  ['code owners', ['CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS']],
+  [
+    'dependency updates',
+    ['.github/dependabot.yml', '.github/dependabot.yaml', 'renovate.json', '.github/renovate.json'],
+  ],
+  [
+    'lint and format config',
+    [
+      'eslint.config.js',
+      'eslint.config.mjs',
+      '.eslintrc.json',
+      '.eslintrc.cjs',
+      '.prettierrc',
+      '.prettierrc.json',
+      '.editorconfig',
+      '.markdownlint.json',
+      '.markdownlint.yaml',
+      '.markdownlint-cli2.yaml',
+      'ruff.toml',
+      'pyproject.toml',
+    ],
+  ],
+  ['changelog', ['CHANGELOG.md']],
+  ['.env.example', ['.env.example']],
+];
+
 const v = (rule, message) => ({ rule, message });
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
@@ -371,6 +415,19 @@ export function checkSecrets(text) {
     });
   return out;
 }
+export function checkRepo(dir) {
+  const out = [];
+  for (const [label, paths] of REQUIRED_FILES) {
+    const ok = paths.some((p) => {
+      const f = join(dir, p);
+      if (!existsSync(f)) return false;
+      return statSync(f).isDirectory() ? readdirSync(f).length > 0 : true;
+    });
+    if (!ok) out.push(v('repo-missing-file', `missing: ${label} (${paths[0]})`));
+  }
+  return out;
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
   const opt = (n) => {
@@ -415,8 +472,9 @@ function main(argv) {
       for (const f of pos)
         for (const r of checkSecrets(readFileSync(f, 'utf8')))
           res.push({ ...r, message: `${f}:${r.line}: ${r.message}` });
+    else if (cmd === 'repo') res = checkRepo(pos[0] ?? '.');
     else {
-      console.error('usage: standards-check <commit|branch|pr|terms|secrets> ...');
+      console.error('usage: standards-check <commit|branch|pr|terms|secrets|repo> ...');
       return 2;
     }
   } catch (e) {
