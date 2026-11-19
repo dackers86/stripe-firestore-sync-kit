@@ -1,18 +1,25 @@
 ---
 type: Playbook
 title: Raise an issue or a pull request
-description: What an issue or pull request must contain, and which gates must pass before review.
+description: What an issue or pull request must contain, and which checks must pass before review.
 status: draft
-generated: { by: process:documentation, at: "2026-11-19T12:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-19T20:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 tags: [contributing]
 ---
 # Raise an issue or a pull request
 
-Issues: say what you expected, what happened, the version, and the exact command. Never paste secrets, card numbers, customer data or full webhook payloads; use test mode identifiers only.
+ISSUES: say what you expected, what happened, the version and the exact command. Never paste secrets, card numbers, customer data or full webhook payloads; use test mode identifiers only.
 
-Pull requests: one change per request, kept small, and squash-merged. The title is a semantic commit line (`feat(checkout): add the checkout session function`). The description has three sections: Description (what changed and why), Acceptance criteria (tick one only when you have verified it) and Testing: the exact commands, three to six short bullets of what was checked in plain words, and one line on what was not tested, stated as a fact. Add an image or recording only where it helps. List every public document you relied on, with its address and the date, in `docs/SOURCES.md`. Update the matching page of this bundle when behaviour changes ([Update this bundle](/playbooks/update-this-bundle.md)). The title, the description and the commit messages describe only the system and the change.
+PULL REQUESTS: one small, reviewable change each (split large work). The body has three parts, in this order:
+- `## Description`: what the pull request does, and why, in a few lines.
+- `## Acceptance criteria`: a checkbox list (`- [ ] ...`) of items a reviewer can check. All are ticked before merge.
+- `## Testing`: only notes a reviewer can use. The exact command to run it; 3 to 6 short plain statements of what was checked (for example "a valid request returns a checkout link"); one line saying what was not tested, as a fact; an image, recording or terminal capture only where it helps. For a documentation only change write "Not applicable: documentation only change." Do not write head hashes, floors, scan or script names, mutation counts or coverage numbers.
 
-Commits: small and atomic. One logical change each, with its tests and documentation, building and passing on its own, with one semantic message. No work-in-progress or fixup commits.
+Also: list every public document you relied on (address and date read) in `docs/SOURCES.md`; update the matching page of this guide when behaviour changes ([Update this bundle](/playbooks/update-this-bundle.md)); no internal notes, labels or names anywhere.
 
-Gates that must pass before review: `npm run lint`, `npm run typecheck`, `npm test`, `npm run okf:check`, plus the other gates in the CI workflow.
+BEFORE YOU OPEN IT: `npm run ci`, then `node scripts/standards-check.mjs commits origin/main..HEAD` and `node scripts/standards-check.mjs pr <body-file>`.
+
+MERGING: a pull request is squash-merged when every acceptance criterion is ticked on verified facts and CI is green, so main gets one clean commit per pull request. Check the squash text with `node scripts/standards-check.mjs squash <title-file> <body-file>`.
+
+Expected result: every command prints `0 violation(s)` or exits 0.

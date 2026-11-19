@@ -10,11 +10,13 @@ license: Apache-2.0
 * [Run the tests](/playbooks/run-the-tests.md) - what runs, in which mode, and what must never run
 * [Raise an issue or a pull request](/playbooks/raise-an-issue-or-pull-request.md) - what to include and what CI must pass
 * [Update this bundle](/playbooks/update-this-bundle.md) - edit a page, keep trust and freshness honest, run the gate
+* [Commit and branch](/playbooks/commit-and-branch.md) - small atomic commits, semantic messages, short branch names
 
 # Concepts
 
 * [Test mode only](/concepts/test-mode-only.md) - the safety rule for keys, data and tools
 * [Project scope](/concepts/project-scope.md) - what the kit is and what is not built yet
+* [Engineering standards](/concepts/engineering-standards.md) - the rules for commits, branches and pull requests
 * [Webhook handler](/concepts/webhook-handler.md) - verification, answers and the retry rule
 
 # Decisions
