@@ -1,0 +1,6 @@
+{
+  "reference": 12,
+  "sloppy": 0,
+  "cases": 12,
+  "note": "Deterministic baselines. The reference agent must keep passing every case; the sloppy agent must not pass any. Re-record only with a reason in the pull request."
+}

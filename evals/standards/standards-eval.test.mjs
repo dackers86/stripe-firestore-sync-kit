@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,4 +71,13 @@ test('history grader catches a file in two commits, a missing file, a wip commit
   sq.squash.title = 'stuff';
   assert.match(g(sq), /squash-title-format/);
   assert.equal(parseJson('```json\n' + JSON.stringify(good) + '\n```').commits.length, 3);
+});
+test('the baseline gate passes and a sloppy run reports no passing case', () => {
+  const run = (...a) =>
+    spawnSync(process.execPath, [join(here, 'run.mjs'), ...a], { encoding: 'utf8' });
+  const gate = run('--check');
+  assert.equal(gate.status, 0);
+  assert.match(gate.stdout, /baseline gate: PASS/);
+  assert.match(run('--agent', 'sloppy').stdout, /sloppy: 0\/12 passed/);
+  assert.match(run('--agent', 'reference').stdout, /reference: 12\/12 passed/);
 });
