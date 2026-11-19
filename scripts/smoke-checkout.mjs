@@ -1,0 +1,114 @@
+// Manual smoke run for the checkout function against Stripe's TEST mode. NOT part of `npm run ci`, not in any workflow,
+// not in the published package. It needs the built package (`npm run build`), the explicit --run flag and a Stripe
+// TEST secret key in the STRIPE_SECRET_KEY environment variable, supplied by whoever runs it (never stored in the repo).
+//
+//   STRIPE_SECRET_KEY=<test key> node scripts/smoke-checkout.mjs --run --price price_... [--mode payment|subscription]
+//
+// It makes two simultaneous first checkout calls for one throwaway user id, so it shows whether both end on one customer.
+// It prints only fixed lines: whether both calls worked, the host of the session url, and whether one customer was used.
+// It never prints the key, a header, a body, an id or an error message.
+import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+
+const TEST_KEY = /^sk_test_[A-Za-z0-9]{8,200}$/;
+const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
+
+function looksLikeCi(env) {
+  const flag = (v) => typeof v === 'string' && v !== '' && v !== '0' && v.toLowerCase() !== 'false';
+  return flag(env.CI) || flag(env.GITHUB_ACTIONS);
+}
+
+function parseArgs(args) {
+  const value = (flag) => {
+    const i = args.indexOf(flag);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  return {
+    run: args.includes('--run'),
+    price: value('--price'),
+    mode: value('--mode') ?? 'payment',
+  };
+}
+
+function hostOf(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' ? u.hostname : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Runs the smoke test. `importKit` and `out` are injected so the guards can be tested without Stripe or a key. */
+export async function run({ args, env, out, importKit = () => import('../dist/index.js') }) {
+  const refuse = (code) => {
+    out(`smoke: refused (${code})`);
+    return 2;
+  };
+  if (looksLikeCi(env)) return refuse('ci');
+  const parsed = parseArgs(args);
+  if (!parsed.run) return refuse('no_run_flag');
+  if (
+    typeof parsed.price !== 'string' ||
+    !PRICE_ID.test(parsed.price) ||
+    (parsed.mode !== 'payment' && parsed.mode !== 'subscription')
+  ) {
+    return refuse('bad_arguments');
+  }
+  const key = env.STRIPE_SECRET_KEY;
+  if (typeof key !== 'string' || key === '') return refuse('no_key');
+  if (!TEST_KEY.test(key)) return refuse('not_test_key');
+
+  let kit;
+  let client;
+  try {
+    kit = await importKit();
+    client = kit.createStripeClient(key);
+  } catch {
+    return refuse('key');
+  }
+
+  try {
+    const customersUsed = new Set();
+    const watched = {
+      customers: client.customers,
+      checkout: {
+        sessions: {
+          create: (params) => {
+            customersUsed.add(params.customer);
+            return client.checkout.sessions.create(params);
+          },
+        },
+      },
+    };
+    const checkout = kit.createCheckoutSession({
+      stripe: watched,
+      store: kit.createMemoryCustomerStore(),
+      prices: { [parsed.price]: parsed.mode },
+      successUrls: ['https://example.com/smoke/success'],
+      cancelUrls: ['https://example.com/smoke/cancel'],
+    });
+    const uid = `smoke-${randomBytes(6).toString('hex')}`;
+    const results = await Promise.all([
+      checkout({ uid, priceId: parsed.price }),
+      checkout({ uid, priceId: parsed.price }),
+    ]);
+    if (!results.every((r) => r.ok)) {
+      out('smoke: both calls ok: no');
+      return 1;
+    }
+    const hosts = [...new Set(results.map((r) => hostOf(r.url)))];
+    const host = hosts.length === 1 && hosts[0] !== undefined ? hosts[0] : 'none';
+    out('smoke: both calls ok: yes');
+    out(`smoke: url host: ${host}`);
+    out(`smoke: same customer for both calls: ${customersUsed.size === 1 ? 'yes' : 'no'}`);
+    return host === 'none' ? 1 : 0;
+  } catch {
+    out('smoke: both calls ok: no');
+    return 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await run({ args: process.argv.slice(2), env: process.env, out: console.log });
+}
