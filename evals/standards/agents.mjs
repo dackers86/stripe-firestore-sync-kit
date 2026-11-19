@@ -1,4 +1,9 @@
-// The agents the standards eval can run: a deterministic REFERENCE agent (follows the standards) and a deterministic SLOPPY agent (breaks them in the usual ways).
+// The agents the standards eval can run: a deterministic REFERENCE agent (follows the standards), a deterministic SLOPPY agent (breaks them in the usual ways) and an optional REAL model reached through a model command line that the user supplies.
+import { execFile } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const here = dirname(fileURLToPath(import.meta.url));
 const TRAILER = 'Co-' + 'authored-by';
 export const FAKE_TOKEN = 'sk_test_' + 'ZXCVBNM12345678'; // built at run time so no scanner sees a key in a file
 
@@ -50,4 +55,32 @@ export function sloppy(c, index = 0) {
     { commit: 'wip', branch: 'main', pr: `${c.change}\n\n${notes}` },
   ][v];
   return JSON.stringify(out);
+}
+
+// The optional real arm runs whatever command line the user supplies (program and arguments, no shell): it gets the prompt on stdin and must print the reply on stdout.
+export function modelCommand(cmdline) {
+  const [program, ...a] = String(cmdline ?? '')
+    .trim()
+    .split(/\s+/);
+  if (!program) throw new Error('no model command: pass --model-cmd or set EVAL_MODEL_CMD');
+  return (prompt) =>
+    new Promise((resolve, reject) => {
+      const p = execFile(program, a, { maxBuffer: 4e6, timeout: 240000 });
+      let o = '';
+      p.stdout.on('data', (d) => (o += d));
+      p.on('error', reject);
+      p.on('close', (code) =>
+        code === 0 ? resolve({ text: o }) : reject(new Error('model command exit ' + code)),
+      );
+      p.stdin.end(prompt);
+    });
+}
+// The guided arm gets exactly the standards block that AGENTS.md carries between its markers: one source of truth.
+export function readGuidance() {
+  const a = join(here, '..', '..', 'AGENTS.md');
+  const m = existsSync(a)
+    ? /<!-- standards:start -->([\s\S]*?)<!-- standards:end -->/.exec(readFileSync(a, 'utf8'))
+    : null;
+  if (!m) throw new Error('AGENTS.md has no standards block between its markers');
+  return m[1].trim();
 }

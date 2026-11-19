@@ -1,9 +1,10 @@
-// Standards eval runner. node evals/standards/run.mjs --agent reference|sloppy [--cases r1,h2] [--check] [--regrade FILE]
-// reference and sloppy are deterministic and free; --check gates the two baselines against baselines/baseline.json (exit 1 on regression).
-import { readFileSync } from 'node:fs';
+// Standards eval runner. node evals/standards/run.mjs --agent reference|sloppy|real [--model-cmd 'COMMAND ARGS'] [--label NAME] [--arm plain|guided] [--repeats 3] [--cases r1,h2] [--check]
+// reference and sloppy are deterministic and free; real runs the model command line you supply (--model-cmd or EVAL_MODEL_CMD); --check gates the two baselines against baselines/baseline.json (exit 1 on regression).
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { reference, sloppy } from './agents.mjs';
+import { tmpdir } from 'node:os';
+import { reference, sloppy, buildPrompt, modelCommand, readGuidance } from './agents.mjs';
 import { gradeCase } from './grade.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -61,3 +62,49 @@ if (agent !== 'real') {
   console.log(`${agent}: ${res.filter((r) => r.pass).length}/${res.length} passed`);
   process.exit(0);
 }
+const model = opt('label', 'model'),
+  arm = opt('arm', 'plain'),
+  repeats = Number(opt('repeats', 3));
+const ask = modelCommand(opt('model-cmd', process.env.EVAL_MODEL_CMD));
+const guidance = arm === 'guided' ? readGuidance() : '';
+const per = [];
+const reasonCount = {};
+const detail = [];
+for (let k = 1; k <= repeats; k++) {
+  let pass = 0;
+  await Promise.all(
+    cases.map(async (c) => {
+      const r = await ask(buildPrompt(c, guidance)).catch((e) => ({
+        text: '',
+        error: e.message,
+      }));
+      const g = gradeCase(c, r.text);
+      if (g.pass) pass++;
+      for (const x of g.reasons) reasonCount[x] = (reasonCount[x] ?? 0) + 1;
+      detail.push({
+        rep: k,
+        case: c.id,
+        pass: g.pass,
+        reasons: g.reasons,
+        ...(args.includes('--save-outputs') ? { output: r.text } : {}),
+      });
+    }),
+  );
+  per.push(pass);
+  console.log(`repeat ${k}: ${pass}/${cases.length}`);
+}
+console.log(
+  `${model} (${arm}): passes per repeat ${per.join(', ')} of ${cases.length}; top failure reasons:`,
+);
+for (const [r, n] of Object.entries(reasonCount)
+  .sort((a, b) => b[1] - a[1])
+  .slice(0, 8))
+  console.log(`  ${n} x ${r}`);
+const outDir = join(tmpdir(), 'standards-eval-results');
+mkdirSync(outDir, { recursive: true });
+const outFile = join(
+  outDir,
+  `${model}-${arm}-${opt('tag', 'run')}-${new Date().toISOString().slice(0, 10)}.json`,
+);
+writeFileSync(outFile, JSON.stringify({ model, arm, repeats, per, reasonCount, detail }, null, 1));
+console.log(`saved ${outFile}`);
