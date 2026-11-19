@@ -87,3 +87,9 @@ export type {
   SubscriptionStore,
   WriteResult,
 } from './subscriptions/types.js';
+export {
+  createStripeSubscriptionSource,
+  createSubscriptionSource,
+  toSnapshot,
+} from './subscriptions/stripe-source.js';
+export type { RetrievedSubscription, SubscriptionsApi } from './subscriptions/stripe-source.js';
