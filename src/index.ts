@@ -111,3 +111,4 @@ export type {
 } from './invoices/types.js';
 export { createInvoiceHandlers } from './invoices/handlers.js';
 export type { InvoiceHandlersInput } from './invoices/handlers.js';
+export { createInvoiceStripeClient } from './invoices/stripe-client.js';
