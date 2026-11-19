@@ -35,3 +35,6 @@ Public documentation the code and configuration rely on, with what each page was
 | Firestore: transactions and batched writes | https://firebase.google.com/docs/firestore/manage-data/transactions | the transaction function may run more than once; reads come before writes | 2026-11-19 |
 | Contributor Covenant, version 2.1 | https://www.contributor-covenant.org/version/2/1/code_of_conduct/ | `CODE_OF_CONDUCT.md` (the text is adapted under its Creative Commons Attribution 4.0 licence; the contact method is this repository's private reporting channel) | 2026-11-19 |
 | Cloud Functions for Firebase: configure your environment | https://firebase.google.com/docs/functions/config-env | secrets are defined as parameters, listed on the function and read only at run time | 2026-11-19 |
+| Stripe: using webhooks with subscriptions | https://docs.stripe.com/billing/subscriptions/webhooks | the events that track a subscription; fetch the subscription after an invoice event; canceled is terminal | 2026-11-19 |
+| Stripe: the Subscription object | https://docs.stripe.com/api/subscriptions/object | status values; the period end on each item; the customer is expandable | 2026-11-19 |
+| Stripe: retrieve a subscription | https://docs.stripe.com/api/subscriptions/retrieve | the call that fetches a subscription | 2026-11-19 |

@@ -19,6 +19,7 @@ license: Apache-2.0
 * [Engineering standards](/concepts/engineering-standards.md) - the rules for commits, branches and pull requests
 * [Webhook handler](/concepts/webhook-handler.md) - verification, answers and the retry rule
 * [Payment events](/concepts/payment-events.md) - one-off payments: what is handled, written and not handled
+* [Subscription sync](/concepts/subscription-sync.md) - re-fetch, stored fields and ordering
 
 # Decisions
 

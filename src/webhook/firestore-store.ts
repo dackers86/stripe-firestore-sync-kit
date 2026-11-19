@@ -9,10 +9,14 @@ export interface FirestoreDocumentRef {
 }
 export interface FirestoreSnapshot {
   readonly exists: boolean;
+  /** The stored fields, or undefined when the document does not exist. */
+  data(): Record<string, unknown> | undefined;
 }
 export interface FirestoreTransaction {
   get(ref: FirestoreDocumentRef): Promise<FirestoreSnapshot>;
   create(ref: FirestoreDocumentRef, data: Record<string, unknown>): unknown;
+  /** Writes the whole document, replacing what is there. */
+  set(ref: FirestoreDocumentRef, data: Record<string, unknown>): unknown;
 }
 export interface FirestoreDatabase {
   collection(path: string): { doc(id: string): FirestoreDocumentRef };

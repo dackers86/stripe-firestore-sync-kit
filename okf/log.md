@@ -2,6 +2,7 @@
 
 ## 2026-11-19
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) and [Payment events](/concepts/payment-events.md) explain how several handlers share one event type.
+* **Added**: the concept page [Subscription sync](/concepts/subscription-sync.md).
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the function wrapper and what was verified with a fake request.
 * **Added**: the concept page [Payment events](/concepts/payment-events.md): the handled event types, what each writes and what is not handled.
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) explains that a handler can skip an event with a code.

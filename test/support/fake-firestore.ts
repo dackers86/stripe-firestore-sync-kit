@@ -34,12 +34,20 @@ export function createFakeFirestore(): FakeFirestore {
       const run = async (): Promise<T> => {
         fake.transactions += 1;
         const staged: [string, Record<string, unknown>][] = [];
+        const overwrites: [string, Record<string, unknown>][] = [];
         const pathOf = (ref: FirestoreDocumentRef): string =>
           (ref as unknown as { path: string }).path;
         const transaction: FirestoreTransaction = {
-          get: (ref) => Promise.resolve({ exists: docs.has(pathOf(ref)) }),
+          get: (ref) =>
+            Promise.resolve({
+              exists: docs.has(pathOf(ref)),
+              data: () => docs.get(pathOf(ref)),
+            }),
           create: (ref, data) => {
             staged.push([pathOf(ref), data]);
+          },
+          set: (ref, data) => {
+            overwrites.push([pathOf(ref), data]);
           },
         };
         const result = await update(transaction);
@@ -53,7 +61,7 @@ export function createFakeFirestore(): FakeFirestore {
           if (docs.has(path))
             throw Object.assign(new Error('document already exists'), { code: 6 });
         }
-        for (const [path, data] of staged) docs.set(path, data);
+        for (const [path, data] of [...staged, ...overwrites]) docs.set(path, data);
         return result;
       };
       const next = queue.then(run, run);
