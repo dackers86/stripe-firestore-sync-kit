@@ -4,6 +4,7 @@
 //   node scripts/standards-check.mjs branch  <name> [--usernames a,b]   branch name rule (main exempt)
 //   node scripts/standards-check.mjs pr      <file> [--require-ticked]  pull request body: three parts, criteria are checkboxes
 //   node scripts/standards-check.mjs terms   <file...> [--terms FILE] [--hash-terms FILE]   internal notes that must not appear on GitHub
+//   node scripts/standards-check.mjs secrets <file...>                  high-signal secret patterns (same list as scan-secrets.mjs)
 // Exit 0 = no violations, 1 = violations, 2 = usage error. Output never prints a matched secret, only the rule id.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -90,6 +91,15 @@ export const INTERNAL_PATTERNS = [
   },
   { id: 'bot-attribution', re: /co-authored-by\s*:/i },
 ];
+export const SECRET_PATTERNS = [
+  { id: 'stripe-key', re: /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}/ },
+  { id: 'stripe-webhook-secret', re: /\bwhsec_[A-Za-z0-9]{10,}/ },
+  { id: 'private-key-block', re: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/ },
+  { id: 'aws-access-key', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+  { id: 'google-api-key', re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
+  { id: 'github-token', re: /\bgh[pousr]_[A-Za-z0-9]{20,}/ },
+  { id: 'generic-bearer', re: /\bBearer\s+[A-Za-z0-9._-]{30,}/ },
+];
 const v = (rule, message) => ({ rule, message });
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
@@ -137,6 +147,8 @@ export function checkCommit(message) {
   for (const p of INTERNAL_PATTERNS)
     if (p.re.test(message))
       out.push(v(p.id, 'internal note, tool or model name, or attribution in a commit message'));
+  for (const p of SECRET_PATTERNS)
+    if (p.re.test(message)) out.push(v('secret:' + p.id, 'secret pattern in a commit message'));
   return out;
 }
 
@@ -237,6 +249,8 @@ export function checkPr(body, { requireTicked = false } = {}) {
   for (const p of INTERNAL_PATTERNS)
     if (p.re.test(text))
       out.push(v(p.id, 'internal note, tool or model name, or attribution in a pull request'));
+  for (const p of SECRET_PATTERNS)
+    if (p.re.test(text)) out.push(v('secret:' + p.id, 'secret pattern in a pull request'));
   return out;
 }
 
@@ -347,6 +361,16 @@ export function checkTerms(text, { terms = [], hashTerms = new Set() } = {}) {
   });
   return out;
 }
+export function checkSecrets(text) {
+  const out = [];
+  String(text)
+    .split('\n')
+    .forEach((l, i) => {
+      for (const p of SECRET_PATTERNS)
+        if (p.re.test(l)) out.push({ ...v('secret:' + p.id, 'secret pattern'), line: i + 1 });
+    });
+  return out;
+}
 function main(argv) {
   const [cmd, ...rest] = argv;
   const opt = (n) => {
@@ -387,8 +411,12 @@ function main(argv) {
       for (const f of pos)
         for (const r of checkTerms(readFileSync(f, 'utf8'), { terms, hashTerms: ht }))
           res.push({ ...r, message: `${f}:${r.line}: ${r.message}` });
-    } else {
-      console.error('usage: standards-check <commit|branch|pr|terms> ...');
+    } else if (cmd === 'secrets')
+      for (const f of pos)
+        for (const r of checkSecrets(readFileSync(f, 'utf8')))
+          res.push({ ...r, message: `${f}:${r.line}: ${r.message}` });
+    else {
+      console.error('usage: standards-check <commit|branch|pr|terms|secrets> ...');
       return 2;
     }
   } catch (e) {

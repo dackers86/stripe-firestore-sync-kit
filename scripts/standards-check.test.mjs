@@ -1,8 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { checkCommit, checkBranch, checkPr, checkTerms } from './standards-check.mjs';
+import { checkCommit, checkBranch, checkPr, checkTerms, checkSecrets } from './standards-check.mjs';
 
+// Fake secrets are built at run time so no secret scanner sees one in a file.
+const FAKE = {
+  stripe: 'sk_' + 'test_abcdefghijklmnop',
+  live: 'sk_' + 'live_abcdefghijklmnop',
+  whsec: 'whsec' + '_abcdefghijklmnop',
+  pem: '-----BEGIN ' + 'PRIVATE KEY-----',
+};
 const rules = (r) => r.map((x) => x.rule);
 const has = (r, id) => rules(r).includes(id);
 test('semantic commits: a valid subject passes, every listed type is accepted, a body needs a blank line', () => {
@@ -43,6 +50,9 @@ test('commit messages carry no trailers, tool or model names or internal notes',
   assert.ok(has(checkCommit('fix: ask the model to retry'), 'ok') === false);
   assert.ok(has(checkCommit('feat: add retry (generated with Claude)'), 'tool-or-model-name'));
   assert.ok(has(checkCommit('docs: note slice 3 is cleared by review'), 'slice-or-sprint-label'));
+});
+test('commit messages carry no secrets', () => {
+  assert.ok(has(checkCommit('fix: use ' + FAKE.stripe), 'secret:stripe-key'));
 });
 test('branch names: main is exempt; two kinds; at most three words per part; lower case', () => {
   assert.deepEqual(checkBranch('main'), []);
@@ -170,4 +180,10 @@ test('private term lists work as plain words and as hashes, so the list itself c
     has(checkTerms('The Lead Developer pushed it.', { hashTerms: new Set([h]) }), 'hashed-term'),
   );
   assert.deepEqual(checkTerms('The developer pushed it.', { hashTerms: new Set([h]) }), []);
+});
+test('secret patterns are found without printing the match', () => {
+  assert.ok(has(checkSecrets('key = ' + FAKE.live), 'secret:stripe-key'));
+  assert.ok(has(checkSecrets(FAKE.whsec), 'secret:stripe-webhook-secret'));
+  assert.ok(has(checkSecrets(FAKE.pem), 'secret:private-key-block'));
+  assert.deepEqual(checkSecrets("const price = 'price_123'; // no secret here"), []);
 });
