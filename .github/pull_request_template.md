@@ -1,20 +1,22 @@
 ## Description
 
-<!-- What this pull request does, and why, in a few lines. -->
+What changed and why.
 
 ## Acceptance criteria
 
-<!-- Every item must be ticked before merging. Add items that are specific to this change. -->
+Tick a box only when you have verified it.
 
-- [ ] The public documentation relied on is listed in `docs/SOURCES.md`.
-- [ ] Any third-party code is used under a compatible licence and noted.
-- [ ] `npm ci && npm run ci` passes.
-- [ ] Test mode only: no live key, no real card data, no secret in any file, log, fixture or image.
-- [ ] Nothing is claimed that is not built or run (state what is untested).
-- [ ] The title, description and commit messages describe only the system and the change.
-- [ ] Commits are small and atomic, the pull request is one change, and the squash title is clean and semantic.
-- [ ] All acceptance criteria are ticked and CI is green on the head of the branch.
+- [ ] The title, the description and the commit messages describe only the system and the change.
+- [ ] Each commit is one logical change, with its tests and documentation, and passes on its own.
+- [ ] `npm ci && npm run ci` passes on this head.
+- [ ] Test mode only: no live key, no real card data, no secret in any file, log or fixture.
+- [ ] The public pages relied on are listed in `docs/SOURCES.md`, and the matching page in `okf/` is updated.
 
-## Supporting docs
+## Testing
 
-<!-- An image or video of the solution working, if appropriate; otherwise a test output summary or a results note; or "not applicable" with a reason. Never include a key, account value or event id. -->
+- **Run:** the exact commands.
+- **Checked:** 3 to 6 short bullets of behaviour, in plain words (for example, "a price that is not on the list is rejected").
+- **Not tested:** one line, stated as a fact (for example, "not run against the real Stripe API").
+- Add an image, screen recording or terminal capture only where it helps.
+
+The pull request is merged (squash) when every criterion above is ticked on verified facts and CI is green.
