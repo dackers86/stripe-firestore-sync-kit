@@ -87,8 +87,12 @@ function* packages(dir) {
   }
 }
 
-/** -> { checked, failures: [{ name, version, licence }], excepted: [{ name, licence, reason }] } */
-export function checkLicences(nodeModules, allow = ALLOWED, exceptions = []) {
+/**
+ * -> { checked, failures: [{ name, version, licence }], excepted: [{ name, version, licence, reason }] }
+ * An exception with a `version` applies to that exact version only, so a version bump re-opens the question. An exception marked
+ * `devOnly` never applies to a package named in `runtime` (the runtime dependencies), so a runtime dependency is never excused by it.
+ */
+export function checkLicences(nodeModules, allow = ALLOWED, exceptions = [], runtime = []) {
   const seen = new Set();
   const failures = [];
   const excepted = [];
@@ -102,8 +106,14 @@ export function checkLicences(nodeModules, allow = ALLOWED, exceptions = []) {
     checked += 1;
     const licence = declaredLicence(pkg);
     if (allowedExpression(licence, allow)) continue;
-    const ex = exceptions.find((e) => globMatch(e.package, name) && e.licence === licence);
-    if (ex) excepted.push({ name, licence, reason: ex.reason });
+    const ex = exceptions.find(
+      (e) =>
+        globMatch(e.package, name) &&
+        e.licence === licence &&
+        (e.version === undefined || e.version === version) &&
+        !(e.devOnly === true && runtime.includes(name)),
+    );
+    if (ex) excepted.push({ name, version, licence, reason: ex.reason });
     else failures.push({ name, version, licence });
   }
   return { checked, failures, excepted };
@@ -116,10 +126,16 @@ function main() {
   if (existsSync(exFile)) exceptions = JSON.parse(readFileSync(exFile, 'utf8'));
   const own = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const runtime = Object.keys(own.dependencies ?? {}).length;
-  const r = checkLicences(join(root, 'node_modules'), ALLOWED, exceptions);
+  const r = checkLicences(
+    join(root, 'node_modules'),
+    ALLOWED,
+    exceptions,
+    Object.keys(own.dependencies ?? {}),
+  );
   for (const f of r.failures)
     console.error(`${f.name}@${f.version}: ${f.licence} is not on the allowlist`);
-  for (const e of r.excepted) console.log(`excepted: ${e.name} (${e.licence}): ${e.reason}`);
+  for (const e of r.excepted)
+    console.log(`excepted: ${e.name}@${e.version} (${e.licence}): ${e.reason}`);
   console.log(
     `licence:check: ${String(r.checked)} packages, ${String(runtime)} runtime dependencies, ${String(r.failures.length)} failure(s), ${String(r.excepted.length)} exception(s)`,
   );

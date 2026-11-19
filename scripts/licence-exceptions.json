@@ -2,6 +2,35 @@
   {
     "package": "lightningcss*",
     "licence": "MPL-2.0",
-    "reason": "dev-only build tooling pulled in by the test runner; never part of the published package, which has no runtime dependencies"
+    "reason": "dev-only build tooling pulled in by the test runner; never part of the published package, which has no runtime dependencies",
+    "devOnly": true
+  },
+  {
+    "package": "deep-freeze",
+    "version": "0.0.1",
+    "licence": "public domain",
+    "devOnly": true,
+    "reason": "its licence file says the software is released to the public domain; dev-only, reached only through firebase-tools; never part of the published package, which has no runtime dependencies"
+  },
+  {
+    "package": "railroad-diagrams",
+    "version": "1.0.0",
+    "licence": "CC0-1.0",
+    "devOnly": true,
+    "reason": "the licence field says CC0-1.0 and its readme says the project files are licensed under CC0; dev-only, reached only through firebase-tools; never part of the published package, which has no runtime dependencies"
+  },
+  {
+    "package": "url-template",
+    "version": "2.0.8",
+    "licence": "BSD",
+    "devOnly": true,
+    "reason": "the licence field says BSD and its licence file is a 3-clause BSD text; dev-only, reached only through firebase-tools; never part of the published package, which has no runtime dependencies"
+  },
+  {
+    "package": "valid-url",
+    "version": "1.0.9",
+    "licence": "NONE",
+    "devOnly": true,
+    "reason": "it has no licence field and its licence file is MIT text; dev-only, reached only through firebase-tools; never part of the published package, which has no runtime dependencies"
   }
 ]
