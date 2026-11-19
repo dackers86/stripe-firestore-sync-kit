@@ -3,6 +3,10 @@
 // TEST secret key in the STRIPE_SECRET_KEY environment variable, supplied by whoever runs it (never stored in the repo).
 //
 //   STRIPE_SECRET_KEY=<test key> node scripts/smoke-checkout.mjs --run --price price_... [--mode payment|subscription]
+//   STRIPE_SECRET_KEY=<test key> node scripts/smoke-checkout.mjs --run --create-test-price
+//
+// The second form creates one test product and one one-off test price in the test sandbox and prints only the price id. Creating them
+// needs no card and charges nothing.
 //
 // It makes two simultaneous first checkout calls for one throwaway user id, so it shows whether both end on one customer.
 // It prints only fixed lines: whether both calls worked, the fixed result code of each call, the host of the session url, and whether one customer was used.
@@ -25,6 +29,7 @@ function parseArgs(args) {
   };
   return {
     run: args.includes('--run'),
+    createPrice: args.includes('--create-test-price'),
     price: value('--price'),
     mode: value('--mode') ?? 'payment',
   };
@@ -40,7 +45,19 @@ function hostOf(url) {
 }
 
 /** Runs the smoke test. `importKit` and `out` are injected so the guards can be tested without Stripe or a key. */
-export async function run({ args, env, out, importKit = () => import('../dist/index.js') }) {
+async function makeStripeFromPackage(key) {
+  const { default: Stripe } = await import('stripe');
+  const { STRIPE_API_VERSION } = await import('../dist/index.js');
+  return new Stripe(key, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+}
+
+export async function run({
+  args,
+  env,
+  out,
+  importKit = () => import('../dist/index.js'),
+  makeStripe = makeStripeFromPackage,
+}) {
   const refuse = (code) => {
     out(`smoke: refused (${code})`);
     return 2;
@@ -49,15 +66,37 @@ export async function run({ args, env, out, importKit = () => import('../dist/in
   const parsed = parseArgs(args);
   if (!parsed.run) return refuse('no_run_flag');
   if (
-    typeof parsed.price !== 'string' ||
-    !PRICE_ID.test(parsed.price) ||
-    (parsed.mode !== 'payment' && parsed.mode !== 'subscription')
+    !parsed.createPrice &&
+    (typeof parsed.price !== 'string' ||
+      !PRICE_ID.test(parsed.price) ||
+      (parsed.mode !== 'payment' && parsed.mode !== 'subscription'))
   ) {
     return refuse('bad_arguments');
   }
   const key = env.STRIPE_SECRET_KEY;
   if (typeof key !== 'string' || key === '') return refuse('no_key');
   if (!TEST_KEY.test(key)) return refuse('not_test_key');
+
+  if (parsed.createPrice) {
+    try {
+      const stripe = await makeStripe(key);
+      const product = await stripe.products.create({ name: 'Checkout smoke test product' });
+      const price = await stripe.prices.create({
+        product: product.id,
+        unit_amount: 100,
+        currency: 'gbp',
+      });
+      if (typeof price.id !== 'string' || !PRICE_ID.test(price.id)) {
+        out('smoke: test price: unexpected answer');
+        return 1;
+      }
+      out(`smoke: test price: ${price.id}`);
+      return 0;
+    } catch {
+      out('smoke: test price: failed');
+      return 1;
+    }
+  }
 
   let kit;
   let client;

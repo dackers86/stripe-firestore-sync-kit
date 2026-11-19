@@ -188,3 +188,90 @@ describe('smoke-checkout output', () => {
     expect(ci).not.toContain('smoke');
   });
 });
+
+describe('smoke-checkout --create-test-price', () => {
+  function fakeStripe(options = {}) {
+    const calls = { keys: [], products: [], prices: [] };
+    const make = (key) => {
+      calls.keys.push(key);
+      return Promise.resolve({
+        products: {
+          create: (p) => {
+            calls.products.push(p);
+            if (options.fail) return Promise.reject(new Error(`secret ${TEST_KEY}`));
+            return Promise.resolve({ id: 'prod_fake1' });
+          },
+        },
+        prices: {
+          create: (p) => {
+            calls.prices.push(p);
+            return Promise.resolve({ id: options.priceId ?? 'price_fakeCreated1' });
+          },
+        },
+      });
+    };
+    return { calls, make };
+  }
+  async function create(args, env, options) {
+    const { calls, make } = fakeStripe(options);
+    const lines = [];
+    const code = await run({
+      args,
+      env,
+      out: (l) => lines.push(l),
+      importKit: () => Promise.reject(new Error('not used')),
+      makeStripe: make,
+    });
+    return { code, text: lines.join('\n'), calls };
+  }
+
+  it('creates one test product and one one-off price and prints only the price id', async () => {
+    const r = await create(['--run', '--create-test-price'], { STRIPE_SECRET_KEY: TEST_KEY });
+    expect([r.code, r.text]).toEqual([0, 'smoke: test price: price_fakeCreated1']);
+    expect(r.calls.keys).toEqual([TEST_KEY]);
+    expect(r.calls.products).toEqual([{ name: 'Checkout smoke test product' }]);
+    expect(r.calls.prices).toEqual([{ product: 'prod_fake1', unit_amount: 100, currency: 'gbp' }]);
+    expect(r.text).not.toContain('prod_');
+  });
+
+  it('refuses without --run, in CI, and for a key that is not an sk_test_ key, without echoing it or creating anything', async () => {
+    for (const [args, env, text] of [
+      [['--create-test-price'], { STRIPE_SECRET_KEY: TEST_KEY }, 'smoke: refused (no_run_flag)'],
+      [
+        ['--run', '--create-test-price'],
+        { STRIPE_SECRET_KEY: TEST_KEY, CI: 'true' },
+        'smoke: refused (ci)',
+      ],
+      [
+        ['--run', '--create-test-price'],
+        { STRIPE_SECRET_KEY: LIVE_KEY },
+        'smoke: refused (not_test_key)',
+      ],
+      [
+        ['--run', '--create-test-price'],
+        { STRIPE_SECRET_KEY: RESTRICTED },
+        'smoke: refused (not_test_key)',
+      ],
+      [['--run', '--create-test-price'], {}, 'smoke: refused (no_key)'],
+    ]) {
+      const r = await create(args, env);
+      expect([r.code, r.text, r.calls.keys, r.calls.products]).toEqual([2, text, [], []]);
+      expect(r.text).not.toContain(LIVE_KEY);
+    }
+  });
+
+  it('prints a fixed line when Stripe fails or answers with something unexpected, never the message', async () => {
+    const failed = await create(
+      ['--run', '--create-test-price'],
+      { STRIPE_SECRET_KEY: TEST_KEY },
+      { fail: true },
+    );
+    expect([failed.code, failed.text]).toEqual([1, 'smoke: test price: failed']);
+    const odd = await create(
+      ['--run', '--create-test-price'],
+      { STRIPE_SECRET_KEY: TEST_KEY },
+      { priceId: 'x y z' },
+    );
+    expect([odd.code, odd.text]).toEqual([1, 'smoke: test price: unexpected answer']);
+  });
+});
