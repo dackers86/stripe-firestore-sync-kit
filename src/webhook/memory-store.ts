@@ -1,6 +1,6 @@
 import type { EventRecord, EventStore } from './store.js';
 
-/** An in-memory event store with the same exactly-once behaviour as the real one. For tests and the emulator-free unit suite. */
+/** An in-memory event store: one record per event. For tests only; there is no real store in this slice. */
 export interface MemoryEventStore extends EventStore {
   get(id: string): EventRecord | undefined;
   size(): number;

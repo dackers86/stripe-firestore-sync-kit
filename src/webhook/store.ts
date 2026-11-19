@@ -10,7 +10,7 @@ export interface EventRecord {
 }
 
 /**
- * Where event records live. The one operation is "do this work exactly once for this event id":
+ * Where event records live. The one operation is "do this work once for this event id":
  * the record and the work succeed together or not at all, so a failure leaves nothing behind and Stripe's retry runs again.
  * A Firestore store does this inside a transaction that creates the record document; the in-memory store is for tests.
  */

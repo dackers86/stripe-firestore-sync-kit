@@ -140,7 +140,7 @@ function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
 
 /**
  * Builds the request handler. The order is fixed: method, size, signature on the raw body, age, event shape, mode, then the
- * exactly-once record and work. Every refusal is a fixed code; nothing from the request is ever echoed or logged.
+ * one record per event, written with the work. Every refusal is a fixed code; nothing from the request is ever echoed or logged.
  */
 export function createWebhookHandler(
   input: WebhookConfigInput,
