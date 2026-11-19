@@ -16,6 +16,12 @@ export type {
   WebhookRequest,
   WebhookResponse,
 } from './webhook/handler.js';
+export { createWebhookFunction } from './webhook/function.js';
+export type {
+  FunctionRequest,
+  FunctionResponse,
+  WebhookFunctionOptions,
+} from './webhook/function.js';
 export { createFirestoreEventStore } from './webhook/firestore-store.js';
 export type {
   FirestoreDatabase,
