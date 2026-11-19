@@ -37,8 +37,8 @@ Follow these rules for every commit, branch and pull request. Each rule can be c
 4. A PULL REQUEST IS ONE SMALL, REVIEWABLE CHANGE. Split large work into several pull requests. The body has three parts, in this order: `## Description` (what it does and why), `## Acceptance criteria` (a checkbox list of checkable items, each `- [ ] ...`; all must be ticked before merge), `## Testing` (only notes a reviewer can use: the exact command to run it; 3 to 6 short plain statements of what was checked, for example "a valid request returns a checkout link"; one line saying what was NOT tested, as a fact; an image, recording or terminal capture only where it helps; write "not applicable: reason" for a documentation only change). Testing never contains head hashes, floors, scan or script names, mutation or "deliberate break" counts, or coverage numbers.
 5. NO INTERNAL NOTES ON GITHUB. Never write slice, sprint or ticket labels, names of agents, teams or people from internal chat, chatter about who reviewed or approved the work, internal file paths, or tool and model names in a commit message, branch name, pull request, issue or comment. Describe the system and the change only.
 6. NO SECRETS. Never put a key, token or password in code, a message, a pull request or an image.
-7. MERGING. The owner merges. A pull request is squash-merged: one clean commit on main with a conventional title (a trailing `(#number)` is fine) and a body that says what changed and why, with no list of intermediate commits.
-8. NOTHING IS PUBLIC until the owner says so.
+7. MERGING. A pull request is squash-merged when every acceptance criterion is ticked on verified facts and the checks are green: one clean commit on main with a conventional title (a trailing `(#number)` is fine) and a body that says what changed and why, with no list of intermediate commits.
+8. NOTHING IS PUBLIC until the repository owner says so.
 
 BEFORE YOU OPEN A PULL REQUEST run these and fix every violation (each prints `0 violation(s)` when clean):
 
