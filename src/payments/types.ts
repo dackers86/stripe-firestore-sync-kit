@@ -60,3 +60,31 @@ export interface PaymentFlagStore {
   /** Raises the flags on one payment. Resolves `missing`, writing nothing, when the payment has no document yet. */
   applyFlags(paymentIntentId: string, flags: PaymentFlags): Promise<'written' | 'missing'>;
 }
+
+/** The Charge fields the flag handlers read. */
+export interface ChargeObject {
+  readonly id: string;
+  /** The payment this charge belongs to, when there is one. */
+  readonly payment_intent: string | null;
+  readonly amount: number;
+  /** The refunded amount in the smallest currency unit; it can be less than `amount` after a partial refund. */
+  readonly amount_refunded: number;
+  /** True only when the charge is fully refunded; a partial refund leaves it false. */
+  readonly refunded: boolean;
+  readonly livemode: boolean;
+}
+
+/** The Dispute fields the flag handlers read. */
+export interface DisputeObject {
+  readonly id: string;
+  readonly charge: string;
+  readonly payment_intent: string | null;
+  readonly livemode: boolean;
+}
+
+/** The Stripe calls the flag handlers make. Events are never trusted for state: each object is fetched again. */
+export interface FlagStripeClient {
+  readonly charges: { retrieve(id: string): Promise<ChargeObject> };
+  readonly disputes: { retrieve(id: string): Promise<DisputeObject> };
+  readonly paymentIntents: PaymentStripeClient['paymentIntents'];
+}
