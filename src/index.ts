@@ -59,3 +59,17 @@ export type {
   CustomerStore,
   StripeClient,
 } from './checkout/types.js';
+export { createFirestorePaymentStore } from './payments/firestore-payment-store.js';
+export type {
+  FirestorePaymentStoreOptions,
+  PaymentDatabase,
+  PaymentDocumentRef,
+  PaymentSnapshot,
+  PaymentTransaction,
+} from './payments/firestore-payment-store.js';
+export type {
+  PaymentIntentObject,
+  PaymentState,
+  PaymentStore,
+  PaymentStripeClient,
+} from './payments/types.js';
