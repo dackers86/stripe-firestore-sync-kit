@@ -14,7 +14,6 @@ license: Apache-2.0
 # Concepts
 
 * [Test mode only](/concepts/test-mode-only.md) - the safety rule for keys, data and tools
-* [Clean room provenance](/concepts/clean-room-provenance.md) - what the kit may be written from
 * [Project scope](/concepts/project-scope.md) - what the kit is and what is not built yet
 * [Webhook handler](/concepts/webhook-handler.md) - verification, answers and the retry rule
 

@@ -16,5 +16,4 @@ Keep the maintainers' guide true. The bundle follows OKF v0.3; read `okf/playboo
 
 ## Rules
 - Never claim something the code, the tests or a cited public document does not show. A page about a function that does not exist yet says so.
-- Never copy text or structure from another project; follow `okf/concepts/clean-room-provenance.md`.
 - Keep pages short, in plain British English. A page that describes a command names the command and the expected result.

@@ -11,6 +11,6 @@ tags: [contributing]
 
 Issues: say what you expected, what happened, the version, and the exact command. Never paste secrets, card numbers, customer data or full webhook payloads; use test mode identifiers only.
 
-Pull requests: one change per request. State what changed, what you ran (with the pass counts) and what you did not test. List every public document you relied on, with its address and the date you read it. Update the matching page of this bundle when behaviour changes ([Update this bundle](/playbooks/update-this-bundle.md)). State that the change is your own work and follows [Clean room provenance](/concepts/clean-room-provenance.md).
+Pull requests: one change per request. State what changed, what you ran (with the pass counts) and what you did not test. List every public document you relied on, with its address and the date you read it. Update the matching page of this bundle when behaviour changes ([Update this bundle](/playbooks/update-this-bundle.md)).
 
 Gates that must pass before review: `npm run lint`, `npm run typecheck`, `npm test`, `npm run okf:check`, plus the other gates in the CI workflow.
