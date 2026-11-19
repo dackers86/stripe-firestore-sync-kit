@@ -1,6 +1,6 @@
 import type { EventRecord, EventStore } from './store.js';
 
-/** An in-memory event store: one record per event. For tests only; there is no real store in this slice. */
+/** An in-memory event store: one record per event. For tests only; no store for a real database is included. */
 export interface MemoryEventStore extends EventStore {
   get(id: string): EventRecord | undefined;
   size(): number;
