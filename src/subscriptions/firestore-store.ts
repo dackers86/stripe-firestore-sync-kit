@@ -1,0 +1,74 @@
+import type { FirestoreDatabase } from '../webhook/firestore-store.js';
+import { decideWrite } from './order.js';
+import type { SubscriptionStore } from './types.js';
+
+export interface FirestoreSubscriptionStoreOptions {
+  /** The collection that holds one document per subscription. Default `stripeSubscriptions`. */
+  readonly collection?: string;
+}
+
+const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
+
+/** Reads a stored time that may be a date, a Firestore timestamp (which has `toMillis`) or a number of milliseconds. */
+function millisOf(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return value;
+  if (typeof value === 'object' && value !== null) {
+    const toMillis = (value as { toMillis?: unknown }).toMillis;
+    if (typeof toMillis === 'function') {
+      const ms: unknown = (toMillis as () => unknown).call(value);
+      if (typeof ms === 'number') return ms;
+    }
+  }
+  return 0;
+}
+
+/**
+ * A subscription store on Firestore. `upsert` reads the document and writes it in one transaction, applying `decideWrite`, so state
+ * from an older fetch or a revived cancellation never replaces what is stored. The document is `stripeSubscriptions/{subscriptionId}`
+ * and holds the user id, customer id, status, price ids, current period end, the cancel flag and `syncedAt` (the fetch time).
+ * Clients are expected to read only their own documents, and none to write: that is a Firestore security rule, not code here.
+ */
+export function createFirestoreSubscriptionStore(
+  db: FirestoreDatabase,
+  options: FirestoreSubscriptionStoreOptions = {},
+): SubscriptionStore {
+  if (typeof (db as Partial<FirestoreDatabase> | undefined)?.runTransaction !== 'function') {
+    throw new TypeError('db must be a Firestore database');
+  }
+  const collection = options.collection ?? 'stripeSubscriptions';
+  if (!COLLECTION.test(collection))
+    throw new TypeError('collection is not a valid collection name');
+  return {
+    upsert(snapshot, fetchedAtMs) {
+      const ref = db.collection(collection).doc(snapshot.id);
+      return db.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        const data = current.exists ? current.data() : undefined;
+        const stored =
+          data === undefined
+            ? undefined
+            : {
+                status: typeof data['status'] === 'string' ? data['status'] : '',
+                syncedAtMs: millisOf(data['syncedAt']),
+              };
+        const result = decideWrite(stored, snapshot, fetchedAtMs);
+        if (result === 'written') {
+          transaction.set(ref, {
+            uid: snapshot.uid,
+            customerId: snapshot.customerId,
+            status: snapshot.status,
+            priceIds: [...snapshot.priceIds],
+            currentPeriodEnd:
+              snapshot.currentPeriodEnd === null
+                ? null
+                : new Date(snapshot.currentPeriodEnd * 1000),
+            cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
+            syncedAt: new Date(fetchedAtMs),
+          });
+        }
+        return result;
+      });
+    },
+  };
+}

@@ -99,3 +99,5 @@ export {
   subscriptionIdOf,
 } from './subscriptions/sync.js';
 export type { SubscriptionSyncLog, SubscriptionSyncOptions } from './subscriptions/sync.js';
+export { createFirestoreSubscriptionStore } from './subscriptions/firestore-store.js';
+export type { FirestoreSubscriptionStoreOptions } from './subscriptions/firestore-store.js';
