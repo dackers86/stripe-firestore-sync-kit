@@ -1,9 +1,10 @@
 // Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md
 // and package.json, the built entry points must be present, and every target of the exports map must be packed.
 // It also checks the manifest (no runtime dependencies, the three peer dependencies, no install-time scripts, no publishConfig) and that
-// the built files import only Node's own modules and stripe.
+// the built files import only Node's own modules and stripe. No workflow may publish: no publish command, no registry token and no
+// OIDC permission for a registry login (publishing needs the owner's explicit go, see docs/releasing.md).
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -106,6 +107,19 @@ export function evaluateImports(file, source) {
   return problems;
 }
 
+const PUBLISH_PATTERNS = [
+  [/\b(?:npm|pnpm|yarn)\s+publish\b/, 'a publish command'],
+  [/\b(?:NODE_AUTH_TOKEN|NPM_TOKEN)\b/, 'a registry token'],
+  [/\bid-token\s*:\s*write\b/, 'the id-token write permission'],
+];
+
+/** -> [problem strings] for the text of one workflow file: it must not contain a way to publish. */
+export function evaluateWorkflow(file, text) {
+  return PUBLISH_PATTERNS.filter(([re]) => re.test(text)).map(
+    ([, what]) => `${file} contains ${what}: no workflow may publish`,
+  );
+}
+
 function main() {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
   let out;
@@ -122,6 +136,12 @@ function main() {
   const paths = JSON.parse(out)[0].files.map((f) => f.path);
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const problems = [...evaluatePack(paths, manifest), ...evaluateManifest(manifest)];
+  const dir = join(root, '.github', 'workflows');
+  for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)) : []) {
+    problems.push(
+      ...evaluateWorkflow(`.github/workflows/${f}`, readFileSync(join(dir, f), 'utf8')),
+    );
+  }
   for (const f of paths.filter((p) => /^dist\/[^/]+\.c?js$/.test(p))) {
     problems.push(...evaluateImports(f, readFileSync(join(root, f), 'utf8')));
   }
