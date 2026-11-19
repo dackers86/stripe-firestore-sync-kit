@@ -16,6 +16,14 @@ export type {
   WebhookRequest,
   WebhookResponse,
 } from './webhook/handler.js';
+export { createFirestoreEventStore } from './webhook/firestore-store.js';
+export type {
+  FirestoreDatabase,
+  FirestoreDocumentRef,
+  FirestoreEventStoreOptions,
+  FirestoreSnapshot,
+  FirestoreTransaction,
+} from './webhook/firestore-store.js';
 export { createMemoryEventStore } from './webhook/memory-store.js';
 export type { MemoryEventStore } from './webhook/memory-store.js';
 export { parseSignatureHeader, verifySignature } from './webhook/signature.js';
