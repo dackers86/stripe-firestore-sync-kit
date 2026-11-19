@@ -26,3 +26,4 @@ export type {
   VerifyResult,
 } from './webhook/signature.js';
 export type { EventRecord, EventStore } from './webhook/store.js';
+export { assertTestModeKey } from './test-key.js';
