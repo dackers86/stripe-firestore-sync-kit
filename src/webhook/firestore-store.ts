@@ -29,6 +29,7 @@ export interface FirestoreEventStoreOptions {
 }
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
+const SKIP_CODE = /^[a-z_]{1,40}$/;
 const ALREADY_EXISTS = new Set<unknown>([6, 'already-exists', 'ALREADY_EXISTS']);
 
 function isAlreadyExists(error: unknown): boolean {
@@ -44,7 +45,7 @@ function isAlreadyExists(error: unknown): boolean {
  * runs the work and then creates the document, so the record is written only after the work succeeded. If the work or the store
  * fails, nothing is recorded and the error reaches the caller, who answers 500 so Stripe delivers the event again.
  *
- * The record holds the event id (the document id), the type, the time received, the outcome and `expiresAt` as a date, which a
+ * The record holds the event id (the document id), the type, the time received, the outcome, the short skip code of a skipped event when its handler gave one, and `expiresAt` as a date, which a
  * Firestore time-to-live policy on that field can use. It never holds the event body.
  *
  * Firestore may run the transaction function more than once when two writers collide, so the work must be safe to repeat
@@ -72,6 +73,11 @@ export function createFirestoreEventStore(
             receivedAt: record.receivedAt,
             expiresAt: new Date(record.expiresAt),
             outcome: record.outcome,
+            ...(record.outcome === 'skipped' &&
+            record.skipCode !== undefined &&
+            SKIP_CODE.test(record.skipCode)
+              ? { skipCode: record.skipCode }
+              : {}),
           });
           return true;
         });
