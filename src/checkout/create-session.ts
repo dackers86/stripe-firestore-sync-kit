@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { CheckoutMode, CustomerStore, StripeClient } from './types.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
@@ -110,12 +111,42 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   };
 }
 
+/**
+ * The idempotency key for creating a user's customer: the same user always gets the same key, and the key holds a hash,
+ * not the user id (Stripe advises against personal identifiers in keys; keys may be 255 characters long).
+ */
+export function customerIdempotencyKey(uid: string): string {
+  return `kit-customer-${createHash('sha256').update(uid).digest('hex')}`;
+}
+
 function isHostedPage(url: unknown): url is string {
   if (typeof url !== 'string') return false;
   try {
     return new URL(url).protocol === 'https:';
   } catch {
     return false;
+  }
+}
+
+/**
+ * The Stripe customer mapped to this user: the stored one, else a new one recorded in the store (the first writer wins).
+ * Stripe does not save the result of a request that conflicts with one still running under the same idempotency key,
+ * so a concurrent first call can be refused although the other call worked: look the stored customer up again before
+ * giving up.
+ */
+async function ensureCustomer(config: CheckoutConfig, uid: string): Promise<string> {
+  const known = await config.store.get(uid);
+  if (known !== undefined) return known;
+  try {
+    const created = await config.stripe.customers.create(
+      { metadata: { firebaseUid: uid } },
+      { idempotencyKey: customerIdempotencyKey(uid) },
+    );
+    return await config.store.putIfAbsent(uid, created.id);
+  } catch (error) {
+    const winner = await config.store.get(uid);
+    if (winner === undefined) throw error;
+    return winner;
   }
 }
 
@@ -167,14 +198,7 @@ export function createCheckoutSession(
     if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
 
     try {
-      let customer = await config.store.get(uid);
-      if (customer === undefined) {
-        const created = await config.stripe.customers.create(
-          { metadata: { firebaseUid: uid } },
-          { idempotencyKey: `kit-customer-${uid}` },
-        );
-        customer = await config.store.putIfAbsent(uid, created.id);
-      }
+      const customer = await ensureCustomer(config, uid);
       const metadata = { firebaseUid: uid };
       const session = await config.stripe.checkout.sessions.create({
         mode,

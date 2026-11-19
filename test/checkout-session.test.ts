@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import {
   createCheckoutSession,
+  customerIdempotencyKey,
   defineCheckoutConfig,
   type CheckoutConfigInput,
   type CheckoutLogEntry,
@@ -41,7 +43,10 @@ describe('createCheckoutSession: success paths', () => {
     const result = await s.checkout({ uid: UID, priceId: PAY });
     expect(result).toEqual({ ok: true, url: 'https://checkout.stripe.com/c/pay/cs_test_fake1' });
     expect(s.customerCalls).toEqual([
-      { params: { metadata: { firebaseUid: UID } }, idempotencyKey: `kit-customer-${UID}` },
+      {
+        params: { metadata: { firebaseUid: UID } },
+        idempotencyKey: `kit-customer-${createHash('sha256').update(UID).digest('hex')}`,
+      },
     ]);
     expect(s.sessionCalls).toEqual([
       {
@@ -94,6 +99,34 @@ describe('createCheckoutSession: success paths', () => {
     expect(a.ok && b.ok).toBe(true);
     expect(new Set(s.sessionCalls.map((c) => c.customer)).size).toBe(1);
     expect(await s.store.get(UID)).toBe(s.sessionCalls[0]?.customer);
+  });
+
+  it('keeps the user id out of the idempotency key: a stable hash, within the 255 characters Stripe allows', () => {
+    const key = customerIdempotencyKey(UID);
+    expect(key).toBe(customerIdempotencyKey(UID));
+    expect(key).not.toBe(customerIdempotencyKey('uid-fake-002'));
+    expect(key).not.toContain(UID);
+    expect(key.length).toBeLessThanOrEqual(255);
+    expect(customerIdempotencyKey('a'.repeat(128)).length).toBeLessThanOrEqual(255);
+  });
+
+  it('recovers when a concurrent first call made Stripe refuse this one: it uses the customer the other call stored', async () => {
+    const s = setup();
+    const refusing = {
+      ...s.client,
+      customers: {
+        create: async () => {
+          await s.store.putIfAbsent(UID, 'cus_winner'); // the other call finished first
+          throw new Error('conflict with a request that is still running');
+        },
+      },
+    };
+    const checkout = createCheckoutSession({ ...s.config, stripe: refusing });
+    expect(await checkout({ uid: UID, priceId: PAY })).toEqual({
+      ok: true,
+      url: 'https://checkout.stripe.com/c/pay/cs_test_fake1',
+    });
+    expect(s.sessionCalls[0]?.customer).toBe('cus_winner');
   });
 
   it('accepts a success and a cancel url only when it is exactly on the allowlist', async () => {

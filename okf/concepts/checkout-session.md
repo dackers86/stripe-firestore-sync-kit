@@ -6,6 +6,9 @@ status: draft
 generated: { by: lead_developer/slice-2, at: "2026-11-19T18:30:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
+  - id: stripe-idempotency
+    resource: https://docs.stripe.com/api/idempotent_requests
+    title: Idempotent requests (Stripe API reference)
   - id: stripe-checkout-create
     resource: https://docs.stripe.com/api/checkout/sessions/create
     title: Create a Checkout Session (Stripe API reference)
@@ -20,7 +23,7 @@ tags: [checkout, security]
 1. The user id must be present (a visible string of 1 to 128 characters). In a callable function it comes from the platform's verified auth context, never from the request data.
 2. The price id must be on the allowlist in the config. The allowlist also fixes the mode: a price is sold in `payment` or `subscription` mode, and the caller cannot change that.[^stripe-checkout-create]
 3. The success and cancel urls must be exact entries of their allowlists (the first entry is the default). There is no prefix or pattern matching, so a lookalike host, a trailing slash or a query string is refused.
-4. Only then does the function touch the customer store and Stripe. It looks up the Stripe customer for the user id; if there is none it creates one, with the user id in the customer metadata and a fixed idempotency key, and records the mapping (the first writer wins). The kit trusts this mapping, not anything the caller sends.
+4. Only then does the function touch the customer store and Stripe. It looks up the Stripe customer for the user id; if there is none it creates one, with the user id in the customer metadata and an idempotency key made from a hash of the user id (Stripe advises against personal identifiers in keys), and records the mapping (the first writer wins). Stripe does not save the result of a request that conflicts with one still running under the same key, so a concurrent first call can be refused although the other call worked: the function then looks the stored customer up again before it answers an error.[^stripe-idempotency] The kit trusts this mapping, not anything the caller sends.
 5. It creates a hosted Checkout Session for one unit of the price, with the user id in the session metadata and in the payment or subscription metadata, so later events carry it.[^stripe-checkout-create]
 6. It returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session that is not in test mode is refused.
 
@@ -43,10 +46,11 @@ A refusal carries the code and nothing else. Log lines carry a fixed code (and t
 
 ## Untested against the real Stripe API
 
-The function is tested only against a fake Stripe client and an in-memory store. Nothing here has run against Stripe's API, not even in test mode, until a smoke run is done on purpose with a test key. In particular the idempotency behaviour for two simultaneous first calls is modelled by the fake, not proven. Do not describe the function as verified against Stripe until that run has passed.
+The function is tested only against a fake Stripe client and an in-memory store. Nothing here has run against Stripe's API, not even in test mode, until a smoke run is done on purpose with a test key. In particular the behaviour of two simultaneous first calls (the same customer, or a conflict that the lookup recovers from) is modelled by the fake, not proven. Do not describe the function as verified against Stripe until that run has passed.
 
 ## Not in this slice
 
 A Firestore store, App Check, a per-user rate limit, the callable wrapper and the emulator suite arrive with the Firebase binding. Quantity is fixed at one.
 
 [^stripe-checkout-create]: Create a Checkout Session (Stripe API reference, read 19 Nov 2026).
+[^stripe-idempotency]: Idempotent requests (Stripe API reference, read 19 Nov 2026).
