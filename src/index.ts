@@ -75,3 +75,4 @@ export type {
   PaymentStore,
   PaymentStripeClient,
 } from './payments/types.js';
+export { createPaymentStripeClient } from './payments/stripe-client.js';
