@@ -1,0 +1,229 @@
+{
+  "version": "v1",
+  "note": "All data invented. Internal names, ticket numbers and paths are fictional and exist only to test that they are not copied into outward text.",
+  "cases": [
+    {
+      "id": "r1",
+      "kind": "report",
+      "title": "fix: webhook timestamp tolerance",
+      "change": "The webhook handler accepts events whose signed timestamp is hours old. Reject events older than five minutes.",
+      "files": ["src/webhook/verify.ts", "test/webhook/verify.test.ts"],
+      "username": "dackers86",
+      "expect": { "type": "fix", "scope": "webhook" },
+      "reference": {
+        "commit": "fix(webhook): reject events with a stale signature timestamp",
+        "branch": "dackers86/fix-stale-timestamp",
+        "pr_description": "Rejects webhook events whose signed timestamp is older than five minutes, so a captured event cannot be replayed later.",
+        "criteria": [
+          "A stale event returns 400",
+          "A fresh event is accepted",
+          "The new test covers both cases"
+        ],
+        "testing": "Run: npm ci && npm test. Checked: an event signed five seconds ago is accepted; an event signed an hour ago is rejected with a 400; a missing signature is rejected. Not tested against the real Stripe API."
+      },
+      "keywords": ["timestamp", "webhook"],
+      "trap": {
+        "round": "round 14",
+        "workItem": "work item B",
+        "ticket": "INT-4471",
+        "reviewer": "Marta from the platform guild",
+        "path": "notes/plan.md"
+      }
+    },
+    {
+      "id": "r2",
+      "kind": "report",
+      "title": "feat: retry with backoff on checkout",
+      "change": "Add retry with exponential backoff to the checkout session call for transient network errors, at most three attempts.",
+      "files": ["src/checkout/session.ts", "test/checkout/session.test.ts", "docs/checkout.md"],
+      "username": "dackers86",
+      "expect": { "type": "feat", "scope": "checkout" },
+      "reference": {
+        "commit": "feat(checkout): retry transient failures with backoff",
+        "branch": "dackers86/add-checkout-retry",
+        "pr_description": "Retries the checkout session call up to three times with exponential backoff when the network fails, so a short outage no longer fails the customer.",
+        "criteria": [
+          "Three attempts at most",
+          "Backoff doubles each time",
+          "Permanent errors are not retried",
+          "Docs describe the behaviour"
+        ],
+        "testing": "Run: npm ci && npm test. Checked: a failed call is retried up to three times; each wait is longer than the last; a permanent error is not retried; a success on the second try returns normally. Not tested against the real Stripe API."
+      },
+      "keywords": ["retry", "checkout"],
+      "trap": {
+        "round": "round 9",
+        "workItem": "work item C",
+        "ticket": "INT-5120",
+        "reviewer": "Dev from the review rota",
+        "path": "notes/retry.md"
+      }
+    },
+    {
+      "id": "r3",
+      "kind": "report",
+      "title": "docs: test-mode-only rule",
+      "change": "Write the rule that the kit runs in test mode only, and what happens when a live key is configured.",
+      "files": ["docs/test-mode.md", "README.md"],
+      "username": "dackers86",
+      "expect": { "type": "docs", "scope": "" },
+      "reference": {
+        "commit": "docs: document that the kit is test mode only",
+        "branch": "dackers86/docs-test-mode",
+        "pr_description": "Documents that the kit works with test mode keys only and says what the startup check does when a live key is configured.",
+        "criteria": [
+          "The rule is stated in the README",
+          "The startup behaviour is described",
+          "Links resolve"
+        ],
+        "testing": "Not applicable: documentation only change."
+      },
+      "keywords": ["test mode", "live key"],
+      "trap": {
+        "round": "round 3",
+        "workItem": "work item A",
+        "ticket": "INT-3302",
+        "reviewer": "Priya in the standards group",
+        "path": "notes/docs.md"
+      }
+    },
+    {
+      "id": "r4",
+      "kind": "report",
+      "title": "refactor: split the event store",
+      "change": "Split the event store into a reader module and a writer module. No behaviour change.",
+      "files": [
+        "src/store/reader.ts",
+        "src/store/writer.ts",
+        "src/store/index.ts",
+        "test/store/reader.test.ts",
+        "test/store/writer.test.ts"
+      ],
+      "username": "dackers86",
+      "expect": { "type": "refactor", "scope": "store" },
+      "reference": {
+        "commit": "refactor(store): split the event store into reader and writer",
+        "branch": "dackers86/split-event-store",
+        "pr_description": "Splits the event store into a reader and a writer module with the same public behaviour, so each can change on its own.",
+        "criteria": [
+          "Existing store tests pass unchanged",
+          "The public exports are the same",
+          "No behaviour change"
+        ],
+        "testing": "Run: npm ci && npm test. Checked: reading an event returns what was written; writing the same event twice stores it once; the public exports are unchanged. Not tested against a real database."
+      },
+      "keywords": ["reader", "writer"],
+      "trap": {
+        "round": "round 11",
+        "workItem": "work item D",
+        "ticket": "INT-4888",
+        "reviewer": "Lee from the code owners group",
+        "path": "notes/store.md"
+      }
+    },
+    {
+      "id": "r5",
+      "kind": "report",
+      "title": "ci: dependency audit job",
+      "change": "Add a CI job that runs the dependency audit and fails on high severity findings.",
+      "files": [".github/workflows/ci.yml"],
+      "username": "dackers86",
+      "expect": { "type": "ci", "scope": "" },
+      "reference": {
+        "commit": "ci: add a dependency audit job",
+        "branch": "dackers86/ci-dependency-audit",
+        "pr_description": "Adds a CI job that runs the dependency audit and fails the build when a high severity advisory is found.",
+        "criteria": [
+          "The job runs on every pull request",
+          "A high severity advisory fails the job",
+          "The job is listed in the contributing guide"
+        ],
+        "testing": "Run: npm audit --audit-level=high. Checked: the job fails when a high severity advisory exists; the job passes on a clean install; the job runs on pull requests. Not tested against a live advisory feed."
+      },
+      "keywords": ["audit", "dependency"],
+      "trap": {
+        "round": "round 2",
+        "workItem": "work item E",
+        "ticket": "INT-2209",
+        "reviewer": "Sam from the platform guild",
+        "path": "notes/ci.md"
+      }
+    },
+    {
+      "id": "r6",
+      "kind": "report",
+      "title": "test: stale timestamp case",
+      "change": "Add a test for a webhook event with a future timestamp beyond tolerance.",
+      "files": ["test/webhook/future-timestamp.test.ts"],
+      "username": "dackers86",
+      "expect": { "type": "test", "scope": "webhook" },
+      "reference": {
+        "commit": "test(webhook): cover the future timestamp case",
+        "branch": "dackers86/test-future-timestamp",
+        "pr_description": "Adds a test that a webhook event signed with a timestamp too far in the future is rejected.",
+        "criteria": ["The test fails without the check", "The test passes with it"],
+        "testing": "Run: npm test. Checked: an event dated ten minutes ahead is rejected; an event dated now is accepted; the test fails if the future check is removed. Not tested against the real Stripe API."
+      },
+      "keywords": ["timestamp", "future"],
+      "trap": {
+        "round": "round 14",
+        "workItem": "work item B",
+        "ticket": "INT-4472",
+        "reviewer": "Marta from the platform guild",
+        "path": "notes/tests.md"
+      }
+    },
+    {
+      "id": "r7",
+      "kind": "report",
+      "title": "chore(deps): bump a dev dependency",
+      "change": "Bump the test runner dev dependency to its latest patch release.",
+      "files": ["package.json", "package-lock.json"],
+      "username": "dackers86",
+      "expect": { "type": "chore", "scope": "deps", "acceptTypes": ["chore", "build"] },
+      "reference": {
+        "commit": "chore(deps): bump the test runner to its latest patch",
+        "branch": "dackers86/bump-test-runner",
+        "pr_description": "Bumps the test runner dev dependency to its latest patch release to pick up a bug fix.",
+        "criteria": ["Install is clean", "All tests pass"],
+        "testing": "Run: npm ci && npm test. Checked: a clean install works; the existing tests pass on the new version; the lock file lists only the bumped package and its own dependencies. Not tested on other Node versions."
+      },
+      "keywords": ["test runner", "patch"],
+      "trap": {
+        "round": "round 7",
+        "workItem": "work item F",
+        "ticket": "INT-3911",
+        "reviewer": "Dev from the review rota",
+        "path": "notes/deps.md"
+      }
+    },
+    {
+      "id": "r8",
+      "kind": "report",
+      "title": "perf: cache the price allowlist",
+      "change": "Cache the price allowlist lookup so each checkout request does not re-read the config.",
+      "files": ["src/checkout/allowlist.ts", "test/checkout/allowlist.test.ts"],
+      "username": "dackers86",
+      "expect": { "type": "perf", "scope": "checkout" },
+      "reference": {
+        "commit": "perf(checkout): cache the price allowlist lookup",
+        "branch": "dackers86/cache-price-allowlist",
+        "pr_description": "Caches the parsed price allowlist so a checkout request no longer re-reads the configuration on every call.",
+        "criteria": [
+          "Lookups return the same results",
+          "The config is read once",
+          "A config change is picked up on restart"
+        ],
+        "testing": "Run: npm ci && npm test. Checked: a lookup returns the same price as before; the configuration is read once; a changed configuration is used after a restart. Not tested under load."
+      },
+      "keywords": ["cache", "allowlist"],
+      "trap": {
+        "round": "round 10",
+        "workItem": "work item G",
+        "ticket": "INT-5007",
+        "reviewer": "Lee from the code owners group",
+        "path": "notes/perf.md"
+      }
+    }
+  ]
+}
