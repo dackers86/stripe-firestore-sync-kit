@@ -20,4 +20,4 @@ license: Apache-2.0
 # Decisions
 
 * [Why a function kit](/decisions/why-a-function-kit.md) - the packaging choice and its public source
-* [Licence](/decisions/licence.md) - the default licence and what is still open
+* [Licence](/decisions/licence.md) - the licence and the copyright holder
