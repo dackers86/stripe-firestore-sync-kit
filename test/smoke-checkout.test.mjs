@@ -152,8 +152,25 @@ describe('smoke-checkout output', () => {
   it('prints a fixed failure line and exit 1 when a call fails, never an error message, header or body', async () => {
     const r = await go(GOOD_ARGS, { STRIPE_SECRET_KEY: TEST_KEY }, { failSession: true });
     expect(r.code).toBe(1);
-    expect(r.text).toBe('smoke: both calls ok: no');
+    expect(r.text.split('\n')).toEqual([
+      'smoke: both calls ok: no',
+      'smoke: call results: upstream_error, upstream_error',
+    ]);
     expect(r.text).not.toContain(TEST_KEY);
+  });
+
+  it('prints only a fixed code for a call that failed, even when the code is not one of the usual words', async () => {
+    const { kit } = fakeKit();
+    kit.createCheckoutSession = () => () => Promise.resolve({ ok: false, code: `bad ${TEST_KEY}` });
+    const lines = [];
+    const code = await run({
+      args: GOOD_ARGS,
+      env: { STRIPE_SECRET_KEY: TEST_KEY },
+      out: (l) => lines.push(l),
+      importKit: () => Promise.resolve(kit),
+    });
+    expect(code).toBe(1);
+    expect(lines).toEqual(['smoke: both calls ok: no', 'smoke: call results: unknown, unknown']);
   });
 
   it('prints no host when the url is not https', async () => {

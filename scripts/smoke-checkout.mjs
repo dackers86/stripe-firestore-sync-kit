@@ -5,7 +5,7 @@
 //   STRIPE_SECRET_KEY=<test key> node scripts/smoke-checkout.mjs --run --price price_... [--mode payment|subscription]
 //
 // It makes two simultaneous first checkout calls for one throwaway user id, so it shows whether both end on one customer.
-// It prints only fixed lines: whether both calls worked, the host of the session url, and whether one customer was used.
+// It prints only fixed lines: whether both calls worked, the fixed result code of each call, the host of the session url, and whether one customer was used.
 // It never prints the key, a header, a body, an id or an error message.
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -93,8 +93,12 @@ export async function run({ args, env, out, importKit = () => import('../dist/in
       checkout({ uid, priceId: parsed.price }),
       checkout({ uid, priceId: parsed.price }),
     ]);
+    const codes = results.map((r) =>
+      r.ok ? 'ok' : /^[a-z_]{1,40}$/.test(String(r.code)) ? r.code : 'unknown',
+    );
     if (!results.every((r) => r.ok)) {
       out('smoke: both calls ok: no');
+      out(`smoke: call results: ${codes.join(', ')}`);
       return 1;
     }
     const hosts = [...new Set(results.map((r) => hostOf(r.url)))];
