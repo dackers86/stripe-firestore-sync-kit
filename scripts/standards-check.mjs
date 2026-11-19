@@ -7,6 +7,7 @@
 //   node scripts/standards-check.mjs secrets <file...>                  high-signal secret patterns (same list as scan-secrets.mjs)
 //   node scripts/standards-check.mjs repo    <dir>                      the files every repository has
 //   node scripts/standards-check.mjs commits <git range> [--max-files N] [--max-lines N]   every commit in a range: message, atomic size, tests with code, no wip or fixup
+//   node scripts/standards-check.mjs squash  <title-file> <body-file>   the squash merge title and body
 // Exit 0 = no violations, 1 = violations, 2 = usage error. Output never prints a matched secret, only the rule id.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -489,6 +490,43 @@ export function checkAtomic(commit, { maxFiles = 12, maxLines = 400 } = {}) {
     out.push(v('commit-mixed-concerns', 'CI files and code changed together'));
   return out;
 }
+export function checkSquash(title, body) {
+  const out = [];
+  const t = String(title).trim();
+  const stripped = t.replace(/\s\(#\d+\)$/, '');
+  const m = SUBJECT.exec(stripped);
+  if (!m)
+    out.push(
+      v(
+        'squash-title-format',
+        'the squash title must be a conventional commit subject, optionally ending with (#number)',
+      ),
+    );
+  if (stripped.length > 72)
+    out.push(v('squash-title-length', 'the squash title is longer than 72 characters'));
+  if (WIP.test(stripped))
+    out.push(v('squash-title-wip', 'the squash title is a wip or placeholder'));
+  const b = String(body ?? '').trim();
+  if (b.length < 20)
+    out.push(v('squash-body-empty', 'the squash body must say what changed and why'));
+  if (
+    /^[*-]\s*(?:wip|fixup|squash|merge branch|oops)/im.test(b) ||
+    /^(?:wip|fixup!|squash!)/im.test(b)
+  )
+    out.push(
+      v(
+        'squash-body-intermediate-commits',
+        'the body lists intermediate wip or fixup commits; write one clean description',
+      ),
+    );
+  for (const p of INTERNAL_PATTERNS)
+    if (p.re.test(t + '\n' + b))
+      out.push(v(p.id, 'internal note, tool or model name, or attribution in the squash message'));
+  for (const p of SECRET_PATTERNS)
+    if (p.re.test(t + '\n' + b))
+      out.push(v('secret:' + p.id, 'secret pattern in the squash message'));
+  return out;
+}
 export function readRange(range) {
   const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 50e6 });
   return git('rev-list', '--reverse', range)
@@ -572,8 +610,12 @@ function main(argv) {
             `${cs.length} commits and ${files} files in one range: a pull request is one change; split it`,
           ),
         );
-    } else {
-      console.error('usage: standards-check <commit|branch|pr|terms|secrets|repo|commits> ...');
+    } else if (cmd === 'squash')
+      res = checkSquash(readFileSync(pos[0], 'utf8'), readFileSync(pos[1], 'utf8'));
+    else {
+      console.error(
+        'usage: standards-check <commit|branch|pr|terms|secrets|repo|commits|squash> ...',
+      );
       return 2;
     }
   } catch (e) {

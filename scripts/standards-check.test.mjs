@@ -12,6 +12,7 @@ import {
   checkSecrets,
   checkRepo,
   checkAtomic,
+  checkSquash,
   fileKind,
 } from './standards-check.mjs';
 
@@ -313,6 +314,34 @@ test('atomic commits: size caps, multiple changes in a subject, wip and fixup co
     !has(
       checkAtomic({ message: 'feat: add updates feed', files: F('src/a.ts', 'test/a.test.ts') }),
       'commit-wip',
+    ),
+  );
+});
+test('squash merges: a clean conventional title (a number suffix is fine) and a body that says what and why', () => {
+  assert.deepEqual(
+    checkSquash(
+      'feat(webhook): verify signatures (#4)',
+      'Verify the signature before parsing the body.\n\nRejects stale timestamps.',
+    ),
+    [],
+  );
+  assert.ok(
+    has(
+      checkSquash('Updated stuff', 'Verify the signature before parsing the body.'),
+      'squash-title-format',
+    ),
+  );
+  assert.ok(has(checkSquash('feat: x', ''), 'squash-body-empty'));
+  assert.ok(
+    has(
+      checkSquash('feat: x', '* wip\n* fixup! tests\n* more changes to the thing'),
+      'squash-body-intermediate-commits',
+    ),
+  );
+  assert.ok(
+    has(
+      checkSquash('feat: x (#4)', 'Reviewed by the team, slice 3, with Claude.'),
+      'slice-or-sprint-label',
     ),
   );
 });
