@@ -1,8 +1,11 @@
 ## Description
+
 <!-- What this pull request does, and why, in a few lines. -->
 
 ## Acceptance criteria
+
 <!-- Every item must be ticked before merging. Add items that are specific to this change. -->
+
 - [ ] The public documentation relied on is listed in `docs/SOURCES.md`.
 - [ ] Any third-party code is used under a compatible licence and noted.
 - [ ] `npm ci && npm run ci` passes.
@@ -13,4 +16,5 @@
 - [ ] Reviewed and merged by the repository owner.
 
 ## Supporting docs
+
 <!-- An image or video of the solution working, if appropriate; otherwise a test output summary or a results note; or "not applicable" with a reason. Never include a key, account value or event id. -->
