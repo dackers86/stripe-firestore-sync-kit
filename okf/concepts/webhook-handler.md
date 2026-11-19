@@ -3,7 +3,7 @@ type: Reference
 title: Webhook handler
 description: How the webhook handler verifies a delivery, answers it, and keeps one record per event, and the rule that makes Stripe's retries safe.
 status: draft
-generated: { by: lead_developer_2/slice-1, at: "2026-11-19T17:45:00Z" }
+generated: { by: process:documentation, at: "2026-11-19T17:45:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-webhooks

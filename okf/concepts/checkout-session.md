@@ -3,7 +3,7 @@ type: Reference
 title: Checkout session
 description: How the checkout function turns a signed-in user and an allowlisted price into a hosted Stripe Checkout url, what it refuses, and what is not proven yet.
 status: draft
-generated: { by: lead_developer/slice-2, at: "2026-11-19T18:30:00Z" }
+generated: { by: process:documentation, at: "2026-11-19T18:30:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-idempotency

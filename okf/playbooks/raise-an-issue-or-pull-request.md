@@ -3,7 +3,7 @@ type: Playbook
 title: Raise an issue or a pull request
 description: What an issue or pull request must contain, and which gates must pass before review.
 status: draft
-generated: { by: lab_agent/slice-0, at: "2026-11-19T12:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-19T12:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 tags: [contributing]
 ---
