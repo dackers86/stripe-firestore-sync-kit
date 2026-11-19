@@ -101,3 +101,14 @@ export {
 export type { SubscriptionSyncLog, SubscriptionSyncOptions } from './subscriptions/sync.js';
 export { createFirestoreSubscriptionStore } from './subscriptions/firestore-store.js';
 export type { FirestoreSubscriptionStoreOptions } from './subscriptions/firestore-store.js';
+export { createFirestoreInvoiceStore } from './invoices/firestore-invoice-store.js';
+export type { FirestoreInvoiceStoreOptions } from './invoices/firestore-invoice-store.js';
+export type {
+  InvoiceObject,
+  InvoiceState,
+  InvoiceStore,
+  InvoiceStripeClient,
+} from './invoices/types.js';
+export { createInvoiceHandlers } from './invoices/handlers.js';
+export type { InvoiceHandlersInput } from './invoices/handlers.js';
+export { createInvoiceStripeClient } from './invoices/stripe-client.js';

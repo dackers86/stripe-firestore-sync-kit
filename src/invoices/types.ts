@@ -1,0 +1,51 @@
+/**
+ * The Invoice fields the kit reads from Stripe, in a flat shape. The real client (see `createInvoiceStripeClient`) takes the
+ * subscription id and the subscription metadata snapshot from `parent.subscription_details`, where the current API puts them.
+ */
+export interface InvoiceObject {
+  readonly id: string;
+  readonly status: string | null;
+  readonly amount_due: number;
+  readonly amount_paid: number;
+  readonly currency: string;
+  readonly livemode: boolean;
+  /** Seconds since the epoch, set by Stripe. */
+  readonly created: number;
+  readonly customer: string | null;
+  /** The subscription that generated the invoice, when there is one. */
+  readonly subscription: string | null;
+  /** The subscription's metadata as it was when the invoice was finalised. The user id comes from here. */
+  readonly subscription_metadata: Readonly<Record<string, string>> | null;
+}
+
+/** The one Stripe call the invoice handlers make. The event body is never trusted for state: the object is fetched again. */
+export interface InvoiceStripeClient {
+  readonly invoices: {
+    retrieve(id: string): Promise<InvoiceObject>;
+  };
+}
+
+/** What is kept about one invoice. Identifiers, a status and amounts only: no card data, email, address or invoice link. */
+export interface InvoiceState {
+  readonly status: string;
+  readonly amountDue: number;
+  readonly amountPaid: number;
+  readonly currency: string;
+  readonly firebaseUid: string;
+  readonly customerId?: string;
+  /** The subscription this invoice belongs to. A reference only: subscription state is kept elsewhere. */
+  readonly subscriptionId?: string;
+  /** Stripe's own `created` time, in seconds. */
+  readonly created: number;
+  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  readonly observedAt: number;
+}
+
+/** Where invoice documents live. */
+export interface InvoiceStore {
+  /**
+   * Writes the state for one invoice unless a newer or more final state is already stored. Resolves `written` or `stale`.
+   * Fields that other code sets on the same document are kept.
+   */
+  apply(invoiceId: string, state: InvoiceState): Promise<'written' | 'stale'>;
+}

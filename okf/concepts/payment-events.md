@@ -55,7 +55,7 @@ An event is recorded as skipped, and nothing is written, when: the payment has n
 
 ## Not handled
 
-Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions, invoices, refunds or disputes.
+Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions, refunds or disputes. Invoices are described in [Invoice events](/concepts/invoice-events.md).
 
 ## What was verified
 
