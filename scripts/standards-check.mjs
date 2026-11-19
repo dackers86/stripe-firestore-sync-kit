@@ -88,7 +88,7 @@ export const INTERNAL_PATTERNS = [
   },
   {
     id: 'internal-path',
-    re: /(?:\/Users\/|~\/|\bops\/|\bJobSearch\b|\bOpenBot\b|\/\.claude\/|\.claude\b|\bshared\/portfolio\b)/i,
+    re: /(?:\/Users\/[^\s/]+\/|\/home\/[^\s/]+\/|[A-Za-z]:\\Users\\|~\/)/i,
   },
   {
     id: 'tool-or-model-name',

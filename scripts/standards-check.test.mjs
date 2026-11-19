@@ -180,6 +180,8 @@ test('internal notes are kept off GitHub: planning labels, review chatter, inter
     [`Part of ${W.slice} 4 of the work.`, 'slice-or-sprint-label'],
     ['Approved by the release captain.', 'review-chatter'],
     ['See ~/notes/plan.md', 'internal-path'],
+    ['See /Users/example/project/notes.md', 'internal-path'],
+    ['See /home/example/project/notes.md', 'internal-path'],
     [`${W.trailer}: bot`, 'bot-attribution'],
   ])
     assert.ok(has(checkTerms(text), id), id);
