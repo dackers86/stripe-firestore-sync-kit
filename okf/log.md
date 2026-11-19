@@ -2,6 +2,7 @@
 
 ## 2026-11-19
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) and [Payment events](/concepts/payment-events.md) say that a skipped event keeps its skip code on the record.
+* **Updated**: [Run the tests](/playbooks/run-the-tests.md) describes the package contents check and the install rehearsal.
 * **Updated**: [Run the tests](/playbooks/run-the-tests.md) describes the emulator tests and the development tools; [Webhook handler](/concepts/webhook-handler.md) and [Subscription sync](/concepts/subscription-sync.md) state what the emulator verified.
 * **Updated**: [Invoice events](/concepts/invoice-events.md) shows how the invoice handlers and the subscription sync are joined with `composeHandlers`.
 * **Added**: the concept page [Invoice events](/concepts/invoice-events.md): the handled event types, what each writes and what is not handled.
