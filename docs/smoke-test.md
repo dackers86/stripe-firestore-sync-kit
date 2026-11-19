@@ -19,10 +19,10 @@ One-time: log the CLI in to your Stripe test account (`stripe login`, a browser 
    STRIPE_CLI_TELEMETRY_OPTOUT=1 SMOKE_WEBHOOK_SECRET="$(stripe listen --print-secret)" node scripts/smoke-server.mjs --port 4242 --self-checks
    ```
 
-3. Terminal B, forward real events to it:
+3. Terminal B, forward real events to it (CLI 1.55.13 requires `--events`, `--all-snapshot` or `--all-thin`). Its first output line shows the signing secret, so do not save or share that output:
 
    ```sh
-   STRIPE_CLI_TELEMETRY_OPTOUT=1 stripe listen --forward-to http://127.0.0.1:4242/webhook
+   STRIPE_CLI_TELEMETRY_OPTOUT=1 stripe listen --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed,payment_intent.succeeded --forward-to http://127.0.0.1:4242/webhook
    ```
 
 4. Terminal C, create real test events:
