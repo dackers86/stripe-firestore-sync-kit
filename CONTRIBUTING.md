@@ -1,16 +1,12 @@
 # Contributing
 
-## Changes
+The project is private and at an early stage. Read `AGENTS.md` and `okf/index.md` first.
 
-- Branch names are `<github-user>/<short-description>`, for example `dackers86/add-webhook-handler`.
-- Make small, atomic commits: one logical change each, with its tests and documentation, building and passing on its own. Each commit has one semantic message (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `test(scope): ...`, `chore: ...`). No work-in-progress or fixup commits.
-- One change per pull request, kept small. Pull requests are squash-merged.
-- The pull request title is a semantic commit line. The description has three sections: Description (what changed and why), Acceptance criteria (tick one only when you have verified it) and Testing (the commands to run, what was checked in plain words, and what was not tested, stated as a fact).
-- The title, the description and the commit messages describe only the system and the change.
-
-## Checks
-
-- Run `npm ci && npm run ci` before you open a pull request. All gates must pass.
+- Set up and check: `npm ci && npm run ci`. All checks must pass before you open a pull request.
+- Record each public document a change relies on (address and date) in `docs/SOURCES.md`.
 - Test mode only: no live keys, no real card data, no secrets in files, logs, fixtures or issues.
-- List the public pages a change relies on, with the address and the date, in `docs/SOURCES.md`.
-- The knowledge bundle in `okf/` is draft and carries a `stale_after` date. When that date passes, `npm run okf:check` fails on main until a person has reviewed the pages and renewed the date. That is intended.
+- Commits: semantic subjects (`type(scope): summary`), small and atomic (one logical change with its tests and docs), no wip or fixup commits. Check one with `node scripts/standards-check.mjs commit "<message>"`.
+- Branches: `username/short-name` or `feature-name/short-description`, at most three words per part, lower case, dashes.
+- Pull requests: one small change each, with a Description, Acceptance criteria (checkboxes) and Testing (the command, what was checked, what was not tested). Run `node scripts/standards-check.mjs pr <file>` on the body first. No internal notes, labels or names in any commit or pull request.
+- Pull requests are squash-merged: one clean commit on main per pull request.
+- The guide in `okf/` carries a `stale_after` date. When it passes, `npm run okf:check` fails on main until a human has reviewed the pages and renewed the date.
