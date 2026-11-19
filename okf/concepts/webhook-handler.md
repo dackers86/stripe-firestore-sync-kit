@@ -18,11 +18,14 @@ sources:
   - id: firestore-transactions
     resource: https://firebase.google.com/docs/firestore/manage-data/transactions
     title: Transactions and batched writes (Firestore documentation)
+  - id: functions-config
+    resource: https://firebase.google.com/docs/functions/config-env
+    title: Configure your environment (Cloud Functions for Firebase documentation)
 tags: [webhook, security, firestore]
 ---
 # Webhook handler
 
-The handler is a plain function: it takes a request (method, headers, the raw body) and returns a status and a small body. It uses only Node's standard library. It is not yet wired into a Cloud Function.
+The handler is a plain function: it takes a request (method, headers, the raw body) and returns a status and a small body. It uses only Node's standard library. A thin wrapper (below) lets it run as an HTTPS function. It has not been deployed or run in the Firebase runtime.
 
 ## Verification
 
@@ -66,6 +69,16 @@ The record's `expiresAt` field is for a time-to-live policy; the in-memory store
 
 Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Not verified against the Firestore emulator or a real Firestore database, and the time-to-live policy has not been created anywhere.
 
+## The function wrapper
+
+`createWebhookFunction(options)` returns a function with the shape of an HTTPS function handler: it reads the method, the headers and `rawBody` from the request and writes a status and a JSON body to the response. It adds nothing between requests.
+
+* The raw body goes to the handler unchanged. A request with no `rawBody` is refused with 400 `missing_raw_body`: the wrapper never builds a body from a parsed one, because that would not verify the bytes Stripe signed.
+* The endpoint secret can be given as a function and is read when a request arrives. A secret parameter has no value while the function is configured, and only a function that lists the secret can read it.[^functions-config] The wrapper does not read `process.env` or any file for it.
+* A secret that cannot be read, or is not a signing secret, answers 500 `misconfigured`. The answer and the log never contain the secret.
+
+Verified with a fake request and response: raw bytes with odd spacing, a parsed body, a bad signature, repeat deliveries, a non-POST and the two secret failures. Not verified in the Firebase runtime or the emulator. The pages read for the secret rules do not describe the raw body property, so that `rawBody` is set by the runtime is not checked here.
+
 ## Checked against real Stripe test events (one run)
 
 On 19 Nov 2026 the handler verified five real, signed test events forwarded by the Stripe CLI, using the whole `whsec_` string, prefix included, as the HMAC key. The run used the in-memory store and only four of the seven handled event types. It does not cover the Firestore store, Stripe retries or reordering, or the other three types; those are not covered. See `docs/smoke-results-2026-11-19.md`.
@@ -78,3 +91,4 @@ A signed event with `livemode` true is refused. Only test-mode events reach a ha
 [^stripe-signature]: Resolve webhook signature verification errors (Stripe documentation, read 19 Nov 2026).
 [^firestore-ttl]: Time to live overview (Firestore documentation, read 19 Nov 2026).
 [^firestore-transactions]: Transactions and batched writes (Firestore documentation, read 19 Nov 2026).
+[^functions-config]: Configure your environment (Cloud Functions for Firebase documentation, read 19 Nov 2026).
