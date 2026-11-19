@@ -6,9 +6,16 @@ export interface KitPlaceholder {
   readonly version: string;
 }
 
-export { createWebhookHandler, defineWebhookConfig } from './webhook/handler.js';
+export {
+  createEventProcessor,
+  createWebhookHandler,
+  defineWebhookConfig,
+  parseEventFields,
+} from './webhook/handler.js';
 export type {
   EventHandler,
+  ParsedEvent,
+  ProcessResult,
   HandlerSkip,
   LogEntry,
   WebhookConfig,
@@ -118,3 +125,13 @@ export { createFlagHandlers } from './payments/flag-handlers.js';
 export type { FlagHandlersInput } from './payments/flag-handlers.js';
 export type { ChargeObject, DisputeObject, FlagStripeClient } from './payments/types.js';
 export { createFlagStripeClient } from './payments/flag-stripe-client.js';
+export { EVENTS_RETENTION_DAYS, createBackfill } from './backfill/backfill.js';
+export type {
+  BackfillOptions,
+  BackfillResult,
+  EventsApi,
+  EventsListParams,
+  EventsPage,
+} from './backfill/backfill.js';
+export { createEventsApi, createStripeEventsApi } from './backfill/stripe-events.js';
+export type { EventsListClient } from './backfill/stripe-events.js';

@@ -1,0 +1,51 @@
+---
+type: Reference
+title: Backfill
+description: How a job recovers Stripe events that were never delivered, why running it twice is safe, its limits, and what is not verified.
+status: draft
+generated: { by: process:documentation, at: "2026-11-19T23:30:00Z" }
+stale_after: "2027-02-19T00:00:00Z"
+sources:
+  - id: stripe-undelivered
+    resource: https://docs.stripe.com/webhooks/process-undelivered-events
+    title: Manage webhook endpoints, process undelivered events (Stripe documentation)
+  - id: stripe-events-list
+    resource: https://docs.stripe.com/api/events/list
+    title: List all events (Stripe API reference)
+  - id: stripe-webhooks
+    resource: https://docs.stripe.com/webhooks
+    title: Receive Stripe events in your webhook endpoint
+tags: [webhook, reliability]
+---
+# Backfill
+
+A missed event stays missed unless something fetches it. Stripe retries an undelivered event for up to three days in live mode and three times over a few hours in a sandbox.[^stripe-webhooks] It keeps events for 30 days, and the Events API can list them, including only those that are still pending or failed every delivery attempt, with `delivery_success=false`.[^stripe-events-list] Stripe's own guidance is to list the backlog, process it, and guard against processing the same event twice.[^stripe-undelivered]
+
+## What the job does
+
+`createBackfill({ events, process, types })` returns a function to run on demand or on a schedule.
+
+1. It asks the Events API for events of the given types, created in the last 30 days (less one hour, so the request does not sit on the edge of what Stripe holds), by default only undelivered ones, a page at a time, up to 100 per page. More than 20 types are split into several requests, because one request takes at most 20.
+2. It stops listing at the 30 day limit, or at `maxEvents` (default 1000); a later run continues because recorded events are skipped.
+3. It puts the events in order from the oldest and runs each through the same processor the webhook uses (`createEventProcessor`): the handler does its work and the event is recorded once. An event that was recorded before is a duplicate and is left alone.
+4. It returns counts only: listed, applied, skipped, duplicates, refused, failed, and why listing stopped.
+
+A live-mode event, or an object that is not a usable event, is refused. A handler or store failure counts as failed, records nothing for that event, and the run goes on; the next run tries it again. A failure of the Events API itself rejects with the fixed message `events_list_failed`, never Stripe's text.
+
+## Why running it twice is safe
+
+Every event goes through the event record first. The webhook handler and the backfill share it, so an event delivered late by Stripe after a replay, or replayed after it was delivered, does its work once. The handlers also fetch the current state of the object and keep newer state, so the order of replays does not matter much.
+
+## What is not covered
+
+* Events older than 30 days cannot be listed; they are lost for this job.
+* The processor does not verify a signature: the events come from the Events API with a test-mode key, not from a request. `createStripeEventsApi` refuses any key that is not a test-mode secret key.
+* No event is deleted or changed at Stripe, and nothing is resent.
+
+## Verified and not verified
+
+Verified with a fake Events API: paging, the delivery filter, the 30 day limit, the most-events limit, splitting types, oldest first, duplicates, refused events, failures and a failing API. Verified on the Firestore emulator: three missed events recovered into the real stores, and a second run changing no document. Not verified against the real Events API or a real Stripe sandbox, or run from a scheduled function.
+
+[^stripe-undelivered]: Manage webhook endpoints, process undelivered events (Stripe documentation, read 19 Nov 2026).
+[^stripe-events-list]: List all events (Stripe API reference, read 19 Nov 2026).
+[^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).

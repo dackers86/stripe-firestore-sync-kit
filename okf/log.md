@@ -2,6 +2,7 @@
 
 ## 2026-11-19
 * **Added**: the concept page [Security rules](/concepts/security-rules.md); [Run the tests](/playbooks/run-the-tests.md), [Subscription sync](/concepts/subscription-sync.md) and [Checkout session](/concepts/checkout-session.md) no longer say the rules are unchecked.
+* **Added**: the concept page [Backfill](/concepts/backfill.md); [Webhook handler](/concepts/webhook-handler.md) names the event processor the webhook and the backfill share.
 * **Updated**: [Checkout session](/concepts/checkout-session.md) and [Project scope](/concepts/project-scope.md) record the one smoke run against the Stripe test sandbox and what it does not show.
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) and [Payment events](/concepts/payment-events.md) say that a skipped event keeps its skip code on the record.
 * **Updated**: [Run the tests](/playbooks/run-the-tests.md) describes the package contents check and the install rehearsal.

@@ -49,3 +49,5 @@ Public documentation the code and configuration rely on, with what each page was
 | Firebase: securely query data | https://firebase.google.com/docs/firestore/security/rules-query | rules are not filters; a query that could return a document the client may not read fails | 2026-11-19 |
 | Firebase: test your Cloud Firestore Security Rules | https://firebase.google.com/docs/firestore/security/test-rules-emulator | the emulator loads the rules from `firebase.json`; open rules without them | 2026-11-19 |
 | Firebase: get started with Cloud Firestore Security Rules | https://firebase.google.com/docs/firestore/security/get-started | deploying with `firebase deploy --only firestore`; server libraries bypass the rules | 2026-11-19 |
+| Stripe: manage webhook endpoints, process undelivered events | https://docs.stripe.com/webhooks/process-undelivered-events | retries for up to three days; list the backlog with `delivery_success=false`; guard against processing an event twice | 2026-11-19 |
+| Stripe: list all events | https://docs.stripe.com/api/events/list | events back up to 30 days; filters, paging and the delivery filter | 2026-11-19 |

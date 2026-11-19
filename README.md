@@ -16,6 +16,22 @@ A Firebase function kit (an npm package that exports Cloud Functions factories) 
 
 `firestore.rules` ships with the package: a signed-in client may read its own payment, invoice and subscription documents, and no client may write anything. The kit writes from the server, which bypasses the rules. To deploy, reference the file from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and run `firebase deploy --only firestore`. A list query must filter on the owner field. The rules use the default collection names. They are checked on the Firestore emulator by `npm run test:emulator`; they have not been deployed to a real project. See `okf/concepts/security-rules.md`.
 
+## Recover missed events
+
+A missed event stays missed unless something fetches it. `createBackfill` lists undelivered events from the last 30 days through the Events API, in pages, and runs each through the same processor the webhook uses, so an event that was recorded before is skipped and a second run changes nothing:
+
+```ts
+const process = createEventProcessor({ endpointSecret, store, handlers });
+const run = createBackfill({
+  events: createStripeEventsApi(testSecretKey), // a test-mode key only
+  process,
+  types: Object.keys(handlers),
+});
+const result = await run(); // counts: listed, applied, skipped, duplicates, refused, failed
+```
+
+Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is verified with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md`.
+
 ## Run the gates
 
 ```sh

@@ -73,6 +73,10 @@ The record's `expiresAt` field is for a time-to-live policy; the in-memory store
 
 Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Also verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the store accepts the real `firebase-admin` database, records the event once, stores `expiresAt` as a Firestore timestamp, records nothing when the work fails, and records one document when two deliveries arrive together (the work may run twice then, so it must be safe to repeat). The emulator tests also check that `skipCode` is stored on a skipped record, is absent on an applied one, and is kept for a skip through the webhook handler. Not verified against a real Firestore database, and the time-to-live policy has not been created anywhere.
 
+## One processing step, shared
+
+After a delivery is verified, the handler calls `processEvent`: run the handler for the event and record it once. The same step is exported as `createEventProcessor`, so a replay of a missed event takes exactly the path a delivery takes (see [Backfill](/concepts/backfill.md)). It verifies nothing: the caller must hold an event that came from Stripe.
+
 ## The function wrapper
 
 `createWebhookFunction(options)` returns a function with the shape of an HTTPS function handler: it reads the method, the headers and `rawBody` from the request and writes a status and a JSON body to the response. It adds nothing between requests.

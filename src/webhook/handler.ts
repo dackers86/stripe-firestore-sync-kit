@@ -114,7 +114,7 @@ function signatureHeader(headers: WebhookRequest['headers']): string | undefined
   return undefined;
 }
 
-type ParsedEvent =
+export type ParsedEvent =
   | { readonly kind: 'event'; readonly event: WebhookEvent }
   | {
       readonly kind: 'invalid_body' | 'invalid_event' | 'live_event_refused';
@@ -140,7 +140,11 @@ function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
     return { kind: 'invalid_body' };
-  const fields = parsed as Record<string, unknown>;
+  return parseEventFields(parsed as Record<string, unknown>);
+}
+
+/** Checks the fields of an event object that has already been read (from a signed request, or from the Events API): id, type and mode. */
+export function parseEventFields(fields: Record<string, unknown>): ParsedEvent {
   const id = fields['id'];
   const type = fields['type'];
   const livemode = fields['livemode'];
@@ -149,6 +153,73 @@ function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
   if (typeof livemode !== 'boolean') return { kind: 'invalid_event' };
   if (livemode) return { kind: 'live_event_refused', eventId: id, type };
   return { kind: 'event', event: { id, type, livemode: false, data: fields['data'] } };
+}
+
+/** What processing one event came to: it was recorded now with this outcome, or it had been recorded before. */
+export type ProcessResult =
+  | {
+      readonly status: 'recorded';
+      readonly outcome: EventRecord['outcome'];
+      readonly reason?: string;
+    }
+  | { readonly status: 'duplicate' };
+
+/**
+ * Runs the handler for one event and records it, once: the same step the webhook handler takes after it has verified a delivery, and the one a
+ * replay of a missed event takes. It does not verify anything: the caller must hold an event that came from Stripe. Rejects, recording nothing, when
+ * the work or the store fails. Logs fixed codes only.
+ */
+export function createEventProcessor(
+  input: WebhookConfigInput,
+): (event: WebhookEvent, receivedMs?: number) => Promise<ProcessResult> {
+  const config = defineWebhookConfig(input);
+  return makeProcessor(config);
+}
+
+function makeProcessor(
+  config: WebhookConfig,
+): (event: WebhookEvent, receivedMs?: number) => Promise<ProcessResult> {
+  const now = config.now ?? Date.now;
+  const log = config.log ?? (() => undefined);
+  return async (event, receivedMs = now()) => {
+    const handler = config.handlers?.[event.type];
+    const record: { -readonly [K in keyof EventRecord]: EventRecord[K] } = {
+      id: event.id,
+      type: event.type,
+      receivedAt: new Date(receivedMs).toISOString(),
+      expiresAt: new Date(receivedMs + config.ttlDays * DAY_MS).toISOString(),
+      outcome: handler === undefined ? 'skipped' : 'applied',
+    };
+    let skipReason: string | undefined;
+    try {
+      const first = await config.store.runOnce(record, async () => {
+        const result = handler === undefined ? undefined : await handler(event);
+        if (result !== undefined && typeof result === 'object') {
+          record.outcome = 'skipped'; // set before the store writes the record, which happens after this work
+          skipReason = SKIP_CODE.test(result.skipped) ? result.skipped : 'invalid_reason';
+          record.skipCode = skipReason; // kept on the record so it can be read later, not only in the log
+        }
+      });
+      if (!first) {
+        log({ code: 'duplicate', eventId: event.id, type: event.type });
+        return { status: 'duplicate' };
+      }
+    } catch {
+      log({ code: 'processing_failed', eventId: event.id, type: event.type });
+      throw new Error('processing_failed'); // nothing was recorded: Stripe's retry (or the next replay) runs the work again
+    }
+    log({
+      code: record.outcome,
+      ...(skipReason === undefined ? {} : { reason: skipReason }),
+      eventId: event.id,
+      type: event.type,
+    });
+    return {
+      status: 'recorded',
+      outcome: record.outcome,
+      ...(skipReason === undefined ? {} : { reason: skipReason }),
+    };
+  };
 }
 
 /**
@@ -161,6 +232,7 @@ export function createWebhookHandler(
   const config = defineWebhookConfig(input);
   const now = config.now ?? Date.now;
   const log = config.log ?? (() => undefined);
+  const processEvent = makeProcessor(config);
 
   return async (request) => {
     if (request.method.toUpperCase() !== 'POST') {
@@ -205,38 +277,13 @@ export function createWebhookHandler(
     }
 
     const { event } = parsed;
-    const handler = config.handlers?.[event.type];
-    const record: { -readonly [K in keyof EventRecord]: EventRecord[K] } = {
-      id: event.id,
-      type: event.type,
-      receivedAt: new Date(receivedMs).toISOString(),
-      expiresAt: new Date(receivedMs + config.ttlDays * DAY_MS).toISOString(),
-      outcome: handler === undefined ? 'skipped' : 'applied',
-    };
-    let skipReason: string | undefined;
     try {
-      const first = await config.store.runOnce(record, async () => {
-        const result = handler === undefined ? undefined : await handler(event);
-        if (result !== undefined && typeof result === 'object') {
-          record.outcome = 'skipped'; // set before the store writes the record, which happens after this work
-          skipReason = SKIP_CODE.test(result.skipped) ? result.skipped : 'invalid_reason';
-          record.skipCode = skipReason; // kept on the record so it can be read later, not only in the log
-        }
-      });
-      if (!first) {
-        log({ code: 'duplicate', eventId: event.id, type: event.type });
-        return reply(200, { received: true, duplicate: true });
-      }
+      const result = await processEvent(event, receivedMs);
+      return result.status === 'duplicate'
+        ? reply(200, { received: true, duplicate: true })
+        : reply(200, { received: true, outcome: result.outcome });
     } catch {
-      log({ code: 'processing_failed', eventId: event.id, type: event.type });
       return reply(500, { error: 'processing_failed' }); // nothing was recorded: Stripe's retry runs the work again
     }
-    log({
-      code: record.outcome,
-      ...(skipReason === undefined ? {} : { reason: skipReason }),
-      eventId: event.id,
-      type: event.type,
-    });
-    return reply(200, { received: true, outcome: record.outcome });
   };
 }
