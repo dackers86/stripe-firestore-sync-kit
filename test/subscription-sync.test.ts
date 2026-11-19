@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createWebhookHandler } from '../src/webhook/handler.js';
+import { composeHandlers } from '../src/webhook/compose.js';
 import { createMemoryEventStore } from '../src/webhook/memory-store.js';
 import { createMemorySubscriptionStore } from '../src/subscriptions/memory-store.js';
 import {
@@ -192,5 +193,54 @@ describe('subscriptionIdOf', () => {
     for (const data of [undefined, null, 'x', [], { object: null }, { object: [] }]) {
       expect(subscriptionIdOf(event('invoice.paid', data))).toBeUndefined();
     }
+  });
+});
+
+describe('sync next to another handler for the same event type', () => {
+  it('runs both through composeHandlers, records the event once, and is safe to run twice', async () => {
+    const { source, fetched } = fakeSource(() => Promise.resolve(snapshot()));
+    const store = createMemorySubscriptionStore();
+    const events = createMemoryEventStore();
+    const other: string[] = [];
+    const handlers = composeHandlers(
+      createSubscriptionHandlers({ source, store, now: () => NOW_MS }),
+      {
+        'invoice.paid': () => {
+          other.push('document');
+          return Promise.resolve();
+        },
+      },
+    );
+    const handle = createWebhookHandler({
+      endpointSecret: FAKE_SECRET,
+      store: events,
+      now: () => NOW_MS,
+      handlers,
+    });
+    const data = {
+      object: {
+        id: 'in_test_1',
+        parent: { subscription_details: { subscription: 'sub_test_0001' } },
+      },
+    };
+    const body = eventBody({ id: 'evt_test_20', type: 'invoice.paid', data });
+    const request = {
+      method: 'POST',
+      headers: { 'stripe-signature': header(FAKE_SECRET, NOW_S, body) },
+      rawBody: body,
+    };
+    expect((await handle(request)).status).toBe(200);
+    expect(other).toEqual(['document']);
+    expect(fetched).toEqual(['sub_test_0001']);
+    expect(events.size()).toBe(1);
+    // the same event run again by a retry (for example after the other handler failed) leaves the same stored state
+    const before = store.get('sub_test_0001');
+    await handlers['invoice.paid']?.({
+      id: 'evt_test_20',
+      type: 'invoice.paid',
+      livemode: false,
+      data,
+    });
+    expect(store.get('sub_test_0001')).toEqual(before);
   });
 });
