@@ -5,14 +5,31 @@ description: What the test commands do, which mode they run in, and what must ne
 status: draft
 generated: { by: process:documentation, at: "2026-11-19T12:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
+sources:
+  - id: firebase-emulator
+    resource: https://firebase.google.com/docs/emulator-suite/install_and_configure
+    title: Install, configure and integrate Local Emulator Suite (Firebase documentation)
+  - id: firebase-emulator-firestore
+    resource: https://firebase.google.com/docs/emulator-suite/connect_firestore
+    title: Connect your app to the Cloud Firestore Emulator (Firebase documentation)
 tags: [tests]
 ---
 # Run the tests
 
 * `npm test` runs the unit tests. They use fixtures only and need no network and no key.
-* Integration tests use the Firebase emulators and signed test fixtures. They are added with the first function; this page is updated in the same pull request.
+* `npm run test:emulator` runs the tests in `test/emulator` against the Firestore emulator: the Firestore event store, the Firestore subscription store and the subscription sync from a signed event to the stored document. It starts the emulator for the length of the run with `firebase emulators:exec` and a project id that starts with `demo-`, which has no live resources.[^firebase-emulator] The tests use `firebase-admin` and a fake Stripe source: no Stripe key and no real Firebase project.
+* The emulator needs a Java runtime. The script uses `JAVA_HOME` when it is set, else the Homebrew `openjdk@21` folder, for that one command only; it changes no shell file and no link. The emulator is downloaded by `firebase-tools` on first use into `~/.cache/firebase/emulators/`.[^firebase-emulator]
+* The emulator tests are not part of `npm run ci` and the GitHub workflow does not run them: changing the workflow is outside this change. Run them by hand before a pull request that touches the stores or the sync.
+* The emulator runs with no security rules file, so it allows all reads and writes: the tests say nothing about who may read or write which document.[^firebase-emulator]
 * `npm run lint` and `npm run typecheck` must also pass; CI runs all of them.
 
 Never run anything against a live Stripe account, never use a live key, and never deploy from a test run. See [Test mode only](/concepts/test-mode-only.md).
 
 Expected result: all commands exit 0 and print their pass counts. A pull request states the counts it saw.
+
+## Development tools
+
+`firebase-tools` and `firebase-admin` are development dependencies only. Four packages that `firebase-tools` pulls in (deep-freeze 0.0.1, railroad-diagrams 1.0.0, url-template 2.0.8, valid-url 1.0.9) have licence fields the allowlist does not accept; each is listed by name and exact version in `scripts/licence-exceptions.json` with its reason, so a version change asks the question again. `npm audit --audit-level=high` passes; 13 moderate findings in development tooling are accepted, and none is in the published package, which has no runtime dependencies. The emulator connection reads its project id and host from the environment the script sets up; the Admin SDK connects when `FIRESTORE_EMULATOR_HOST` is set.[^firebase-emulator-firestore]
+
+[^firebase-emulator]: Install, configure and integrate Local Emulator Suite (Firebase documentation, read 19 Nov 2026).
+[^firebase-emulator-firestore]: Connect your app to the Cloud Firestore Emulator (Firebase documentation, read 19 Nov 2026).

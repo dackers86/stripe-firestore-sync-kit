@@ -41,3 +41,5 @@ Public documentation the code and configuration rely on, with what each page was
 | Stripe: using webhooks with subscriptions | https://docs.stripe.com/billing/subscriptions/webhooks | the events that track a subscription; fetch the subscription after an invoice event; canceled is terminal | 2026-11-19 |
 | Stripe: the Subscription object | https://docs.stripe.com/api/subscriptions/object | status values; the period end on each item; the customer is expandable | 2026-11-19 |
 | Stripe: retrieve a subscription | https://docs.stripe.com/api/subscriptions/retrieve | the call that fetches a subscription | 2026-11-19 |
+| Firebase: install, configure and integrate Local Emulator Suite | https://firebase.google.com/docs/emulator-suite/install_and_configure | the emulator needs Java, downloads into `~/.cache/firebase/emulators/`, `emulators:exec` for scripts, open rules without a rules file | 2026-11-19 |
+| Firebase: connect your app to the Cloud Firestore Emulator | https://firebase.google.com/docs/emulator-suite/connect_firestore | demo project ids, the Admin SDK connects through `FIRESTORE_EMULATOR_HOST` | 2026-11-19 |

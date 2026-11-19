@@ -9,7 +9,7 @@ A Firebase function kit (an npm package that exports Cloud Functions factories) 
 - The public pages the code relies on are listed in [docs/SOURCES.md](docs/SOURCES.md).
 - The webhook handler verifies the signature on the raw body, answers with fixed codes and records each event once; if the work fails nothing is recorded and it answers 500, so Stripe's retry runs again. See the webhook handler page in the knowledge bundle (`okf/concepts/webhook-handler.md`). It is verified with real Stripe test events forwarded by the CLI (see [docs/smoke-results-2026-11-19.md](docs/smoke-results-2026-11-19.md)) and is not yet deployed as a Cloud Function: a wrapper (`createWebhookFunction`) and an event store on Firestore exist and are verified with fakes only.
 - The checkout function turns a signed-in user and an allowlisted price into a hosted Checkout url: prices and urls come from allowlists in the config, never from the caller, and a live key or a live-mode session is refused. All its tests use a fake Stripe client; the real API is not exercised. Success and cancel urls are exact-match allowlist entries (no prefixes or patterns), so an app with several return pages lists each of them.
-- The subscription sync fetches a subscription from Stripe on subscription and invoice events and stores its state in Firestore, keeping newer state and cancellations. See `okf/concepts/subscription-sync.md`. It is verified with fakes only.
+- The subscription sync fetches a subscription from Stripe on subscription and invoice events and stores its state in Firestore, keeping newer state and cancellations. See `okf/concepts/subscription-sync.md`. It is verified with fakes and with the Firestore emulator, not with real Stripe events or a real Firestore database.
 
 ## Run the gates
 
@@ -18,6 +18,8 @@ npm ci && npm run ci
 ```
 
 `npm run ci` runs, in order: lint, format check, typecheck, the knowledge bundle check and its tests, unit tests with a coverage floor (80 percent of lines), build, package contents check, `npm audit --audit-level=high`, the dependency licence check and the secret scan. Each gate is also a script of its own (see `package.json`).
+
+`npm run test:emulator` runs the store and sync tests against the Firestore emulator (it needs a Java runtime; see `okf/playbooks/run-the-tests.md`). It is not part of `npm run ci` and the GitHub workflow does not run it.
 
 ## Licence
 

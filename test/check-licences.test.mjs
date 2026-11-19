@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -79,5 +79,52 @@ describe('check-licences', () => {
     const r = checkLicences(nm, ALLOWED, ex);
     expect(r.excepted.map((e) => e.name).sort()).toEqual(['tool-a', 'tool-a-linux']);
     expect(r.failures.map((f) => f.name).sort()).toEqual(['other', 'tool-b']);
+  });
+  it('applies a versioned exception to that exact version only', () => {
+    const nm = mkdtempSync(join(tmpdir(), 'lic-'));
+    pkg(nm, 'tool-c', { license: 'WTFPL', version: '1.0.0' });
+    pkg(join(nm, 'host', 'node_modules'), 'tool-c', { license: 'WTFPL', version: '1.0.1' });
+    const ex = [
+      { package: 'tool-c', version: '1.0.0', licence: 'WTFPL', devOnly: true, reason: 'dev only' },
+    ];
+    const r = checkLicences(nm, ALLOWED, ex);
+    expect(r.excepted).toEqual([
+      { name: 'tool-c', version: '1.0.0', licence: 'WTFPL', reason: 'dev only' },
+    ]);
+    expect(r.failures).toEqual([{ name: 'tool-c', version: '1.0.1', licence: 'WTFPL' }]);
+  });
+
+  it('does not excuse a runtime dependency with the same name as a dev-only exception', () => {
+    const nm = mkdtempSync(join(tmpdir(), 'lic-'));
+    pkg(nm, 'tool-d', { license: 'WTFPL', version: '1.0.0' });
+    const ex = [
+      { package: 'tool-d', version: '1.0.0', licence: 'WTFPL', devOnly: true, reason: 'dev only' },
+    ];
+    expect(checkLicences(nm, ALLOWED, ex, []).failures).toEqual([]);
+    expect(checkLicences(nm, ALLOWED, ex, ['tool-d']).failures.map((f) => f.name)).toEqual([
+      'tool-d',
+    ]);
+  });
+
+  it('lists every exception in the file with a package, an exact version, a licence, dev-only and a reason', () => {
+    const list = JSON.parse(
+      readFileSync(new URL('../scripts/licence-exceptions.json', import.meta.url), 'utf8'),
+    );
+    const named = list.filter((e) => !e.package.endsWith('*'));
+    expect(named.map((e) => `${e.package}@${e.version ?? '?'}`).sort()).toEqual([
+      'deep-freeze@0.0.1',
+      'railroad-diagrams@1.0.0',
+      'url-template@2.0.8',
+      'valid-url@1.0.9',
+    ]);
+    for (const e of list) {
+      expect(e.devOnly).toBe(true);
+      expect(e.reason.length).toBeGreaterThan(20);
+    }
+  });
+
+  it('keeps the published package free of runtime dependencies', () => {
+    const own = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(own.dependencies).toBeUndefined();
   });
 });

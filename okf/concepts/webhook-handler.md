@@ -71,7 +71,7 @@ The record's `expiresAt` field is for a time-to-live policy; the in-memory store
 * `expiresAt` is written as a date. A time-to-live policy on that field deletes expired documents, typically within 24 hours of the time; expired documents can still be read until then.[^firestore-ttl]
 * The document holds the type, the time received, the outcome and `expiresAt`; never the event body.
 
-Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Not verified against the Firestore emulator or a real Firestore database, and the time-to-live policy has not been created anywhere.
+Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Also verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the store accepts the real `firebase-admin` database, records the event once, stores `expiresAt` as a Firestore timestamp, records nothing when the work fails, and records one document when two deliveries arrive together (the work may run twice then, so it must be safe to repeat). Not verified against a real Firestore database, and the time-to-live policy has not been created anywhere.
 
 ## The function wrapper
 

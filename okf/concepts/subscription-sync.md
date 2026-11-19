@@ -54,9 +54,11 @@ A subscription that is skipped (no subscription id, not found, live mode, no use
 
 ## Verified and not verified
 
-Verified with fakes: the stored fields, state written from the fetch rather than the event body, a duplicate, two events racing with the older fetch finishing last, a deleted subscription, an invoice event with the subscription as an id or an object, a failed fetch followed by a retry, the skip codes, and the sync joined with another handler through `composeHandlers`. The Firestore store is verified against a fake of the transaction behaviour; see [Webhook handler](/concepts/webhook-handler.md).
+Verified with fakes: the stored fields, state written from the fetch rather than the event body, a duplicate, two events racing with the older fetch finishing last, a deleted subscription, an invoice event with the subscription as an id or an object, a failed fetch followed by a retry, the skip codes, and the sync joined with another handler through `composeHandlers`. The Firestore stores are verified against a fake of the transaction behaviour; see [Webhook handler](/concepts/webhook-handler.md).
 
-Not verified: real Stripe subscription events, the Firestore emulator, a real Firestore database, or the security rules that keep clients from writing these documents. The pages read do not state how `expand` works on the retrieve call, so the `expand` of the customer is checked only against the object reference.[^stripe-sub-retrieve]
+Verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the stored fields with timestamps for the period end and the fetch time, newer state kept against an older fetch, a cancellation kept, two writes at the same time ending with the later fetch in either order, and the whole path from a signed event through the webhook handler, the event record and the subscription document, including a duplicate, two events racing, a deleted subscription and a failed fetch followed by a retry.
+
+Not verified: real Stripe subscription events, a real Firestore database, or the security rules that keep clients from writing these documents. The pages read do not state how `expand` works on the retrieve call, so the `expand` of the customer is checked only against the object reference.[^stripe-sub-retrieve]
 
 [^stripe-sub-webhooks]: Using webhooks with subscriptions (Stripe documentation, read 19 Nov 2026).
 [^stripe-sub-object]: The Subscription object (Stripe API reference, read 19 Nov 2026).

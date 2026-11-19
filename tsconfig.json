@@ -16,5 +16,11 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test/**/*.ts", "tsup.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "test/**/*.ts",
+    "tsup.config.ts",
+    "vitest.config.ts",
+    "vitest.emulator.config.ts"
+  ]
 }
