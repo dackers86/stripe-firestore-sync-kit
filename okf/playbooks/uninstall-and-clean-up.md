@@ -21,6 +21,12 @@ sources:
   - id: firebase-custom-claims
     resource: https://firebase.google.com/docs/auth/admin/custom-claims
     title: Control access with custom claims (Firebase documentation)
+  - id: stripe-webhooks
+    resource: https://docs.stripe.com/webhooks
+    title: Receive Stripe events in your webhook endpoint
+  - id: stripe-idempotency
+    resource: https://docs.stripe.com/api/idempotent_requests
+    title: Idempotent requests (Stripe API reference)
   - id: stripe-webhook-delete
     resource: https://docs.stripe.com/api/webhook_endpoints/delete
     title: Delete a webhook endpoint (Stripe API reference)
@@ -35,7 +41,7 @@ The kit is a package of functions that your own Firebase functions call. It is n
 
 ## 1. Stop the input
 
-1. **The webhook endpoint in Stripe.** Delete it on the webhook endpoint page of the Dashboard, or with `DELETE /v1/webhook_endpoints/{id}`.[^stripe-webhook-delete] Stripe stops retrying an event when the endpoint has been deleted.
+1. **The webhook endpoint in Stripe.** Delete it on the webhook endpoint page of the Dashboard, or with `DELETE /v1/webhook_endpoints/{id}`.[^stripe-webhook-delete] When Stripe attempts a retry and the endpoint has been deleted, it prevents future retries of that event.[^stripe-webhooks]
 2. **The functions you deployed with the kit.** The kit does not name them; they are the HTTPS function that wraps `createWebhookFunction`, the callable that calls `createCheckoutSession`, and, if you wired it, the Auth user-created function that uses `createCustomerOnUserCreated`, plus any scheduled function that runs `createBackfill` or the catalogue sync. Remove them from your source and run `firebase functions:delete NAME`; a function that is deleted but still in the source is deployed again by the next `firebase deploy`.[^firebase-manage-functions] The pages do not say what happens to the event trigger of a deleted second generation function; check the Eventarc triggers in the Google Cloud console.
 
 ## 2. Remove what the functions used
@@ -54,11 +60,11 @@ Nothing is deleted by uninstalling. Every collection below is at the top level o
 | `stripeEvents` | the Stripe event id | type, time received, outcome, skip code, `expiresAt`; never the event body | kept; expired records are deleted only while the time-to-live policy is on |
 | `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept |
 | `stripeSubscriptions` | the subscription id | user id, customer id, status, price ids, period end, cancel flag, trial end, time synced | kept |
-| `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, failure code, and the refunded, disputed and refunded amount flags | kept |
+| `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, created time, time observed, failure code, and the flags `refunded`, `fullyRefunded`, `disputed` and `amountRefunded` | kept |
 | `stripeCheckoutSessions` | the Checkout session id | status (`expired` or `complete`), mode, user id, created and expiry times, time observed | kept |
-| `stripeInvoices` | the invoice id, or `upcoming_` plus the subscription id | status, amounts, currency, user id, customer id, subscription id, payment action flag | kept |
+| `stripeInvoices` | the invoice id, or `upcoming_` plus the subscription id | status, amounts, currency, user id, customer id, subscription id, payment action flag, created time, time observed | kept |
 | `stripeEntitlements` | the Firebase user id | customer id, the active feature lookup keys, truncated flag, time observed | kept |
-| `stripeProducts`, `stripePrices` | the product or price id | name, description, active flag, default price (products); product id, currency, amount, type, interval, lookup key (prices) | kept |
+| `stripeProducts`, `stripePrices` | the product or price id | name, description, active and deleted flags, default price id, created time, time observed (products); product id, active and deleted flags, currency, amount, type, interval and interval count, lookup key, created time, time observed (prices) | kept |
 
 These documents hold identifiers, statuses, amounts and times. They hold no card data, email address or Stripe event body. A document that carries a Firebase user id is personal data under your own rules; deleting it is your decision, and deleting it does nothing in Stripe.
 
@@ -66,12 +72,14 @@ These documents hold identifiers, statuses, amounts and times. They hold no card
 
 The kit creates customers (with `firebaseUid` in their metadata), Checkout sessions and, through them, subscriptions and payments. They stay in the Stripe account. Deleting a customer is permanent, cancels its active subscriptions immediately, and the deleted customer can still be retrieved through the API.[^stripe-customer-delete] The kit never calls it.
 
-If you delete the `stripeCustomers` mapping but keep the Stripe customer, the next checkout or user-created event for that user creates a new customer, because Stripe keeps an idempotency key for at least 24 hours only, and the kit reads the mapping before it asks Stripe for a customer. The old customer stays in Stripe with no mapping. Delete the mapping and the customer together, or neither.
+If you delete the `stripeCustomers` mapping but keep the Stripe customer, the next checkout or user-created event for that user creates a new customer, The kit reads the mapping first and, when there is none, asks Stripe to create a customer under an idempotency key that is a hash of the user id. Stripe may remove a key once it is at least 24 hours old.[^stripe-idempotency] Within that time a repeated request with the same key returns the original customer, so none is created; once the key has been removed, Stripe creates a new customer. In that case the old customer stays in Stripe with no mapping. Delete the mapping and the customer together, or neither.
 
 ## What was checked
 
 The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found no delete call. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
 
+[^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, automatic retries, read 20 Nov 2026).
+[^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).
 [^firebase-manage-functions]: Manage functions (Cloud Functions for Firebase documentation, read 20 Nov 2026).
 [^firebase-config-env]: Configure your environment (Cloud Functions for Firebase documentation, read 20 Nov 2026).
 [^firestore-delete-data]: Delete data from Cloud Firestore (Firestore documentation, read 20 Nov 2026).
