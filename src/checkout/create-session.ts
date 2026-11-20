@@ -139,25 +139,37 @@ function isHostedPage(url: unknown): url is string {
   }
 }
 
+/** What `ensureCustomer` needs: the one Stripe call that creates a customer, and the mapping store. */
+export interface CustomerDeps {
+  readonly stripe: Pick<StripeClient, 'customers'>;
+  readonly store: CustomerStore;
+}
+
 /**
- * The Stripe customer mapped to this user: the stored one, else a new one recorded in the store (the first writer wins).
+ * The Stripe customer mapped to this user: the stored one, else a new one recorded in the store (the first writer wins). `created` says that
+ * this call asked Stripe for a customer and its customer is the recorded one. The customer is created with the user id in its metadata and an
+ * idempotency key made from a hash of the user id, so every caller, the checkout function and an Auth trigger alike, asks for the same customer.
  * Stripe does not save the result of a request that conflicts with one still running under the same idempotency key,
  * so a concurrent first call can be refused although the other call worked: look the stored customer up again before
  * giving up.
  */
-async function ensureCustomer(config: CheckoutConfig, uid: string): Promise<string> {
-  const known = await config.store.get(uid);
-  if (known !== undefined) return known;
+export async function ensureCustomer(
+  deps: CustomerDeps,
+  uid: string,
+): Promise<{ readonly customerId: string; readonly created: boolean }> {
+  const known = await deps.store.get(uid);
+  if (known !== undefined) return { customerId: known, created: false };
   try {
-    const created = await config.stripe.customers.create(
+    const created = await deps.stripe.customers.create(
       { metadata: { firebaseUid: uid } },
       { idempotencyKey: customerIdempotencyKey(uid) },
     );
-    return await config.store.putIfAbsent(uid, created.id);
+    const recorded = await deps.store.putIfAbsent(uid, created.id);
+    return { customerId: recorded, created: recorded === created.id };
   } catch (error) {
-    const winner = await config.store.get(uid);
+    const winner = await deps.store.get(uid);
     if (winner === undefined) throw error;
-    return winner;
+    return { customerId: winner, created: false };
   }
 }
 
@@ -218,7 +230,7 @@ export function createCheckoutSession(
     if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
 
     try {
-      const customer = await ensureCustomer(config, uid);
+      const { customerId: customer } = await ensureCustomer(config, uid);
       const metadata = { firebaseUid: uid };
       const session = await config.stripe.checkout.sessions.create({
         mode,

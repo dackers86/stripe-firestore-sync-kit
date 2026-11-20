@@ -49,9 +49,15 @@ export type {
 } from './webhook/signature.js';
 export type { EventRecord, EventStore } from './webhook/store.js';
 export { assertTestModeKey } from './test-key.js';
-export { createCheckoutSession, defineCheckoutConfig } from './checkout/create-session.js';
+export {
+  createCheckoutSession,
+  customerIdempotencyKey,
+  defineCheckoutConfig,
+  ensureCustomer,
+} from './checkout/create-session.js';
 export type {
   CheckoutConfig,
+  CustomerDeps,
   CheckoutConfigInput,
   CheckoutErrorCode,
   CheckoutLogEntry,
