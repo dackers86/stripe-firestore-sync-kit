@@ -229,6 +229,8 @@ describe('the worker', () => {
       'text',
     ];
     for (const job of bad) expect(await t.worker(job as never)).toEqual({ status: 'invalid_job' });
+    const quiet = createEventWorker({ ledger: createMemoryEventLedger(), handlers: {} }); // no logger given: an invalid job is still answered
+    expect(await quiet(null as never)).toEqual({ status: 'invalid_job' });
     expect(ran).toBe(0);
   });
 

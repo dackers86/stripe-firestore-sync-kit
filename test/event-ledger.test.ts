@@ -79,6 +79,23 @@ describe('the Firestore event ledger', () => {
     expect(() => createFirestoreEventLedger(db, { collection: 'a/b' })).toThrow(TypeError);
   });
 
+  it('reads a record that has no usable outcome (one written by the inline store before the outcome existed) as applied', async () => {
+    const db = createFakeFirestore();
+    for (const outcome of [undefined, 'something else', 7]) {
+      db.docs.set('stripeEvents/evt_test_old', {
+        type: 'x',
+        ...(outcome === undefined ? {} : { outcome }),
+      });
+      const ledger = createFirestoreEventLedger(db);
+      expect(await ledger.status('evt_test_old')).toBe('applied');
+      expect(await ledger.reserve({ ...RECORD, id: 'evt_test_old' })).toEqual({
+        status: 'known',
+        outcome: 'applied',
+      });
+      expect(await ledger.complete('evt_test_old', 'skipped')).toBe('already_done');
+    }
+  });
+
   it('ignores a skip code that is not a plain code', async () => {
     const db = createFakeFirestore();
     const ledger = createFirestoreEventLedger(db);
