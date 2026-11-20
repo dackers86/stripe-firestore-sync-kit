@@ -35,7 +35,7 @@ Both parts are optional and do nothing unless they are created and passed in. Ne
 | `plans` | none | Price id to plan name. |
 
 - **Only stored states count.** The hook runs only when the sync stored the state, so an older event that the sync skipped, or an event for a cancelled subscription that a stale fetch contradicts, never changes a claim. See [Subscription sync](/concepts/subscription-sync.md).
-- **Other claims are kept.** Firebase overwrites all of a user's claims on a write,[^firebase-claims] so the hook reads the current claims, changes only its own key and writes them all back. A user with no claims left gets `null`.
+- **Other claims are kept.** Firebase overwrites all of a user's claims on a write,[^firebase-claims] so the hook reads the current claims, changes only its own key and writes them all back. A user with no claims left gets `null`. The claims are read, changed and written back as a whole with no precondition, so a concurrent write by another hook or process, between the read and the write, can drop a claim. "Keeps the other claims" holds except under that race.
 - **No write when nothing changes.** A repeat delivery, or a new event that leaves the claim as it is, makes no write.
 - **The 1000 byte limit.** Firebase accepts at most 1000 bytes of custom claims.[^firebase-claims] If the result would be larger, nothing is written and the log line is `claims_too_large`.
 - **A missing user** is logged as `user_not_found` and the event is applied. Any other failure from Auth makes the webhook answer 500, so Stripe delivers the event again and the hook runs again; it is safe to run twice.

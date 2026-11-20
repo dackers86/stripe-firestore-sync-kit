@@ -1,6 +1,7 @@
 # Bundle update log
 
 ## 2026-11-20
+* **Updated**: [Claims and entitlements](/concepts/claims-and-entitlements.md) states that claims are written back as a whole, so a concurrent write can drop one.
 * **Updated**: [Subscription sync](/concepts/subscription-sync.md) describes the optional `afterWrite` hook.
 * **Added**: the concept page [Claims and entitlements](/concepts/claims-and-entitlements.md).
 * **Updated**: [Payment events](/concepts/payment-events.md) covers the asynchronous payment events and expired Checkout sessions.
