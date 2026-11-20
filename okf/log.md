@@ -2,6 +2,7 @@
 
 ## 2026-11-20
 * **Updated**: [Customer records](/concepts/customer-records.md) covers the tax ID events; [Checkout session](/concepts/checkout-session.md) covers the `taxIdCollection` setting.
+* **Updated**: [Checkout session](/concepts/checkout-session.md) covers the options per price.
 * **Updated**: [Customer on user creation](/concepts/auth-customer.md) describes the user-deleted handler and the bulk-delete limit.
 * **Added**: the concept page [Customer records](/concepts/customer-records.md); [Security rules](/concepts/security-rules.md) and [Data model and retention](/concepts/data-model.md) list `stripeCustomerRecords`.
 * **Added**: the playbook [Uninstall and clean up](/playbooks/uninstall-and-clean-up.md).

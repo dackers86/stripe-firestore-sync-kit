@@ -30,6 +30,11 @@ tags: [checkout, security]
 ## Tax ID collection
 
 The optional config setting `taxIdCollection` asks Checkout to collect a tax ID: `optional` sends `tax_id_collection` enabled and not required, `if_supported` sends it enabled and required when collection is supported for the billing address country.[^stripe-checkout-create] It applies to every session the function creates, comes from the configuration only, and nothing in the request can set or change it. Another value is refused when the config is defined. It is off when absent. The pages read do not say whether an existing customer needs `customer_update` set to collect a tax ID, so that is not checked here; the setting has been exercised with a fake Stripe client only.
+## Options per price
+
+The config `options` maps a price id to options for that price's sessions: `customerCreation` (`always` or `if_required`, sent as `customer_creation`, payment mode only), `automaticTax` (sent as `automatic_tax` enabled), `allowPromotionCodes` (sent as `allow_promotion_codes`) and `billingAddressCollection` (`auto` or `required`).[^stripe-checkout-create] A price without an entry gets none of them, and none can come from the request. When the config is defined, an unknown option name, a value an option does not allow, a key that is not a price id, and `customerCreation` on an allowlisted price sold in subscription mode are refused. A price sold from the catalogue takes the options of its id; its `customerCreation` is sent only if the mode that the catalogue gives is payment.
+
+With `automaticTax` the kit also sends `customer_update` with `address` set to `auto`, so that Checkout saves the billing address it collects on the customer: Stripe's guide for taxes at Checkout does this in its example for an existing customer, and the kit always sends an existing customer. This changes the customer's address in Stripe. The pages read say that automatic tax needs Stripe Tax settings and registrations, and do not say what happens when `customer_creation` is sent together with a `customer`, which the kit always sends, or when an existing customer has no address. None of the options has been run in a Stripe sandbox; they are covered with a fake Stripe client.
 
 ## Answers
 
