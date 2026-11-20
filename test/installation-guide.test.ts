@@ -153,6 +153,30 @@ describe('the installation guide matches the code', () => {
       data: { object: { id: 'txi_1', customer: 'cus_1' } },
     });
     expect(result).toEqual({ skipped: 'unknown_customer' });
+    expect(row('Customer records and tax IDs')?.join(' ')).toContain('also list the tax IDs');
+    const applied: unknown[][] = [];
+    const created = kit.createCustomerRecordHandlers({
+      stripe: {
+        customers: { retrieve },
+        taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
+      },
+      customers: {
+        apply: (...args: unknown[]) => {
+          applied.push(args);
+          return Promise.resolve('written' as const);
+        },
+        markDeleted: noop,
+        applyTaxIds: noop,
+      },
+    });
+    await created['customer.created']?.({
+      id: 'evt_2',
+      type: 'customer.created',
+      livemode: false,
+      data: { object: { id: 'cus_1' } },
+    });
+    expect(applied).toHaveLength(1);
+    expect(applied[0]).toHaveLength(3); // the customer fields and the tax ID list, written together
   });
 
   it('states the Checkout tax ID setting as the code enforces it', () => {
