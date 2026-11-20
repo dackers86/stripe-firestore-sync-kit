@@ -123,7 +123,8 @@ export function createPortalSession(
         return_url: target,
         ...(config.configuration === undefined ? {} : { configuration: config.configuration }),
       });
-      if (session.livemode) return refuse('live_mode_refused');
+      const livemode: unknown = session.livemode;
+      if (livemode !== false) return refuse('live_mode_refused'); // fail closed: only an explicit false is test mode
       if (!isHostedPage(session.url)) return refuse('upstream_error');
       say({ code: 'session_created' });
       return { ok: true, url: session.url };

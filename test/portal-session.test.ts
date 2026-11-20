@@ -190,6 +190,19 @@ describe('createPortalSession: upstream failures and test mode', () => {
     }
   });
 
+  it('treats a session whose livemode is missing or not exactly false as live, and refuses it', async () => {
+    for (const livemode of [undefined, null, 'false', 0, 'true', {}]) {
+      const s = await setup({
+        session: { url: 'https://billing.stripe.com/p/session/test_1', livemode },
+      });
+      expect(await s.portal({ uid: UID }), label(livemode)).toEqual({
+        ok: false,
+        code: 'live_mode_refused',
+      });
+      expect(s.logs).toEqual([{ code: 'live_mode_refused' }]);
+    }
+  });
+
   it('keeps answering when the logger throws, and logs only fixed codes', async () => {
     const s = await setup(
       {},
