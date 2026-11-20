@@ -93,6 +93,7 @@ export type {
   SubscriptionSource,
   SubscriptionStore,
   WriteResult,
+  SubscriptionWritten,
 } from './subscriptions/types.js';
 export {
   createStripeSubscriptionSource,

@@ -1,5 +1,5 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
-import type { SubscriptionSource, SubscriptionStore } from './types.js';
+import type { SubscriptionSource, SubscriptionStore, SubscriptionWritten } from './types.js';
 
 /** The event types that keep subscription state right: the subscription's own events and the invoice events that change its status. */
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -22,6 +22,11 @@ export interface SubscriptionSyncOptions {
   /** The clock in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
   readonly log?: (entry: SubscriptionSyncLog) => void;
+  /**
+   * Optional. Called after the store accepted the state (`written`), never for a skipped older or terminal write, so an out of order event
+   * cannot reach it. A failure throws: the webhook answers 500 and Stripe delivers the event again, so the hook must be safe to run twice.
+   */
+  readonly afterWrite?: (subscription: SubscriptionWritten) => Promise<void>;
 }
 
 const SUBSCRIPTION_ID = /^sub_[A-Za-z0-9_]{1,200}$/;
@@ -98,8 +103,10 @@ export function createSubscriptionHandlers(
       log({ code: 'no_uid', subscriptionId });
       return { skipped: 'no_uid' };
     }
-    const result = await options.store.upsert({ ...snapshot, uid: snapshot.uid }, fetchedAtMs);
+    const stored = { ...snapshot, uid: snapshot.uid };
+    const result = await options.store.upsert(stored, fetchedAtMs);
     log({ code: result, subscriptionId });
+    if (result === 'written' && options.afterWrite !== undefined) await options.afterWrite(stored);
   };
   return {
     'customer.subscription.created': handle,
