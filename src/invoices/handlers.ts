@@ -40,7 +40,7 @@ function subscriptionId(event: WebhookEvent): unknown {
 }
 
 /**
- * The handlers for invoices, to be passed as `handlers` to the webhook handler: `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required` and, when the Stripe client can preview an invoice, `invoice.upcoming`.
+ * The handlers for invoices, to be passed as `handlers` to the webhook handler: `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.voided`, `invoice.marked_uncollectible`, `invoice.payment_action_required` and, when the Stripe client can preview an invoice, `invoice.upcoming`.
  *
  * An event only says which invoice changed. The handler fetches the invoice from Stripe again and writes what Stripe says now, never
  * what the event body says. The user id comes from the subscription metadata snapshot on the invoice. An invoice with no user id, an
@@ -101,6 +101,8 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
     'invoice.paid': handler,
     'invoice.payment_failed': handler,
     'invoice.finalized': handler,
+    'invoice.voided': handler,
+    'invoice.marked_uncollectible': handler,
     'invoice.payment_action_required': forEvent(true),
   };
   const createPreview = input.stripe.invoices.createPreview?.bind(input.stripe.invoices);

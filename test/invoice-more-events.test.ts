@@ -279,9 +279,11 @@ describe('invoice.upcoming', () => {
     });
     expect(Object.keys(handlers).sort()).toEqual([
       'invoice.finalized',
+      'invoice.marked_uncollectible',
       'invoice.paid',
       'invoice.payment_action_required',
       'invoice.payment_failed',
+      'invoice.voided',
     ]);
   });
 });
