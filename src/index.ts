@@ -73,6 +73,21 @@ export type {
   CustomerStore,
   StripeClient,
 } from './checkout/types.js';
+export { createPortalSession, definePortalConfig } from './portal/create-session.js';
+export { createPortalStripeClient } from './portal/stripe-client.js';
+export type {
+  PortalConfig,
+  PortalConfigInput,
+  PortalErrorCode,
+  PortalLogEntry,
+  PortalRequest,
+  PortalResult,
+} from './portal/create-session.js';
+export type {
+  PortalCustomerStore,
+  PortalSessionParams,
+  PortalStripeClient,
+} from './portal/types.js';
 export { createPaymentHandlers } from './payments/handlers.js';
 export type { PaymentHandlersInput } from './payments/handlers.js';
 export { createFirestorePaymentStore } from './payments/firestore-payment-store.js';

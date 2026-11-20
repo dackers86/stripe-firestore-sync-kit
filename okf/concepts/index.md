@@ -5,6 +5,7 @@
 * [Engineering standards](/concepts/engineering-standards.md) - commits, branches and pull requests
 * [Webhook handler](/concepts/webhook-handler.md) - verification, answers and the retry rule
 * [Checkout session](/concepts/checkout-session.md) - allowlists, answers and what is unproven
+* [Customer portal session](/concepts/portal-session.md) - the portal url, the allowlist and the Dashboard step
 * [Payment events](/concepts/payment-events.md) - what is handled, what is written, what is not
 * [Subscription sync](/concepts/subscription-sync.md) - re-fetch, stored fields and ordering
 * [Invoice events](/concepts/invoice-events.md) - what is handled, what is written, what is not

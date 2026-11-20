@@ -86,7 +86,7 @@ const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
 const UID = /^[^\p{C}\s]{1,128}$/u;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-function checkedUrls(value: unknown, name: string): readonly string[] {
+export function checkedUrls(value: unknown, name: string): readonly string[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new TypeError(`${name} must be a non-empty list of urls`);
   }
