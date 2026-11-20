@@ -78,8 +78,8 @@ function isHostedPage(url: unknown): url is string {
  * Builds the portal function: for a signed-in user it creates a Stripe billing portal session for that user's own customer and returns only the
  * session url. The customer comes from the store, keyed by the verified user id, never from the request. The return url must be an exact entry of
  * the allowlist, and is checked before the store or Stripe is touched. A user without a customer is refused with `no_customer`: nothing is created.
- * The session url is short-lived (Stripe expires it after 5 minutes), so a caller sends the user to it at once. The portal must be configured in
- * the Stripe Dashboard first.
+ * The session url is short-lived (Stripe publishes no exact time; assume about 5 minutes), so a caller sends the user to it at once. The portal
+ * must be configured in the Stripe Dashboard first. The function does no rate limiting: the caller applies it, for example per user.
  */
 export function createPortalSession(
   input: PortalConfigInput,
@@ -107,7 +107,7 @@ export function createPortalSession(
     if (returnUrl !== undefined && typeof returnUrl !== 'string') return refuse('invalid_request');
     const target = returnUrl ?? config.returnUrls[0];
     if (target === undefined) return refuse('invalid_request');
-    if (!returnUrls.has(target)) return refuse('url_not_allowed');
+    if (!returnUrls.has(target)) return refuse('url_not_allowed'); // exact string match on purpose: stricter than comparing normalised urls
 
     let customer: string | undefined;
     try {
