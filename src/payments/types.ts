@@ -88,3 +88,43 @@ export interface FlagStripeClient {
   readonly disputes: { retrieve(id: string): Promise<DisputeObject> };
   readonly paymentIntents: PaymentStripeClient['paymentIntents'];
 }
+
+/** The Checkout Session fields the session handlers read. */
+export interface SessionObject {
+  readonly id: string;
+  /** `open`, `complete` or `expired`. */
+  readonly status: string | null;
+  readonly mode: string;
+  readonly livemode: boolean;
+  /** Seconds since the epoch, set by Stripe. */
+  readonly created: number;
+  /** The time the session expires, in seconds since the epoch. */
+  readonly expires_at: number;
+  readonly metadata: Readonly<Record<string, string>> | null;
+}
+
+/** What is kept about one Checkout Session that expired. Identifiers, the mode and times only: no email, address or event body. */
+export interface SessionState {
+  readonly status: 'expired' | 'complete';
+  readonly mode: string;
+  readonly firebaseUid: string;
+  readonly created: number;
+  readonly expiresAt: number;
+  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  readonly observedAt: number;
+}
+
+/** Where Checkout Session documents live. */
+export interface SessionStore {
+  /** Writes the state unless a newer one, or a completed session, is already stored. Resolves `written` or `stale`. */
+  apply(sessionId: string, state: SessionState): Promise<'written' | 'stale'>;
+}
+
+/** The one Stripe call the session handlers make. The event body is never trusted for state: the session is fetched again. */
+export interface SessionStripeClient {
+  readonly checkout: {
+    readonly sessions: {
+      retrieve(id: string): Promise<SessionObject>;
+    };
+  };
+}

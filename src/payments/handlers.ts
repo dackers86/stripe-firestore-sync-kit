@@ -23,14 +23,16 @@ function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
 
 /**
  * The handlers for one-off payments, to be passed as `handlers` to the webhook handler:
- * `payment_intent.succeeded`, `payment_intent.payment_failed` and `checkout.session.completed` (payment mode only).
+ * `payment_intent.succeeded`, `payment_intent.payment_failed`, `checkout.session.completed` and the two events of delayed payment methods,
+ * `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed` (all three Checkout events for payment mode only).
  *
  * An event only says which payment changed. The handler fetches the PaymentIntent from Stripe again and writes what Stripe says now,
  * never what the event body says, so a stale, replayed or forged body cannot set a status. A payment with no user id in its metadata
  * is skipped (nothing is written); a fetched object that is not test mode, or not the payment the event named, is skipped too.
  *
- * `checkout.session.completed` is shared with subscription sessions: this handler skips those with the code `not_a_payment`, so a
- * caller that also handles subscriptions should call both handlers for that event type.
+ * The three Checkout events are shared with subscription sessions: this handler skips those with the code `not_a_payment`, so a
+ * caller that also handles subscriptions should call both handlers for that event type. A delayed payment method settles after the
+ * session completes: the completion writes `processing`, and the asynchronous event brings the fetched result.
  */
 export function createPaymentHandlers(input: PaymentHandlersInput): Record<string, EventHandler> {
   if (
@@ -77,5 +79,7 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     'payment_intent.succeeded': onPaymentIntent,
     'payment_intent.payment_failed': onPaymentIntent,
     'checkout.session.completed': onCheckoutSession,
+    'checkout.session.async_payment_succeeded': onCheckoutSession,
+    'checkout.session.async_payment_failed': onCheckoutSession,
   };
 }

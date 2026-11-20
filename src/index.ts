@@ -135,3 +135,13 @@ export type {
 } from './backfill/backfill.js';
 export { createEventsApi, createStripeEventsApi } from './backfill/stripe-events.js';
 export type { EventsListClient } from './backfill/stripe-events.js';
+export { createFirestoreSessionStore } from './payments/firestore-session-store.js';
+export type {
+  SessionObject,
+  SessionState,
+  SessionStore,
+  SessionStripeClient,
+} from './payments/types.js';
+export { createSessionHandlers } from './payments/session-handlers.js';
+export type { SessionHandlersInput } from './payments/session-handlers.js';
+export { createSessionStripeClient } from './payments/session-stripe-client.js';

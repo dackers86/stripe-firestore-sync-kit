@@ -21,6 +21,12 @@ sources:
   - id: stripe-dispute
     resource: https://docs.stripe.com/api/disputes/object
     title: The Dispute object (Stripe API reference)
+  - id: stripe-fulfilment
+    resource: https://docs.stripe.com/checkout/fulfillment
+    title: Fulfil orders with Checkout (Stripe documentation)
+  - id: stripe-session-retrieve
+    resource: https://docs.stripe.com/api/checkout/sessions/retrieve
+    title: Retrieve a Checkout Session (Stripe API reference)
   - id: stripe-event-types
     resource: https://docs.stripe.com/api/events/types
     title: Types of events (Stripe API reference)
@@ -37,6 +43,9 @@ tags: [webhook, payments, firestore]
 | `payment_intent.succeeded` | The PaymentIntent is fetched from Stripe and its state is written. |
 | `payment_intent.payment_failed` | The same, with Stripe's short error code in `failureCode` when it gives one. |
 | `checkout.session.completed` in payment mode | The PaymentIntent the session names is fetched and written. A session in any other mode is skipped with the code `not_a_payment`. |
+| `checkout.session.async_payment_succeeded` in payment mode | The same fetch and write. A delayed payment method settles after the session completes, so the completion writes `processing` and this event brings the settled state.[^stripe-fulfilment] |
+| `checkout.session.async_payment_failed` in payment mode | The same fetch and write, with `failureCode` when Stripe gives one. |
+| `checkout.session.expired` | The session is fetched and recorded under `stripeCheckoutSessions/{id}` (see below). |
 
 | `charge.refunded` | The charge is fetched and the payment document gets refund flags (see below). Stripe sends it for partial refunds too.[^stripe-event-types] |
 | `charge.dispute.created` | The dispute is fetched and the payment document gets `disputed: true`. |
@@ -67,6 +76,14 @@ Stripe does not guarantee the order of events and may send one more than once.[^
 
 Flags only go up, so a late or repeated event cannot undo one, and writing a flag leaves the payment's own fields as they are. A dispute can carry no payment id; the handler then reads the payment from the disputed charge.[^stripe-dispute] If the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment handler has written it. A payment with no user id never gets a document, so its refund or dispute event is skipped (`no_user_id`). Other skip codes are `no_charge_id`, `no_dispute_id`, `no_payment_id`, `live_object` and `object_mismatch`. The refund reason, the disputed amount, the dispute reason and any evidence are not stored.
 
+## Delayed payment methods
+
+Stripe sends `checkout.session.async_payment_succeeded` when a delayed payment method finally succeeds and `checkout.session.async_payment_failed` when it fails.[^stripe-event-types] Both events carry the session, and both take the same path as the completion: the handler reads the PaymentIntent id from the session, fetches the PaymentIntent and writes its state. The state in the event body is never used. The same rules hold as for the other payment events: a repeat is answered by the event record, a write from an earlier fetch never replaces a later one, a succeeded or canceled payment never moves back, and a late failure event cannot undo a success. A session in another mode, one with no payment id and a payment with no user id are skipped with a code.
+
+## Expired sessions
+
+`createSessionHandlers({ stripe, sessions })` handles `checkout.session.expired`. A session is `open`, `complete` or `expired`, and an expired session gets no further processing.[^stripe-session] The handler fetches the session[^stripe-session-retrieve] and records it only when Stripe says its status is `expired`; if not, the event is skipped with `not_expired`. The document under `stripeCheckoutSessions/{id}` holds `status`, `mode`, `firebaseUid` (from the session metadata the checkout function writes), `created`, `expiresAt` and `observedAt`. It holds no email, address, link or event body. A session with no user id, a live-mode object, a mismatched object and a body with no session id are skipped with codes (`no_user_id`, `live_object`, `object_mismatch`, `no_session_id`). A completed session is never replaced by an expired one, and the write merges into the document like the payment writes. This event is used by no other handler, so the registry can be passed to the webhook handler alone or through `composeHandlers`.
+
 ## Wiring it with other handlers
 
 `checkout.session.completed` is also a subscription event. Pass both registries through `composeHandlers(paymentHandlers, subscriptionHandlers)`: the payment handler skips a session that is not in payment mode and the other handler does its own part, and the event is recorded once. See [Webhook handler](/concepts/webhook-handler.md).
@@ -77,7 +94,7 @@ An event is recorded as skipped, and nothing is written, when: the payment has n
 
 ## Not handled
 
-Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions, refunds or disputes. Invoices are described in [Invoice events](/concepts/invoice-events.md).
+Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions or any money decision, and an async payment event for a session that is not in payment mode is skipped. Invoices are described in [Invoice events](/concepts/invoice-events.md).
 
 ## What was verified
 
@@ -88,4 +105,6 @@ With a fake Stripe client and a fake Firestore, and, for the stores, on the Fire
 [^stripe-session]: The Checkout Session object (Stripe API reference, read 19 Nov 2026).
 [^stripe-charge]: The Charge object (Stripe API reference, read 19 Nov 2026).
 [^stripe-dispute]: The Dispute object (Stripe API reference, read 19 Nov 2026).
+[^stripe-fulfilment]: Fulfil orders with Checkout (Stripe documentation, read 20 Nov 2026).
+[^stripe-session-retrieve]: Retrieve a Checkout Session (Stripe API reference, read 20 Nov 2026).
 [^stripe-event-types]: Types of events (Stripe API reference, read 19 Nov 2026).
