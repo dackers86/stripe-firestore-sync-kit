@@ -9,6 +9,9 @@ sources:
   - id: stripe-sub-webhooks
     resource: https://docs.stripe.com/billing/subscriptions/webhooks
     title: Using webhooks with subscriptions (Stripe documentation)
+  - id: stripe-event-types
+    resource: https://docs.stripe.com/api/events/types
+    title: Types of events (Stripe API reference)
   - id: stripe-sub-object
     resource: https://docs.stripe.com/api/subscriptions/object
     title: The Subscription object (Stripe API reference)
@@ -25,11 +28,11 @@ The sync takes an optional `afterWrite` hook, called once the store has accepted
 
 ## Which events
 
-`createSubscriptionHandlers` returns handlers for `customer.subscription.created`, `.updated` and `.deleted`, and for `invoice.paid` and `invoice.payment_failed`. Stripe's guidance is to follow the subscription events and, after an invoice event, to retrieve the subscription and check its status rather than assume it.[^stripe-sub-webhooks] An invoice event names its subscription under `parent.subscription_details.subscription`; an invoice without one is ignored.
+`createSubscriptionHandlers` returns handlers for `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed` and `.trial_will_end`, and for `invoice.paid` and `invoice.payment_failed`. Stripe's guidance is to follow the subscription events and, after an invoice event, to retrieve the subscription and check its status rather than assume it.[^stripe-sub-webhooks] A paused event is sent when a subscription enters the status `paused` (not when only payment collection is paused), a resumed event when a paused subscription is no longer paused, and the trial-ending event three days before a trial is scheduled to end, or at once when a trial is ended early.[^stripe-event-types] Like the others, each one only names the subscription: the state is fetched again, so the stored status is the status Stripe reports, and `customer.subscription.trial_will_end` records the trial end in the document. An invoice event names its subscription under `parent.subscription_details.subscription`; an invoice without one is ignored.
 
 ## What is stored
 
-One document per subscription, `stripeSubscriptions/{subscriptionId}`: the user id, the customer id, the status, the price ids, the current period end, whether it cancels at the period end, and `syncedAt`, the time the subscription was fetched. The period end is read from the subscription's items (the latest of them), because that is where Stripe keeps it.[^stripe-sub-object]
+One document per subscription, `stripeSubscriptions/{subscriptionId}`: the user id, the customer id, the status, the price ids, the current period end, whether it cancels at the period end, `trialEnd` (a date, or null when there is no trial), and `syncedAt`, the time the subscription was fetched. The period end is read from the subscription's items (the latest of them), because that is where Stripe keeps it.[^stripe-sub-object]
 
 The user id is the `firebaseUid` that the checkout function writes into the subscription's metadata and its customer's metadata. The fetch expands the customer, which the object reference marks as expandable.[^stripe-sub-object] A subscription without a user id, a live-mode subscription, or one Stripe does not know is skipped without a write.
 
@@ -56,6 +59,8 @@ A subscription that is skipped (no subscription id, not found, live mode, no use
 
 ## Verified and not verified
 
+For the paused, resumed and trial-ending events: a pause and a resume written from the fetched state, a late pause after a resume that does not replace it, a late resume that does not undo a cancellation, a repeat delivery, the trial end stored as a date or null, and the same on the Firestore emulator. Because the claim and entitlement hooks run after a write, a pause or resume reaches them at once; a paused subscription is not an active status, so it clears the claim.
+
 Verified with fakes: the stored fields, state written from the fetch rather than the event body, a duplicate, two events racing with the older fetch finishing last, a deleted subscription, an invoice event with the subscription as an id or an object, a failed fetch followed by a retry, the skip codes, and the sync joined with another handler through `composeHandlers`. The Firestore stores are verified against a fake of the transaction behaviour; see [Webhook handler](/concepts/webhook-handler.md).
 
 Verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the stored fields with timestamps for the period end and the fetch time, newer state kept against an older fetch, a cancellation kept, two writes at the same time ending with the later fetch in either order, and the whole path from a signed event through the webhook handler, the event record and the subscription document, including a duplicate, two events racing, a deleted subscription and a failed fetch followed by a retry.
@@ -65,3 +70,4 @@ Not verified: real Stripe subscription events, a real Firestore database, or the
 [^stripe-sub-webhooks]: Using webhooks with subscriptions (Stripe documentation, read 19 Nov 2026).
 [^stripe-sub-object]: The Subscription object (Stripe API reference, read 19 Nov 2026).
 [^stripe-sub-retrieve]: Retrieve a subscription (Stripe API reference, read 19 Nov 2026).
+[^stripe-event-types]: Types of events (Stripe API reference, read 20 Nov 2026).
