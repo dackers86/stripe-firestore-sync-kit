@@ -8,7 +8,6 @@
 // it is parsed with plain string rules, never run, and everything that reaches an issue is stripped of markup, links, mentions and
 // references and cut to a fixed length. The only command it starts is `gh`, with an argument list and no shell.
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { keyOf } from './upstream-text.mjs';
 import { PRERELEASE, SOURCES, extractEntries } from './upstream-sources.mjs';
 import {
@@ -18,6 +17,7 @@ import {
   sortedJson,
   statusBody,
 } from './upstream-issue.mjs';
+import { isMain } from './is-main.mjs';
 
 /** Changes dated before this day are history, not news: they are not reported. */
 export const INSTALL_DATE = '2026-11-19';
@@ -264,5 +264,4 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  process.exitCode = await main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

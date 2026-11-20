@@ -13,7 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 export const COMMIT_TYPES = [
   'feat',
@@ -626,5 +626,4 @@ function main(argv) {
   console.log(`${cmd}: ${res.length} violation(s)`);
   return res.length ? 1 : 0;
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href)
-  process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));

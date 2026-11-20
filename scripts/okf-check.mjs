@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, relative, posix, sep } from "node:path";
 import { parse } from "yaml";
+import { isMain } from './is-main.mjs';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const STATUS = new Set(["draft", "stable", "deprecated"]);
@@ -101,7 +102,7 @@ export function check(root, { now = new Date(), pkg = null } = {}) {
   return { errors, warnings, files: files.length, concepts };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const a = process.argv.slice(2), opt = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : null; };
   const root = a.find((x, i) => !x.startsWith("--") && !["--package", "--now"].includes(a[i - 1]));
   if (!root || !existsSync(root)) { console.error("usage: okf-check <bundle-dir> [--package package.json] [--now ISO]"); process.exit(2); }

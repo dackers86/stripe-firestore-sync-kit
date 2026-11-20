@@ -8,7 +8,7 @@
 // Test mode only: the handler refuses live-mode events. Written from Node's public `http` and `crypto` APIs.
 import { createHmac, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 /** The event types the kit is built for (design section 2); each gets a no-op handler here, so the outcome reads "applied". */
 export const HANDLED_TYPES = [
@@ -215,7 +215,7 @@ async function main() {
   });
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : 'smoke server failed');
     process.exit(1);
