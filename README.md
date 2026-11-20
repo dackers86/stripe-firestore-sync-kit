@@ -68,7 +68,7 @@ Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 ## Uninstall and clean up
 
-The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the kit never deletes a document, customer or endpoint. To clean up a test project, remove:
+The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only delete the kit makes is the removal of a user's customer mapping by the optional user-deleted handler; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
 
 - the webhook endpoint in the Stripe Dashboard (or `DELETE /v1/webhook_endpoints/{id}`);
 - the functions you deployed with it (`firebase functions:delete NAME`, and take them out of the source): the webhook function, the checkout function, the Auth user-created function and any backfill or catalogue sync function;

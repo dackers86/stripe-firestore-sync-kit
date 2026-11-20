@@ -39,7 +39,7 @@ tags: [operations, firestore, stripe]
 
 The setup this page undoes is described in `docs/installation-guide.md`, the installation and configuration guide.
 
-The kit is a package of functions that your own Firebase functions call. It is not a Firebase extension, deploys nothing itself and has no uninstall hook. Removing the package, or the code that imports it, deletes nothing in Firebase or in Stripe. The kit has no call that deletes a document, a Stripe customer or a webhook endpoint, so everything it wrote stays until you remove it. Do the steps in this order, in the test project and the Stripe test mode account that you used.
+The kit is a package of functions that your own Firebase functions call. It is not a Firebase extension, deploys nothing itself and has no uninstall hook. Removing the package, or the code that imports it, deletes nothing in Firebase or in Stripe. The only delete the kit makes is the removal of one user's customer mapping when the optional user-deleted handler (`createCustomerOnUserDeleted`) runs. It deletes no other document, no Stripe customer and no webhook endpoint, so everything else it wrote stays until you remove it. Do the steps in this order, in the test project and the Stripe test mode account that you used.
 
 ## 1. Stop the input
 
@@ -60,7 +60,7 @@ Nothing is deleted by uninstalling. Every collection below is at the top level o
 | Collection (default name) | Document id | Holds | After uninstall |
 |---|---|---|---|
 | `stripeEvents` | the Stripe event id | type, time received, outcome, skip code, `expiresAt`; never the event body | kept; expired records are deleted only while the time-to-live policy is on |
-| `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept |
+| `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept, except that the user-deleted handler removes the mapping of a deleted user |
 | `stripeSubscriptions` | the subscription id | user id, customer id, status, price ids, period end, cancel flag, trial end, time synced | kept |
 | `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, created time, time observed, failure code, and the flags `refunded`, `fullyRefunded`, `disputed` and `amountRefunded` | kept |
 | `stripeCheckoutSessions` | the Checkout session id | status (`expired` or `complete`), mode, user id, created and expiry times, time observed | kept |
@@ -78,7 +78,7 @@ If you delete the `stripeCustomers` mapping but keep the Stripe customer, the ne
 
 ## What was checked
 
-The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found no delete call. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
+The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found one delete, the mapping removal in the Firestore customer store. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, automatic retries, read 20 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).
