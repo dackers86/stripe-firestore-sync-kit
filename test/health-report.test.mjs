@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,10 +18,13 @@ import {
   START,
   TARGET,
   healthTable,
+  isSymlink,
+  lineEnding,
   parseCoverage,
   parseJunit,
   replaceSection,
   run,
+  writeAtomic,
 } from '../scripts/health-report.mjs';
 
 const summary = (over = {}) =>
@@ -265,5 +278,115 @@ describe('the command line', () => {
     );
     expect(bad.status).toBe(2);
     expect(bad.stderr).toContain('health:');
+  });
+});
+
+describe('line endings', () => {
+  it('picks CRLF only when most line breaks are CRLF, and keeps the line endings of the README when it replaces the table', () => {
+    expect(lineEnding('a\r\nb\r\nc\n')).toBe('\r\n');
+    expect(lineEnding('a\nb\r\nc\n')).toBe('\n');
+    expect(lineEnding('no breaks')).toBe('\n');
+    const crlf = README.replaceAll('\n', '\r\n');
+    const out = replaceSection(crlf, 'A\nB');
+    expect(out).toBe(
+      `# Title\r\n\r\nIntro\r\n\r\n## Health\r\n\r\n${START}\r\n\r\nA\r\nB\r\n${END}\r\n\r\nMore text\r\n`,
+    );
+    expect(out.replaceAll('\r\n', '')).not.toContain('\n');
+    expect(replaceSection(out, 'A\nB')).toBe(out);
+    expect(replaceSection(README, 'A\nB')).not.toContain('\r');
+  });
+});
+
+describe('writing the README', () => {
+  const tmp = () => mkdtempSync(join(tmpdir(), 'health-write-'));
+
+  it('writes through a temporary file, keeps the mode and leaves no temporary file behind', () => {
+    const dir = tmp();
+    const path = join(dir, 'README.md');
+    writeFileSync(path, 'old');
+    chmodSync(path, 0o640);
+    const before = statSync(path).ino;
+    writeAtomic(path, 'new text');
+    expect(statSync(path).ino).not.toBe(before); // a new file renamed into place, not the old one overwritten
+    expect(readFileSync(path, 'utf8')).toBe('new text');
+    expect(statSync(path).mode & 0o777).toBe(0o640);
+    expect(readdirSync(dir)).toEqual(['README.md']);
+    writeAtomic(join(dir, 'fresh.md'), 'x');
+    expect(statSync(join(dir, 'fresh.md')).mode & 0o777).toBe(0o644);
+  });
+
+  it('leaves the old file and no temporary file when the write fails', () => {
+    const dir = tmp();
+    mkdirSync(join(dir, 'README.md'));
+    expect(() => writeAtomic(join(dir, 'README.md'), 'x')).toThrow();
+    expect(readdirSync(dir)).toEqual(['README.md']);
+    expect(() => writeAtomic(join(dir, 'missing-folder', 'README.md'), 'x')).toThrow();
+  });
+
+  it('refuses a symbolic link and writes nothing through it', () => {
+    const dir = tmp();
+    const target = join(dir, 'target.md');
+    writeFileSync(target, 'keep me');
+    symlinkSync(target, join(dir, 'README.md'));
+    expect(isSymlink(join(dir, 'README.md'))).toBe(true);
+    expect(isSymlink(target)).toBe(false);
+    expect(isSymlink(join(dir, 'nothing'))).toBe(false);
+    expect(() => writeAtomic(join(dir, 'README.md'), 'x')).toThrow('symbolic link');
+    expect(readFileSync(target, 'utf8')).toBe('keep me');
+    expect(existsSync(join(dir, `.README.md.${String(process.pid)}.tmp`))).toBe(false);
+  });
+
+  it('run refuses a symbolic link README for --write and --check, with exit 2', () => {
+    const files = {
+      'coverage/coverage-summary.json': summary(),
+      'coverage/junit.xml': junit(),
+      'README.md': README,
+    };
+    for (const mode of ['--write', '--check']) {
+      const errors = [];
+      const code = run({
+        args: ['--readme', 'README.md', mode],
+        out: () => undefined,
+        err: (l) => errors.push(l),
+        read: (path) => files[path],
+        write: () => {
+          throw new Error('must not write');
+        },
+        isLink: () => true,
+      });
+      expect(code, mode).toBe(2);
+      expect(errors[0]).toContain('symbolic link');
+    }
+  });
+
+  it('the command updates a real CRLF README in place, keeping its endings, and refuses a linked one', () => {
+    const dir = tmp();
+    writeFileSync(join(dir, 'c.json'), summary());
+    writeFileSync(join(dir, 'j.xml'), junit());
+    const readme = join(dir, 'README.md');
+    writeFileSync(readme, README.replaceAll('\n', '\r\n'));
+    const script = join(import.meta.dirname, '..', 'scripts', 'health-report.mjs');
+    const args = ['--coverage', join(dir, 'c.json'), '--junit', join(dir, 'j.xml'), '--readme'];
+    const inode = statSync(readme).ino;
+    const done = spawnSync(process.execPath, [script, ...args, readme, '--write'], {
+      encoding: 'utf8',
+    });
+    expect(done.status).toBe(0);
+    expect(statSync(readme).ino).not.toBe(inode); // written through a temporary file and a rename
+    const text = readFileSync(readme, 'utf8');
+    expect(text).toContain('| Coverage: statements');
+    expect(text.replaceAll('\r\n', '')).not.toContain('\n');
+    expect(
+      spawnSync(process.execPath, [script, ...args, readme, '--check'], { encoding: 'utf8' })
+        .status,
+    ).toBe(0);
+    const link = join(dir, 'LINK.md');
+    symlinkSync(readme, link);
+    const refused = spawnSync(process.execPath, [script, ...args, link, '--write'], {
+      encoding: 'utf8',
+    });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain('symbolic link');
+    expect(readFileSync(readme, 'utf8')).toBe(text);
   });
 });

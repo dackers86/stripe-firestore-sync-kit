@@ -3,8 +3,10 @@
 // run (`node scripts/health-report.mjs >> "$GITHUB_STEP_SUMMARY"`) and for the Health section of the README, between two marker comments:
 //   node scripts/health-report.mjs --readme README.md --write   updates the table between the markers
 //   node scripts/health-report.mjs --readme README.md --check   exits 1 when the table there is not the current one
+// The README is written through a temporary file and a rename, keeps its mode and its line endings, and a symbolic link in its place is refused.
 // Exit codes: 0 done, 1 `--check` found a different table, 2 an input is missing or not what it should be.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { isMain } from './is-main.mjs';
 
 /** The coverage target in percent for statements, branches, functions and lines. It equals the thresholds in vitest.config.ts (a test keeps the two together). */
@@ -105,14 +107,53 @@ export function healthTable({ tests, coverage, target = TARGET }) {
 }
 
 /** -> the README text with the block between the markers replaced by `table`. The two markers must each appear once, start before end. */
-export function replaceSection(readme, table) {
+/** -> '\r\n' when most of the line breaks of the text are CRLF, else '\n'. */
+export function lineEnding(text) {
+  const crlf = text.split('\r\n').length - 1;
+  const lf = text.split('\n').length - 1 - crlf;
+  return crlf > lf ? '\r\n' : '\n';
+}
+
+export function replaceSection(readme, table, eol = lineEnding(readme)) {
   const starts = readme.split(START).length - 1;
   const ends = readme.split(END).length - 1;
   if (starts !== 1 || ends !== 1) return fail(`the README must hold ${START} and ${END} once each`);
   const from = readme.indexOf(START);
   const to = readme.indexOf(END);
   if (from > to) return fail('the health start marker comes after the end marker');
-  return `${readme.slice(0, from + START.length)}\n\n${table}\n${readme.slice(to)}`;
+  return `${readme.slice(0, from + START.length)}${eol}${eol}${table.split('\n').join(eol)}${eol}${readme.slice(to)}`;
+}
+
+/** True when `path` is a symbolic link. A path that does not exist is not one. */
+export function isSymlink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** Writes `text` to `path` through a temporary file in the same folder and a rename, so a reader never sees half a file and a failure leaves the old file. The file keeps its mode. Refuses a symbolic link. */
+export function writeAtomic(path, text) {
+  if (isSymlink(path)) return fail('the README is a symbolic link; refusing to write it');
+  let mode = 0o644;
+  try {
+    mode = statSync(path).mode & 0o777;
+  } catch {
+    /* a new file: the default mode */
+  }
+  const temp = join(dirname(path), `.${basename(path)}.${String(process.pid)}.tmp`);
+  try {
+    writeFileSync(temp, text, { mode });
+    renameSync(temp, path);
+  } catch (error) {
+    try {
+      unlinkSync(temp);
+    } catch {
+      /* nothing to remove */
+    }
+    throw error;
+  }
 }
 
 function option(args, name) {
@@ -129,7 +170,8 @@ export function run({
   out = console.log,
   err = console.error,
   read = (path) => readFileSync(path, 'utf8'),
-  write = writeFileSync,
+  write = writeAtomic,
+  isLink = isSymlink,
 }) {
   try {
     const coverage = parseCoverage(
@@ -142,6 +184,8 @@ export function run({
       out(table);
       return 0;
     }
+    if (isLink(readmePath))
+      return fail('the README is a symbolic link; refusing to read or write it');
     const current = read(readmePath);
     const next = replaceSection(current, table);
     if (args.includes('--write')) {
