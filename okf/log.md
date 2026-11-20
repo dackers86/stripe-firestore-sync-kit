@@ -1,5 +1,8 @@
 # Bundle update log
 
+## 2026-11-20
+* **Added**: the concept page [Upstream watcher](/concepts/upstream-watcher.md).
+
 ## 2026-11-19
 * **Added**: the concept page [Security rules](/concepts/security-rules.md); [Run the tests](/playbooks/run-the-tests.md), [Subscription sync](/concepts/subscription-sync.md) and [Checkout session](/concepts/checkout-session.md) no longer say the rules are unchecked.
 * **Added**: the concept page [Backfill](/concepts/backfill.md); [Webhook handler](/concepts/webhook-handler.md) names the event processor the webhook and the backfill share.

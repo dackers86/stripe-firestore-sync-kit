@@ -51,3 +51,13 @@ Public documentation the code and configuration rely on, with what each page was
 | Firebase: get started with Cloud Firestore Security Rules | https://firebase.google.com/docs/firestore/security/get-started | deploying with `firebase deploy --only firestore`; server libraries bypass the rules | 2026-11-19 |
 | Stripe: manage webhook endpoints, process undelivered events | https://docs.stripe.com/webhooks/process-undelivered-events | retries for up to three days; list the backlog with `delivery_success=false`; guard against processing an event twice | 2026-11-19 |
 | Stripe: list all events | https://docs.stripe.com/api/events/list | events back up to 30 days; filters, paging and the delivery filter | 2026-11-19 |
+| stripe-node releases feed | https://github.com/stripe/stripe-node/releases.atom | the entry shape (id, title, updated date, content) that the watcher's feed parser reads and its test fixture copies | 2026-11-19 |
+| firebase-functions releases feed | https://github.com/firebase/firebase-functions/releases.atom | a source the watcher reads | 2026-11-19 |
+| firebase-tools releases feed | https://github.com/firebase/firebase-tools/releases.atom | a source the watcher reads; the second fixture for the feed parser | 2026-11-19 |
+| firebase-admin-node releases feed | https://github.com/firebase/firebase-admin-node/releases.atom | a source the watcher reads | 2026-11-19 |
+| Firebase blog feed | https://firebase.blog/rss.xml | the RSS item shape (title, link, guid, date) that the watcher's parser reads and its fixture copies | 2026-11-19 |
+| Stripe: API changelog | https://docs.stripe.com/changelog | the dated version headings (for example 2026-10-28.endive) that the watcher reads as one entry each | 2026-11-19 |
+| Stripe: upgrades | https://docs.stripe.com/upgrades | the page headings, which the watcher hashes to notice a change | 2026-11-19 |
+| Firestore: release notes | https://cloud.google.com/firestore/docs/release-notes | the dated headings (for example October 22, 2026) that the watcher reads as one entry each | 2026-11-19 |
+| Firebase: release notes | https://firebase.google.com/support/releases | the dated headings and the product headings under them | 2026-11-19 |
+| Firebase: Extensions | https://firebase.google.com/docs/extensions | the page headings, which the watcher hashes to notice a new migration or function kit page | 2026-11-19 |

@@ -20,6 +20,7 @@ license: Apache-2.0
 * [Webhook handler](/concepts/webhook-handler.md) - verification, answers and the retry rule
 * [Payment events](/concepts/payment-events.md) - one-off payments: what is handled, written and not handled
 * [Subscription sync](/concepts/subscription-sync.md) - re-fetch, stored fields and ordering
+* [Upstream watcher](/concepts/upstream-watcher.md) - what it reads, how it avoids repeats, what it opens
 * [Security rules](/concepts/security-rules.md) - what clients may read and write
 * [Backfill](/concepts/backfill.md) - recovering missed events
 * [Invoice events](/concepts/invoice-events.md) - invoices: what is handled, written and not handled
