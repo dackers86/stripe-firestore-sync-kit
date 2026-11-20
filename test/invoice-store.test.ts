@@ -11,6 +11,7 @@ const STATE: InvoiceState = {
   firebaseUid: 'user_test_1',
   customerId: 'cus_test_1',
   subscriptionId: 'sub_test_1',
+  paymentActionRequired: false,
   created: 1_798_765_000,
   observedAt: 1_000,
 };

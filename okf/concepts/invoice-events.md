@@ -15,6 +15,12 @@ sources:
   - id: stripe-event-types
     resource: https://docs.stripe.com/api/events/types
     title: Types of events (Stripe API reference)
+  - id: stripe-subscription-webhooks
+    resource: https://docs.stripe.com/billing/subscriptions/webhooks
+    title: Using webhooks with subscriptions (Stripe documentation)
+  - id: stripe-create-preview
+    resource: https://docs.stripe.com/api/invoices/create_preview
+    title: Create a preview invoice (Stripe API reference)
 tags: [webhook, invoices, firestore]
 ---
 # Invoice events
@@ -27,8 +33,11 @@ tags: [webhook, invoices, firestore]
 | --- | --- |
 | `invoice.paid` | The invoice is fetched from Stripe and its state is written. Stripe sends it when a payment attempt succeeds or the invoice is marked as paid outside Stripe.[^stripe-event-types] |
 | `invoice.payment_failed` | The same. Stripe sends it when a payment attempt fails.[^stripe-event-types] |
+| `invoice.finalized` | The same. Stripe sends it when a draft invoice becomes open and ready to be paid.[^stripe-event-types] |
+| `invoice.payment_action_required` | The same, with `paymentActionRequired` set to true. Stripe sends it when a payment attempt needs the customer to act, such as a 3D Secure check. The invoice stays open.[^stripe-event-types] |
+| `invoice.upcoming` | Stripe sends it a few days before a subscription renews; the days are set under Upcoming renewal events in the Dashboard.[^stripe-subscription-webhooks] The object in the event carries no invoice id, so there is nothing to fetch by id. The handler reads only the subscription id from the event, asks Stripe for a preview of that subscription's next invoice (the create-preview call, which creates and charges nothing),[^stripe-create-preview] and writes it under the document id `upcoming_` plus the subscription id, with the status `upcoming`. The next preview replaces it. Only when the Stripe client has `createPreview`; `createInvoiceStripeClient` has it. Stripe does not send the event for invoices sent by email (`send_invoice`). |
 
-The document holds `status`, `amountDue`, `amountPaid`, `currency`, `firebaseUid`, `customerId` (when there is one), `subscriptionId` (when the invoice belongs to a subscription), `created` and `observedAt`. It holds no email, address, card data or event body. The hosted invoice link is left out: the reference describes it as a page where customers view and pay an invoice and does not say that it is safe to keep, so it is not stored.[^stripe-invoice]
+The document holds `status`, `amountDue`, `amountPaid`, `currency`, `firebaseUid`, `customerId` (when there is one), `subscriptionId` (when the invoice belongs to a subscription), `paymentActionRequired`, `created` and `observedAt`. `paymentActionRequired` is true only when the last event that wrote the document was `invoice.payment_action_required`; every other event writes false, so it follows the last write. It holds no email, address, card data or event body. The hosted invoice link is left out: the reference describes it as a page where customers view and pay an invoice and does not say that it is safe to keep, so it is not stored.[^stripe-invoice]
 
 The subscription id is only a reference. Subscription state is kept by the subscription sync, not here.
 
@@ -56,12 +65,14 @@ An event is recorded as skipped, and nothing is written, when the invoice has no
 
 ## Not handled
 
-Every other event type is recorded as skipped by the webhook handler. Nothing here handles `invoice.created`, `invoice.finalized`, `invoice.voided` or `invoice.payment_action_required`, or changes subscription state, refunds or disputes.
+Every other event type is recorded as skipped by the webhook handler. Nothing here handles `invoice.created`, `invoice.voided` or `invoice.marked_uncollectible`, or changes subscription state, refunds or disputes.
 
 ## What was verified
 
-With a fake Stripe client and a fake Firestore, and, for the store, on the Firestore emulator (an invoice write keeps the fields it does not own). The pair of handlers was run together for both invoice event types: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
+With a fake Stripe client and a fake Firestore, and, for the store, on the Firestore emulator (an invoice write keeps the fields it does not own). The pair of handlers was run together for both of the original invoice event types: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. Each new event type, an out-of-order delivery and a repeat delivery are covered with a fake Stripe client, and the upcoming document's ordering was checked on the emulator. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-invoice]: The Invoice object (Stripe API reference, read 19 Nov 2026).
 [^stripe-event-types]: Types of events (Stripe API reference, read 19 Nov 2026).
+[^stripe-subscription-webhooks]: Using webhooks with subscriptions (Stripe documentation, read 20 Nov 2026).
+[^stripe-create-preview]: Create a preview invoice (Stripe API reference, read 20 Nov 2026).

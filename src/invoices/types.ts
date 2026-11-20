@@ -22,10 +22,15 @@ export interface InvoiceObject {
 export interface InvoiceStripeClient {
   readonly invoices: {
     retrieve(id: string): Promise<InvoiceObject>;
+    /**
+     * Previews the next invoice of a subscription (Stripe's create-preview call: nothing is created or charged). Optional: without it, the
+     * `invoice.upcoming` event is not handled, because that event carries no invoice that could be fetched by id.
+     */
+    createPreview?(params: { subscription: string }): Promise<InvoiceObject>;
   };
 }
 
-/** What is kept about one invoice. Identifiers, a status and amounts only: no card data, email, address or invoice link. */
+/** What is kept about one invoice, or, under an `upcoming_` id with status `upcoming`, about the preview of a subscription's next invoice. Identifiers, a status and amounts only: no card data, email, address or invoice link. */
 export interface InvoiceState {
   readonly status: string;
   readonly amountDue: number;
@@ -35,6 +40,8 @@ export interface InvoiceState {
   readonly customerId?: string;
   /** The subscription this invoice belongs to. A reference only: subscription state is kept elsewhere. */
   readonly subscriptionId?: string;
+  /** True only when the last event that wrote this document was `invoice.payment_action_required` (the customer has to authenticate the payment). */
+  readonly paymentActionRequired: boolean;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
   /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */

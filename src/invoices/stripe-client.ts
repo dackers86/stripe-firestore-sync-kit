@@ -1,7 +1,7 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { assertTestModeKey } from '../test-key.js';
-import type { InvoiceStripeClient } from './types.js';
+import type { InvoiceObject, InvoiceStripeClient } from './types.js';
 
 /**
  * The Stripe client for the invoice handlers. A live key, a restricted key or anything that is not a test-mode secret key throws
@@ -12,28 +12,30 @@ import type { InvoiceStripeClient } from './types.js';
 export function createInvoiceStripeClient(secretKey: unknown): InvoiceStripeClient {
   assertTestModeKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const flatten = (invoice: Stripe.Invoice): InvoiceObject => {
+    const details = invoice.parent?.subscription_details;
+    const subscription = details?.subscription;
+    return {
+      id: invoice.id,
+      status: invoice.status,
+      amount_due: invoice.amount_due,
+      amount_paid: invoice.amount_paid,
+      currency: invoice.currency,
+      livemode: invoice.livemode,
+      created: invoice.created,
+      customer:
+        typeof invoice.customer === 'string' ? invoice.customer : (invoice.customer?.id ?? null),
+      subscription: typeof subscription === 'string' ? subscription : (subscription?.id ?? null),
+      subscription_metadata: details?.metadata ?? null,
+    };
+  };
   return {
     invoices: {
       async retrieve(id) {
-        const invoice = await stripe.invoices.retrieve(id);
-        const details = invoice.parent?.subscription_details;
-        const subscription = details?.subscription;
-        return {
-          id: invoice.id,
-          status: invoice.status,
-          amount_due: invoice.amount_due,
-          amount_paid: invoice.amount_paid,
-          currency: invoice.currency,
-          livemode: invoice.livemode,
-          created: invoice.created,
-          customer:
-            typeof invoice.customer === 'string'
-              ? invoice.customer
-              : (invoice.customer?.id ?? null),
-          subscription:
-            typeof subscription === 'string' ? subscription : (subscription?.id ?? null),
-          subscription_metadata: details?.metadata ?? null,
-        };
+        return flatten(await stripe.invoices.retrieve(id));
+      },
+      async createPreview(params) {
+        return flatten(await stripe.invoices.createPreview({ subscription: params.subscription }));
       },
     },
   };

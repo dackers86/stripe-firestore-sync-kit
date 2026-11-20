@@ -9,6 +9,7 @@ export interface InvoiceHandlersInput {
 }
 
 const INVOICE_ID = /^in_[A-Za-z0-9_]{1,200}$/;
+const SUBSCRIPTION_ID = /^sub_[A-Za-z0-9_]{1,200}$/;
 const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 function objectId(event: WebhookEvent): unknown {
@@ -20,13 +21,36 @@ function objectId(event: WebhookEvent): unknown {
     : undefined;
 }
 
+function subscriptionId(event: WebhookEvent): unknown {
+  const data = event.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const object = (data as { object?: unknown }).object;
+  if (typeof object !== 'object' || object === null) return undefined;
+  const fields = object as { subscription?: unknown; parent?: unknown };
+  const parent = fields.parent;
+  const details =
+    typeof parent === 'object' && parent !== null
+      ? (parent as { subscription_details?: unknown }).subscription_details
+      : undefined;
+  const nested =
+    typeof details === 'object' && details !== null
+      ? (details as { subscription?: unknown }).subscription
+      : undefined;
+  return nested ?? fields.subscription;
+}
+
 /**
- * The handlers for invoices, to be passed as `handlers` to the webhook handler: `invoice.paid` and `invoice.payment_failed`.
+ * The handlers for invoices, to be passed as `handlers` to the webhook handler: `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required` and, when the Stripe client can preview an invoice, `invoice.upcoming`.
  *
  * An event only says which invoice changed. The handler fetches the invoice from Stripe again and writes what Stripe says now, never
  * what the event body says. The user id comes from the subscription metadata snapshot on the invoice. An invoice with no user id, an
  * object that is not test mode and one that is not the invoice the event named are skipped with a code and nothing is written.
  * The invoice link, email and address are never read into the document. The subscription id is stored as a reference only.
+ *
+ * `invoice.payment_action_required` sets `paymentActionRequired` to true on the invoice document; every other invoice event sets it to false,
+ * so the flag always follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
+ * subscription id from the event, asks Stripe to preview that subscription's next invoice, and writes it under the document id
+ * `upcoming_<subscription id>` with the status `upcoming`; the next preview replaces it. An earlier fetch never replaces a later one.
  *
  * A subscription part that also handles these two event types should be joined with these handlers through `composeHandlers`.
  */
@@ -42,30 +66,71 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
   }
   const now = input.now ?? Date.now;
 
-  const handler: EventHandler = async (event) => {
-    const id = objectId(event);
-    if (typeof id !== 'string' || !INVOICE_ID.test(id)) return { skipped: 'no_invoice_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-    const invoice = await input.stripe.invoices.retrieve(id);
-    if (invoice.livemode) return { skipped: 'live_object' };
-    if (invoice.id !== id) return { skipped: 'object_mismatch' };
-    const uid = (
-      invoice.subscription_metadata as Partial<Record<string, string>> | null | undefined
-    )?.['firebaseUid'];
-    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
-    const state: InvoiceState = {
-      status: invoice.status ?? 'draft',
-      amountDue: invoice.amount_due,
-      amountPaid: invoice.amount_paid,
-      currency: invoice.currency,
-      firebaseUid: uid,
-      ...(typeof invoice.customer === 'string' ? { customerId: invoice.customer } : {}),
-      ...(typeof invoice.subscription === 'string' ? { subscriptionId: invoice.subscription } : {}),
-      created: invoice.created,
-      observedAt,
+  const forEvent =
+    (paymentActionRequired: boolean): EventHandler =>
+    async (event) => {
+      const id = objectId(event);
+      if (typeof id !== 'string' || !INVOICE_ID.test(id)) return { skipped: 'no_invoice_id' };
+      const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+      const invoice = await input.stripe.invoices.retrieve(id);
+      if (invoice.livemode) return { skipped: 'live_object' };
+      if (invoice.id !== id) return { skipped: 'object_mismatch' };
+      const uid = (
+        invoice.subscription_metadata as Partial<Record<string, string>> | null | undefined
+      )?.['firebaseUid'];
+      if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+      const state: InvoiceState = {
+        status: invoice.status ?? 'draft',
+        amountDue: invoice.amount_due,
+        amountPaid: invoice.amount_paid,
+        currency: invoice.currency,
+        firebaseUid: uid,
+        ...(typeof invoice.customer === 'string' ? { customerId: invoice.customer } : {}),
+        ...(typeof invoice.subscription === 'string'
+          ? { subscriptionId: invoice.subscription }
+          : {}),
+        paymentActionRequired,
+        created: invoice.created,
+        observedAt,
+      };
+      await input.invoices.apply(id, state);
+      return undefined;
     };
-    await input.invoices.apply(id, state);
-    return undefined;
+  const handler = forEvent(false);
+  const handlers: Record<string, EventHandler> = {
+    'invoice.paid': handler,
+    'invoice.payment_failed': handler,
+    'invoice.finalized': handler,
+    'invoice.payment_action_required': forEvent(true),
   };
-  return { 'invoice.paid': handler, 'invoice.payment_failed': handler };
+  const createPreview = input.stripe.invoices.createPreview?.bind(input.stripe.invoices);
+  if (createPreview !== undefined) {
+    handlers['invoice.upcoming'] = async (event) => {
+      const subscription = subscriptionId(event);
+      if (typeof subscription !== 'string' || !SUBSCRIPTION_ID.test(subscription))
+        return { skipped: 'no_subscription_id' };
+      const observedAt = now();
+      const next = await createPreview({ subscription });
+      if (next.livemode) return { skipped: 'live_object' };
+      if (next.subscription !== subscription) return { skipped: 'object_mismatch' };
+      const uid = (next.subscription_metadata as Partial<Record<string, string>> | null)?.[
+        'firebaseUid'
+      ];
+      if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+      await input.invoices.apply(`upcoming_${subscription}`, {
+        status: 'upcoming',
+        amountDue: next.amount_due,
+        amountPaid: next.amount_paid,
+        currency: next.currency,
+        firebaseUid: uid,
+        ...(typeof next.customer === 'string' ? { customerId: next.customer } : {}),
+        subscriptionId: subscription,
+        paymentActionRequired: false,
+        created: next.created,
+        observedAt,
+      });
+      return undefined;
+    };
+  }
+  return handlers;
 }

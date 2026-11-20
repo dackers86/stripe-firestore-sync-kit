@@ -91,12 +91,36 @@ describe('payment and invoice documents on the emulator', () => {
       amountPaid: 1,
       currency: 'eur',
       firebaseUid: 'u',
+      paymentActionRequired: false,
       created: 1,
       observedAt: 2_000,
     });
     expect((await db.collection(invoices).doc('in_test_1').get()).data()).toMatchObject({
       note: 'kept',
       status: 'paid',
+    });
+  });
+
+  it('keeps a later upcoming preview over an earlier one and an earlier fetch never replaces it', async () => {
+    const db = emulatorDb();
+    const invoices = uniqueCollection('invoices');
+    const store = createFirestoreInvoiceStore(db, { collection: invoices });
+    const preview = (amountDue: number, observedAt: number) => ({
+      status: 'upcoming',
+      amountDue,
+      amountPaid: 0,
+      currency: 'eur',
+      firebaseUid: 'u',
+      paymentActionRequired: false,
+      created: 1,
+      observedAt,
+    });
+    expect(await store.apply('upcoming_sub_test_1', preview(100, 1_000))).toBe('written');
+    expect(await store.apply('upcoming_sub_test_1', preview(300, 3_000))).toBe('written');
+    expect(await store.apply('upcoming_sub_test_1', preview(200, 2_000))).toBe('stale');
+    expect((await db.collection(invoices).doc('upcoming_sub_test_1').get()).data()).toMatchObject({
+      amountDue: 300,
+      status: 'upcoming',
     });
   });
 });
