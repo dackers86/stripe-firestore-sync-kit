@@ -146,3 +146,10 @@ export type {
 export { createSessionHandlers } from './payments/session-handlers.js';
 export type { SessionHandlersInput } from './payments/session-handlers.js';
 export { createSessionStripeClient } from './payments/session-stripe-client.js';
+export { defineClaimsConfig, MAX_CLAIMS_BYTES } from './claims/subscription-claims.js';
+export type {
+  ClaimsConfig,
+  ClaimsConfigInput,
+  ClaimsLogEntry,
+} from './claims/subscription-claims.js';
+export type { ClaimsAuth } from './claims/types.js';
