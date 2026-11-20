@@ -42,6 +42,7 @@ tags: [webhook, payments, firestore]
 | --- | --- |
 | `payment_intent.succeeded` | The PaymentIntent is fetched from Stripe and its state is written. |
 | `payment_intent.payment_failed` | The same, with Stripe's short error code in `failureCode` when it gives one. |
+| `payment_intent.canceled` | The same, with the status `canceled` and no failure code. Stripe sends it when a PaymentIntent is canceled.[^stripe-event-types] A canceled payment is final: a later fetch that shows an earlier state does not bring it back. |
 | `checkout.session.completed` in payment mode | The PaymentIntent the session names is fetched and written. A session in any other mode is skipped with the code `not_a_payment`. |
 | `checkout.session.async_payment_succeeded` in payment mode | The same fetch and write. A delayed payment method settles after the session completes, so the completion writes `processing` and this event brings the settled state.[^stripe-fulfilment] |
 | `checkout.session.async_payment_failed` in payment mode | The same fetch and write, with `failureCode` when Stripe gives one. |
