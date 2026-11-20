@@ -62,7 +62,7 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 npm ci && npm run ci
 ```
 
-`npm run ci` runs, in order: lint, format check, typecheck, the knowledge bundle check and its tests, unit tests with a coverage floor (80 percent of lines), build, package contents check, `npm audit --audit-level=high`, the dependency licence check and the secret scan. Each gate is also a script of its own (see `package.json`).
+`npm run ci` runs, in order: lint, format check, typecheck, the knowledge bundle check and its tests, unit tests with a coverage floor (80 percent of lines), build, package contents check, `npm audit --audit-level=high`, the dependency licence check, the secret scan and the empty-file check (`npm run check:empty-files`, which fails when a tracked file is zero bytes and names it; it has no allowlisted file because none is meant to be empty). Each gate is also a script of its own (see `package.json`).
 
 `npm run test:emulator` runs the store and sync tests against the Firestore emulator (it needs a Java runtime; see `okf/playbooks/run-the-tests.md`). It is not part of `npm run ci` and the GitHub workflow does not run it.
 
