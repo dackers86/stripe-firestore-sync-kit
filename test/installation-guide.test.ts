@@ -342,4 +342,24 @@ describe('the installation guide matches the code', () => {
     expect(playbook).toContain('found one delete');
     expect(readme).not.toContain('never deletes a document');
   });
+
+  it('names one import path for the Auth triggers, and the source imports nothing from firebase-functions', () => {
+    const fromPaths = [...guide.matchAll(/from `(firebase-functions\/[a-z0-9/]*identity)`/g)].map(
+      (m) => m[1],
+    );
+    expect(fromPaths.length).toBeGreaterThanOrEqual(2); // onUserCreated, onUserDeleted and the sentence that names the path
+    expect(new Set(fromPaths)).toEqual(new Set(['firebase-functions/identity']));
+    const sources: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = resolve(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (path.endsWith('.ts')) sources.push(readFileSync(path, 'utf8'));
+      }
+    };
+    walk(resolve(root, 'src'));
+    expect(
+      sources.some((text) => /from 'firebase-functions|require\('firebase-functions/.test(text)),
+    ).toBe(false);
+  });
 });
