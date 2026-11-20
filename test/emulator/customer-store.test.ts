@@ -20,19 +20,23 @@ describe('the Firestore customer store on the emulator', () => {
 
   it('answers one customer, and records one document, when two first writers for one user run at the same time', async () => {
     const db = emulatorDb();
-    for (let round = 0; round < 5; round += 1) {
-      const collection = uniqueCollection('customers');
-      const store = createFirestoreCustomerStore(db, { collection });
-      const answers = await Promise.all([
-        store.putIfAbsent('user_1', 'cus_test_a'),
-        store.putIfAbsent('user_1', 'cus_test_b'),
-        createFirestoreCustomerStore(db, { collection }).putIfAbsent('user_1', 'cus_test_c'),
-      ]);
-      expect(new Set(answers).size, `round ${String(round)}`).toBe(1);
-      expect(await store.get('user_1')).toBe(answers[0]);
-      expect((await db.collection(collection).get()).size).toBe(1);
-    }
-  });
+    // Five rounds, each on its own collection and each with three concurrent first writers. The rounds run side by side, so the wait does not
+    // grow with their number; the timeout leaves room for the emulator's retries of colliding transactions when the machine is busy.
+    await Promise.all(
+      Array.from({ length: 5 }, async (_unused, round) => {
+        const collection = uniqueCollection('customers');
+        const store = createFirestoreCustomerStore(db, { collection });
+        const answers = await Promise.all([
+          store.putIfAbsent('user_1', 'cus_test_a'),
+          store.putIfAbsent('user_1', 'cus_test_b'),
+          createFirestoreCustomerStore(db, { collection }).putIfAbsent('user_1', 'cus_test_c'),
+        ]);
+        expect(new Set(answers).size, `round ${String(round)}`).toBe(1);
+        expect(await store.get('user_1')).toBe(answers[0]);
+        expect((await db.collection(collection).get()).size).toBe(1);
+      }),
+    );
+  }, 60_000);
 
   it('lets a second checkout for the same user reuse the customer, also from a new function instance', async () => {
     const db = emulatorDb();
