@@ -1,6 +1,7 @@
 # Bundle update log
 
 ## 2026-11-20
+* **Updated**: [Checkout session](/concepts/checkout-session.md) and [Security rules](/concepts/security-rules.md) describe the Firestore customer store and that the mapping is closed to clients.
 * **Added**: the concept page [Product and price catalogue](/concepts/catalogue.md); [Checkout session](/concepts/checkout-session.md) says a synced catalogue can sell a price the allowlist lacks.
 * **Updated**: [Claims and entitlements](/concepts/claims-and-entitlements.md) states that claims are written back as a whole, so a concurrent write can drop one.
 * **Updated**: [Subscription sync](/concepts/subscription-sync.md) describes the optional `afterWrite` hook.
