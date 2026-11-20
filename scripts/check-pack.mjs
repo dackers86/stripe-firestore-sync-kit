@@ -1,13 +1,23 @@
-// Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules
-// and package.json, the built entry points must be present, and every target of the exports map must be packed.
+// Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules,
+// package.json and the documents under docs/ and okf/ (every relative link in a packaged document must resolve to a packaged file), the built entry points must be present, and every target of the exports map must be packed.
 // It also checks the manifest (no runtime dependencies, the three peer dependencies, no install-time scripts, no publishConfig) and that
 // the built files import only Node's own modules and stripe. No workflow may publish: no publish command, no registry token and no
 // OIDC permission for a registry login (publishing needs the owner's explicit go, see docs/releasing.md).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/** The documents that are packed: the installation guide and every page that the packaged documents link to, followed transitively. */
+const DOCUMENTS = [
+  'docs/installation-guide.md',
+  'docs/SOURCES.md',
+  'docs/smoke-results-2026-11-19.md',
+  'okf/concepts/auth-customer.md',
+  'okf/concepts/data-model.md',
+  'okf/playbooks/uninstall-and-clean-up.md',
+];
 
 const REQUIRED = [
   'LICENSE',
@@ -19,6 +29,7 @@ const REQUIRED = [
   'dist/index.cjs',
   'dist/index.d.ts',
   'dist/index.d.cts',
+  ...DOCUMENTS,
 ];
 
 function exportTargets(node, out = []) {
@@ -38,6 +49,7 @@ export function evaluatePack(paths, pkg) {
       p === 'firestore.rules' ||
       p === 'README.md' ||
       p === 'package.json' ||
+      DOCUMENTS.includes(p) ||
       /^dist\/[^/]+\.(?:js|cjs|d\.ts|d\.cts)$/.test(p)
     )) {
       problems.push(`unexpected file in the package: ${p}`);
@@ -46,6 +58,47 @@ export function evaluatePack(paths, pkg) {
   for (const r of REQUIRED) if (!paths.includes(r)) problems.push(`missing from the package: ${r}`);
   for (const t of exportTargets(pkg.exports ?? {})) {
     if (!paths.includes(t)) problems.push(`exports target not packed: ${t}`);
+  }
+  return problems;
+}
+
+/**
+ * -> [problem strings]: every relative markdown link in a packaged document must name a packaged file. `files` maps a packed .md path to its text.
+ * Links with a scheme (https:, mailto:) and fragments alone are ignored; a link inside the okf bundle that starts with a slash is read from
+ * the bundle root (`okf/`), as the bundle's own check does; links in fenced code and inline code spans are ignored.
+ * Checked: inline links with an optional title (double quotes, single quotes or parentheses), angle-bracket targets that may contain spaces,
+ * percent-encoded targets, and every reference-style definition (`[ref]: target "title"`), used or not. Not checked: a `[text][ref]` whose ref has no
+ * definition (Markdown does not render it as a link), footnote definitions, and autolinks and HTML links.
+ */
+export function evaluateLinks(files, paths) {
+  const problems = [];
+  const TITLE = String.raw`(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?`;
+  const TARGET = String.raw`(<[^>\n]*>|[^\s)<]+)`;
+  const inline = new RegExp(String.raw`\]\(\s*${TARGET}${TITLE}\s*\)`, 'g');
+  const definition = new RegExp(
+    String.raw`^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*${TARGET}${TITLE}[ \t]*$`,
+    'gm',
+  );
+  for (const [file, text] of Object.entries(files)) {
+    const prose = text
+      .replace(/^```[^\n]*\n[\s\S]*?^```[^\n]*$/gm, '')
+      .replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '');
+    const links = [...prose.matchAll(inline), ...prose.matchAll(definition)].map((m) => m[1]);
+    for (const raw of links) {
+      let link = raw.startsWith('<') ? raw.slice(1, -1) : raw;
+      link = link.replace(/[#?].*$/, '');
+      try {
+        link = decodeURIComponent(link);
+      } catch {
+        /* keep the link as written */
+      }
+      if (link === '' || /^[a-z][a-z0-9+.-]*:/i.test(link)) continue;
+      const target = link.startsWith('/')
+        ? posix.normalize(`okf${link}`)
+        : posix.normalize(posix.join(posix.dirname(file), link));
+      if (!paths.includes(target))
+        problems.push(`${file}: link to ${target} is not in the package`);
+    }
   }
   return problems;
 }
@@ -138,6 +191,10 @@ function main() {
   const paths = JSON.parse(out)[0].files.map((f) => f.path);
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const problems = [...evaluatePack(paths, manifest), ...evaluateManifest(manifest)];
+  const documents = Object.fromEntries(
+    paths.filter((p) => p.endsWith('.md')).map((p) => [p, readFileSync(join(root, p), 'utf8')]),
+  );
+  problems.push(...evaluateLinks(documents, paths));
   const dir = join(root, '.github', 'workflows');
   for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)) : []) {
     problems.push(
