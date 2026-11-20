@@ -20,6 +20,10 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Optional per-price options: `customerCreation` (payment mode), `automaticTax`, `allowPromotionCodes`, `billingAddressCollection` and `saveAddressToCustomer`. They are off unless set, cannot come from the request, and an unknown option or value is refused when the config is defined.
 - Optional tax ID collection for every session (`optional` or `if_supported`), set in the config only.
 
+### Billing portal
+
+- Portal session function: creates a Stripe billing portal session for the signed-in user's own customer and returns only the url. The customer is read from the customer store (never created), the return url must be an exact entry of an allowlist, a user with no customer is refused with `no_customer`, and a live-mode session or a url that is not https is refused. An optional portal configuration id can be set in the config. The portal must be configured in the Stripe Dashboard first.
+
 ### Customers
 
 - The mapping from a Firebase user to a Stripe customer can be kept in Firestore. It is closed to clients, and the first customer recorded for a user wins.

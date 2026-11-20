@@ -1,6 +1,7 @@
 # Bundle update log
 
 ## 2026-11-20
+* **Added**: the concept page [Customer portal session](/concepts/portal-session.md).
 * **Updated**: [Payment events](/concepts/payment-events.md) covers `charge.dispute.updated` and `charge.dispute.closed` and the stored dispute status.
 * **Updated**: [Payment events](/concepts/payment-events.md) covers `payment_intent.canceled`.
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the optional queued flow.
