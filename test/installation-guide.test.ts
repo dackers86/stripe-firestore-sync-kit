@@ -124,6 +124,37 @@ describe('the installation guide matches the code', () => {
     }
   });
 
+  it('says that a tax ID event never creates a customer record, as the handler does', async () => {
+    expect(row('Customer records and tax IDs')?.join(' ')).toContain('`unknown_customer`');
+    const retrieve = () =>
+      Promise.resolve({
+        id: 'cus_1',
+        livemode: false,
+        created: 1,
+        metadata: { firebaseUid: 'u' },
+        tax_exempt: null,
+      });
+    const handlers = kit.createCustomerRecordHandlers({
+      stripe: {
+        customers: { retrieve },
+        taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
+      },
+      customers: {
+        apply: noop,
+        markDeleted: noop,
+        applyTaxIds: () => Promise.resolve('absent' as const),
+      },
+    });
+    const handler = handlers['customer.tax_id.created'];
+    const result = await handler?.({
+      id: 'evt_1',
+      type: 'customer.tax_id.created',
+      livemode: false,
+      data: { object: { id: 'txi_1', customer: 'cus_1' } },
+    });
+    expect(result).toEqual({ skipped: 'unknown_customer' });
+  });
+
   it('states the Checkout tax ID setting as the code enforces it', () => {
     const cells = row('`taxIdCollection`')?.join(' ') ?? '';
     expect(cells).toContain('`optional`');
