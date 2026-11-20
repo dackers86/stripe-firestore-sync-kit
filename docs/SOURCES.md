@@ -97,3 +97,6 @@ Public documentation the code and configuration rely on, with what each page was
 | Firebase: HTTP functions | https://firebase.google.com/docs/functions/http-events | read: the page does not mention `rawBody` | 2026-11-20 |
 | Firebase: manage users | https://firebase.google.com/docs/auth/admin/manage-users | `deleteUsers` deletes many users at once and fires no user-deleted event for each | 2026-11-20 |
 | Stripe: the customer object | https://docs.stripe.com/api/customers/object | the fields of a customer (email, name, address, `tax_exempt`, metadata) and which of them the kit keeps | 2026-11-20 |
+| Stripe: the tax ID object | https://docs.stripe.com/api/tax_ids/object | the fields of a tax ID and its verification status values | 2026-11-20 |
+| Stripe: list customer tax IDs | https://docs.stripe.com/api/customer_tax_ids/list | `GET /v1/customers/{id}/tax_ids`, `limit` up to 100, `has_more` | 2026-11-20 |
+| Stripe: create a Checkout Session (tax ID collection) | https://docs.stripe.com/api/checkout/sessions/create | `tax_id_collection` with `enabled` and `required` (`if_supported` or `never`) | 2026-11-20 |

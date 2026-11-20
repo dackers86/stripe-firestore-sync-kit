@@ -27,6 +27,10 @@ tags: [checkout, security]
 5. It creates a hosted Checkout Session for one unit of the price, with the user id in the session metadata and in the payment or subscription metadata, so later events carry it.[^stripe-checkout-create]
 6. It returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session that is not in test mode is refused.
 
+## Tax ID collection
+
+The optional config setting `taxIdCollection` asks Checkout to collect a tax ID: `optional` sends `tax_id_collection` enabled and not required, `if_supported` sends it enabled and required when collection is supported for the billing address country.[^stripe-checkout-create] It applies to every session the function creates, comes from the configuration only, and nothing in the request can set or change it. Another value is refused when the config is defined. It is off when absent. The pages read do not say whether an existing customer needs `customer_update` set to collect a tax ID, so that is not checked here; the setting has been exercised with a fake Stripe client only.
+
 ## Answers
 
 | Situation | Code |

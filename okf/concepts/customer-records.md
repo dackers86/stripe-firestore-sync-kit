@@ -9,6 +9,12 @@ sources:
   - id: stripe-event-types
     resource: https://docs.stripe.com/api/events/types
     title: Types of events (Stripe API reference)
+  - id: stripe-tax-id
+    resource: https://docs.stripe.com/api/tax_ids/object
+    title: The Tax ID object (Stripe API reference)
+  - id: stripe-tax-id-list
+    resource: https://docs.stripe.com/api/customer_tax_ids/list
+    title: List all customer tax IDs (Stripe API reference)
   - id: stripe-customer-object
     resource: https://docs.stripe.com/api/customers/object
     title: The Customer object (Stripe API reference)
@@ -26,6 +32,12 @@ An event only names the customer. The handler fetches the customer from Stripe a
 
 `firebaseUid`, `taxExempt` (`none`, `exempt` or `reverse`, or null), `deleted`, `created` (Stripe's time) and `observedAt` (when the kit started the fetch). The Customer object also carries an email, a name, a phone number, an address and other metadata;[^stripe-customer-object] none of them is read or stored.
 
+## Tax IDs
+
+When the Stripe client has `taxIds.list` (the real client does), `customer.tax_id.created`, `customer.tax_id.updated` and `customer.tax_id.deleted` are handled too.[^stripe-event-types] Each event names a customer; the handler fetches the customer, for its user id, and lists its tax IDs, and replaces the record's `taxIds` list with the id, type and verification status of each. The status is `pending`, `verified`, `unverified` or `unavailable`, or null for anything else.[^stripe-tax-id] The value of a tax ID, the verified name and the verified address are not read or stored. The list is replaced whole, so a deleted tax ID disappears. At most 100 tax IDs are listed (the page's largest `limit`);[^stripe-tax-id-list] `taxIdsTruncated` is true when there are more.
+
+The list has its own time, `taxIdsObservedAt`, so tax ID events and customer events do not hold each other back: an earlier fetch never replaces a later one in either. A tax ID event for a deleted record, a deleted customer, a live-mode customer or a customer with no user id writes nothing. The tax ID events page does not state that the event carries the customer id; the tax ID object has a `customer` field, and an event without one is skipped (`no_customer_id`).
+
 ## Order, repeats and deletion
 
 - An earlier fetch never replaces a later one. A repeat delivery of one event is recorded once. Fields that other code sets on the document are kept.
@@ -42,3 +54,5 @@ With a fake Stripe client and a fake Firestore, and, for the store and the rules
 
 [^stripe-event-types]: Types of events (Stripe API reference, read 20 Nov 2026).
 [^stripe-customer-object]: The Customer object (Stripe API reference, read 20 Nov 2026).
+[^stripe-tax-id]: The Tax ID object (Stripe API reference, read 20 Nov 2026).
+[^stripe-tax-id-list]: List all customer tax IDs (Stripe API reference, read 20 Nov 2026).
