@@ -1,0 +1,78 @@
+import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
+import type { EntitlementState, EntitlementStore, EntitlementsStripeClient } from './types.js';
+
+export interface EntitlementHandlersInput {
+  readonly stripe: EntitlementsStripeClient;
+  readonly entitlements: EntitlementStore;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
+}
+
+/** The event type Stripe sends when a customer's entitlements change. */
+export const ENTITLEMENT_EVENT_TYPE = 'entitlements.active_entitlement_summary.updated';
+
+const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
+const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
+/** Stripe allows a lookup key of up to 80 characters; the kit keeps only plain ones. */
+const LOOKUP_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
+
+function customerIdOf(event: WebhookEvent): unknown {
+  const data = event.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const object = (data as { object?: unknown }).object;
+  if (typeof object !== 'object' || object === null) return undefined;
+  const customer = (object as { customer?: unknown }).customer;
+  return typeof customer === 'object' && customer !== null
+    ? (customer as { id?: unknown }).id
+    : customer;
+}
+
+/**
+ * The handler for a customer's entitlement summary, to be passed as `handlers` to the webhook handler:
+ * `entitlements.active_entitlement_summary.updated`. It is off unless it is created and passed in.
+ *
+ * The event only says which customer's entitlements changed. The handler fetches the customer (for the Firebase user id the checkout
+ * function wrote into its metadata) and the customer's active entitlements from Stripe again, and stores the lookup keys, so the event body
+ * never decides what a user may use. A revoked entitlement is simply missing from the list. A customer with no user id, a deleted
+ * customer, a live-mode object and a customer that is not the one the event named are skipped with a code and nothing is written.
+ */
+export function createEntitlementHandlers(
+  input: EntitlementHandlersInput,
+): Record<string, EventHandler> {
+  const client = input.stripe as
+    { customers?: { retrieve?: unknown }; entitlements?: { listActive?: unknown } } | undefined;
+  if (
+    typeof client?.customers?.retrieve !== 'function' ||
+    typeof client.entitlements?.listActive !== 'function'
+  ) {
+    throw new TypeError('stripe must provide customers.retrieve and entitlements.listActive');
+  }
+  if (typeof (input.entitlements as Partial<EntitlementStore> | undefined)?.apply !== 'function') {
+    throw new TypeError('entitlements must provide apply');
+  }
+  const now = input.now ?? Date.now;
+
+  const onSummary: EventHandler = async (event) => {
+    const id = customerIdOf(event);
+    if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
+    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+    const customer = await input.stripe.customers.retrieve(id);
+    if (customer.livemode) return { skipped: 'live_object' };
+    if (customer.id !== id) return { skipped: 'object_mismatch' };
+    if (customer.deleted === true) return { skipped: 'customer_deleted' };
+    const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
+      'firebaseUid'
+    ];
+    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+    const active = await input.stripe.entitlements.listActive(id);
+    const state: EntitlementState = {
+      customerId: id,
+      features: [...new Set(active.lookupKeys.filter((key) => LOOKUP_KEY.test(key)))].sort(),
+      truncated: active.truncated,
+      observedAt,
+    };
+    await input.entitlements.apply(uid, state);
+    return undefined;
+  };
+  return { [ENTITLEMENT_EVENT_TYPE]: onSummary };
+}
