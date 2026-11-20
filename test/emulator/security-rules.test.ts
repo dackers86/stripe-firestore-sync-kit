@@ -99,6 +99,26 @@ describe('Firestore security rules on the emulator', () => {
     ).toEqual([`${tag}_1`]);
   });
 
+  it('the customer mapping is closed to clients: its owner cannot read, list or change it', async () => {
+    const db = emulatorDb();
+    const id = `map_${uniqueCollection('m')}`;
+    await db
+      .collection('stripeCustomers')
+      .doc(id)
+      .set({ uid: 'user_a', customerId: 'cus_test_1', recordedAt: 1 });
+    expect(await call('GET', `stripeCustomers/${id}`, 'user_a')).toBe(403);
+    expect(await call('GET', 'stripeCustomers', 'user_a')).toBe(403);
+    expect(
+      await call('PATCH', `stripeCustomers/${id}?updateMask.fieldPaths=customerId`, 'user_a', {
+        fields: { customerId: { stringValue: 'cus_test_2' } },
+      }),
+    ).toBe(403);
+    expect(await call('DELETE', `stripeCustomers/${id}`, 'user_a')).toBe(403);
+    expect((await db.collection('stripeCustomers').doc(id).get()).data()?.['customerId']).toBe(
+      'cus_test_1',
+    );
+  });
+
   it('the event records and any collection the kit does not list are closed to clients, even to a signed-in user', async () => {
     const db = emulatorDb();
     const id = `evt_${uniqueCollection('e')}`;
