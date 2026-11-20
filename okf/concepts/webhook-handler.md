@@ -18,6 +18,9 @@ sources:
   - id: firestore-transactions
     resource: https://firebase.google.com/docs/firestore/manage-data/transactions
     title: Transactions and batched writes (Firestore documentation)
+  - id: stripe-webhook-versioning
+    resource: https://docs.stripe.com/webhooks/versioning
+    title: Webhook versioning (Stripe documentation)
   - id: functions-config
     resource: https://firebase.google.com/docs/functions/config-env
     title: Configure your environment (Cloud Functions for Firebase documentation)
@@ -52,6 +55,12 @@ The handler checks the signature on the raw body before it reads anything else.[
 | The work or the store failed | 500 | `processing_failed` |
 
 Answers and log lines carry fixed codes only. The event id and type appear in the log after the body was verified and checked; the secret, a signature and the body never do.
+
+## The endpoint API version
+
+Each Stripe webhook endpoint has its own API version, and Stripe shapes the event payloads in that version.[^stripe-webhook-versioning] The kit's Stripe clients pin `STRIPE_API_VERSION` (`2026-11-18.endive`), and the handler expects events in that version (config `apiVersion`, default the pin). An event that carries a different `api_version` is still processed, because handlers read the object from Stripe at the pinned version and never use the event body. The mismatch is logged as `api_version_mismatch`, with the event id and type, the event's version when it has the shape of one, and the expected version. An event without an `api_version` is not reported.
+
+An endpoint's version is chosen when it is created: the `api_version` parameter of the create call, or the Dashboard for the latest version. The update call does not list it. To move an endpoint to the pinned version, create a new endpoint with that version and the same events, send traffic to it, then disable the old one.[^stripe-webhook-versioning] Only snapshot events carry the version; thin events are unversioned.
 
 ## One record per event, and the retry rule
 
@@ -100,3 +109,4 @@ A signed event with `livemode` true is refused. Only test-mode events reach a ha
 [^firestore-ttl]: Time to live overview (Firestore documentation, read 19 Nov 2026).
 [^firestore-transactions]: Transactions and batched writes (Firestore documentation, read 19 Nov 2026).
 [^functions-config]: Configure your environment (Cloud Functions for Firebase documentation, read 19 Nov 2026).
+[^stripe-webhook-versioning]: Webhook versioning (Stripe documentation, read 20 Nov 2026).
