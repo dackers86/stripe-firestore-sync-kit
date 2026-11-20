@@ -11,3 +11,4 @@
 * [Security rules](/concepts/security-rules.md) - what clients may read and write
 * [Backfill](/concepts/backfill.md) - recovering missed events
 * [Upstream watcher](/concepts/upstream-watcher.md) - sources, de-duplication, what it opens
+* [Claims and entitlements](/concepts/claims-and-entitlements.md) - the optional claim hook and stored entitlements

@@ -93,6 +93,7 @@ export type {
   SubscriptionSource,
   SubscriptionStore,
   WriteResult,
+  SubscriptionWritten,
 } from './subscriptions/types.js';
 export {
   createStripeSubscriptionSource,
@@ -145,3 +146,28 @@ export type {
 export { createSessionHandlers } from './payments/session-handlers.js';
 export type { SessionHandlersInput } from './payments/session-handlers.js';
 export { createSessionStripeClient } from './payments/session-stripe-client.js';
+export {
+  createSubscriptionClaims,
+  defineClaimsConfig,
+  MAX_CLAIMS_BYTES,
+} from './claims/subscription-claims.js';
+export type {
+  ClaimsConfig,
+  ClaimsConfigInput,
+  ClaimsLogEntry,
+} from './claims/subscription-claims.js';
+export type { ClaimsAuth } from './claims/types.js';
+export { createFirestoreEntitlementStore } from './entitlements/firestore-entitlement-store.js';
+export type {
+  ActiveEntitlements,
+  CustomerObject,
+  EntitlementState,
+  EntitlementStore,
+  EntitlementsStripeClient,
+} from './entitlements/types.js';
+export { ENTITLEMENT_EVENT_TYPE, createEntitlementHandlers } from './entitlements/handlers.js';
+export type { EntitlementHandlersInput } from './entitlements/handlers.js';
+export {
+  createEntitlementsStripeClient,
+  MAX_LISTED_ENTITLEMENTS,
+} from './entitlements/stripe-client.js';

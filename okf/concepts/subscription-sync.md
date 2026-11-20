@@ -21,6 +21,8 @@ tags: [subscriptions, firestore, webhook]
 
 The sync turns a Stripe event into one fact: which subscription changed. It then fetches that subscription from Stripe and stores what Stripe says now. The event body is a notification and nothing in it, other than the subscription id, is read.
 
+The sync takes an optional `afterWrite` hook, called once the store has accepted a state and never for a skipped older or terminal write; a failure in it makes the webhook answer 500. The optional claims hook in [Claims and entitlements](/concepts/claims-and-entitlements.md) uses it.
+
 ## Which events
 
 `createSubscriptionHandlers` returns handlers for `customer.subscription.created`, `.updated` and `.deleted`, and for `invoice.paid` and `invoice.payment_failed`. Stripe's guidance is to follow the subscription events and, after an invoice event, to retrieve the subscription and check its status rather than assume it.[^stripe-sub-webhooks] An invoice event names its subscription under `parent.subscription_details.subscription`; an invoice without one is ignored.

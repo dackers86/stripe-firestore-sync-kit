@@ -42,3 +42,6 @@ export interface SubscriptionStore {
     fetchedAtMs: number,
   ): Promise<WriteResult>;
 }
+
+/** A subscription whose state the sync has just stored: the fetched snapshot with its user id. */
+export type SubscriptionWritten = SubscriptionSnapshot & { readonly uid: string };
