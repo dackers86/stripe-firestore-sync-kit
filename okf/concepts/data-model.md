@@ -9,6 +9,9 @@ sources:
   - id: firestore-ttl
     resource: https://firebase.google.com/docs/firestore/ttl
     title: Time to live overview (Firestore documentation)
+  - id: stripe-webhooks
+    resource: https://docs.stripe.com/webhooks
+    title: Receive Stripe events in your webhook endpoint
 tags: [firestore, retention]
 ---
 # Data model and retention
@@ -24,7 +27,7 @@ Every collection name below is a default that the caller can change when the sto
 
 ## Retention of event records
 
-Each event record carries `expiresAt`: the time it was received plus `ttlDays`, stored as a Firestore timestamp. The default retention is **30 days**. The record is what makes a repeat delivery safe, so a delivery of the same event after the record was deleted is processed again; the longest Stripe retries for is three days, and the backfill reads the last 30 days.
+Each event record carries `expiresAt`: the time it was received plus `ttlDays`, stored as a Firestore timestamp. The default retention is **30 days**. The record is what makes a repeat delivery safe, so a delivery of the same event after the record was deleted is processed again; Stripe retries a live-mode event for up to three days and a sandbox event three times over a few hours,[^stripe-webhooks] and the backfill reads the last 30 days.
 
 The kit writes the field but does not create the policy. Without a time-to-live policy on `expiresAt`, event records are kept for ever. Firestore deletes expired documents typically within 24 hours of the time; an expired document can still be read until then, and the deletes count towards delete costs.[^firestore-ttl] A policy takes ten minutes or more to become active, and a collection group has one time-to-live field.
 
@@ -39,3 +42,4 @@ gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --
 The check reads the `ttlConfig.state` of the field resource in the list that gcloud prints as JSON. The gcloud pages do not document that output, so the check is tested with a fake listing only and has not been run against a project.
 
 [^firestore-ttl]: Time to live overview (Firestore documentation, read 20 Nov 2026).
+[^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, automatic retries, read 20 Nov 2026).

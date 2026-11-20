@@ -64,7 +64,8 @@ function parseArgs(args) {
   };
 }
 
-const defaultExec = (cmd, args) =>
+/** Runs a command and returns what it printed; the child's own error output is ignored, because gcloud can print the project there. */
+export const defaultExec = (cmd, args) =>
   execFileSync(cmd, args, {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -102,7 +103,11 @@ export async function run({ args, exec = defaultExec, out = console.log }) {
       '--format=json',
     ]);
     status = ttlStatus(JSON.parse(listing), options.collection);
-  } catch {
+  } catch (error) {
+    if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
+      out('ttl: gcloud is not installed or not on PATH');
+      return 1;
+    }
     status = 'unreadable';
   }
   if (status === 'unreadable') {

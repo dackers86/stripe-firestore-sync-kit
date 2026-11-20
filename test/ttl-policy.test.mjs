@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { ttlCommand, ttlStatus, run } from '../scripts/ttl-policy.mjs';
 
 const field = (collection, name, ttlConfig) => ({
@@ -145,5 +147,35 @@ describe('run', () => {
       expect(t.calls).toEqual([]);
       expect(t.lines).toHaveLength(1);
     }
+  });
+});
+
+describe('the default command runner', () => {
+  it("ignores the child's error output: a project id printed there never reaches this process's stderr", () => {
+    const module = pathToFileURL(
+      new URL('../scripts/ttl-policy.mjs', import.meta.url).pathname,
+    ).href;
+    const program = `import(${JSON.stringify(module)}).then((m) => { const out = m.defaultExec(process.execPath, ['-e', "console.error('PROJECT-ID-IN-STDERR'); console.log('[]')"]); process.stdout.write('got:' + out.trim()); });`;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', program], {
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('got:[]');
+    expect(result.stderr).toBe('');
+  });
+});
+
+describe('when gcloud is missing', () => {
+  it('prints its own fixed line, and nothing about the environment', async () => {
+    const lines = [];
+    const exec = () => {
+      throw Object.assign(new Error('spawn gcloud ENOENT /usr/bin:/secret/path'), {
+        code: 'ENOENT',
+      });
+    };
+    expect(
+      await run({ args: ['check', '--project', 'demo-project'], exec, out: (l) => lines.push(l) }),
+    ).toBe(1);
+    expect(lines).toEqual(['ttl: gcloud is not installed or not on PATH']);
   });
 });
