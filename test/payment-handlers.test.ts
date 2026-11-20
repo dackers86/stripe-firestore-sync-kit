@@ -283,12 +283,14 @@ describe('checkout.session.completed in payment mode', () => {
 });
 
 describe('createPaymentHandlers', () => {
-  it('registers exactly the three event types it handles', () => {
+  it('registers exactly the five event types it handles', () => {
     const handlers = createPaymentHandlers({
       stripe: fakeStripe({}).client,
       payments: createFirestorePaymentStore(createFakePaymentDb()),
     });
     expect(Object.keys(handlers).sort()).toEqual([
+      'checkout.session.async_payment_failed',
+      'checkout.session.async_payment_succeeded',
       'checkout.session.completed',
       'payment_intent.payment_failed',
       'payment_intent.succeeded',
