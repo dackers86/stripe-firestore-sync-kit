@@ -71,3 +71,9 @@ export interface CatalogueStore {
   getProduct(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
   getPrice(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
 }
+
+/** The two Stripe calls the event handlers make. The event is never trusted for state: each object is fetched again. Null means Stripe no longer has it. */
+export interface CatalogueStripeClient {
+  readonly products: { retrieve(id: string): Promise<ProductObject | null> };
+  readonly prices: { retrieve(id: string): Promise<PriceObject | null> };
+}

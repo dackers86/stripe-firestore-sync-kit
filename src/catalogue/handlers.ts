@@ -1,0 +1,68 @@
+import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
+import { productState } from './mapping.js';
+import type { CatalogueStore, CatalogueStripeClient, Tombstone } from './types.js';
+
+export interface CatalogueHandlersInput {
+  readonly stripe: CatalogueStripeClient;
+  readonly catalogue: CatalogueStore;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
+}
+
+const PRODUCT_ID = /^prod_[A-Za-z0-9_]{1,200}$/;
+
+function objectId(event: WebhookEvent): unknown {
+  const data = event.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const object = (data as { object?: unknown }).object;
+  return typeof object === 'object' && object !== null
+    ? (object as { id?: unknown }).id
+    : undefined;
+}
+
+/**
+ * The handlers for the product catalogue, to be passed as `handlers` to the webhook handler: `product.created`, `product.updated` and `product.deleted`. They are off unless they are created and passed in.
+ *
+ * An event only says which product or price changed. The handler fetches the object from Stripe again and writes what Stripe says now, never what
+ * the event body says, so a stale or replayed body cannot set a name, an amount or an active flag. An archived object is written as inactive. An
+ * object Stripe no longer has is written as a tombstone (inactive and deleted) over the fields it had, and a deleted object is never revived. A
+ * live-mode object and an object that is not the one the event named are skipped with a code and nothing is written.
+ */
+export function createCatalogueHandlers(
+  input: CatalogueHandlersInput,
+): Record<string, EventHandler> {
+  const client = input.stripe as
+    { products?: { retrieve?: unknown }; prices?: { retrieve?: unknown } } | undefined;
+  if (
+    typeof client?.products?.retrieve !== 'function' ||
+    typeof client.prices?.retrieve !== 'function'
+  ) {
+    throw new TypeError('stripe must provide products.retrieve and prices.retrieve');
+  }
+  const store = input.catalogue as Partial<CatalogueStore> | undefined;
+  if (typeof store?.applyProduct !== 'function' || typeof store.applyPrice !== 'function') {
+    throw new TypeError('catalogue must provide applyProduct and applyPrice');
+  }
+  const now = input.now ?? Date.now;
+  const gone = (observedAt: number): Tombstone => ({ active: false, deleted: true, observedAt });
+
+  const onProduct: EventHandler = async (event) => {
+    const id = objectId(event);
+    if (typeof id !== 'string' || !PRODUCT_ID.test(id)) return { skipped: 'no_object_id' };
+    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+    const product = await input.stripe.products.retrieve(id);
+    if (product === null) await input.catalogue.applyProduct(id, gone(observedAt));
+    else {
+      if (product.livemode) return { skipped: 'live_object' };
+      if (product.id !== id) return { skipped: 'object_mismatch' };
+      await input.catalogue.applyProduct(id, productState(product, observedAt));
+    }
+    return undefined;
+  };
+
+  return {
+    'product.created': onProduct,
+    'product.updated': onProduct,
+    'product.deleted': onProduct,
+  };
+}

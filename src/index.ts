@@ -181,3 +181,6 @@ export type {
   ProductState,
   Tombstone,
 } from './catalogue/types.js';
+export { createCatalogueHandlers } from './catalogue/handlers.js';
+export type { CatalogueHandlersInput } from './catalogue/handlers.js';
+export type { CatalogueStripeClient } from './catalogue/types.js';
