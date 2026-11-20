@@ -12,6 +12,9 @@ sources:
   - id: firebase-retries
     resource: https://firebase.google.com/docs/functions/retries
     title: Retry asynchronous functions (Cloud Functions for Firebase)
+  - id: firebase-manage-users
+    resource: https://firebase.google.com/docs/auth/admin/manage-users
+    title: Manage users (Firebase documentation)
   - id: stripe-idempotency
     resource: https://docs.stripe.com/api/idempotent_requests
     title: Idempotent requests (Stripe API reference)
@@ -29,6 +32,12 @@ tags: [checkout, auth]
 
 A repeat delivery, another event for the same user, or a checkout that ran first finds the mapping and creates nothing. Two deliveries at the same time use one key, so Stripe answers one customer.[^stripe-idempotency] A failure logs `upstream_error` and is rethrown; nothing is recorded, so a retry runs the whole step again.
 
+## When a user is deleted
+
+`createCustomerOnUserDeleted({ store })` returns a handler for an Auth user-deleted event. It removes the deleted user's mapping from the customer store (`remove`, which both kit stores have) and nothing else: the payment, invoice, subscription, entitlement and event records stay, and the Stripe customer is not touched. It logs `mapping_removed`, `mapping_absent` or `invalid_user` and nothing else. A repeat delivery finds no mapping and changes nothing; an event with no usable user id is skipped; a store failure is rethrown, so a retry is safe.
+
+Deleting many users at once with the Admin SDK (`deleteUsers`) does not trigger user-deleted handlers, because a batch delete fires no event for each user.[^firebase-manage-users] Those users' mappings stay until removed by hand; deleting users one at a time fires the event for each. The trigger is in Preview like the user-created one.
+
 ## Preview status
 
 The Auth triggers are in Preview: no service level and no deprecation policy.[^firebase-auth-events] Delivery is at least once, so the handler has to be repeat safe. No event is sent for a first sign-in with a custom token. By default a failed invocation is not retried and the event is dropped; when retry is turned on, the window is 24 hours for second generation functions.[^firebase-retries] None of this affects correctness: the checkout function creates the customer on first use. The trigger only brings that step forward.
@@ -37,8 +46,9 @@ Stripe keeps an idempotency key for at least 24 hours, so a delivery after that 
 
 ## What was tested
 
-Tests use a fake Auth event delivered twice, concurrently and after a failure, with a fake Stripe client and both the in-memory and the Firestore store (on a fake database). No call was made to Stripe or to Firebase. The trigger itself was not run in the Firebase emulator.
+Tests use a fake Auth event delivered twice, concurrently and after a failure, with a fake Stripe client and both the in-memory and the Firestore store (on a fake database). No call was made to Stripe or to Firebase. The user-deleted handler was tested the same way, with a fake event delivered twice, and its store on the Firestore emulator. The trigger itself was not run in the Firebase emulator.
 
 [^firebase-auth-events]: Firebase Authentication triggers (read 20 Nov 2026).
 [^firebase-retries]: Retry asynchronous functions (read 20 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).
+[^firebase-manage-users]: Manage users (Firebase documentation, read 20 Nov 2026).

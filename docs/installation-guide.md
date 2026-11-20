@@ -116,6 +116,7 @@ The checkout function calls `createCheckoutSession` with the signed-in user's id
 | Checkout                                              | `createCheckoutSession({ stripe: createStripeClient(key), store, prices, successUrls, cancelUrls })`                                                                                                                      | you create it                                 |
 | Customer store on Firestore                           | `store: createFirestoreCustomerStore(db)` in checkout and in the Auth handler (`createMemoryCustomerStore` is for tests: it forgets everything at restart)                                                                | you pass it; the mapping is closed to clients |
 | Customer on user creation (Preview)                   | `onUserCreated(createCustomerOnUserCreated({ stripe, store }))` from `firebase-functions/v2/identity`                                                                                                                     | you wire it                                   |
+| Customer on user deletion (Preview)                   | `onUserDeleted(createCustomerOnUserDeleted({ store }))` from `firebase-functions/v2/identity`; removes the mapping only                                                                                                   | you wire it                                   |
 | Claims                                                | `afterWrite: createSubscriptionClaims({ auth: getAuth() })` in `createSubscriptionHandlers`                                                                                                                               | you pass `afterWrite`                         |
 | Entitlements                                          | `createEntitlementHandlers({ stripe: createEntitlementsStripeClient(key), entitlements: createFirestoreEntitlementStore(db) })` added to the registry                                                                     | you add it                                    |
 | Catalogue                                             | `createCatalogueHandlers({ stripe: createCatalogueStripeClient(key), catalogue: createFirestoreCatalogueStore(db) })`, one-off `syncCatalogue(...)`, and `catalogue: createCatalogueLookup(store)` in the checkout config | you add it                                    |
@@ -123,7 +124,7 @@ The checkout function calls `createCheckoutSession` with the signed-in user's id
 | Refund and dispute flags, checkout sessions, payments | `createFlagHandlers`, `createSessionHandlers`, `createPaymentHandlers`, each with its Stripe client (`createFlagStripeClient`, `createSessionStripeClient`, `createPaymentStripeClient`) and Firestore store              | you add them                                  |
 | Customer portal                                       | not part of the kit                                                                                                                                                                                                       |                                               |
 
-**The Auth user-created trigger is in Preview** in Firebase: no service level and no deprecation policy, delivery at least once, no event for a first sign-in with a custom token, and a failed invocation is not retried unless retry is enabled. The checkout function creates the customer when it is missing, so nothing depends on the trigger. [^firebase-auth-events] See [Customer on user creation](../okf/concepts/auth-customer.md).
+**The Auth user-created trigger is in Preview** in Firebase: no service level and no deprecation policy, delivery at least once, no event for a first sign-in with a custom token, and a failed invocation is not retried unless retry is enabled. The checkout function creates the customer when it is missing, so nothing depends on the trigger. [^firebase-auth-events] The user-deleted trigger is in Preview too. Deleting many users at once with the Admin SDK (`deleteUsers`) does not fire it, so those users' mappings stay until removed by hand; delete users one at a time if the trigger should fire for each. It removes the customer mapping and leaves payment, invoice, subscription and entitlement records and the Stripe customer. [^firebase-manage-users] See [Customer on user creation](../okf/concepts/auth-customer.md).
 
 **Claims.** The hook sets one custom claim per user, `subscription` by default, to `true` or a plan name when the subscription status is in `activeStatuses`, and removes it otherwise. It keeps the user's other claims and refuses to write more than 1000 bytes in total. [^firebase-claims]
 
@@ -176,6 +177,12 @@ The request carries `uid` (from the verified auth context; 1 to 128 visible char
 | -------- | -------------- | -------------------------------------------- | ------------------------------------ |
 | `stripe` | Stripe client  | Only `customers.create` is used.             | must provide `customers.create`      |
 | `store`  | Customer store | The same mapping the checkout function uses. | must provide `get` and `putIfAbsent` |
+
+### Customer on user deletion (`createCustomerOnUserDeleted`)
+
+| Option  | Label          | Description                                      | Validation            |
+| ------- | -------------- | ------------------------------------------------ | --------------------- |
+| `store` | Customer store | The mapping to remove from. Both kit stores can. | must provide `remove` |
 
 ### Subscription sync (`createSubscriptionHandlers`)
 
@@ -243,6 +250,8 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 [^stripe-versioning]: Webhook versioning (Stripe documentation, read 20 Nov 2026).
 
 [^firestore-rules]: Get started with Cloud Firestore Security Rules (Firebase documentation, read 20 Nov 2026).
+
+[^firebase-manage-users]: Manage users (Firebase documentation, read 20 Nov 2026).
 
 [^firebase-auth-events]: Firebase Authentication triggers (Cloud Functions for Firebase documentation, read 20 Nov 2026).
 

@@ -95,3 +95,4 @@ Public documentation the code and configuration rely on, with what each page was
 | Stripe: create a webhook endpoint (Dashboard steps) | https://docs.stripe.com/webhooks | the Dashboard steps to create an event destination and where the signing secret is shown | 2026-11-20 |
 | Firestore: get started with security rules | https://firebase.google.com/docs/firestore/security/get-started | deploying rules with the CLI; `rules_version` | 2026-11-20 |
 | Firebase: HTTP functions | https://firebase.google.com/docs/functions/http-events | read: the page does not mention `rawBody` | 2026-11-20 |
+| Firebase: manage users | https://firebase.google.com/docs/auth/admin/manage-users | `deleteUsers` deletes many users at once and fires no user-deleted event for each | 2026-11-20 |
