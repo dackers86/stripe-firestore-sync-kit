@@ -100,4 +100,4 @@ Public documentation the code and configuration rely on, with what each page was
 | Stripe: the tax ID object | https://docs.stripe.com/api/tax_ids/object | the fields of a tax ID and its verification status values | 2026-11-20 |
 | Stripe: list customer tax IDs | https://docs.stripe.com/api/customer_tax_ids/list | `GET /v1/customers/{id}/tax_ids`, `limit` up to 100, `has_more` | 2026-11-20 |
 | Stripe: create a Checkout Session (tax ID collection) | https://docs.stripe.com/api/checkout/sessions/create | `tax_id_collection` with `enabled` and `required` (`if_supported` or `never`) | 2026-11-20 |
-| Stripe: collect taxes in Checkout | https://docs.stripe.com/tax/checkout/page.md | automatic tax with an existing customer: `customer_update[address]=auto` in the example, Stripe Tax settings and registrations | 2026-11-20 |
+| Stripe: collect taxes in Checkout | https://docs.stripe.com/tax/checkout/page.md | automatic tax with an existing customer: `customer_update[address]=auto` in the example and the table for an existing customer, Stripe Tax settings and registrations | 2026-11-20 |
