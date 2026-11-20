@@ -144,3 +144,4 @@ export type {
 } from './payments/types.js';
 export { createSessionHandlers } from './payments/session-handlers.js';
 export type { SessionHandlersInput } from './payments/session-handlers.js';
+export { createSessionStripeClient } from './payments/session-stripe-client.js';
