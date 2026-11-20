@@ -32,6 +32,17 @@ const result = await run(); // counts: listed, applied, skipped, duplicates, ref
 
 Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is verified with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md`.
 
+## Watch upstream changes
+
+`scripts/upstream-watch.mjs` reads ten public sources and opens one GitHub issue, labelled `upstream-change`, for each new change: the release feeds of stripe-node, firebase-functions, firebase-tools and firebase-admin, the Firebase blog feed, the Stripe API changelog and upgrade notes, the Firestore release notes, the Firebase release notes and the Firebase Extensions docs index. Each issue says what changed, links the source, names the part of the kit it may affect and gives the date it was read. See `okf/concepts/upstream-watcher.md`.
+
+- Try it without writing anything: `node scripts/upstream-watch.mjs --dry-run`. It reads the public pages and, through the `gh` command you are signed in with, the existing issues (read only), and prints what it would open.
+- A real run (`node scripts/upstream-watch.mjs`) needs `gh` signed in with permission to write issues. It creates the `upstream-change` label if it is missing and opens at most five issues per run.
+- It writes nothing to the repository: what it has already reported is remembered in the issues themselves, by a marker comment in each body, open or closed.
+- Prereleases of the release feeds and anything dated before 19 November 2026 are not reported. A page without dates gets one issue that records its current headings, and another only when those headings change.
+- A source that cannot be read in three runs in a row gets one issue; the count is kept in one issue titled "Upstream watcher status".
+- Fetched text is never run. It is stripped of markup, links, mentions and issue references and cut short before it reaches an issue.
+
 ## Run the gates
 
 ```sh
