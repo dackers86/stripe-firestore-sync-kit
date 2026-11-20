@@ -219,6 +219,7 @@ describe('both asynchronous events', () => {
       'checkout.session.async_payment_failed',
       'checkout.session.async_payment_succeeded',
       'checkout.session.completed',
+      'payment_intent.canceled',
       'payment_intent.payment_failed',
       'payment_intent.succeeded',
     ]);

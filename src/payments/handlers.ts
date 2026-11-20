@@ -23,7 +23,7 @@ function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
 
 /**
  * The handlers for one-off payments, to be passed as `handlers` to the webhook handler:
- * `payment_intent.succeeded`, `payment_intent.payment_failed`, `checkout.session.completed` and the two events of delayed payment methods,
+ * `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `checkout.session.completed` and the two events of delayed payment methods,
  * `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed` (all three Checkout events for payment mode only).
  *
  * An event only says which payment changed. The handler fetches the PaymentIntent from Stripe again and writes what Stripe says now,
@@ -78,6 +78,7 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
   return {
     'payment_intent.succeeded': onPaymentIntent,
     'payment_intent.payment_failed': onPaymentIntent,
+    'payment_intent.canceled': onPaymentIntent,
     'checkout.session.completed': onCheckoutSession,
     'checkout.session.async_payment_succeeded': onCheckoutSession,
     'checkout.session.async_payment_failed': onCheckoutSession,
