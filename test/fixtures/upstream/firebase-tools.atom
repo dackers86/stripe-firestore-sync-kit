@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/firebase/firebase-tools/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/firebase/firebase-tools/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/firebase/firebase-tools/releases.atom"/>
+  <title>Release notes from firebase-tools</title>
+  <updated>2026-11-18T23:18:03Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/15402300/v15.37.0</id>
+    <updated>2026-11-19T02:43:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/firebase/firebase-tools/releases/tag/v15.37.0"/>
+    <title>v15.37.0</title>
+    <content type="html">&lt;ul&gt;
+&lt;li&gt;Updated &lt;code&gt;@modelcontextprotocol/sdk&lt;/code&gt; to 1.32.2, &lt;code&gt;undici&lt;/code&gt; to 6.29.1 and &lt;code&gt;proxy-addr&lt;/code&gt; to 2.0.8 to resolve critical and high severity security advisories.&lt;/li&gt;
+&lt;li&gt;Added support for the Node.js 26 runtime (Preview) for Cloud Functions. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;6107699339&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/11393&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/firebase/firebase-tools/issues/11393/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/issues/11393&quot;&gt;#11393&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Fixed &lt;code&gt;firebase deploy --dry-run&lt;/code&gt; creating a missing Firestore database. A dry run now reports which database a deploy would create, and where. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;6339567217&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/11491&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/firebase/firebase-tools/issues/11491/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/issues/11491&quot;&gt;#11491&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Added an optional &lt;code&gt;filterExpression&lt;/code&gt; parameter to the Crashlytics MCP &lt;code&gt;get_report&lt;/code&gt; tool to filter reports by custom keys.&lt;/li&gt;
+&lt;li&gt;Fixed 2nd gen functions staying uncallable after their first deploy failed, because later deploys never set the invoker. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;3326980612&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/8984&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/firebase/firebase-tools/issues/8984/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/issues/8984&quot;&gt;#8984&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Updated Pub/Sub emulator to version 0.8.38.&lt;/li&gt;
+&lt;li&gt;Fixed &lt;code&gt;crashlytics:heapdumps&lt;/code&gt; commands accepting &lt;code&gt;--app&lt;/code&gt; IDs that do not belong to the target Firebase project.&lt;/li&gt;
+&lt;li&gt;Fixed &lt;code&gt;crashlytics:heapdumps:enable&lt;/code&gt; bypassing the confirmation prompt without &lt;code&gt;--force&lt;/code&gt; in non-interactive environments.&lt;/li&gt;
+&lt;li&gt;Warned when &lt;code&gt;crashlytics:heapdumps:enable&lt;/code&gt; reuses an existing Cloud Storage bucket whose location differs from &lt;code&gt;--location&lt;/code&gt; instead of silently ignoring the requested location.&lt;/li&gt;
+&lt;li&gt;Fixed &lt;code&gt;crashlytics:heapdumps:status --json&lt;/code&gt; omitting &lt;code&gt;heapDumpCollectionEnabled&lt;/code&gt; when disabled, removed duplicated default location text in &lt;code&gt;crashlytics:heapdumps:enable --help&lt;/code&gt;, and surfaced Cloud Storage API error details when bucket creation fails.&lt;/li&gt;
+&lt;li&gt;Fixed &lt;code&gt;crashlytics:heapdumps:enable&lt;/code&gt; printing an invalid Firebase Console Crashlytics URL by linking to &lt;code&gt;/crashlytics/app/android:&amp;lt;packageName&amp;gt;/issues&lt;/code&gt; instead of the GMP App ID.&lt;/li&gt;
+&lt;li&gt;Scoped Crashlytics service agent &lt;code&gt;roles/storage.objectCreator&lt;/code&gt; access to the dedicated heap dump Cloud Storage bucket and enabled Uniform Bucket-Level Access and enforced Public Access Prevention in &lt;code&gt;crashlytics:heapdumps:enable&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;Updated the Firebase SQL Connect local toolkit to v3.4.28, which includes the following changes:
+&lt;ul&gt;
+&lt;li&gt;Fixed a bug where singular lookup queries using server value key expressions (such as &lt;code&gt;id_expr&lt;/code&gt;) did not trigger realtime subscription updates or client-side cache tracking when returning &lt;code&gt;null&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;Declare and export enums selected only inside nested relations in generated JS and Admin Node SDKs.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;/li&gt;
+&lt;li&gt;Fixed deploying a 2nd gen scheduled function to a region without Cloud Scheduler: the deploy now fails before creating the function, and &lt;code&gt;functions:delete&lt;/code&gt; can remove a function left behind by an earlier deploy. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;6210537781&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/11453&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/firebase/firebase-tools/issues/11453/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/issues/11453&quot;&gt;#11453&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Restricted cross-origin access on the Cloud Functions emulator &lt;code&gt;/backends&lt;/code&gt; endpoint to the active Emulator UI origin.&lt;/li&gt;
+&lt;/ul&gt;</content>
+    <author>
+      <name>google-oss-bot</name>
+    </author>
+  </entry>
+<entry>
+    <id>tag:github.com,2008:Repository/15402300/v15.36.0</id>
+    <updated>2026-11-11T23:58:02Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/firebase/firebase-tools/releases/tag/v15.36.0"/>
+    <title>v15.36.0</title>
+    <content type="html">&lt;ul&gt;
+&lt;li&gt;Fixed Hosting commands failing when unable to ensure the Firebase Hosting API is enabled, logging a warning instead. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;5982609105&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/11335&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/firebase/firebase-tools/issues/11335/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/issues/11335&quot;&gt;#11335&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Updated &lt;code&gt;firebase init hosting&lt;/code&gt; and &lt;code&gt;firebase init hosting:github&lt;/code&gt; to ensure the Firebase Hosting API is enabled during setup.&lt;/li&gt;
+&lt;li&gt;Added an optional &lt;code&gt;filterExpression&lt;/code&gt; parameter to the Crashlytics MCP &lt;code&gt;list_events&lt;/code&gt; tool to filter by custom keys.&lt;/li&gt;
+&lt;li&gt;Fixed Crashlytics filter validation rejecting web app version names without a build number.&lt;/li&gt;
+&lt;li&gt;Improved Auth emulator startup time by compiling validation schemas lazily. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;5589578682&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/11176&quot; data-hovercard-type=&quot;pull_request&quot; data-hovercard-url=&quot;/firebase/firebase-tools/pull/11176/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/pull/11176&quot;&gt;#11176&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Updated the Firebase SQL Connect local toolkit to v3.4.26, which includes the following changes:
+&lt;ul&gt;
+&lt;li&gt;Internal improvements and bug fixes.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;/li&gt;
+&lt;li&gt;Fixed the emulators startup message showing 127.0.0.1 for the Emulator UI and Hub when they listen on 0.0.0.0; it now also prints the address they listen on. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;1837649150&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/6222&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/firebase/firebase-tools/issues/6222/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/issues/6222&quot;&gt;#6222&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Fixed a race condition across a second boundary during &lt;code&gt;accounts:signUp&lt;/code&gt; in the Auth emulator where &lt;code&gt;validSince&lt;/code&gt; could exceed &lt;code&gt;auth_time&lt;/code&gt;. (&lt;a class=&quot;issue-link js-issue-link&quot; data-error-text=&quot;Failed to load title&quot; data-id=&quot;6180839693&quot; data-permission-text=&quot;Title is private&quot; data-url=&quot;https://github.com/firebase/firebase-tools/issues/11413&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/firebase/firebase-tools/issues/11413/hovercard&quot; href=&quot;https://github.com/firebase/firebase-tools/issues/11413&quot;&gt;#11413&lt;/a&gt;)&lt;/li&gt;
+&lt;li&gt;Added local machine config persistence to &lt;code&gt;appcheck:debugtokens:create&lt;/code&gt;, &lt;code&gt;--local&lt;/code&gt; support to &lt;code&gt;appcheck:debugtokens:list&lt;/code&gt;, and &lt;code&gt;appcheck:debugtokens:prune&lt;/code&gt; to clean up stale local debug tokens.&lt;/li&gt;
+&lt;li&gt;Fixed &lt;code&gt;database:import&lt;/code&gt; failing with an unhandled promise rejection when a batch write fails.&lt;/li&gt;
+&lt;li&gt;Fixed emulator crashes when a Firestore rules reload or emulator HTTP handler throws.&lt;/li&gt;
+&lt;/ul&gt;</content>
+    <author>
+      <name>google-oss-bot</name>
+    </author>
+  </entry>
+</feed>
