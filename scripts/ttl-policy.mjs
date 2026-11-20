@@ -7,7 +7,7 @@
 // `command` prints the gcloud command that creates the policy; it runs nothing. `check` runs one read-only call, `gcloud firestore fields ttls list`,
 // with your own gcloud sign-in, and prints one fixed line. Exit codes: 0 the policy is active, 1 it is missing, not active or could not be read, 2 bad arguments.
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 const FIELD = 'expiresAt';
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
@@ -118,6 +118,6 @@ export async function run({ args, exec = defaultExec, out = console.log }) {
   return status === 'active' ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   process.exitCode = await run({ args: process.argv.slice(2) });
 }

@@ -4,6 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { withoutGitEnv } from './git-env.mjs';
 import {
   checkCommit,
   checkBranch,
@@ -14,6 +16,7 @@ import {
   checkAtomic,
   checkSquash,
   fileKind,
+  readRange,
 } from './standards-check.mjs';
 
 // Fake secrets are built at run time so no secret scanner sees one in a file.
@@ -354,4 +357,54 @@ test('squash merges: a clean conventional title (a number suffix is fine) and a 
       'slice-or-sprint-label',
     ),
   );
+});
+
+// A running git command (`git rebase --exec`) passes GIT_DIR and GIT_INDEX_FILE to what it starts. The range must still be read from the
+// repository at the working directory, not from the one those variables name.
+test('readRange and the commits command read the repository at cwd, not the one GIT_DIR names', () => {
+  const git = (cwd, ...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', env: withoutGitEnv() });
+  const make = (messages) => {
+    const root = mkdtempSync(join(tmpdir(), 'range-'));
+    git(root, 'init', '-q');
+    git(root, 'config', 'user.email', 'a@example.test');
+    git(root, 'config', 'user.name', 'A');
+    messages.forEach((message, i) => {
+      writeFileSync(join(root, `f${i}.md`), `file ${i}`);
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', message);
+    });
+    return root;
+  };
+  const own = make(['docs: first', 'docs: second']);
+  const foreign = make(['WIP stuff', 'fix things', 'another bad message', 'and one more']);
+  const ownHead = git(own, 'rev-parse', 'HEAD').trim().slice(0, 8);
+  const foreignHead = git(foreign, 'rev-parse', 'HEAD').trim().slice(0, 8);
+  assert.notEqual(ownHead, foreignHead);
+  const saved = { dir: process.env.GIT_DIR, index: process.env.GIT_INDEX_FILE };
+  process.env.GIT_DIR = join(foreign, '.git');
+  process.env.GIT_INDEX_FILE = join(foreign, '.git', 'index');
+  try {
+    const commits = readRange('HEAD~1..HEAD', own);
+    assert.equal(commits.length, 1);
+    assert.equal(commits[0].sha, ownHead);
+    assert.equal(commits[0].message, 'docs: second');
+    const cli = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, 'standards-check.mjs'), 'commits', 'HEAD~1..HEAD'],
+      { cwd: own, encoding: 'utf8', env: process.env },
+    );
+    assert.match(cli.stdout, /0 violation\(s\)/, cli.stdout + cli.stderr);
+    assert.equal(cli.status, 0);
+  } finally {
+    for (const [key, value] of [
+      ['GIT_DIR', saved.dir],
+      ['GIT_INDEX_FILE', saved.index],
+    ]) {
+      if (value === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = value;
+    }
+    rmSync(own, { recursive: true, force: true });
+    rmSync(foreign, { recursive: true, force: true });
+  }
 });

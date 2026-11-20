@@ -12,7 +12,7 @@
 // It prints only fixed lines: whether both calls worked, the fixed result code of each call, the host of the session url, and whether one customer was used.
 // It never prints the key, a header, a body, an id or an error message.
 import { randomBytes } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 const TEST_KEY = /^sk_test_[A-Za-z0-9]{8,200}$/;
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
@@ -152,6 +152,6 @@ export async function run({
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   process.exitCode = await run({ args: process.argv.slice(2), env: process.env, out: console.log });
 }

@@ -13,7 +13,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { withoutGitEnv } from './git-env.mjs';
+import { isMain } from './is-main.mjs';
 
 export const COMMIT_TYPES = [
   'feat',
@@ -527,8 +528,10 @@ export function checkSquash(title, body) {
       out.push(v('secret:' + p.id, 'secret pattern in the squash message'));
   return out;
 }
-export function readRange(range) {
-  const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 50e6 });
+export function readRange(range, cwd = process.cwd()) {
+  // the GIT_* variables of a running git command are dropped: the range is read from the repository at `cwd`
+  const git = (...a) =>
+    execFileSync('git', a, { cwd, encoding: 'utf8', maxBuffer: 50e6, env: withoutGitEnv() });
   return git('rev-list', '--reverse', range)
     .split('\n')
     .filter(Boolean)
@@ -626,5 +629,4 @@ function main(argv) {
   console.log(`${cmd}: ${res.length} violation(s)`);
   return res.length ? 1 : 0;
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href)
-  process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));
