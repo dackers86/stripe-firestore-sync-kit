@@ -90,3 +90,8 @@ Public documentation the code and configuration rely on, with what each page was
 | Firebase: custom claims | https://firebase.google.com/docs/auth/admin/custom-claims | setting claims to null clears them | 2026-11-20 |
 | Stripe: delete a webhook endpoint | https://docs.stripe.com/api/webhook_endpoints/delete | `DELETE /v1/webhook_endpoints/{id}` | 2026-11-20 |
 | Stripe: delete a customer | https://docs.stripe.com/api/customers/delete | permanent, cancels active subscriptions, deleted customers can still be retrieved | 2026-11-20 |
+| Stripe: API keys | https://docs.stripe.com/keys | sandbox keys start with `sk_test_`; where the keys are shown | 2026-11-20 |
+| Stripe: testing use cases (test mode) | https://docs.stripe.com/test-mode | test mode and sandboxes; the keys decide the mode | 2026-11-20 |
+| Stripe: create a webhook endpoint (Dashboard steps) | https://docs.stripe.com/webhooks | the Dashboard steps to create an event destination and where the signing secret is shown | 2026-11-20 |
+| Firestore: get started with security rules | https://firebase.google.com/docs/firestore/security/get-started | deploying rules with the CLI; `rules_version` | 2026-11-20 |
+| Firebase: HTTP functions | https://firebase.google.com/docs/functions/http-events | read: the page does not mention `rawBody` | 2026-11-20 |

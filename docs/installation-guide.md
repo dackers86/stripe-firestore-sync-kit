@@ -1,0 +1,249 @@
+# Installation and configuration guide
+
+This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. Nothing in it has been run against a live Stripe account, and the kit refuses a live key. The example code below is not compiled or deployed by the repository's checks.
+
+To remove the kit and what it wrote, see [Uninstall and clean up](../okf/playbooks/uninstall-and-clean-up.md).
+
+## Before you install
+
+| Need                      | Fact                                                                                                                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js                   | 20 or later (`engines` in `package.json`).                                                                                                                                                                                   |
+| Peer dependencies         | `stripe` 23.2.0 or later below 24 is required. `firebase-admin` 12.0.0 or later and `firebase-functions` 6.0.0 or later are optional peers: the kit imports neither, and takes the database and the Auth object you pass in. |
+| Stripe                    | A Stripe account in a sandbox (test mode) with a test secret key (`sk_test_`). The kit throws on a live key, a restricted key (`rk_`) or anything malformed, and never prints the value.                                     |
+| Firebase                  | A Firebase project with Firestore and Cloud Functions for Firebase, and the Firebase CLI.                                                                                                                                    |
+| Pinned Stripe API version | `2026-11-18.endive` (`STRIPE_API_VERSION`). A test fails when a package upgrade moves it.                                                                                                                                    |
+
+## 1. Stripe Dashboard
+
+1. Switch the Dashboard to the sandbox (test mode) and find the test secret key on the API keys page (https://dashboard.stripe.com/apikeys). Keys in a sandbox start with `sk_test_`. [^stripe-keys]
+2. Create the webhook endpoint (see step 3) and note its signing secret, which starts with `whsec_`. A signing secret belongs to one endpoint, not to the account.
+3. For `invoice.upcoming`: Stripe sends it a number of days before a renewal that is set under **Upcoming renewal events** in the billing settings. The documentation names the setting and gives no default number of days. It is not sent for invoices that are sent by email (`collection_method=send_invoice`). [^stripe-sub-webhooks]
+4. For entitlements and the catalogue: create the products, prices and, if you use them, entitlement features in the sandbox. The kit only reads them.
+
+## 2. Secrets
+
+Store the Stripe test key and the endpoint signing secret as function secrets and read them inside the function:
+
+```
+firebase functions:secrets:set STRIPE_TEST_KEY
+firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+```
+
+Bind each secret to the functions that use it with the `secrets` option and call `.value()` only inside the function. After changing a secret, deploy the functions that use it again. [^firebase-config-env] Never put either value in source, in a log, or in a file in the repository.
+
+## 3. The webhook endpoint
+
+The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open the Webhooks tab in Workbench, choose **Create an event destination**, choose **Your account**, choose the **Snapshot** payload (the kit reads snapshot events, not thin events), select the event types below, choose **Webhook endpoint** as the destination type and enter the function's url. [^stripe-webhooks] The signing secret is shown on the endpoint's page.
+
+**The API version.** Stripe sends an endpoint's events in the API version set on that endpoint. Set it to the kit's pinned version when the endpoint is created, with the Dashboard or with the `api_version` parameter of `POST /v1/webhook_endpoints`. [^stripe-webhook-create] The version of an existing endpoint is not a parameter of the update call: create a new endpoint with the pinned version and the same events, send traffic to it, then disable the old one. [^stripe-versioning] An event with a different `api_version` is still processed and logged as `api_version_mismatch`.
+
+**Events to enable.** Enable exactly the types of the parts you use. The webhook records any other type as skipped.
+
+| Part                                             | Event types                                                                                                                                                                                                                                          |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payments (`createPaymentHandlers`)               | `payment_intent.succeeded`, `payment_intent.payment_failed`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`                                                                       |
+| Checkout sessions (`createSessionHandlers`)      | `checkout.session.expired`                                                                                                                                                                                                                           |
+| Refund and dispute flags (`createFlagHandlers`)  | `charge.refunded`, `charge.dispute.created`                                                                                                                                                                                                          |
+| Subscription sync (`createSubscriptionHandlers`) | `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed` |
+| Invoices (`createInvoiceHandlers`)               | `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required`, `invoice.upcoming`                                                                                                                                 |
+| Entitlements (`createEntitlementHandlers`)       | `entitlements.active_entitlement_summary.updated`                                                                                                                                                                                                    |
+| Catalogue (`createCatalogueHandlers`)            | `product.created`, `product.updated`, `product.deleted`, `price.created`, `price.updated`, `price.deleted`                                                                                                                                           |
+
+`invoice.paid` and `invoice.payment_failed` belong to both the subscription sync and the invoice handlers, so join the registries with `composeHandlers(...)`: the event is recorded once and every handler runs.
+
+The webhook function needs the unmodified request body as `rawBody` on the request. A request without it is refused with 400 (`missing_raw_body`). The Firebase pages read for this guide do not mention `rawBody`; check that your runtime provides it.
+
+## 4. Firestore rules and the time-to-live policy
+
+Copy the entries of `firestore.rules` (shipped with the package) into your rules and deploy them. [^firestore-rules] A signed-in client may read its own payment, invoice and subscription documents and may write nothing; the event records and the customer mapping are closed to clients; everything else is denied. The kit writes with the Admin SDK, which bypasses the rules. The collections `stripeCheckoutSessions`, `stripeEntitlements`, `stripeProducts` and `stripePrices` fall under the final deny.
+
+Event records carry `expiresAt`. Without a time-to-live policy they are kept for ever. Create it once:
+
+```
+gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --enable-ttl --database='(default)' --project=<project id>
+```
+
+`node scripts/ttl-policy.mjs check --project <project id>` reports whether it is active. See [Data model and retention](../okf/concepts/data-model.md).
+
+## 5. Wiring
+
+```ts
+import { onRequest } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
+import { getFirestore } from 'firebase-admin/firestore';
+import {
+  composeHandlers,
+  createFirestoreEventStore,
+  createFirestoreSubscriptionStore,
+  createFirestoreInvoiceStore,
+  createStripeSubscriptionSource,
+  createInvoiceStripeClient,
+  createSubscriptionHandlers,
+  createInvoiceHandlers,
+  createWebhookFunction,
+} from 'stripe-firestore-sync-kit';
+
+const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+
+export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, (req, res) => {
+  const db = getFirestore();
+  const handlers = composeHandlers(
+    createSubscriptionHandlers({
+      source: createStripeSubscriptionSource(stripeKey.value()),
+      store: createFirestoreSubscriptionStore(db),
+    }),
+    createInvoiceHandlers({
+      stripe: createInvoiceStripeClient(stripeKey.value()),
+      invoices: createFirestoreInvoiceStore(db),
+    }),
+  );
+  return createWebhookFunction({
+    endpointSecret: () => webhookSecret.value(),
+    store: createFirestoreEventStore(db),
+    handlers,
+  })(req, res);
+});
+```
+
+The checkout function calls `createCheckoutSession` with the signed-in user's id from the platform's verified auth context, never from the request data. The Auth trigger and the optional parts follow in step 6.
+
+## 6. Optional parts
+
+| Part                                                  | Passed in as                                                                                                                                                                                                              | Off unless                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Checkout                                              | `createCheckoutSession({ stripe: createStripeClient(key), store, prices, successUrls, cancelUrls })`                                                                                                                      | you create it                                 |
+| Customer store on Firestore                           | `store: createFirestoreCustomerStore(db)` in checkout and in the Auth handler (`createMemoryCustomerStore` is for tests: it forgets everything at restart)                                                                | you pass it; the mapping is closed to clients |
+| Customer on user creation (Preview)                   | `onUserCreated(createCustomerOnUserCreated({ stripe, store }))` from `firebase-functions/v2/identity`                                                                                                                     | you wire it                                   |
+| Claims                                                | `afterWrite: createSubscriptionClaims({ auth: getAuth() })` in `createSubscriptionHandlers`                                                                                                                               | you pass `afterWrite`                         |
+| Entitlements                                          | `createEntitlementHandlers({ stripe: createEntitlementsStripeClient(key), entitlements: createFirestoreEntitlementStore(db) })` added to the registry                                                                     | you add it                                    |
+| Catalogue                                             | `createCatalogueHandlers({ stripe: createCatalogueStripeClient(key), catalogue: createFirestoreCatalogueStore(db) })`, one-off `syncCatalogue(...)`, and `catalogue: createCatalogueLookup(store)` in the checkout config | you add it                                    |
+| Backfill                                              | `createBackfill({ events: createStripeEventsApi(key), process: createEventProcessor(webhookConfig), types })`, run by a function of yours                                                                                 | you run it                                    |
+| Refund and dispute flags, checkout sessions, payments | `createFlagHandlers`, `createSessionHandlers`, `createPaymentHandlers`, each with its Stripe client (`createFlagStripeClient`, `createSessionStripeClient`, `createPaymentStripeClient`) and Firestore store              | you add them                                  |
+| Customer portal                                       | not part of the kit                                                                                                                                                                                                       |                                               |
+
+**The Auth user-created trigger is in Preview** in Firebase: no service level and no deprecation policy, delivery at least once, no event for a first sign-in with a custom token, and a failed invocation is not retried unless retry is enabled. The checkout function creates the customer when it is missing, so nothing depends on the trigger. [^firebase-auth-events] See [Customer on user creation](../okf/concepts/auth-customer.md).
+
+**Claims.** The hook sets one custom claim per user, `subscription` by default, to `true` or a plan name when the subscription status is in `activeStatuses`, and removes it otherwise. It keeps the user's other claims and refuses to write more than 1000 bytes in total. [^firebase-claims]
+
+## 7. Parameters
+
+Every default and range below is the value in the code. A bad value throws a `TypeError` or `RangeError` when the part is created; the messages never contain a secret. A name column in code font is the option's name. In every part, `log` receives fixed codes only and `now` is a clock that tests replace.
+
+### Webhook (`createWebhookHandler`, and `createWebhookFunction` with a different `endpointSecret`)
+
+| Option             | Label                | Description                                                                                                 | Validation                                                                                                                               | Default                                   |
+| ------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `endpointSecret`   | Signing secret       | The endpoint's `whsec_` secret. For the function, a string or a function that returns it, read per request. | matches `whsec_` plus 8 to 200 characters of `A-Za-z0-9_+/=-`; a function that throws or returns another value gives 500 `misconfigured` | none                                      |
+| `store`            | Event store          | Where each event is recorded once.                                                                          | must provide `runOnce`                                                                                                                   | none                                      |
+| `toleranceSeconds` | Signature age        | Seconds between the signing time and now that are accepted.                                                 | whole number from 1 to 3600                                                                                                              | 300                                       |
+| `ttlDays`          | Record retention     | Days an event record is kept before `expiresAt` allows deletion.                                            | whole number from 1 to 365                                                                                                               | 30                                        |
+| `maxBodyBytes`     | Body limit           | Largest accepted body, checked before any signature work.                                                   | whole number from 1 to 16777216                                                                                                          | 1048576                                   |
+| `apiVersion`       | Expected API version | The version events should carry.                                                                            | `YYYY-MM-DD` with an optional `.name` of 1 to 40 characters of `a-z0-9_`                                                                 | `2026-11-18.endive`                       |
+| `handlers`         | Handlers             | One handler per event type.                                                                                 | an object of functions                                                                                                                   | none (every event is recorded as skipped) |
+
+### Stores on Firestore
+
+Each takes the database and an options object. The collection name must start with a letter, then up to 99 letters, digits, `_` or `-`.
+
+| Store                                                                             | Option                                    | Default                          |
+| --------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------- |
+| `createFirestoreEventStore(db, …)`                                                | `collection`                              | `stripeEvents`                   |
+| `createFirestoreCustomerStore(db, …)`                                             | `collection`                              | `stripeCustomers`                |
+| `createFirestoreSubscriptionStore(db, …)`                                         | `collection`                              | `stripeSubscriptions`            |
+| `createFirestorePaymentStore(db, …)` and `createFirestorePaymentFlagStore(db, …)` | `collection` (use the same name for both) | `stripePayments`                 |
+| `createFirestoreSessionStore(db, …)`                                              | `collection`                              | `stripeCheckoutSessions`         |
+| `createFirestoreInvoiceStore(db, …)`                                              | `collection`                              | `stripeInvoices`                 |
+| `createFirestoreEntitlementStore(db, …)`                                          | `collection`                              | `stripeEntitlements`             |
+| `createFirestoreCatalogueStore(db, …)`                                            | `productsCollection`, `pricesCollection`  | `stripeProducts`, `stripePrices` |
+
+### Checkout (`createCheckoutSession`)
+
+| Option                      | Label           | Description                                                                       | Validation                                                                                                                                       | Default |
+| --------------------------- | --------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `stripe`                    | Stripe client   | From `createStripeClient(secretKey)`.                                             | must provide `customers.create` and `checkout.sessions.create`; the key must be a test-mode secret key                                           | none    |
+| `store`                     | Customer store  | The user-to-customer mapping.                                                     | must provide `get` and `putIfAbsent`                                                                                                             | none    |
+| `prices`                    | Price allowlist | Each price id the kit may sell, with its mode.                                    | at least one entry unless a catalogue is given; ids match `price_` plus 1 to 200 characters of `A-Za-z0-9_`; mode is `payment` or `subscription` | none    |
+| `catalogue`                 | Catalogue       | A synced catalogue that can sell a price the allowlist lacks. The allowlist wins. | must provide `lookup`                                                                                                                            | none    |
+| `successUrls`, `cancelUrls` | Return pages    | Exact urls Stripe may send the customer to. The first is the default.             | non-empty list; `https` (`http` only for `localhost`, `127.0.0.1` or `[::1]`); no credentials, no fragment                                       | none    |
+
+The request carries `uid` (from the verified auth context; 1 to 128 visible characters), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `url_not_allowed`, `upstream_error` and `live_mode_refused`.
+
+### Customer on user creation (`createCustomerOnUserCreated`)
+
+| Option   | Label          | Description                                  | Validation                           |
+| -------- | -------------- | -------------------------------------------- | ------------------------------------ |
+| `stripe` | Stripe client  | Only `customers.create` is used.             | must provide `customers.create`      |
+| `store`  | Customer store | The same mapping the checkout function uses. | must provide `get` and `putIfAbsent` |
+
+### Subscription sync (`createSubscriptionHandlers`)
+
+| Option       | Label               | Description                                                                                                                      | Validation                                                       |
+| ------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `source`     | Subscription source | From `createStripeSubscriptionSource(secretKey)`.                                                                                | not checked when created; the key must be a test-mode secret key |
+| `store`      | Subscription store  | Newer state is kept against older.                                                                                               | not checked when created                                         |
+| `afterWrite` | After write         | Called after the store accepted a state, for example the claims hook. A failure answers 500 and Stripe delivers the event again. | optional                                                         |
+
+### Claims (`createSubscriptionClaims`)
+
+| Option           | Label           | Description                                                             | Validation                                                                                                              | Default              |
+| ---------------- | --------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `auth`           | Firebase Auth   | The `Auth` of `firebase-admin`.                                         | must provide `getUser` and `setCustomUserClaims`                                                                        | none                 |
+| `claimName`      | Claim name      | The one claim this hook owns.                                           | lower case letter first, then up to 31 lower case letters, digits or `_`; not a name OpenID Connect or Firebase reserve | `subscription`       |
+| `activeStatuses` | Active statuses | Stripe statuses that count as entitled.                                 | non-empty list of words of 1 to 30 lower case letters or `_`                                                            | `active`, `trialing` |
+| `plans`          | Plans           | Price id to plan name; the claim holds the plan name instead of `true`. | price ids as above; names 1 to 40 characters of `A-Za-z0-9_.-`                                                          | none                 |
+
+### Entitlements, invoices, payments, sessions, flags, catalogue handlers
+
+| Part                        | Options                                                             | Validation                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createEntitlementHandlers` | `stripe` (`createEntitlementsStripeClient`), `entitlements` (store) | `customers.retrieve` and `entitlements.listActive`; `apply`. Lists at most 200 entitlements per customer, then marks the record `truncated`. |
+| `createInvoiceHandlers`     | `stripe` (`createInvoiceStripeClient`), `invoices` (store)          | `invoices.retrieve`; `apply`. `invoice.upcoming` is registered only when the client has `createPreview`.                                     |
+| `createPaymentHandlers`     | `stripe` (`createPaymentStripeClient`), `payments` (store)          | `paymentIntents.retrieve`; `apply`                                                                                                           |
+| `createSessionHandlers`     | `stripe` (`createSessionStripeClient`), `sessions` (store)          | `checkout.sessions.retrieve`; `apply`                                                                                                        |
+| `createFlagHandlers`        | `stripe` (`createFlagStripeClient`), `flags` (store)                | `charges`, `disputes` and `paymentIntents` `retrieve`; `applyFlags`                                                                          |
+| `createCatalogueHandlers`   | `stripe` (`createCatalogueStripeClient`), `catalogue` (store)       | `products.retrieve` and `prices.retrieve`; `applyProduct` and `applyPrice`                                                                   |
+
+Every Stripe client factory takes the secret key and throws unless it is a test-mode secret key. A subscription or object without a user id, in live mode, or not the object the event named is skipped with a code and nothing is written.
+
+### Catalogue sync (`syncCatalogue`) and backfill (`createBackfill`)
+
+| Option                       | Label            | Description                                                                                       | Validation                                                                           | Default |
+| ---------------------------- | ---------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------- |
+| `pageSize` (sync)            | Page size        | Items per request.                                                                                | whole number from 1 to 100                                                           | 100     |
+| `maxItems` (sync)            | Item limit       | Most products, and most prices, one run reads.                                                    | whole number of at least 1                                                           | 1000    |
+| `events` (backfill)          | Events API       | From `createStripeEventsApi(secretKey)`.                                                          | not checked when created; a failing list call ends the run with `events_list_failed` | none    |
+| `process` (backfill)         | Processor        | Runs one event through the handlers and records it once, for example from `createEventProcessor`. | not checked when created                                                             | none    |
+| `types` (backfill)           | Event types      | The types to recover, normally the keys of the handlers.                                          | at least one (`RangeError`); sent to Stripe in groups of 20                          | none    |
+| `undeliveredOnly` (backfill) | Undelivered only | Only events whose delivery failed.                                                                | boolean                                                                              | `true`  |
+| `maxEvents` (backfill)       | Event limit      | Most events one run collects.                                                                     | whole number of at least 1                                                           | 1000    |
+| `pageSize` (backfill)        | Page size        | Events per request.                                                                               | whole number from 1 to 100                                                           | 100     |
+
+Stripe lists events from the last 30 days, so a backfill reaches no further back. [^stripe-events-list]
+
+## 8. Check it
+
+1. `npm run ci` and `npm run test:emulator` in the kit's repository pass without a Stripe account.
+2. Deliver one test event to the endpoint (the Stripe CLI can forward events to a local url) and read the `stripeEvents` document: it holds the type, the time received, the outcome and `expiresAt`, never the body.
+3. Run `node scripts/ttl-policy.mjs check --project <project id>`.
+
+[^stripe-keys]: API keys and test mode (Stripe documentation, read 20 Nov 2026).
+
+[^stripe-sub-webhooks]: Using webhooks with subscriptions (Stripe documentation, read 20 Nov 2026).
+
+[^firebase-config-env]: Configure your environment (Cloud Functions for Firebase documentation, read 20 Nov 2026).
+
+[^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 20 Nov 2026).
+
+[^stripe-events-list]: List all events (Stripe API reference, read 19 Nov 2026).
+
+[^stripe-webhook-create]: Create a webhook endpoint (Stripe API reference, read 20 Nov 2026).
+
+[^stripe-versioning]: Webhook versioning (Stripe documentation, read 20 Nov 2026).
+
+[^firestore-rules]: Get started with Cloud Firestore Security Rules (Firebase documentation, read 20 Nov 2026).
+
+[^firebase-auth-events]: Firebase Authentication triggers (Cloud Functions for Firebase documentation, read 20 Nov 2026).
+
+[^firebase-claims]: Control access with custom claims (Firebase documentation, read 20 Nov 2026).

@@ -2,6 +2,8 @@
 
 A Firebase function kit (an npm package that exports Cloud Functions factories) that keeps Stripe and Firestore in sync, in test mode only. The repository holds the webhook handler, the checkout session function, a test-mode key guard, and the build and quality checks.
 
+Setup, every parameter and its default: [docs/installation-guide.md](docs/installation-guide.md).
+
 **Status: work in progress.** Nothing here is published, supported or ready to use.
 
 - Not affiliated with or endorsed by Stripe or Google.
