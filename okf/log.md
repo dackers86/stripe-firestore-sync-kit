@@ -1,6 +1,7 @@
 # Bundle update log
 
 ## 2026-11-20
+* **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the endpoint API version, how to set it, and the logged mismatch.
 * **Added**: the concept page [Customer on user creation](/concepts/auth-customer.md); [Checkout session](/concepts/checkout-session.md) points to it.
 * **Updated**: [Checkout session](/concepts/checkout-session.md) and [Security rules](/concepts/security-rules.md) describe the Firestore customer store and that the mapping is closed to clients.
 * **Added**: the concept page [Product and price catalogue](/concepts/catalogue.md); [Checkout session](/concepts/checkout-session.md) says a synced catalogue can sell a price the allowlist lacks.

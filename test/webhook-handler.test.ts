@@ -7,6 +7,7 @@ import {
   type WebhookConfig,
   type WebhookRequest,
 } from '../src/webhook/handler.js';
+import { STRIPE_API_VERSION } from '../src/checkout/stripe-client.js';
 import type { EventStore } from '../src/webhook/store.js';
 import { FAKE_SECRET, eventBody, header } from './support/sign.js';
 
@@ -495,5 +496,94 @@ describe('the webhook handler: what it never reveals', () => {
       const source = readFileSync(new URL(file, dir), 'utf8');
       expect(source, file).not.toMatch(/process\.env|\bfetch\(|node:https?|node:net|console\./);
     }
+  });
+});
+
+describe('the endpoint API version check', () => {
+  const PINNED = STRIPE_API_VERSION;
+
+  it('logs nothing about the version when the event carries the pinned version', async () => {
+    const { handle, logs } = setup();
+    const response = await handle(request(eventBody({ api_version: PINNED })));
+    expect(response.status).toBe(200);
+    expect(logs.map((l) => l.code)).toEqual(['skipped']);
+  });
+
+  it('logs a mismatch with both versions, still records the event and answers 200', async () => {
+    const { handle, logs, store } = setup({
+      handlers: { 'customer.subscription.updated': () => Promise.resolve() },
+    });
+    const response = await handle(request(eventBody({ api_version: '2019-02-19' })));
+    expect(response).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
+    expect(logs).toEqual([
+      {
+        code: 'api_version_mismatch',
+        eventId: 'evt_test_0001',
+        type: 'customer.subscription.updated',
+        apiVersion: '2019-02-19',
+        expectedApiVersion: PINNED,
+      },
+      { code: 'applied', eventId: 'evt_test_0001', type: 'customer.subscription.updated' },
+    ]);
+    expect(
+      await store.runOnce(
+        { id: 'evt_test_0001', type: 'x', receivedAt: '', expiresAt: '', outcome: 'applied' },
+        () => Promise.resolve(),
+      ),
+    ).toBe(false);
+  });
+
+  it('logs a mismatch on a repeat delivery too, but runs the work once', async () => {
+    const { handle, logs } = setup();
+    await handle(request(eventBody({ api_version: '2019-02-19' })));
+    await handle(request(eventBody({ api_version: '2019-02-19' })));
+    expect(logs.filter((l) => l.code === 'api_version_mismatch')).toHaveLength(2);
+    expect(logs.filter((l) => l.code === 'duplicate')).toHaveLength(1);
+  });
+
+  it('checks against the version in the config when one is set', async () => {
+    const { handle, logs } = setup({ apiVersion: '2019-02-19' });
+    await handle(request(eventBody({ api_version: '2019-02-19' })));
+    expect(logs.map((l) => l.code)).toEqual(['skipped']);
+  });
+
+  it('does not log a version it cannot recognise, only the mismatch', async () => {
+    const { handle, logs } = setup();
+    await handle(request(eventBody({ api_version: 'x'.repeat(5000) + ' ' + keyShaped('test') })));
+    expect(logs[0]).toEqual({
+      code: 'api_version_mismatch',
+      eventId: 'evt_test_0001',
+      type: 'customer.subscription.updated',
+      expectedApiVersion: PINNED,
+    });
+    expect(JSON.stringify(logs)).not.toContain(keyShaped('test'));
+  });
+
+  it('does not log a version that only starts or ends like one', async () => {
+    const { handle, logs } = setup();
+    await handle(request(eventBody({ api_version: `2019-02-19 ${keyShaped('test')}` })));
+    await handle(
+      request(eventBody({ id: 'evt_test_0002', api_version: `${keyShaped('test')} 2019-02-19` })),
+    );
+    expect(logs.filter((l) => l.code === 'api_version_mismatch')).toHaveLength(2);
+    for (const entry of logs) expect(entry).not.toHaveProperty('apiVersion');
+  });
+
+  it('says nothing when the event has no api_version (nothing to compare)', async () => {
+    const { handle, logs } = setup();
+    await handle(request(eventBody()));
+    await handle(request(eventBody({ id: 'evt_test_0002', api_version: null })));
+    await handle(request(eventBody({ id: 'evt_test_0003', api_version: 7 })));
+    expect(logs.filter((l) => l.code === 'api_version_mismatch')).toHaveLength(1); // the non-string, non-null value counts as a mismatch
+  });
+
+  it('refuses a config version that is not a Stripe version string', () => {
+    const store = createMemoryEventStore();
+    for (const bad of ['', 'latest', ' 2019-02-19', '2019-02-19\n']) {
+      expect(() =>
+        defineWebhookConfig({ endpointSecret: FAKE_SECRET, store, apiVersion: bad }),
+      ).toThrow(TypeError);
+    }
+    expect(defineWebhookConfig({ endpointSecret: FAKE_SECRET, store }).apiVersion).toBe(PINNED);
   });
 });
