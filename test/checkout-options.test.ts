@@ -60,13 +60,25 @@ describe('Checkout options per price', () => {
     expect(sent(t.sessionCalls[0])).toEqual({ customer_creation: 'if_required' });
   });
 
-  it('sends automatic_tax, with the customer address saved from Checkout, when the price turns it on', async () => {
+  it('sends automatic_tax alone, with no customer_update, when the price turns it on', async () => {
     const t = setup({ options: { [SUB]: { automaticTax: true } } });
     await t.checkout({ uid: 'user_1', priceId: SUB });
-    expect(sent(t.sessionCalls[0])).toEqual({
+    expect(sent(t.sessionCalls[0])).toEqual({ automatic_tax: { enabled: true } });
+  });
+
+  it('sends customer_update with address auto only for saveAddressToCustomer, alone or with automaticTax', async () => {
+    const alone = setup({ options: { [PAY]: { saveAddressToCustomer: true } } });
+    await alone.checkout({ uid: 'user_1', priceId: PAY });
+    expect(sent(alone.sessionCalls[0])).toEqual({ customer_update: { address: 'auto' } });
+    const both = setup({ options: { [PAY]: { saveAddressToCustomer: true, automaticTax: true } } });
+    await both.checkout({ uid: 'user_1', priceId: PAY });
+    expect(sent(both.sessionCalls[0])).toEqual({
       automatic_tax: { enabled: true },
       customer_update: { address: 'auto' },
     });
+    const off = setup({ options: { [PAY]: { saveAddressToCustomer: false } } });
+    await off.checkout({ uid: 'user_1', priceId: PAY });
+    expect(sent(off.sessionCalls[0])).toEqual({});
   });
 
   it('sends allow_promotion_codes when the price turns it on', async () => {
@@ -88,6 +100,7 @@ describe('Checkout options per price', () => {
       options: {
         [PAY]: {
           automaticTax: true,
+          saveAddressToCustomer: true,
           allowPromotionCodes: true,
           billingAddressCollection: 'required',
           customerCreation: 'always',
@@ -128,10 +141,10 @@ describe('Checkout options per price', () => {
     expect(sent(t.sessionCalls[0])).toEqual({ allow_promotion_codes: true });
   });
 
-  it('applies to a price sold from the catalogue too, but sends customer_creation only in payment mode', async () => {
+  it('applies to a price sold from the catalogue too', async () => {
     const catalogue = {
       lookup: (id: string) =>
-        Promise.resolve(id === 'price_fromCatalogue1' ? ('subscription' as const) : undefined),
+        Promise.resolve(id === 'price_fromCatalogue1' ? ('payment' as const) : undefined),
     };
     const t = setup({
       prices: {},
@@ -139,7 +152,42 @@ describe('Checkout options per price', () => {
       options: { price_fromCatalogue1: { customerCreation: 'always', allowPromotionCodes: true } },
     });
     await t.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue1' });
-    expect(sent(t.sessionCalls[0])).toEqual({ allow_promotion_codes: true });
+    expect(sent(t.sessionCalls[0])).toEqual({
+      customer_creation: 'always',
+      allow_promotion_codes: true,
+    });
+  });
+
+  it('refuses customerCreation for a catalogue price sold in subscription mode, with a fixed code and before Stripe or the store is touched', async () => {
+    const catalogue = {
+      lookup: (id: string) =>
+        Promise.resolve(id === 'price_fromCatalogue1' ? ('subscription' as const) : undefined),
+    };
+    const store = createMemoryCustomerStore();
+    const logs: { code: string }[] = [];
+    const t = setup({
+      prices: {},
+      catalogue,
+      store,
+      log: (e) => logs.push(e),
+      options: { price_fromCatalogue1: { customerCreation: 'always', allowPromotionCodes: true } },
+    });
+    expect(await t.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue1' })).toEqual({
+      ok: false,
+      code: 'invalid_price_options',
+    });
+    expect(t.sessionCalls).toEqual([]);
+    expect(t.customerCalls).toEqual([]);
+    expect(await store.get('user_1')).toBeUndefined();
+    expect(logs).toEqual([{ code: 'invalid_price_options' }]);
+    const fine = setup({
+      prices: {},
+      catalogue,
+      options: { price_fromCatalogue1: { allowPromotionCodes: true } },
+    });
+    expect(await fine.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue1' })).toMatchObject({
+      ok: true,
+    });
   });
 
   it('leaves the other session parameters as they were', async () => {
@@ -184,6 +232,8 @@ describe('Checkout options are checked when the config is defined', () => {
       { [PAY]: { automaticTax: 'yes' } },
       { [PAY]: { automaticTax: 1 } },
       { [PAY]: { allowPromotionCodes: 'true' } },
+      { [PAY]: { saveAddressToCustomer: 'yes' } },
+      { [PAY]: { saveAddressToCustomer: 1 } },
       { [PAY]: { billingAddressCollection: 'always' } },
       { [PAY]: { billingAddressCollection: undefined, allowPromotionCodes: null } },
     ]) {

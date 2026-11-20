@@ -13,6 +13,7 @@ export type CheckoutErrorCode =
   | 'invalid_request'
   | 'price_not_allowed'
   | 'url_not_allowed'
+  | 'invalid_price_options'
   | 'upstream_error'
   | 'live_mode_refused';
 
@@ -29,13 +30,15 @@ export interface CheckoutLogEntry {
 /**
  * Options for the sessions of one price. Each is off unless it is set, and none can come from the request.
  * `customerCreation` (payment mode only), `automaticTax`, `allowPromotionCodes` and `billingAddressCollection` map to the Checkout Session
- * parameters of the same names. With `automaticTax` the kit also asks Checkout to save the collected billing address on the customer.
+ * parameters of the same names. `saveAddressToCustomer` sends `customer_update` with `address` set to `auto`: Checkout then decides whether to update
+ * the customer with details from the session. `automaticTax` alone never changes the customer.
  */
 export interface CheckoutPriceOptions {
   readonly customerCreation?: 'always' | 'if_required';
   readonly automaticTax?: boolean;
   readonly allowPromotionCodes?: boolean;
   readonly billingAddressCollection?: 'auto' | 'required';
+  readonly saveAddressToCustomer?: boolean;
 }
 
 export interface CheckoutConfigInput {
@@ -120,6 +123,7 @@ const OPTION_NAMES = new Set([
   'automaticTax',
   'allowPromotionCodes',
   'billingAddressCollection',
+  'saveAddressToCustomer',
 ]);
 
 function checkedOptions(
@@ -152,6 +156,10 @@ function checkedOptions(
         case 'automaticTax':
           if (typeof option !== 'boolean') return fail();
           copy.automaticTax = option;
+          break;
+        case 'saveAddressToCustomer':
+          if (typeof option !== 'boolean') return fail();
+          copy.saveAddressToCustomer = option;
           break;
         default:
           if (typeof option !== 'boolean') return fail();
@@ -273,8 +281,9 @@ function optionParams(
     ...(own.customerCreation !== undefined && mode === 'payment'
       ? { customer_creation: own.customerCreation }
       : {}),
-    ...(own.automaticTax === true
-      ? { automatic_tax: { enabled: true as const }, customer_update: { address: 'auto' as const } }
+    ...(own.automaticTax === true ? { automatic_tax: { enabled: true as const } } : {}),
+    ...(own.saveAddressToCustomer === true
+      ? { customer_update: { address: 'auto' as const } }
       : {}),
     ...(own.allowPromotionCodes === true ? { allow_promotion_codes: true as const } : {}),
     ...(own.billingAddressCollection !== undefined
@@ -334,6 +343,12 @@ export function createCheckoutSession(
       }
       if (mode === undefined) return refuse('price_not_allowed');
     }
+    const priceOptions =
+      config.options !== undefined && Object.hasOwn(config.options, priceId)
+        ? config.options[priceId]
+        : undefined;
+    if (mode === 'subscription' && priceOptions?.customerCreation !== undefined)
+      return refuse('invalid_price_options'); // customer_creation is for payment mode only; a catalogue price's mode is known only here
     const success = successUrl ?? config.successUrls[0];
     const cancel = cancelUrl ?? config.cancelUrls[0];
     if (success === undefined || cancel === undefined) return refuse('invalid_request');

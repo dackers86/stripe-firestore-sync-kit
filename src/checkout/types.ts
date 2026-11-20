@@ -28,7 +28,7 @@ export interface CheckoutSessionParams {
   readonly allow_promotion_codes?: true;
   /** Per price option: whether Checkout always collects the billing address. */
   readonly billing_address_collection?: 'auto' | 'required';
-  /** Sent with automatic tax: Checkout saves the collected billing address on the customer. */
+  /** Per price option `saveAddressToCustomer`: Checkout decides whether to update the customer's address with details from the session. */
   readonly customer_update?: { readonly address: 'auto' };
 }
 
