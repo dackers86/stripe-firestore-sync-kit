@@ -91,6 +91,7 @@ describe('payment and invoice documents on the emulator', () => {
       amountPaid: 1,
       currency: 'eur',
       firebaseUid: 'u',
+      paymentActionRequired: false,
       created: 1,
       observedAt: 2_000,
     });

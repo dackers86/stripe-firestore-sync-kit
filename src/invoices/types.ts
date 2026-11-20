@@ -35,6 +35,8 @@ export interface InvoiceState {
   readonly customerId?: string;
   /** The subscription this invoice belongs to. A reference only: subscription state is kept elsewhere. */
   readonly subscriptionId?: string;
+  /** True only when the last event that wrote this document was `invoice.payment_action_required` (the customer has to authenticate the payment). */
+  readonly paymentActionRequired: boolean;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
   /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */

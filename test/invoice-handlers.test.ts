@@ -87,6 +87,7 @@ describe('invoice events', () => {
       firebaseUid: 'user_test_1',
       customerId: 'cus_test_0001',
       subscriptionId: 'sub_test_0001',
+      paymentActionRequired: false,
       created: 1_798_765_000,
       observedAt: NOW_MS,
     });
@@ -194,6 +195,7 @@ describe('invoice events', () => {
       'customerId',
       'firebaseUid',
       'observedAt',
+      'paymentActionRequired',
       'status',
       'subscriptionId',
     ]);
@@ -201,13 +203,15 @@ describe('invoice events', () => {
 });
 
 describe('createInvoiceHandlers', () => {
-  it('registers exactly the two event types it handles and refuses an unusable client or store', () => {
+  it('registers exactly the event types it handles and refuses an unusable client or store', () => {
     const ok = {
       stripe: fakeStripe({}).client,
       invoices: createFirestoreInvoiceStore(createFakePaymentDb()),
     };
     expect(Object.keys(createInvoiceHandlers(ok)).sort()).toEqual([
+      'invoice.finalized',
       'invoice.paid',
+      'invoice.payment_action_required',
       'invoice.payment_failed',
     ]);
     expect(() => createInvoiceHandlers({ ...ok, stripe: {} as never })).toThrow(TypeError);
