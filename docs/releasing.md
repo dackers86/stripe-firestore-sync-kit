@@ -34,10 +34,16 @@ These are the standard for publishing this package; none of them is set up here 
 
 - `stripe-firestore-sync-kit@0.0.0`, 8 files: `LICENSE`, `NOTICE`, `README.md`, `package.json` and `dist/index.js`, `dist/index.cjs`, `dist/index.d.ts`, `dist/index.d.cts`;
 - package size 44.3 kB, unpacked size 179.7 kB;
-- since that run the package also ships `firestore.rules`, so it holds 9 files.
+- since that run the package also ships `firestore.rules` and six documents, so it holds 15 files (see Package contents below).
 - no sources, tests, scripts, lockfile, emulator files or maps.
 
 `npm run pack:check` asserts this file list, the manifest (no runtime dependencies; `firebase-admin`, `firebase-functions` and `stripe` as peer dependencies only, the first two optional) and that the built files import only Node's own modules and `stripe`. `npm run pack:install` installs the packed tarball from a local file into a scratch project and checks the exports through `import` and `require` and the type declarations. See [Run the tests](../okf/playbooks/run-the-tests.md).
+
+## Package contents (20 Nov 2026)
+
+`npm pack --dry-run --ignore-scripts` lists 15 files, package size 107.1 kB and unpacked size 477.2 kB: `LICENSE`, `NOTICE`, `README.md`, `package.json`, `firestore.rules`, `dist/index.js`, `dist/index.cjs`, `dist/index.d.ts`, `dist/index.d.cts`, and six documents: `docs/installation-guide.md`, `docs/SOURCES.md`, `docs/smoke-results-2026-11-19.md`, `okf/concepts/auth-customer.md`, `okf/concepts/data-model.md` and `okf/playbooks/uninstall-and-clean-up.md`. The documents are the installation guide and every page that the packaged documents link to, followed through every link. `npm run pack:check` asserts exactly this list and that every relative markdown link in a packaged document names a packaged file (a link inside the `okf` bundle that starts with a slash is read from the bundle root); a link to a file that is not packed fails the check.
+
+The packaged documents also name 14 repository files in code spans that are not packed and are not links: ten more `okf` pages, `okf/playbooks/run-the-tests.md`, and the scripts `scripts/smoke-checkout.mjs`, `scripts/smoke-server.mjs` and `scripts/upstream-watch.mjs`. A reader of the package cannot open them; they are in the repository.
 
 `package.json` has no `repository` field today, which provenance needs; adding it belongs to the owner's release decision.
 
