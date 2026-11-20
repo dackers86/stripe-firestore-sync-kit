@@ -216,4 +216,6 @@ export type {
   CustomerRecordState,
   CustomerRecordStore,
   CustomerRecordsStripeClient,
+  TaxIdObject,
+  TaxIdsState,
 } from './customers/types.js';
