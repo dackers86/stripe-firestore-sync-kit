@@ -220,3 +220,79 @@ describe('createInvoiceHandlers', () => {
     expect(() => createInvoiceHandlers({ ...ok, invoices: {} as never })).toThrow(TypeError);
   });
 });
+
+/** A readable name for a value in a failure message. */
+const label = (value: unknown): string =>
+  value === undefined ? 'undefined' : JSON.stringify(value);
+
+describe('invoice events with an unusual shape', () => {
+  const build = () => {
+    const retrieved: string[] = [];
+    const previewed: string[] = [];
+    const handlers = createInvoiceHandlers({
+      stripe: {
+        invoices: {
+          retrieve(id) {
+            retrieved.push(id);
+            return Promise.resolve(invoice());
+          },
+          createPreview(params) {
+            previewed.push(params.subscription);
+            return Promise.resolve(
+              invoice({ id: 'in_preview', subscription: params.subscription }),
+            );
+          },
+        },
+      },
+      invoices: createFirestoreInvoiceStore(createFakePaymentDb()),
+      now: () => NOW_MS,
+    });
+    const event = (type: string, data: unknown) =>
+      ({ id: 'evt_test_u1', type, livemode: false, created: 1, data }) as never;
+    return { handlers, retrieved, previewed, event };
+  };
+
+  it('skips an invoice event whose data holds no usable object, and fetches nothing', async () => {
+    const t = build();
+    const paid = t.handlers['invoice.paid'];
+    for (const data of [
+      undefined,
+      null,
+      'text',
+      {},
+      { object: null },
+      { object: 'text' },
+      { object: {} },
+    ]) {
+      expect(await paid?.(t.event('invoice.paid', data)), label(data)).toMatchObject({
+        skipped: expect.any(String) as string,
+      });
+    }
+    expect(t.retrieved).toEqual([]);
+  });
+
+  it('finds the subscription of an upcoming invoice at the top level or under the parent, and skips any other shape', async () => {
+    const t = build();
+    const upcoming = t.handlers['invoice.upcoming'];
+    for (const data of [
+      undefined,
+      null,
+      {},
+      { object: 'text' },
+      { object: { subscription: 'bad' } },
+      { object: { parent: 'text' } },
+      { object: { parent: { subscription_details: null } } },
+    ]) {
+      expect(await upcoming?.(t.event('invoice.upcoming', data)), label(data)).toEqual({
+        skipped: 'no_subscription_id',
+      });
+    }
+    await upcoming?.(t.event('invoice.upcoming', { object: { subscription: 'sub_top1' } }));
+    await upcoming?.(
+      t.event('invoice.upcoming', {
+        object: { parent: { subscription_details: { subscription: 'sub_nested1' } } },
+      }),
+    );
+    expect(t.previewed).toEqual(['sub_top1', 'sub_nested1']);
+  });
+});
