@@ -549,14 +549,24 @@ describe('the endpoint API version check', () => {
 
   it('does not log a version it cannot recognise, only the mismatch', async () => {
     const { handle, logs } = setup();
-    await handle(request(eventBody({ api_version: 'x'.repeat(5000) + ' sk_test_abcdefghijkl' })));
+    await handle(request(eventBody({ api_version: 'x'.repeat(5000) + ' ' + keyShaped('test') })));
     expect(logs[0]).toEqual({
       code: 'api_version_mismatch',
       eventId: 'evt_test_0001',
       type: 'customer.subscription.updated',
       expectedApiVersion: PINNED,
     });
-    expect(JSON.stringify(logs)).not.toContain('sk_test');
+    expect(JSON.stringify(logs)).not.toContain(keyShaped('test'));
+  });
+
+  it('does not log a version that only starts or ends like one', async () => {
+    const { handle, logs } = setup();
+    await handle(request(eventBody({ api_version: `2019-02-19 ${keyShaped('test')}` })));
+    await handle(
+      request(eventBody({ id: 'evt_test_0002', api_version: `${keyShaped('test')} 2019-02-19` })),
+    );
+    expect(logs.filter((l) => l.code === 'api_version_mismatch')).toHaveLength(2);
+    for (const entry of logs) expect(entry).not.toHaveProperty('apiVersion');
   });
 
   it('says nothing when the event has no api_version (nothing to compare)', async () => {
