@@ -29,6 +29,7 @@ describe('createFirestoreSubscriptionStore', () => {
       priceIds: ['price_test_1'],
       currentPeriodEnd: new Date(1_800_000_000_000),
       cancelAtPeriodEnd: false,
+      trialEnd: null,
       syncedAt: new Date(1000),
     });
     expect(db.docs.size).toBe(1);

@@ -64,4 +64,20 @@ describe('Firestore subscription store on the emulator', () => {
       expect(stored?.['status']).toBe('past_due');
     }
   });
+
+  it('stores a trial end as a real timestamp, and null when there is none, and a pause then a resume in order', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('subs');
+    const store = createFirestoreSubscriptionStore(db, { collection });
+    expect(await store.upsert(snap({ status: 'trialing', trialEnd: 1_800_259_200 }), 1_000)).toBe(
+      'written',
+    );
+    const read = async () => (await db.collection(collection).doc('sub_test_1').get()).data();
+    expect((await read())?.['trialEnd']).toBeInstanceOf(Timestamp);
+    expect(((await read())?.['trialEnd'] as Timestamp).toMillis()).toBe(1_800_259_200_000);
+    expect(await store.upsert(snap({ status: 'paused', trialEnd: null }), 2_000)).toBe('written');
+    expect(await store.upsert(snap({ status: 'active' }), 3_000)).toBe('written');
+    expect(await store.upsert(snap({ status: 'paused' }), 2_500)).toBe('skipped_older');
+    expect(await read()).toMatchObject({ status: 'active', trialEnd: null });
+  });
 });

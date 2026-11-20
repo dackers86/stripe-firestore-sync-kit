@@ -55,6 +55,7 @@ describe('createMemorySubscriptionStore', () => {
       priceIds: ['price_test_1'],
       currentPeriodEnd: new Date(1_800_000_000_000),
       cancelAtPeriodEnd: false,
+      trialEnd: null,
       syncedAtMs: 1000,
     });
   });

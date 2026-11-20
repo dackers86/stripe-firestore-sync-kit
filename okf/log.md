@@ -2,6 +2,7 @@
 
 ## 2026-11-20
 * **Updated**: [Invoice events](/concepts/invoice-events.md) covers `invoice.finalized`, `invoice.payment_action_required` and `invoice.upcoming`.
+* **Updated**: [Subscription sync](/concepts/subscription-sync.md) covers the paused, resumed and trial-ending events and the stored trial end.
 * **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the endpoint API version, how to set it, and the logged mismatch.
 * **Added**: the concept page [Data model and retention](/concepts/data-model.md); [Webhook handler](/concepts/webhook-handler.md) points to it for the time-to-live policy.
 * **Added**: the concept page [Customer on user creation](/concepts/auth-customer.md); [Checkout session](/concepts/checkout-session.md) points to it.

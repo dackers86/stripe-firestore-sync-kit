@@ -9,6 +9,8 @@ export interface RetrievedSubscription {
   readonly status: string;
   readonly livemode: boolean;
   readonly cancel_at_period_end: boolean;
+  /** Seconds since the epoch; null or absent when there is no trial. */
+  readonly trial_end?: number | null;
   readonly metadata: Readonly<Record<string, string>>;
   readonly customer:
     | string
@@ -60,6 +62,7 @@ export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSna
     ),
     currentPeriodEnd: ends.length === 0 ? null : Math.max(...ends),
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
+    trialEnd: subscription.trial_end ?? null,
     livemode: subscription.livemode,
   };
 }
