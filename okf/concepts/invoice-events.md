@@ -60,7 +60,7 @@ Every other event type is recorded as skipped by the webhook handler. Nothing he
 
 ## What was verified
 
-Only with a fake Stripe client and a fake Firestore. The pair of handlers was run together for both invoice event types: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
+With a fake Stripe client and a fake Firestore, and, for the store, on the Firestore emulator (an invoice write keeps the fields it does not own). The pair of handlers was run together for both invoice event types: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-invoice]: The Invoice object (Stripe API reference, read 19 Nov 2026).

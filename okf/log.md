@@ -1,6 +1,7 @@
 # Bundle update log
 
 ## 2026-11-20
+* **Updated**: [Payment events](/concepts/payment-events.md) and [Invoice events](/concepts/invoice-events.md) say that the stores were also checked on the emulator for keeping the fields other writes set.
 * **Added**: the concept page [Upstream watcher](/concepts/upstream-watcher.md).
 
 ## 2026-11-19

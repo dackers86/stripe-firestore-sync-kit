@@ -13,8 +13,12 @@ export interface PaymentSnapshot {
 }
 export interface PaymentTransaction {
   get(ref: PaymentDocumentRef): Promise<PaymentSnapshot>;
-  /** Merges: fields that are not in `data` stay as they were. */
-  set(ref: PaymentDocumentRef, data: Record<string, unknown>): unknown;
+  /** With `{ merge: true }` the fields that are not in `data` stay as they were; without it Firestore replaces the whole document. */
+  set(
+    ref: PaymentDocumentRef,
+    data: Record<string, unknown>,
+    options?: { readonly merge: boolean },
+  ): unknown;
 }
 export interface PaymentDatabase {
   collection(path: string): { doc(id: string): PaymentDocumentRef };
@@ -57,7 +61,7 @@ export function createFirestorePaymentStore(
           const was = current['status'];
           if (typeof was === 'string' && FINAL.has(was) && !FINAL.has(state.status)) return 'stale';
         }
-        transaction.set(ref, { ...state });
+        transaction.set(ref, { ...state }, { merge: true });
         return 'written';
       });
     },

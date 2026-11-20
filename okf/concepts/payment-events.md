@@ -81,7 +81,7 @@ Every other event type is recorded as skipped by the webhook handler. In particu
 
 ## What was verified
 
-Only with a fake Stripe client and a fake Firestore. No real Stripe call and no real database were used. The fields were checked against the Stripe API reference pages.[^stripe-session][^stripe-event-types] The reference page does not describe the `code` of a payment error, so `failureCode` is kept only when it is present and has a plain lower case shape.
+With a fake Stripe client and a fake Firestore, and, for the stores, on the Firestore emulator. No real Stripe call and no real project were used. The fake replaces a document on set unless a merge is asked for, as Firestore does, and the emulator tests check that a payment write keeps the refund and dispute flags and that a flag write keeps the payment fields. The fields were checked against the Stripe API reference pages.[^stripe-session][^stripe-event-types] The reference page does not describe the `code` of a payment error, so `failureCode` is kept only when it is present and has a plain lower case shape.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-payment-intent]: The PaymentIntent object (Stripe API reference, read 19 Nov 2026).
