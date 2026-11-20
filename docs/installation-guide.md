@@ -40,15 +40,17 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 
 **Events to enable.** Enable exactly the types of the parts you use. The webhook records any other type as skipped.
 
-| Part                                             | Event types                                                                                                                                                                                                                                          |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Payments (`createPaymentHandlers`)               | `payment_intent.succeeded`, `payment_intent.payment_failed`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`                                                                       |
-| Checkout sessions (`createSessionHandlers`)      | `checkout.session.expired`                                                                                                                                                                                                                           |
-| Refund and dispute flags (`createFlagHandlers`)  | `charge.refunded`, `charge.dispute.created`                                                                                                                                                                                                          |
-| Subscription sync (`createSubscriptionHandlers`) | `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed` |
-| Invoices (`createInvoiceHandlers`)               | `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required`, `invoice.upcoming`                                                                                                                                 |
-| Entitlements (`createEntitlementHandlers`)       | `entitlements.active_entitlement_summary.updated`                                                                                                                                                                                                    |
-| Catalogue (`createCatalogueHandlers`)            | `product.created`, `product.updated`, `product.deleted`, `price.created`, `price.updated`, `price.deleted`                                                                                                                                           |
+| Part                                              | Event types                                                                                                                                                                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payments (`createPaymentHandlers`)                | `payment_intent.succeeded`, `payment_intent.payment_failed`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`                                                                       |
+| Checkout sessions (`createSessionHandlers`)       | `checkout.session.expired`                                                                                                                                                                                                                           |
+| Refund and dispute flags (`createFlagHandlers`)   | `charge.refunded`, `charge.dispute.created`                                                                                                                                                                                                          |
+| Subscription sync (`createSubscriptionHandlers`)  | `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed` |
+| Invoices (`createInvoiceHandlers`)                | `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required`, `invoice.upcoming`                                                                                                                                 |
+| Entitlements (`createEntitlementHandlers`)        | `entitlements.active_entitlement_summary.updated`                                                                                                                                                                                                    |
+| Catalogue (`createCatalogueHandlers`)             | `product.created`, `product.updated`, `product.deleted`, `price.created`, `price.updated`, `price.deleted`                                                                                                                                           |
+| Customer records                                  | `createCustomerRecordHandlers({ stripe: createCustomerRecordsStripeClient(key), customers: createFirestoreCustomerRecordStore(db) })` added to the registry                                                                                          | you add it |
+| Customer records (`createCustomerRecordHandlers`) | `customer.created`, `customer.updated`, `customer.deleted`                                                                                                                                                                                           |
 
 `invoice.paid` and `invoice.payment_failed` belong to both the subscription sync and the invoice handlers, so join the registries with `composeHandlers(...)`: the event is recorded once and every handler runs.
 
@@ -56,7 +58,7 @@ The webhook function needs the unmodified request body as `rawBody` on the reque
 
 ## 4. Firestore rules and the time-to-live policy
 
-Copy the entries of `firestore.rules` (shipped with the package) into your rules and deploy them. [^firestore-rules] A signed-in client may read its own payment, invoice and subscription documents and may write nothing; the event records and the customer mapping are closed to clients; everything else is denied. The kit writes with the Admin SDK, which bypasses the rules. The collections `stripeCheckoutSessions`, `stripeEntitlements`, `stripeProducts` and `stripePrices` fall under the final deny.
+Copy the entries of `firestore.rules` (shipped with the package) into your rules and deploy them. [^firestore-rules] A signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing; the event records and the customer mapping are closed to clients; everything else is denied. The kit writes with the Admin SDK, which bypasses the rules. The collections `stripeCheckoutSessions`, `stripeEntitlements`, `stripeProducts` and `stripePrices` fall under the final deny.
 
 Event records carry `expiresAt`. Without a time-to-live policy they are kept for ever. Create it once:
 
@@ -160,6 +162,7 @@ Each takes the database and an options object. The collection name must start wi
 | `createFirestoreInvoiceStore(db, …)`                                              | `collection`                              | `stripeInvoices`                 |
 | `createFirestoreEntitlementStore(db, …)`                                          | `collection`                              | `stripeEntitlements`             |
 | `createFirestoreCatalogueStore(db, …)`                                            | `productsCollection`, `pricesCollection`  | `stripeProducts`, `stripePrices` |
+| `createFirestoreCustomerRecordStore(db, …)`                                       | `collection`                              | `stripeCustomerRecords`          |
 
 ### Checkout (`createCheckoutSession`)
 
@@ -205,14 +208,15 @@ The request carries `uid` (from the verified auth context; 1 to 128 visible char
 
 ### Entitlements, invoices, payments, sessions, flags, catalogue handlers
 
-| Part                        | Options                                                             | Validation                                                                                                                                   |
-| --------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createEntitlementHandlers` | `stripe` (`createEntitlementsStripeClient`), `entitlements` (store) | `customers.retrieve` and `entitlements.listActive`; `apply`. Lists at most 200 entitlements per customer, then marks the record `truncated`. |
-| `createInvoiceHandlers`     | `stripe` (`createInvoiceStripeClient`), `invoices` (store)          | `invoices.retrieve`; `apply`. `invoice.upcoming` is registered only when the client has `createPreview`.                                     |
-| `createPaymentHandlers`     | `stripe` (`createPaymentStripeClient`), `payments` (store)          | `paymentIntents.retrieve`; `apply`                                                                                                           |
-| `createSessionHandlers`     | `stripe` (`createSessionStripeClient`), `sessions` (store)          | `checkout.sessions.retrieve`; `apply`                                                                                                        |
-| `createFlagHandlers`        | `stripe` (`createFlagStripeClient`), `flags` (store)                | `charges`, `disputes` and `paymentIntents` `retrieve`; `applyFlags`                                                                          |
-| `createCatalogueHandlers`   | `stripe` (`createCatalogueStripeClient`), `catalogue` (store)       | `products.retrieve` and `prices.retrieve`; `applyProduct` and `applyPrice`                                                                   |
+| Part                           | Options                                                             | Validation                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createEntitlementHandlers`    | `stripe` (`createEntitlementsStripeClient`), `entitlements` (store) | `customers.retrieve` and `entitlements.listActive`; `apply`. Lists at most 200 entitlements per customer, then marks the record `truncated`. |
+| `createInvoiceHandlers`        | `stripe` (`createInvoiceStripeClient`), `invoices` (store)          | `invoices.retrieve`; `apply`. `invoice.upcoming` is registered only when the client has `createPreview`.                                     |
+| `createPaymentHandlers`        | `stripe` (`createPaymentStripeClient`), `payments` (store)          | `paymentIntents.retrieve`; `apply`                                                                                                           |
+| `createSessionHandlers`        | `stripe` (`createSessionStripeClient`), `sessions` (store)          | `checkout.sessions.retrieve`; `apply`                                                                                                        |
+| `createFlagHandlers`           | `stripe` (`createFlagStripeClient`), `flags` (store)                | `charges`, `disputes` and `paymentIntents` `retrieve`; `applyFlags`                                                                          |
+| `createCatalogueHandlers`      | `stripe` (`createCatalogueStripeClient`), `catalogue` (store)       | `products.retrieve` and `prices.retrieve`; `applyProduct` and `applyPrice`                                                                   |
+| `createCustomerRecordHandlers` | `stripe` (`createCustomerRecordsStripeClient`), `customers` (store) | `customers.retrieve`; `apply` and `markDeleted`                                                                                              |
 
 Every Stripe client factory takes the secret key and throws unless it is a test-mode secret key. A subscription or object without a user id, in live mode, or not the object the event named is skipped with a code and nothing is written.
 

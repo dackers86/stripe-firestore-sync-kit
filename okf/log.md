@@ -2,6 +2,7 @@
 
 ## 2026-11-20
 * **Updated**: [Customer on user creation](/concepts/auth-customer.md) describes the user-deleted handler and the bulk-delete limit.
+* **Added**: the concept page [Customer records](/concepts/customer-records.md); [Security rules](/concepts/security-rules.md) and [Data model and retention](/concepts/data-model.md) list `stripeCustomerRecords`.
 * **Added**: the playbook [Uninstall and clean up](/playbooks/uninstall-and-clean-up.md).
 * **Updated**: [Invoice events](/concepts/invoice-events.md) covers `invoice.finalized`, `invoice.payment_action_required` and `invoice.upcoming`.
 * **Updated**: [Subscription sync](/concepts/subscription-sync.md) covers the paused, resumed and trial-ending events and the stored trial end.
