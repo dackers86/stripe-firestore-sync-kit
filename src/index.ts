@@ -49,9 +49,15 @@ export type {
 } from './webhook/signature.js';
 export type { EventRecord, EventStore } from './webhook/store.js';
 export { assertTestModeKey } from './test-key.js';
-export { createCheckoutSession, defineCheckoutConfig } from './checkout/create-session.js';
+export {
+  createCheckoutSession,
+  customerIdempotencyKey,
+  defineCheckoutConfig,
+  ensureCustomer,
+} from './checkout/create-session.js';
 export type {
   CheckoutConfig,
+  CustomerDeps,
   CheckoutConfigInput,
   CheckoutErrorCode,
   CheckoutLogEntry,
@@ -192,3 +198,9 @@ export { createCatalogueLookup } from './catalogue/lookup.js';
 export type { PriceCatalogue } from './checkout/types.js';
 export { createFirestoreCustomerStore } from './checkout/firestore-customer-store.js';
 export type { FirestoreCustomerStoreOptions } from './checkout/firestore-customer-store.js';
+export { createCustomerOnUserCreated } from './auth/customer-on-user-created.js';
+export type {
+  AuthCustomerLogEntry,
+  AuthCustomerOptions,
+  UserCreatedEvent,
+} from './auth/customer-on-user-created.js';
