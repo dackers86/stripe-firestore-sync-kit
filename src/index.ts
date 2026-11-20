@@ -74,6 +74,7 @@ export type {
   StripeClient,
 } from './checkout/types.js';
 export { createPortalSession, definePortalConfig } from './portal/create-session.js';
+export { createPortalStripeClient } from './portal/stripe-client.js';
 export type {
   PortalConfig,
   PortalConfigInput,
