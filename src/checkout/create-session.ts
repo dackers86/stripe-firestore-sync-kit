@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { CheckoutMode, CustomerStore, PriceCatalogue, StripeClient } from './types.js';
+import type {
+  CheckoutMode,
+  CheckoutSessionParams,
+  CustomerStore,
+  PriceCatalogue,
+  StripeClient,
+} from './types.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type CheckoutErrorCode =
@@ -7,6 +13,7 @@ export type CheckoutErrorCode =
   | 'invalid_request'
   | 'price_not_allowed'
   | 'url_not_allowed'
+  | 'invalid_price_options'
   | 'upstream_error'
   | 'live_mode_refused';
 
@@ -18,6 +25,20 @@ export type CheckoutResult =
 export interface CheckoutLogEntry {
   readonly code: CheckoutErrorCode | 'session_created';
   readonly mode?: CheckoutMode;
+}
+
+/**
+ * Options for the sessions of one price. Each is off unless it is set, and none can come from the request.
+ * `customerCreation` (payment mode only), `automaticTax`, `allowPromotionCodes` and `billingAddressCollection` map to the Checkout Session
+ * parameters of the same names. `saveAddressToCustomer` sends `customer_update` with `address` set to `auto`: Checkout then decides whether to update
+ * the customer with details from the session. `automaticTax` alone never changes the customer.
+ */
+export interface CheckoutPriceOptions {
+  readonly customerCreation?: 'always' | 'if_required';
+  readonly automaticTax?: boolean;
+  readonly allowPromotionCodes?: boolean;
+  readonly billingAddressCollection?: 'auto' | 'required';
+  readonly saveAddressToCustomer?: boolean;
 }
 
 export interface CheckoutConfigInput {
@@ -39,6 +60,12 @@ export interface CheckoutConfigInput {
    * for the billing address country. It applies to every session this function creates and is never read from the request. Off when absent.
    */
   readonly taxIdCollection?: 'optional' | 'if_supported';
+  /**
+   * Optional. Options for the sessions of individual prices, keyed by price id (a price from the allowlist or from the catalogue). A price without an
+   * entry gets none. An option name the kit does not know, a value an option does not allow, or `customerCreation` on an allowlisted price sold in
+   * subscription mode is refused when the config is defined.
+   */
+  readonly options?: Readonly<Record<string, CheckoutPriceOptions>>;
   readonly log?: (entry: CheckoutLogEntry) => void;
 }
 
@@ -91,6 +118,59 @@ function checkedUrls(value: unknown, name: string): readonly string[] {
   return out;
 }
 
+const OPTION_NAMES = new Set([
+  'customerCreation',
+  'automaticTax',
+  'allowPromotionCodes',
+  'billingAddressCollection',
+  'saveAddressToCustomer',
+]);
+
+function checkedOptions(
+  value: unknown,
+  prices: Readonly<Record<string, CheckoutMode>>,
+): Readonly<Record<string, CheckoutPriceOptions>> | undefined {
+  if (value === undefined) return undefined;
+  const fail = (): never => {
+    throw new TypeError('options must map price ids to known options with allowed values');
+  };
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail();
+  const out: Record<string, CheckoutPriceOptions> = {};
+  for (const [priceId, raw] of Object.entries(value)) {
+    if (!PRICE_ID.test(priceId) || typeof raw !== 'object' || raw === null || Array.isArray(raw))
+      return fail();
+    const entry = raw as Record<string, unknown>;
+    const copy: { -readonly [K in keyof CheckoutPriceOptions]: CheckoutPriceOptions[K] } = {};
+    for (const [name, option] of Object.entries(entry)) {
+      if (!OPTION_NAMES.has(name)) return fail();
+      switch (name) {
+        case 'customerCreation':
+          if (option !== 'always' && option !== 'if_required') return fail();
+          if (Object.hasOwn(prices, priceId) && prices[priceId] === 'subscription') return fail();
+          copy.customerCreation = option;
+          break;
+        case 'billingAddressCollection':
+          if (option !== 'auto' && option !== 'required') return fail();
+          copy.billingAddressCollection = option;
+          break;
+        case 'automaticTax':
+          if (typeof option !== 'boolean') return fail();
+          copy.automaticTax = option;
+          break;
+        case 'saveAddressToCustomer':
+          if (typeof option !== 'boolean') return fail();
+          copy.saveAddressToCustomer = option;
+          break;
+        default:
+          if (typeof option !== 'boolean') return fail();
+          copy.allowPromotionCodes = option;
+      }
+    }
+    out[priceId] = copy;
+  }
+  return out;
+}
+
 /** Checks the config and copies the allowlists, so editing the objects passed in later cannot widen them. */
 export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig {
   const stripe = input.stripe as Partial<StripeClient> | undefined;
@@ -127,8 +207,10 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   ) {
     throw new TypeError('taxIdCollection must be optional or if_supported');
   }
+  const options = checkedOptions(input.options, prices);
   return {
     ...input,
+    ...(options === undefined ? {} : { options }),
     prices,
     successUrls: checkedUrls(input.successUrls, 'successUrls'),
     cancelUrls: checkedUrls(input.cancelUrls, 'cancelUrls'),
@@ -186,6 +268,30 @@ export async function ensureCustomer(
   }
 }
 
+/** The session parameters that a price's options add; nothing when it has none. `customer_creation` is sent in payment mode only. */
+function optionParams(
+  options: CheckoutConfig['options'],
+  priceId: string,
+  mode: CheckoutMode,
+): Partial<CheckoutSessionParams> {
+  const own =
+    options !== undefined && Object.hasOwn(options, priceId) ? options[priceId] : undefined;
+  if (own === undefined) return {};
+  return {
+    ...(own.customerCreation !== undefined && mode === 'payment'
+      ? { customer_creation: own.customerCreation }
+      : {}),
+    ...(own.automaticTax === true ? { automatic_tax: { enabled: true as const } } : {}),
+    ...(own.saveAddressToCustomer === true
+      ? { customer_update: { address: 'auto' as const } }
+      : {}),
+    ...(own.allowPromotionCodes === true ? { allow_promotion_codes: true as const } : {}),
+    ...(own.billingAddressCollection !== undefined
+      ? { billing_address_collection: own.billingAddressCollection }
+      : {}),
+  };
+}
+
 /**
  * Builds the checkout function: for a signed-in user it creates (or reuses) the Stripe customer mapped to that user,
  * creates a hosted Checkout Session for an allowlisted price, and returns only the session url.
@@ -237,6 +343,12 @@ export function createCheckoutSession(
       }
       if (mode === undefined) return refuse('price_not_allowed');
     }
+    const priceOptions =
+      config.options !== undefined && Object.hasOwn(config.options, priceId)
+        ? config.options[priceId]
+        : undefined;
+    if (mode === 'subscription' && priceOptions?.customerCreation !== undefined)
+      return refuse('invalid_price_options'); // customer_creation is for payment mode only; a catalogue price's mode is known only here
     const success = successUrl ?? config.successUrls[0];
     const cancel = cancelUrl ?? config.cancelUrls[0];
     if (success === undefined || cancel === undefined) return refuse('invalid_request');
@@ -266,6 +378,7 @@ export function createCheckoutSession(
                     : ('never' as const),
               },
             }),
+        ...optionParams(config.options, priceId, mode),
       });
       if (session.livemode) return refuse('live_mode_refused');
       if (!isHostedPage(session.url)) return refuse('upstream_error');

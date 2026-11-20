@@ -9,6 +9,9 @@ sources:
   - id: stripe-idempotency
     resource: https://docs.stripe.com/api/idempotent_requests
     title: Idempotent requests (Stripe API reference)
+  - id: stripe-tax-checkout
+    resource: https://docs.stripe.com/tax/checkout/page.md
+    title: Collect taxes in Checkout (Stripe documentation)
   - id: stripe-checkout-create
     resource: https://docs.stripe.com/api/checkout/sessions/create
     title: Create a Checkout Session (Stripe API reference)
@@ -30,6 +33,11 @@ tags: [checkout, security]
 ## Tax ID collection
 
 The optional config setting `taxIdCollection` asks Checkout to collect a tax ID: `optional` sends `tax_id_collection` enabled and not required, `if_supported` sends it enabled and required when collection is supported for the billing address country.[^stripe-checkout-create] It applies to every session the function creates, comes from the configuration only, and nothing in the request can set or change it. Another value is refused when the config is defined. It is off when absent. The pages read do not say whether an existing customer needs `customer_update` set to collect a tax ID, so that is not checked here; the setting has been exercised with a fake Stripe client only.
+## Options per price
+
+The config `options` maps a price id to options for that price's sessions: `customerCreation` (`always` or `if_required`, sent as `customer_creation`, payment mode only), `automaticTax` (sent as `automatic_tax` enabled), `allowPromotionCodes` (sent as `allow_promotion_codes`), `billingAddressCollection` (`auto` or `required`) and `saveAddressToCustomer` (sent as `customer_update` with `address` set to `auto`).[^stripe-checkout-create] A price without an entry gets none of them, and none can come from the request. When the config is defined, an unknown option name, a value an option does not allow, a key that is not a price id, and `customerCreation` on an allowlisted price sold in subscription mode are refused. A catalogue price is known only at sale time: `customerCreation` on one that the catalogue sells in subscription mode is refused then, with the code `invalid_price_options`, before Stripe or the customer store is touched. Every other combination is sent as set. A price sold from the catalogue takes the options of its id.
+
+`automaticTax` makes Checkout collect the billing address information that tax calculation needs, and `automaticTax` alone does not change the customer.[^stripe-checkout-create] `saveAddressToCustomer` is a separate option and is off unless set: with `address` set to `auto`, Stripe says Checkout "will automatically determine whether to update the provided Customer object using details from the session". The kit always sends an existing customer, so enabling it, with or without `automaticTax`, can change the address stored on the customer in Stripe. Stripe's guide for taxes at Checkout shows `customer_update[address]=auto` in its example for an existing customer and says it makes Checkout calculate tax from the billing address given in the session.[^stripe-tax-checkout] Automatic tax needs Stripe Tax settings and registrations. The pages read do not say what happens when `customer_creation` is sent together with a `customer`, which the kit always sends, or when an existing customer has no address. None of the options has been run in a Stripe sandbox; they are covered with a fake Stripe client.
 
 ## Answers
 
@@ -40,6 +48,7 @@ The optional config setting `taxIdCollection` asks Checkout to collect a tax ID:
 | Price id not on the allowlist | `price_not_allowed` |
 | Success or cancel url not on the allowlist | `url_not_allowed` |
 | Stripe or the store failed, or the url is missing or not https | `upstream_error` |
+| `customerCreation` set on a catalogue price sold in subscription mode | `invalid_price_options` |
 | Stripe answers a live-mode session | `live_mode_refused` |
 
 A refusal carries the code and nothing else. Log lines carry a fixed code (and the mode on success), never a user id, price, customer, url or error message.
@@ -64,3 +73,4 @@ A Firestore store, App Check, a per-user rate limit, the callable wrapper and th
 
 [^stripe-checkout-create]: Create a Checkout Session (Stripe API reference, read 19 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 19 Nov 2026).
+[^stripe-tax-checkout]: Collect taxes in Checkout (Stripe documentation, read 20 Nov 2026).

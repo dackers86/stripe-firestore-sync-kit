@@ -20,6 +20,16 @@ export interface CheckoutSessionParams {
     readonly enabled: true;
     readonly required: 'if_supported' | 'never';
   };
+  /** Per price option, payment mode only: whether Checkout creates a customer when the session is confirmed. */
+  readonly customer_creation?: 'always' | 'if_required';
+  /** Per price option: Checkout calculates tax automatically. */
+  readonly automatic_tax?: { readonly enabled: true };
+  /** Per price option: lets customers redeem promotion codes. */
+  readonly allow_promotion_codes?: true;
+  /** Per price option: whether Checkout always collects the billing address. */
+  readonly billing_address_collection?: 'auto' | 'required';
+  /** Per price option `saveAddressToCustomer`: Checkout decides whether to update the customer's address with details from the session. */
+  readonly customer_update?: { readonly address: 'auto' };
 }
 
 /**
