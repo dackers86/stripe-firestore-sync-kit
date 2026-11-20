@@ -49,3 +49,11 @@ export interface CustomerStore {
    */
   putIfAbsent(uid: string, customerId: string): Promise<string>;
 }
+
+/**
+ * Where a price that is not on the allowlist can still be found: a synced catalogue. `lookup` resolves the Checkout mode of a price that may
+ * be sold, or undefined for one that may not. It is read only; the allowlist wins and is never overridden.
+ */
+export interface PriceCatalogue {
+  lookup(priceId: string): Promise<CheckoutMode | undefined>;
+}

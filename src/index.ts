@@ -171,3 +171,22 @@ export {
   createEntitlementsStripeClient,
   MAX_LISTED_ENTITLEMENTS,
 } from './entitlements/stripe-client.js';
+export { createFirestoreCatalogueStore } from './catalogue/firestore-catalogue-store.js';
+export type { FirestoreCatalogueStoreOptions } from './catalogue/firestore-catalogue-store.js';
+export type {
+  CatalogueStore,
+  PriceObject,
+  PriceState,
+  ProductObject,
+  ProductState,
+  Tombstone,
+} from './catalogue/types.js';
+export { createCatalogueHandlers } from './catalogue/handlers.js';
+export type { CatalogueHandlersInput } from './catalogue/handlers.js';
+export type { CatalogueStripeClient } from './catalogue/types.js';
+export { syncCatalogue } from './catalogue/sync.js';
+export type { CatalogueSyncOptions, CatalogueSyncResult } from './catalogue/sync.js';
+export type { CatalogueListApi, CatalogueListParams, ListPage } from './catalogue/types.js';
+export { createCatalogueStripeClient } from './catalogue/stripe-client.js';
+export { createCatalogueLookup } from './catalogue/lookup.js';
+export type { PriceCatalogue } from './checkout/types.js';

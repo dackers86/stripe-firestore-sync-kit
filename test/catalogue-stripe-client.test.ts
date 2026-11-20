@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createCatalogueStripeClient,
+  isMissing,
+  toPriceObject,
+  toProductObject,
+} from '../src/catalogue/stripe-client.js';
+
+// Key-shaped values are built at run time so that no file contains one.
+const TEST_KEY = 'sk_' + 'test_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
+const LIVE_KEY = 'sk_' + 'live_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
+
+describe('createCatalogueStripeClient', () => {
+  it('refuses a live key, without echoing it', () => {
+    let message = '';
+    try {
+      createCatalogueStripeClient(LIVE_KEY);
+    } catch (e) {
+      message = e instanceof Error ? e.message : '';
+    }
+    expect(message).toContain('test-mode secret key');
+    expect(message).not.toContain(LIVE_KEY);
+    expect(() => createCatalogueStripeClient(undefined)).toThrow('test-mode secret key');
+  });
+
+  it('accepts a test-mode key and returns the four calls the catalogue uses, with no network call', () => {
+    const client = createCatalogueStripeClient(TEST_KEY);
+    expect(Object.keys(client.products).sort()).toEqual(['list', 'retrieve']);
+    expect(Object.keys(client.prices).sort()).toEqual(['list', 'retrieve']);
+  });
+});
+
+describe('the mapping of what Stripe returns', () => {
+  const rawProduct = {
+    id: 'prod_test_1',
+    object: 'product',
+    name: 'Pro',
+    active: true,
+    description: null,
+    default_price: { id: 'price_test_1', object: 'price' },
+    livemode: false,
+    created: 1,
+    metadata: { secret: 'x' },
+    images: [],
+  };
+  const rawPrice = {
+    id: 'price_test_1',
+    object: 'price',
+    product: { id: 'prod_test_1', object: 'product' },
+    active: true,
+    currency: 'eur',
+    unit_amount: 1900,
+    type: 'recurring',
+    recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+    lookup_key: null,
+    nickname: 'hidden',
+    livemode: false,
+    created: 1,
+  };
+
+  it('copies only the fields the kit reads from a product, and turns an expanded default price into its id', () => {
+    expect(toProductObject(rawProduct as never)).toEqual({
+      id: 'prod_test_1',
+      name: 'Pro',
+      active: true,
+      description: null,
+      default_price: 'price_test_1',
+      livemode: false,
+      created: 1,
+    });
+    expect(
+      toProductObject({ ...rawProduct, default_price: 'price_test_2' } as never)?.default_price,
+    ).toBe('price_test_2');
+    expect(
+      toProductObject({ ...rawProduct, default_price: null } as never)?.default_price,
+    ).toBeNull();
+  });
+
+  it('reports a deleted product as gone', () => {
+    expect(
+      toProductObject({ id: 'prod_test_1', object: 'product', deleted: true } as never),
+    ).toBeNull();
+  });
+
+  it('copies only the fields the kit reads from a price, and turns an expanded product into its id', () => {
+    expect(toPriceObject(rawPrice as never)).toEqual({
+      id: 'price_test_1',
+      product: 'prod_test_1',
+      active: true,
+      currency: 'eur',
+      unit_amount: 1900,
+      type: 'recurring',
+      recurring: { interval: 'month', interval_count: 1 },
+      lookup_key: null,
+      livemode: false,
+      created: 1,
+    });
+    expect(
+      toPriceObject({ ...rawPrice, product: 'prod_test_2', recurring: null } as never),
+    ).toMatchObject({ product: 'prod_test_2', recurring: null });
+  });
+
+  it('recognises the error Stripe gives for an object that does not exist, and no other', () => {
+    expect(isMissing(Object.assign(new Error('x'), { code: 'resource_missing' }))).toBe(true);
+    for (const other of [
+      new Error('x'),
+      Object.assign(new Error('x'), { code: 'rate_limit' }),
+      null,
+      'resource_missing',
+      undefined,
+    ])
+      expect(isMissing(other)).toBe(false);
+  });
+});

@@ -21,6 +21,7 @@ license: Apache-2.0
 * [Payment events](/concepts/payment-events.md) - one-off payments: what is handled, written and not handled
 * [Subscription sync](/concepts/subscription-sync.md) - re-fetch, stored fields and ordering
 * [Claims and entitlements](/concepts/claims-and-entitlements.md) - an optional custom claim and stored entitlements
+* [Product and price catalogue](/concepts/catalogue.md) - products and prices in Firestore, and Checkout from the catalogue
 * [Upstream watcher](/concepts/upstream-watcher.md) - what it reads, how it avoids repeats, what it opens
 * [Security rules](/concepts/security-rules.md) - what clients may read and write
 * [Backfill](/concepts/backfill.md) - recovering missed events
