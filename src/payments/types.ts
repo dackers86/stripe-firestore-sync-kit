@@ -53,6 +53,11 @@ export interface PaymentFlags {
   readonly fullyRefunded?: boolean;
   /** True once a customer has disputed the payment. */
   readonly disputed?: boolean;
+  /**
+   * The dispute's status as Stripe reported it when the kit started the fetch, and that time in milliseconds. A write from an earlier fetch never
+   * replaces a later one. `status` is a known Stripe status word, or null for any other.
+   */
+  readonly dispute?: { readonly status: string | null; readonly observedAt: number };
 }
 
 /** Where the flags are written: on the payment document, never on a document that does not exist. */
@@ -80,6 +85,8 @@ export interface DisputeObject {
   readonly charge: string;
   readonly payment_intent: string | null;
   readonly livemode: boolean;
+  /** The dispute status word, for example `needs_response`, `under_review`, `won` or `lost`. Absent: nothing is recorded about the status. */
+  readonly status?: string | null;
 }
 
 /** The Stripe calls the flag handlers make. Events are never trusted for state: each object is fetched again. */

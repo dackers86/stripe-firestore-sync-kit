@@ -8,6 +8,7 @@ const PAYMENT_ID = /^[A-Za-z0-9_]{1,200}$/;
  * Flags on the payment documents that `createFirestorePaymentStore` writes (same collection, `stripePayments` by default).
  * One transaction reads the document, raises the flags and writes only those fields, so the payment's own fields are left as they are.
  * A flag never goes back down and a refunded amount never gets smaller, so events that arrive late or twice cannot undo a flag.
+ * The dispute status is the exception that can change: it is written with the time its fetch began, and an earlier fetch never replaces a later one.
  * A payment that has no document yet is reported as `missing`; nothing is created.
  */
 export function createFirestorePaymentFlagStore(
@@ -38,6 +39,13 @@ export function createFirestorePaymentFlagStore(
           const was = current['amountRefunded'];
           update['amountRefunded'] =
             typeof was === 'number' ? Math.max(was, flags.amountRefunded) : flags.amountRefunded;
+        }
+        if (flags.dispute !== undefined) {
+          const seen = current['disputeObservedAt'];
+          if (typeof seen !== 'number' || seen <= flags.dispute.observedAt) {
+            update['disputeStatus'] = flags.dispute.status;
+            update['disputeObservedAt'] = flags.dispute.observedAt;
+          }
         }
         transaction.set(ref, update, { merge: true });
         return 'written';

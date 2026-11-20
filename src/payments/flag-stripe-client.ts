@@ -37,6 +37,7 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient {
           charge: idOf(dispute.charge) ?? '',
           payment_intent: idOf(dispute.payment_intent),
           livemode: dispute.livemode,
+          status: dispute.status,
         };
       },
     },
