@@ -1,10 +1,55 @@
 # Changelog
 
-Notable changes to this repository, newest first. The kit has no release yet, so everything is listed as unreleased.
+Notable changes to this repository, newest first. The kit has no release yet, so everything is listed as unreleased. Every part that needs Stripe is in test mode only: a live key, a live-mode event or a live-mode object is refused.
 
 ## Unreleased
 
-- Webhook handler: verifies the signature on the raw body, keeps one record per event and answers repeats with 200.
-- Checkout session function: creates a Stripe Checkout session in test mode.
-- A refusal of any live-mode key or event.
-- Repository checks: lint, formatting, types, tests, knowledge bundle, secret scan, licence check and a standards check for commits, branches and pull request text.
+### Webhooks and events
+
+- Webhook handler: verifies the signature on the raw body, keeps one record per event and answers repeats with 200. A function wrapper reads the signing secret when a request arrives.
+- Event records live in Firestore, one document per event, with an `expiresAt` date and the skip code of a skipped event. A script prints the command that creates the time-to-live policy for them and checks whether the policy is active.
+- The handler logs an event whose `api_version` differs from the pinned Stripe API version, and the README says how to set the version on the endpoint.
+- `composeHandlers` joins handler sets that need the same event type.
+- Optional queued flow: the endpoint records an event as `queued`, puts a job on a queue the app provides and answers 200 at once; a worker runs the handler, and a failed run is retried without a second record. The ledger keeps no event body. A job that a queue loses after the 200 answer is not redelivered and the kit has no sweep for it.
+- Event types with a handler: payment intents (succeeded, payment failed, canceled), Checkout sessions (completed, async payment succeeded and failed, expired), charges and disputes (refunded, dispute created, updated and closed), subscriptions (created, updated, deleted, paused, resumed, trial will end), invoices (paid, payment failed, finalized, payment action required, voided, marked uncollectible, upcoming), customers (created, updated, deleted, tax ID created, updated and deleted), products and prices (created, updated, deleted) and entitlement summaries. Every other type is recorded as skipped and answered 200.
+
+### Checkout
+
+- Checkout session function: creates a hosted Stripe Checkout session for a signed-in user and a price on an allowlist, with success and cancel urls from allowlists. The mode comes from the allowlist and the user id goes into the metadata from the server.
+- Optional catalogue lookup: a price that is not on the allowlist can be sold when the synced catalogue lists it as active.
+- Optional per-price options: `customerCreation` (payment mode), `automaticTax`, `allowPromotionCodes`, `billingAddressCollection` and `saveAddressToCustomer`. They are off unless set, cannot come from the request, and an unknown option or value is refused when the config is defined.
+- Optional tax ID collection for every session (`optional` or `if_supported`), set in the config only.
+
+### Customers
+
+- The mapping from a Firebase user to a Stripe customer can be kept in Firestore. It is closed to clients, and the first customer recorded for a user wins.
+- Optional Auth user-created handler: creates the Stripe customer when a user is created, with an idempotency key made from a hash of the user id, so a repeat delivery or a first checkout reuses the same customer. The Auth triggers are in Preview at Firebase.
+- Optional Auth user-deleted handler: removes the user's customer mapping and nothing else. Deleting many users at once with the Admin SDK does not fire the trigger.
+- Optional customer records: `customer.created`, `customer.updated` and `customer.deleted` keep the user id, the tax-exempt setting, a deleted flag and the tax ID list (id, type and verification status, never the value) in `stripeCustomerRecords`. No email, name, address or phone is stored.
+
+### Payments, subscriptions and invoices
+
+- One-off payments: the PaymentIntent is fetched from Stripe again and its state is written to `stripePayments`, order-safe and repeat-safe. Refund and dispute events set flags on the payment, and dispute events record the dispute status.
+- Delayed payment methods and expired Checkout sessions are recorded.
+- Subscription sync: the subscription is fetched again and its status, prices, period end, cancel flag and trial end are stored, keeping newer state and a cancellation. An optional hook runs after each write.
+- Invoices are stored with their status, amounts and a payment action flag; the next invoice of a subscription is stored as a preview under its own document.
+
+### Catalogue, claims and entitlements
+
+- Optional product and price catalogue: events and a one-off sync write the active products and prices to Firestore.
+- Optional custom claim: a subscription in an active status sets one claim on the Firebase user, and an inactive one clears it, within Firebase's 1000 byte limit.
+- Optional entitlement store: the active entitlements of a customer are stored as lookup keys per user.
+
+### Security rules and data model
+
+- `firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing; the event records, the customer mapping and every other collection are closed to clients.
+- A data model page lists the collections the kit writes and how long event records are kept.
+
+### Operations
+
+- Backfill job: recovers events that Stripe could not deliver, from the last 30 days, through the same processing step as the webhook.
+- A script reads Stripe's and Firebase's public release pages and opens an issue for each change that concerns the kit.
+- Installation and configuration guide, with every parameter, its validation and its default, and uninstall and cleanup notes.
+- Packaging: the package holds the built files, the Firestore rules, the installation guide and the pages it links to. Checks cover the package contents, an install of the packed tarball, and every relative link in the packaged documents.
+- Repository checks: lint, formatting, types, tests with a coverage floor, knowledge bundle, secret scan, licence check, a standards check for commits, branches and pull request text, and a check that fails when a tracked file is empty. The scripts also run when started through a symbolic link.
+- Tests run against the Firestore emulator for the stores, the sync, the rules and the ledger.
