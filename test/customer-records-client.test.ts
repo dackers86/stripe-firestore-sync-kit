@@ -53,6 +53,14 @@ describe('the customer record client', () => {
     );
   });
 
+  it('leaves out the mode and the creation time when Stripe gives none, and answers null for missing metadata and tax-exempt setting', async () => {
+    const { api } = fakeApi({ retrieve: Promise.resolve({ id: 'cus_1' }) });
+    const record = await createCustomerRecordsClient(api).customers.retrieve('cus_1');
+    expect(record).toEqual({ id: 'cus_1', metadata: null, tax_exempt: null });
+    expect(record).not.toHaveProperty('livemode');
+    expect(record).not.toHaveProperty('created');
+  });
+
   it('copies only the id, type and verification status of a tax ID, never its value, verified name or address', async () => {
     const { api } = fakeApi({
       list: {
