@@ -66,16 +66,33 @@ export function evaluatePack(paths, pkg) {
  * -> [problem strings]: every relative markdown link in a packaged document must name a packaged file. `files` maps a packed .md path to its text.
  * Links with a scheme (https:, mailto:) and fragments alone are ignored; a link inside the okf bundle that starts with a slash is read from
  * the bundle root (`okf/`), as the bundle's own check does; links in fenced code and inline code spans are ignored.
+ * Checked: inline links with an optional title (double quotes, single quotes or parentheses), angle-bracket targets that may contain spaces,
+ * percent-encoded targets, and every reference-style definition (`[ref]: target "title"`), used or not. Not checked: a `[text][ref]` whose ref has no
+ * definition (Markdown does not render it as a link), footnote definitions, and autolinks and HTML links.
  */
 export function evaluateLinks(files, paths) {
   const problems = [];
+  const TITLE = String.raw`(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?`;
+  const TARGET = String.raw`(<[^>\n]*>|[^\s)<]+)`;
+  const inline = new RegExp(String.raw`\]\(\s*${TARGET}${TITLE}\s*\)`, 'g');
+  const definition = new RegExp(
+    String.raw`^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*${TARGET}${TITLE}[ \t]*$`,
+    'gm',
+  );
   for (const [file, text] of Object.entries(files)) {
     const prose = text
       .replace(/^```[^\n]*\n[\s\S]*?^```[^\n]*$/gm, '')
       .replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '');
-    for (const m of prose.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
-      const link = m[1];
-      if (/^[a-z][a-z0-9+.-]*:/i.test(link)) continue;
+    const links = [...prose.matchAll(inline), ...prose.matchAll(definition)].map((m) => m[1]);
+    for (const raw of links) {
+      let link = raw.startsWith('<') ? raw.slice(1, -1) : raw;
+      link = link.replace(/[#?].*$/, '');
+      try {
+        link = decodeURIComponent(link);
+      } catch {
+        /* keep the link as written */
+      }
+      if (link === '' || /^[a-z][a-z0-9+.-]*:/i.test(link)) continue;
       const target = link.startsWith('/')
         ? posix.normalize(`okf${link}`)
         : posix.normalize(posix.join(posix.dirname(file), link));

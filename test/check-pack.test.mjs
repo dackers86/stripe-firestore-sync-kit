@@ -240,6 +240,63 @@ describe('check-pack: documents and their links', () => {
     ).toEqual([]);
   });
 
+  it('checks a link that has a title, in double quotes, single quotes or parentheses', () => {
+    const files = {
+      'README.md': [
+        '[a](docs/missing.md "a title")',
+        "[b](docs/also-missing.md 'a title')",
+        '[c](docs/third-missing.md (a title))',
+        '[d](docs/guide.md "ok title") [e](docs/guide.md#x \'ok\') [f]( docs/guide.md  "spaced" )',
+      ].join('\n'),
+      'docs/guide.md': '',
+    };
+    expect(evaluateLinks(files, ['README.md', 'docs/guide.md'])).toEqual([
+      'README.md: link to docs/missing.md is not in the package',
+      'README.md: link to docs/also-missing.md is not in the package',
+      'README.md: link to docs/third-missing.md is not in the package',
+    ]);
+  });
+
+  it('checks an angle-bracket target, which may contain spaces, and a percent-encoded space', () => {
+    const files = {
+      'README.md':
+        '[a](<docs/some file.md>) [b](<docs/missing one.md> "t") [c](docs/some%20file.md) [d](docs/gone%20too.md)',
+      'docs/some file.md': '',
+    };
+    expect(evaluateLinks(files, ['README.md', 'docs/some file.md'])).toEqual([
+      'README.md: link to docs/missing one.md is not in the package',
+      'README.md: link to docs/gone too.md is not in the package',
+    ]);
+  });
+
+  it('checks reference-style definitions, with or without a title or angle brackets, whether or not they are used', () => {
+    const files = {
+      'README.md': [
+        'See [the guide][g] and [x][] and [y].',
+        '',
+        '[g]: docs/guide.md "Guide"',
+        '[x]: docs/missing.md',
+        "[y]: <docs/other missing.md> 't'",
+        '   [unused]: docs/unused-missing.md (title)',
+        '[web]: https://example.test/x',
+      ].join('\n'),
+      'docs/guide.md': '',
+    };
+    expect(evaluateLinks(files, ['README.md', 'docs/guide.md'])).toEqual([
+      'README.md: link to docs/missing.md is not in the package',
+      'README.md: link to docs/other missing.md is not in the package',
+      'README.md: link to docs/unused-missing.md is not in the package',
+    ]);
+  });
+
+  it('does not treat a reference use without a definition, or text in a code span, as a link', () => {
+    const files = {
+      'README.md':
+        'A [text][nowhere] and `[code]: docs/nope.md` and a footnote[^1].\n\n[^1]: A note: docs/nope.md is not a link.',
+    };
+    expect(evaluateLinks(files, ['README.md'])).toEqual([]);
+  });
+
   it('ignores links in fenced code', () => {
     const files = { 'README.md': '```\n[x](docs/nope.md)\n```\n' };
     expect(evaluateLinks(files, ['README.md'])).toEqual([]);
