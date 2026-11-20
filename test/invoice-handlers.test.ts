@@ -210,9 +210,11 @@ describe('createInvoiceHandlers', () => {
     };
     expect(Object.keys(createInvoiceHandlers(ok)).sort()).toEqual([
       'invoice.finalized',
+      'invoice.marked_uncollectible',
       'invoice.paid',
       'invoice.payment_action_required',
       'invoice.payment_failed',
+      'invoice.voided',
     ]);
     expect(() => createInvoiceHandlers({ ...ok, stripe: {} as never })).toThrow(TypeError);
     expect(() => createInvoiceHandlers({ ...ok, invoices: {} as never })).toThrow(TypeError);
