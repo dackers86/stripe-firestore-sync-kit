@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { ttlCommand, ttlStatus, run } from '../scripts/ttl-policy.mjs';
+
+const field = (collection, name, ttlConfig) => ({
+  name: `projects/demo-project/databases/(default)/collectionGroups/${collection}/fields/${name}`,
+  ...(ttlConfig === undefined ? {} : { ttlConfig }),
+});
+
+describe('ttlCommand', () => {
+  it('builds the gcloud command that enables the policy on expiresAt for the event collection', () => {
+    expect(
+      ttlCommand({ collection: 'stripeEvents', database: '(default)', project: 'demo-project' }),
+    ).toBe(
+      "gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --enable-ttl --database='(default)' --project=demo-project",
+    );
+  });
+  it('refuses values that are not a collection, database or project name', () => {
+    for (const bad of ['a b', 'x;y', '$(id)', '', 'a/b', '-x']) {
+      expect(() =>
+        ttlCommand({ collection: bad, database: '(default)', project: 'demo-project' }),
+      ).toThrow(TypeError);
+      expect(() =>
+        ttlCommand({ collection: 'stripeEvents', database: '(default)', project: bad }),
+      ).toThrow(TypeError);
+    }
+  });
+});
+
+describe('ttlStatus', () => {
+  it('reports active when the field has a policy in the active state', () => {
+    expect(
+      ttlStatus([field('stripeEvents', 'expiresAt', { state: 'ACTIVE' })], 'stripeEvents'),
+    ).toBe('active');
+  });
+  it('reports the state of a policy that is not active yet, or needs repair', () => {
+    expect(
+      ttlStatus([field('stripeEvents', 'expiresAt', { state: 'CREATING' })], 'stripeEvents'),
+    ).toBe('creating');
+    expect(
+      ttlStatus([field('stripeEvents', 'expiresAt', { state: 'NEEDS_REPAIR' })], 'stripeEvents'),
+    ).toBe('needs_repair');
+  });
+  it('reports a policy without a state as unknown_state, and a weird state as unknown_state', () => {
+    expect(ttlStatus([field('stripeEvents', 'expiresAt', {})], 'stripeEvents')).toBe(
+      'unknown_state',
+    );
+    expect(
+      ttlStatus([field('stripeEvents', 'expiresAt', { state: 'rm -rf' })], 'stripeEvents'),
+    ).toBe('unknown_state');
+  });
+  it('reports missing when the list is empty or holds only other fields or other collections', () => {
+    expect(ttlStatus([], 'stripeEvents')).toBe('missing');
+    expect(ttlStatus([field('stripeEvents', 'other', { state: 'ACTIVE' })], 'stripeEvents')).toBe(
+      'missing',
+    );
+    expect(
+      ttlStatus([field('otherEvents', 'expiresAt', { state: 'ACTIVE' })], 'stripeEvents'),
+    ).toBe('missing');
+    expect(ttlStatus([field('stripeEvents', 'expiresAt')], 'stripeEvents')).toBe('missing');
+  });
+  it('reports unreadable for anything that is not a list of objects', () => {
+    for (const bad of [null, {}, 'x', 7, [null], [7]])
+      expect(ttlStatus(bad, 'stripeEvents')).toBe('unreadable');
+  });
+});
+
+describe('run', () => {
+  const base = ['check', '--project', 'demo-project'];
+  function io(listing, fail) {
+    const calls = [];
+    const lines = [];
+    return {
+      calls,
+      lines,
+      deps: {
+        exec: (cmd, args) => {
+          calls.push([cmd, ...args]);
+          if (fail) throw new Error('gcloud: credentials for secret-value');
+          return typeof listing === 'string' ? listing : JSON.stringify(listing);
+        },
+        out: (l) => lines.push(l),
+      },
+    };
+  }
+
+  it('prints the command for `command` and runs nothing', async () => {
+    const t = io([]);
+    expect(await run({ args: ['command', '--project', 'demo-project'], ...t.deps })).toBe(0);
+    expect(t.calls).toEqual([]);
+    expect(t.lines).toEqual([
+      "gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --enable-ttl --database='(default)' --project=demo-project",
+    ]);
+  });
+  it('lists the policies with gcloud, without a shell, and exits 0 for an active policy', async () => {
+    const t = io([field('stripeEvents', 'expiresAt', { state: 'ACTIVE' })]);
+    expect(await run({ args: base, ...t.deps })).toBe(0);
+    expect(t.calls).toEqual([
+      [
+        'gcloud',
+        'firestore',
+        'fields',
+        'ttls',
+        'list',
+        '--collection-group=stripeEvents',
+        '--database=(default)',
+        '--project=demo-project',
+        '--format=json',
+      ],
+    ]);
+    expect(t.lines).toEqual(['ttl: expiresAt policy on stripeEvents: active']);
+  });
+  it('exits 1 and says so when there is no policy', async () => {
+    const t = io([]);
+    expect(await run({ args: base, ...t.deps })).toBe(1);
+    expect(t.lines).toEqual(['ttl: expiresAt policy on stripeEvents: missing']);
+  });
+  it('takes another collection and database', async () => {
+    const t = io([field('myEvents', 'expiresAt', { state: 'ACTIVE' })]);
+    expect(
+      await run({
+        args: [...base, '--collection', 'myEvents', '--database', 'named-db'],
+        ...t.deps,
+      }),
+    ).toBe(0);
+    expect(t.calls[0]).toContain('--database=named-db');
+  });
+  it('prints a fixed line when gcloud fails or answers something unreadable, never its message', async () => {
+    const failing = io([], true);
+    expect(await run({ args: base, ...failing.deps })).toBe(1);
+    expect(failing.lines).toEqual(['ttl: could not read the policies']);
+    const junk = io('not json');
+    expect(await run({ args: base, ...junk.deps })).toBe(1);
+    expect(junk.lines).toEqual(['ttl: could not read the policies']);
+  });
+  it('refuses a missing or unusable project, an unknown action and a bad name, running nothing', async () => {
+    for (const args of [
+      [],
+      ['check'],
+      ['check', '--project', 'a b'],
+      ['drop', '--project', 'p-1234'],
+      ['check', '--project', 'demo-project', '--collection', 'a;b'],
+    ]) {
+      const t = io([]);
+      expect(await run({ args, ...t.deps })).toBe(2);
+      expect(t.calls).toEqual([]);
+      expect(t.lines).toHaveLength(1);
+    }
+  });
+});
