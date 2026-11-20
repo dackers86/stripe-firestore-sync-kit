@@ -1,4 +1,5 @@
 import { verifySignature } from './signature.js';
+import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { EventRecord, EventStore } from './store.js';
 
 /** The part of a verified Stripe event that handlers receive. Only test-mode events ever reach a handler. */
@@ -28,6 +29,10 @@ export interface LogEntry {
   readonly type?: string;
   /** For a skipped event: why the handler skipped it, as a fixed lower case code. */
   readonly reason?: string;
+  /** For `api_version_mismatch`: the version the event carries, when it has the shape of a Stripe version. */
+  readonly apiVersion?: string;
+  /** For `api_version_mismatch`: the version the kit expects. */
+  readonly expectedApiVersion?: string;
 }
 
 export interface WebhookConfigInput {
@@ -38,6 +43,11 @@ export interface WebhookConfigInput {
   readonly toleranceSeconds?: number;
   /** Days an event record is kept before its `expiresAt` allows deletion. 1 to 365, default 30. */
   readonly ttlDays?: number;
+  /**
+   * The Stripe API version the kit expects events in, which is the version its Stripe client pins (default `STRIPE_API_VERSION`). An event
+   * that carries another `api_version` is still processed (handlers read the object from Stripe at the pinned version) and the mismatch is logged.
+   */
+  readonly apiVersion?: string;
   /** Largest accepted request body in bytes, checked before any signature work. Default 1 MiB. */
   readonly maxBodyBytes?: number;
   /** Work to do per event type. A type without a handler is recorded as skipped. */
@@ -51,6 +61,7 @@ export interface WebhookConfig extends WebhookConfigInput {
   readonly toleranceSeconds: number;
   readonly ttlDays: number;
   readonly maxBodyBytes: number;
+  readonly apiVersion: string;
 }
 
 export interface WebhookRequest {
@@ -69,6 +80,7 @@ const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
 const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/;
 const EVENT_TYPE = /^[a-z0-9_.]{1,100}$/;
 const SKIP_CODE = /^[a-z_]{1,40}$/;
+const API_VERSION = /^\d{4}-\d{2}-\d{2}(\.[a-z0-9_]{1,40})?$/;
 const DAY_MS = 86_400_000;
 
 function integerInRange(
@@ -93,8 +105,13 @@ export function defineWebhookConfig(input: WebhookConfigInput): WebhookConfig {
   if (typeof (input.store as Partial<EventStore> | undefined)?.runOnce !== 'function') {
     throw new TypeError('store must provide runOnce');
   }
+  const apiVersion = input.apiVersion ?? STRIPE_API_VERSION;
+  if (typeof apiVersion !== 'string' || !API_VERSION.test(apiVersion)) {
+    throw new TypeError('apiVersion is not a Stripe API version');
+  }
   return {
     ...input,
+    apiVersion,
     toleranceSeconds: integerInRange(input.toleranceSeconds, 300, 1, 3600, 'toleranceSeconds'),
     ttlDays: integerInRange(input.ttlDays, 30, 1, 365, 'ttlDays'),
     maxBodyBytes: integerInRange(input.maxBodyBytes, 1_048_576, 1, 16_777_216, 'maxBodyBytes'),
@@ -115,7 +132,7 @@ function signatureHeader(headers: WebhookRequest['headers']): string | undefined
 }
 
 export type ParsedEvent =
-  | { readonly kind: 'event'; readonly event: WebhookEvent }
+  | { readonly kind: 'event'; readonly event: WebhookEvent; readonly apiVersion?: unknown }
   | {
       readonly kind: 'invalid_body' | 'invalid_event' | 'live_event_refused';
       readonly eventId?: string;
@@ -140,7 +157,12 @@ function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
     return { kind: 'invalid_body' };
-  return parseEventFields(parsed as Record<string, unknown>);
+  const fields = parsed as Record<string, unknown>;
+  const result = parseEventFields(fields);
+  const carried = fields['api_version'];
+  return result.kind === 'event' && carried !== undefined && carried !== null
+    ? { ...result, apiVersion: carried }
+    : result;
 }
 
 /** Checks the fields of an event object that has already been read (from a signed request, or from the Events API): id, type and mode. */
@@ -277,6 +299,17 @@ export function createWebhookHandler(
     }
 
     const { event } = parsed;
+    if (parsed.apiVersion !== undefined && parsed.apiVersion !== config.apiVersion) {
+      log({
+        code: 'api_version_mismatch',
+        eventId: event.id,
+        type: event.type,
+        ...(typeof parsed.apiVersion === 'string' && API_VERSION.test(parsed.apiVersion)
+          ? { apiVersion: parsed.apiVersion }
+          : {}),
+        expectedApiVersion: config.apiVersion,
+      });
+    }
     try {
       const result = await processEvent(event, receivedMs);
       return result.status === 'duplicate'
