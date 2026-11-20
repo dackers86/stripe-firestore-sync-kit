@@ -86,6 +86,17 @@ describe('the queued endpoint', () => {
     expect(t.queue.jobs).toEqual([]);
   });
 
+  it('answers a refusal the same way when no logger is given', async () => {
+    const handle = createQueuedWebhookHandler({
+      endpointSecret: FAKE_SECRET,
+      ledger: createMemoryEventLedger(),
+      queue: createMemoryEventQueue(),
+      now: () => NOW_MS,
+    });
+    expect((await handle(request(eventBody(), { method: 'GET' }))).status).toBe(405);
+    expect((await handle(request())).status).toBe(200);
+  });
+
   it('refuses what the inline endpoint refuses, writing and enqueueing nothing', async () => {
     const t = setup();
     const cases: [WebhookRequest, number, string][] = [

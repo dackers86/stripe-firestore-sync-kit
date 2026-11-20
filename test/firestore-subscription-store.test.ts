@@ -64,6 +64,30 @@ describe('createFirestoreSubscriptionStore', () => {
     expect(db.docs.get(PATH)?.['currentPeriodEnd']).toBeNull();
   });
 
+  it('reads a stored fetch time given as a date or a number, and treats anything else as no fetch time', async () => {
+    for (const stored of [new Date(5000), 5000]) {
+      const db = createFakeFirestore();
+      db.docs.set(PATH, { status: 'active', syncedAt: stored });
+      expect(await createFirestoreSubscriptionStore(db).upsert(snap(), 4000)).toBe('skipped_older');
+    }
+    for (const stored of ['text', null, {}, { toMillis: 5 }, { toMillis: () => 'x' }, undefined]) {
+      const db = createFakeFirestore();
+      db.docs.set(PATH, { status: 7, syncedAt: stored });
+      expect(await createFirestoreSubscriptionStore(db).upsert(snap(), 1), typeof stored).toBe(
+        'written',
+      );
+    }
+  });
+
+  it('stores the trial end as a date when there is one, and null when there is none', async () => {
+    const db = createFakeFirestore();
+    const store = createFirestoreSubscriptionStore(db);
+    await store.upsert(snap({ trialEnd: 1_800_000_000 }), 1000);
+    expect(db.docs.get(PATH)?.['trialEnd']).toEqual(new Date(1_800_000_000_000));
+    await store.upsert(snap({ trialEnd: null }), 2000);
+    expect(db.docs.get(PATH)?.['trialEnd']).toBeNull();
+  });
+
   it('applies two writes for the same subscription one after the other, so the later fetch wins either way round', async () => {
     const db = createFakeFirestore();
     const store = createFirestoreSubscriptionStore(db);
