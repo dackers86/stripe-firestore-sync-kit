@@ -6,7 +6,10 @@ export interface CatalogueSyncOptions {
   readonly catalogue: CatalogueStore;
   /** Items per request, 1 to 100 (default 100: Stripe's largest page). */
   readonly pageSize?: number;
-  /** The most products, and the most prices, one run reads (default 1000). A later run continues from the start and writes the same documents. */
+  /**
+   * The most products, and the most prices, one run reads (default 1000), counting a live-mode item that it reads but does not write. The run
+   * stops at exactly that many, in the middle of a page if need be, and requests no further page. A later run starts again from the first page and writes the same documents.
+   */
   readonly maxItems?: number;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
@@ -19,7 +22,7 @@ export interface CatalogueSyncResult {
   readonly prices: number;
   /** Items left out because they are live mode. */
   readonly refused: number;
-  /** `complete` when every active product and price was read, `max_items` when a limit stopped the run. */
+  /** `complete` when every active product and price was read, `max_items` when `maxItems` left at least one item unread. */
   readonly stopped: 'complete' | 'max_items';
 }
 
@@ -71,6 +74,10 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
         ...(cursor === undefined ? {} : { starting_after: cursor }),
       });
       for (const item of page.data) {
+        if (seen >= maxItems) {
+          stopped = 'max_items'; // an item exists beyond the cap: it is left for a later run
+          return handled;
+        }
         seen += 1;
         if (item.livemode) {
           refused += 1;
@@ -82,7 +89,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       const last = page.data.at(-1);
       if (!page.has_more || last === undefined) return handled;
       if (seen >= maxItems) {
-        stopped = 'max_items';
+        stopped = 'max_items'; // the cap fell on the end of a page and more pages exist: no further page is requested
         return handled;
       }
       cursor = last.id;

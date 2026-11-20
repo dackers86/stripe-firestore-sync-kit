@@ -132,9 +132,9 @@ describe('syncCatalogue', () => {
     }
   });
 
-  it('stops at the most items it was told to read and says so', async () => {
+  it('stops at maxItems exactly, in the middle of a page, writes only the items up to the cap and asks for no further page', async () => {
     const db = createFakePaymentDb();
-    const { api } = fakeApi(
+    const { api, requests } = fakeApi(
       Array.from({ length: 30 }, (_, i) => product(i + 1)),
       Array.from({ length: 30 }, (_, i) => price(i + 1)),
     );
@@ -145,12 +145,88 @@ describe('syncCatalogue', () => {
       maxItems: 15,
       now: () => NOW_MS,
     });
-    expect(result.stopped).toBe('max_items');
-    expect(result.products).toBeLessThanOrEqual(20);
-    expect(result.products + result.prices).toBeGreaterThan(0);
+    expect(result).toEqual({ products: 15, prices: 15, refused: 0, stopped: 'max_items' });
+    expect(db.docs.size).toBe(30);
+    expect([...db.docs.keys()].filter((k) => k.startsWith('stripeProducts/')).sort()).toEqual(
+      Array.from({ length: 15 }, (_, i) => `stripeProducts/${pid(i + 1)}`).sort(),
+    );
+    expect(
+      requests.filter((r) => r.kind === 'products').map((r) => r.params.starting_after),
+    ).toEqual([undefined, pid(10)]);
+    expect(requests.filter((r) => r.kind === 'prices')).toHaveLength(2);
+  });
+
+  it('stops without another page request when maxItems is an exact multiple of the page size and more items exist', async () => {
+    const db = createFakePaymentDb();
+    const { api, requests } = fakeApi(
+      Array.from({ length: 30 }, (_, i) => product(i + 1)),
+      [],
+    );
+    const result = await syncCatalogue({
+      stripe: api,
+      catalogue: createFirestoreCatalogueStore(db),
+      pageSize: 10,
+      maxItems: 20,
+      now: () => NOW_MS,
+    });
+    expect(result).toMatchObject({ products: 20, stopped: 'max_items' });
+    expect(requests.filter((r) => r.kind === 'products')).toHaveLength(2);
+    expect(db.docs.size).toBe(20);
+  });
+
+  it('is complete, not cut, when maxItems equals the number of items, and when it is larger than the catalogue', async () => {
+    for (const maxItems of [20, 21, 1000]) {
+      const db = createFakePaymentDb();
+      const { api, requests } = fakeApi(
+        Array.from({ length: 20 }, (_, i) => product(i + 1)),
+        Array.from({ length: 20 }, (_, i) => price(i + 1)),
+      );
+      const result = await syncCatalogue({
+        stripe: api,
+        catalogue: createFirestoreCatalogueStore(db),
+        pageSize: 10,
+        maxItems,
+        now: () => NOW_MS,
+      });
+      expect(result, String(maxItems)).toEqual({
+        products: 20,
+        prices: 20,
+        refused: 0,
+        stopped: 'complete',
+      });
+      expect(requests.filter((r) => r.kind === 'products')).toHaveLength(2);
+    }
+  });
+
+  it('cuts at one item and refuses a maxItems below one', async () => {
+    const db = createFakePaymentDb();
+    const { api } = fakeApi([product(1), product(2)], [price(1), price(2)]);
+    expect(
+      await syncCatalogue({
+        stripe: api,
+        catalogue: createFirestoreCatalogueStore(db),
+        pageSize: 100,
+        maxItems: 1,
+        now: () => NOW_MS,
+      }),
+    ).toEqual({ products: 1, prices: 1, refused: 0, stopped: 'max_items' });
     await expect(
       syncCatalogue({ stripe: api, catalogue: createFirestoreCatalogueStore(db), maxItems: 0 }),
     ).rejects.toThrow(RangeError);
+  });
+
+  it('counts a live-mode item that it reads towards maxItems, without writing it', async () => {
+    const db = createFakePaymentDb();
+    const { api } = fakeApi([product(1, { livemode: true }), product(2), product(3)], []);
+    const result = await syncCatalogue({
+      stripe: api,
+      catalogue: createFirestoreCatalogueStore(db),
+      pageSize: 10,
+      maxItems: 2,
+      now: () => NOW_MS,
+    });
+    expect(result).toEqual({ products: 1, prices: 0, refused: 1, stopped: 'max_items' });
+    expect([...db.docs.keys()]).toEqual([`stripeProducts/${pid(2)}`]);
   });
 
   it('refuses a live-mode item and counts it, and never writes it', async () => {
