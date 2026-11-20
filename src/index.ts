@@ -171,3 +171,13 @@ export {
   createEntitlementsStripeClient,
   MAX_LISTED_ENTITLEMENTS,
 } from './entitlements/stripe-client.js';
+export { createFirestoreCatalogueStore } from './catalogue/firestore-catalogue-store.js';
+export type { FirestoreCatalogueStoreOptions } from './catalogue/firestore-catalogue-store.js';
+export type {
+  CatalogueStore,
+  PriceObject,
+  PriceState,
+  ProductObject,
+  ProductState,
+  Tombstone,
+} from './catalogue/types.js';

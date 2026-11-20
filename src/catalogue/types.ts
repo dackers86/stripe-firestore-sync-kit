@@ -1,0 +1,73 @@
+/** The Product fields the kit reads from Stripe. A real `stripe.products.retrieve` result has all of them. */
+export interface ProductObject {
+  readonly id: string;
+  readonly name: string;
+  readonly active: boolean;
+  readonly description: string | null;
+  /** The id of the default price, or null. */
+  readonly default_price: string | null;
+  readonly livemode: boolean;
+  /** Seconds since the epoch, set by Stripe. */
+  readonly created: number;
+}
+
+/** The Price fields the kit reads from Stripe. */
+export interface PriceObject {
+  readonly id: string;
+  /** The id of the product the price belongs to. */
+  readonly product: string;
+  readonly active: boolean;
+  readonly currency: string;
+  /** In the smallest currency unit; null for a price that is not per unit. */
+  readonly unit_amount: number | null;
+  /** `one_time` or `recurring`. */
+  readonly type: string;
+  readonly recurring: { readonly interval: string; readonly interval_count: number } | null;
+  readonly lookup_key: string | null;
+  readonly livemode: boolean;
+  readonly created: number;
+}
+
+/** What is kept about one product. Public catalogue text and identifiers only: no metadata. */
+export interface ProductState {
+  readonly name: string;
+  readonly active: boolean;
+  readonly description: string | null;
+  readonly defaultPriceId: string | null;
+  readonly created: number;
+  /** True once Stripe no longer has the product. A deleted product never comes back. */
+  readonly deleted: boolean;
+  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  readonly observedAt: number;
+}
+
+/** What is kept about one price. */
+export interface PriceState {
+  readonly productId: string;
+  readonly active: boolean;
+  readonly currency: string;
+  readonly unitAmount: number | null;
+  readonly type: string;
+  readonly interval: string | null;
+  readonly intervalCount: number | null;
+  readonly lookupKey: string | null;
+  readonly created: number;
+  readonly deleted: boolean;
+  readonly observedAt: number;
+}
+
+/** Marks a product or price that Stripe no longer has: it stays in the catalogue as inactive and deleted. */
+export interface Tombstone {
+  readonly active: false;
+  readonly deleted: true;
+  readonly observedAt: number;
+}
+
+/** Where the catalogue lives: one document per product and one per price. */
+export interface CatalogueStore {
+  /** Writes the state unless a newer one is stored, or the product is already deleted. Resolves `written` or `stale`. */
+  applyProduct(id: string, state: ProductState | Tombstone): Promise<'written' | 'stale'>;
+  applyPrice(id: string, state: PriceState | Tombstone): Promise<'written' | 'stale'>;
+  getProduct(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
+  getPrice(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
+}
