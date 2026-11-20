@@ -70,3 +70,8 @@ Public documentation the code and configuration rely on, with what each page was
 | Firestore: release notes | https://cloud.google.com/firestore/docs/release-notes | the dated headings (for example October 22, 2026) that the watcher reads as one entry each | 2026-11-19 |
 | Firebase: release notes | https://firebase.google.com/support/releases | the dated headings and the product headings under them | 2026-11-19 |
 | Firebase: Extensions | https://firebase.google.com/docs/extensions | the page headings, which the watcher hashes to notice a new migration or function kit page | 2026-11-19 |
+| Firebase: Authentication triggers | https://firebase.google.com/docs/functions/auth-events | the user-created trigger: Preview status, at-least-once delivery, event data, no event for custom-token sign-in | 2026-11-20 |
+| Firebase: retry asynchronous functions | https://firebase.google.com/docs/functions/retries | retries off by default, 24 hour window, idempotent handlers | 2026-11-20 |
+| Firebase: blocking functions | https://firebase.google.com/docs/auth/extend-with-functions | read; not used, they need Identity Platform and answer within 7 seconds | 2026-11-20 |
+| Stripe: idempotent requests | https://docs.stripe.com/api/idempotent_requests | keys up to 255 characters, kept at least 24 hours, same key with other parameters errors | 2026-11-20 |
+| Stripe: create a customer | https://docs.stripe.com/api/customers/create | creating a customer with metadata | 2026-11-20 |

@@ -44,6 +44,8 @@ A refusal carries the code and nothing else. Log lines carry a fixed code (and t
 
 `createStripeClient` is the one place the kit reads a Stripe key. It calls `assertTestModeKey` first, so a live key, a restricted key or anything malformed throws before a client exists, and the message never contains the value. It sends the API version in `STRIPE_API_VERSION`, which is the version the locked `stripe` package pins; a test fails when a package upgrade moves that pin.
 
+The customer can also be created earlier, when the user is created: see [Customer on user creation](/concepts/auth-customer.md). Both paths share one mapping and one idempotency key.
+
 ## What was tested
 
 Most automated tests use a fake Stripe client and an in-memory store, and no request is made to Stripe's API. The Firestore customer store is also checked on the Firestore emulator: one customer and one document for concurrent first writers, a second checkout reusing the customer from a new function instance, and the stored shape.
