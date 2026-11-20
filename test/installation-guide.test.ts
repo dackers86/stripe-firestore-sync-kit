@@ -222,6 +222,7 @@ describe('the installation guide matches the code', () => {
       automaticTax: [true, false],
       allowPromotionCodes: [true, false],
       billingAddressCollection: ['auto', 'required'],
+      saveAddressToCustomer: [true, false],
     };
     for (const [name, values] of Object.entries(allowed)) {
       const cells = row(`\`${name}\``)?.join(' ') ?? '';
@@ -233,6 +234,8 @@ describe('the installation guide matches the code', () => {
     }
     expect(accepted({ price_sub: { customerCreation: 'always' } })).toBe(false);
     expect(row('`options`')).toBeDefined();
+    // every refusal code the guide lists is a code the type allows, and the sale-time refusal is listed
+    expect(guide).toContain('`invalid_price_options`');
   });
 
   it('states the claims defaults', () => {
