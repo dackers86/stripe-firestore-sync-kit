@@ -70,7 +70,7 @@ A handler may answer `{ skipped: code }` when it deliberately did nothing, for e
 
 The handler takes one handler per event type. When two parts of a kit need the same type, `composeHandlers(a, b)` joins their registries. For a shared type it runs each handler in order and the event is still recorded once. A handler that skips does not stop the others, and the event is recorded as skipped only when every handler skipped. If any handler fails, the others still run, then the error is thrown: nothing is recorded, the answer is 500 and Stripe delivers the event again, so every handler must be safe to run twice.
 
-The record's `expiresAt` field is for a time-to-live policy; the in-memory store used in tests does not delete anything.
+The record's `expiresAt` field is for a time-to-live policy; the in-memory store used in tests does not delete anything. The kit does not create the policy: see [Data model and retention](/concepts/data-model.md) for the command and the check.
 
 ### The Firestore store
 

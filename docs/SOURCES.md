@@ -78,3 +78,4 @@ Public documentation the code and configuration rely on, with what each page was
 | Stripe: webhook versioning | https://docs.stripe.com/webhooks/versioning | each endpoint has its own API version; how to move an endpoint; SDK and endpoint versions | 2026-11-20 |
 | Stripe: create and update a webhook endpoint | https://docs.stripe.com/api/webhook_endpoints/create | the `api_version` parameter on create; update does not list it | 2026-11-20 |
 | Stripe: the event object | https://docs.stripe.com/api/events/object | the event carries an `api_version` field | 2026-11-20 |
+| Firestore: time to live (Cloud documentation and gcloud reference) | https://docs.cloud.google.com/firestore/docs/ttl | `gcloud firestore fields ttls update` and `list`, the 24 hour deletion, the ten minute setup, one field per collection group, delete costs | 2026-11-20 |

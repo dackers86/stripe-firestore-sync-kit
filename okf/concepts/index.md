@@ -14,3 +14,4 @@
 * [Claims and entitlements](/concepts/claims-and-entitlements.md) - the optional claim hook and stored entitlements
 * [Product and price catalogue](/concepts/catalogue.md) - events, the one-off sync and selling from the catalogue
 * [Customer on user creation](/concepts/auth-customer.md) - the optional Auth trigger and its Preview status
+* [Data model and retention](/concepts/data-model.md) - collections and how long event records are kept
