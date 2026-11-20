@@ -76,7 +76,10 @@ describe('the installation guide matches the code', () => {
       ),
       'Customer records (`createCustomerRecordHandlers`)': Object.keys(
         kit.createCustomerRecordHandlers({
-          stripe: { customers: { retrieve: noop } },
+          stripe: {
+            customers: { retrieve: noop },
+            taxIds: { list: noop },
+          },
           customers: { apply: noop, markDeleted: noop, applyTaxIds: noop },
         }),
       ),
@@ -119,6 +122,28 @@ describe('the installation guide matches the code', () => {
       expect(make({ [name]: high + 1 }), name).toThrow(RangeError);
       expect(row(`\`${name}\``)?.join(' '), name).toContain(`${String(low)} to ${String(high)}`);
     }
+  });
+
+  it('states the Checkout tax ID setting as the code enforces it', () => {
+    const cells = row('`taxIdCollection`')?.join(' ') ?? '';
+    expect(cells).toContain('`optional`');
+    expect(cells).toContain('`if_supported`');
+    const base = {
+      stripe: { customers: { create: noop }, checkout: { sessions: { create: noop } } },
+      store: kit.createMemoryCustomerStore(),
+      prices: { price_fake1: 'payment' as const },
+      successUrls: ['https://app.example.test/done'],
+      cancelUrls: ['https://app.example.test/back'],
+    };
+    expect(kit.defineCheckoutConfig(base as never).taxIdCollection).toBeUndefined();
+    for (const value of ['optional', 'if_supported'] as const) {
+      expect(kit.defineCheckoutConfig({ ...base, taxIdCollection: value }).taxIdCollection).toBe(
+        value,
+      );
+    }
+    expect(() => kit.defineCheckoutConfig({ ...base, taxIdCollection: 'always' } as never)).toThrow(
+      TypeError,
+    );
   });
 
   it('states the claims defaults', () => {
