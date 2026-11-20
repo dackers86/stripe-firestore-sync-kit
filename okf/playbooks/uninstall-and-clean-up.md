@@ -37,6 +37,8 @@ tags: [operations, firestore, stripe]
 ---
 # Uninstall and clean up
 
+The setup this page undoes is described in `docs/installation-guide.md`, the installation and configuration guide.
+
 The kit is a package of functions that your own Firebase functions call. It is not a Firebase extension, deploys nothing itself and has no uninstall hook. Removing the package, or the code that imports it, deletes nothing in Firebase or in Stripe. The kit has no call that deletes a document, a Stripe customer or a webhook endpoint, so everything it wrote stays until you remove it. Do the steps in this order, in the test project and the Stripe test mode account that you used.
 
 ## 1. Stop the input

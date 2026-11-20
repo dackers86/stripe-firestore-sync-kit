@@ -1,0 +1,322 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import * as kit from '../src/index.js';
+import { createFakeFirestore } from './support/fake-firestore.js';
+import { createFakePaymentDb } from './support/fake-payment-db.js';
+import { FAKE_SECRET } from './support/sign.js';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const guide = readFileSync(resolve(root, 'docs/installation-guide.md'), 'utf8');
+const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+
+/** The cells of the table row of the guide whose first cell is the given text, or undefined. */
+function row(first: string): string[] | undefined {
+  for (const line of guide.split('\n')) {
+    if (!line.startsWith('|')) continue;
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((c) => c.trim());
+    if (cells[0] === first) return cells;
+  }
+  return undefined;
+}
+
+const types = (cell: string | undefined): string[] =>
+  [...(cell ?? '').matchAll(/`([a-z_.]+)`/g)].map((m) => m[1] ?? '').sort();
+
+const noop = (): never => {
+  throw new Error('not called');
+};
+
+describe('the installation guide matches the code', () => {
+  it('lists, for each part, exactly the event types its handlers register', () => {
+    const registries: Record<string, string[]> = {
+      'Payments (`createPaymentHandlers`)': Object.keys(
+        kit.createPaymentHandlers({
+          stripe: { paymentIntents: { retrieve: noop } },
+          payments: { apply: noop },
+        }),
+      ),
+      'Checkout sessions (`createSessionHandlers`)': Object.keys(
+        kit.createSessionHandlers({
+          stripe: { checkout: { sessions: { retrieve: noop } } },
+          sessions: { apply: noop },
+        }),
+      ),
+      'Refund and dispute flags (`createFlagHandlers`)': Object.keys(
+        kit.createFlagHandlers({
+          stripe: {
+            charges: { retrieve: noop },
+            disputes: { retrieve: noop },
+            paymentIntents: { retrieve: noop },
+          },
+          flags: { applyFlags: noop },
+        }),
+      ),
+      'Subscription sync (`createSubscriptionHandlers`)': Object.keys(
+        kit.createSubscriptionHandlers({
+          source: { retrieve: noop },
+          store: kit.createMemorySubscriptionStore(),
+        }),
+      ),
+      'Invoices (`createInvoiceHandlers`)': Object.keys(
+        kit.createInvoiceHandlers({
+          stripe: { invoices: { retrieve: noop, createPreview: noop } },
+          invoices: { apply: noop },
+        }),
+      ),
+      'Entitlements (`createEntitlementHandlers`)': Object.keys(
+        kit.createEntitlementHandlers({
+          stripe: { customers: { retrieve: noop }, entitlements: { listActive: noop } },
+          entitlements: { apply: noop },
+        }),
+      ),
+      'Catalogue (`createCatalogueHandlers`)': Object.keys(
+        kit.createCatalogueHandlers({
+          stripe: { products: { retrieve: noop }, prices: { retrieve: noop } },
+          catalogue: { applyProduct: noop, applyPrice: noop },
+        } as never),
+      ),
+    };
+    for (const [part, keys] of Object.entries(registries)) {
+      expect(types(row(part)?.[1]), part).toEqual([...keys].sort());
+    }
+  });
+
+  it('states the pinned API version, and the webhook defaults and ranges that the code enforces', () => {
+    expect(guide).toContain(`\`${kit.STRIPE_API_VERSION}\``);
+    const config = kit.defineWebhookConfig({
+      endpointSecret: FAKE_SECRET,
+      store: kit.createMemoryEventStore(),
+    });
+    expect(row('`toleranceSeconds`')?.at(-1)).toBe(String(config.toleranceSeconds));
+    expect(row('`ttlDays`')?.at(-1)).toBe(String(config.ttlDays));
+    expect(row('`maxBodyBytes`')?.at(-1)).toBe(String(config.maxBodyBytes));
+    expect(row('`apiVersion`')?.at(-1)).toBe(`\`${config.apiVersion}\``);
+    const make = (extra: Record<string, number>) => () =>
+      kit.defineWebhookConfig({
+        endpointSecret: FAKE_SECRET,
+        store: kit.createMemoryEventStore(),
+        ...extra,
+      });
+    for (const [name, low, high] of [
+      ['toleranceSeconds', 1, 3600],
+      ['ttlDays', 1, 365],
+      ['maxBodyBytes', 1, 16_777_216],
+    ] as const) {
+      expect(make({ [name]: low }), name).not.toThrow();
+      expect(make({ [name]: high }), name).not.toThrow();
+      expect(make({ [name]: low - 1 }), name).toThrow(RangeError);
+      expect(make({ [name]: high + 1 }), name).toThrow(RangeError);
+      expect(row(`\`${name}\``)?.join(' '), name).toContain(`${String(low)} to ${String(high)}`);
+    }
+  });
+
+  it('states the claims defaults', () => {
+    const config = kit.defineClaimsConfig({
+      auth: { getUser: noop, setCustomUserClaims: noop },
+    });
+    expect(row('`claimName`')?.at(-1)).toBe(`\`${config.claimName}\``);
+    expect(row('`activeStatuses`')?.at(-1)).toBe(
+      config.activeStatuses.map((s) => `\`${s}\``).join(', '),
+    );
+    expect(guide).toContain(`${String(kit.MAX_CLAIMS_BYTES)} bytes`);
+    expect(guide).toContain(`at most ${String(kit.MAX_LISTED_ENTITLEMENTS)} entitlements`);
+  });
+
+  it('states the default collections of the stores', async () => {
+    const events = createFakeFirestore();
+    await kit.createFirestoreEventStore(events).runOnce(
+      {
+        id: 'evt_1',
+        type: 'x',
+        receivedAt: '2026-11-20T00:00:00.000Z',
+        expiresAt: '2026-12-20T00:00:00.000Z',
+        outcome: 'applied',
+      },
+      () => Promise.resolve(),
+    );
+    expect([...events.docs.keys()]).toEqual(['stripeEvents/evt_1']);
+    const customers = createFakePaymentDb();
+    await kit.createFirestoreCustomerStore(customers).putIfAbsent('user_1', 'cus_1');
+    expect([...customers.docs.keys()].map((k) => k.split('/')[0])).toEqual(['stripeCustomers']);
+    const subscriptions = createFakeFirestore();
+    await kit.createFirestoreSubscriptionStore(subscriptions).upsert(
+      {
+        id: 'sub_1',
+        customerId: 'cus_1',
+        uid: 'u',
+        status: 'active',
+        priceIds: [],
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        livemode: false,
+      },
+      1,
+    );
+    expect([...subscriptions.docs.keys()]).toEqual(['stripeSubscriptions/sub_1']);
+    const state = {
+      status: 'paid',
+      amountDue: 1,
+      amountPaid: 1,
+      currency: 'gbp',
+      firebaseUid: 'u',
+      paymentActionRequired: false,
+      created: 1,
+      observedAt: 1,
+    };
+    const invoices = createFakePaymentDb();
+    await kit.createFirestoreInvoiceStore(invoices).apply('in_1', state);
+    expect([...invoices.docs.keys()]).toEqual(['stripeInvoices/in_1']);
+    const payments = createFakePaymentDb();
+    await kit.createFirestorePaymentStore(payments).apply('pi_1', {
+      status: 'succeeded',
+      amount: 1,
+      currency: 'gbp',
+      firebaseUid: 'u',
+      created: 1,
+      observedAt: 1,
+      failureCode: null,
+    });
+    expect([...payments.docs.keys()]).toEqual(['stripePayments/pi_1']);
+    const entitlements = createFakePaymentDb();
+    await kit
+      .createFirestoreEntitlementStore(entitlements)
+      .apply('u', { customerId: 'cus_1', features: [], truncated: false, observedAt: 1 });
+    expect([...entitlements.docs.keys()]).toEqual(['stripeEntitlements/u']);
+    const sessions = createFakePaymentDb();
+    await kit.createFirestoreSessionStore(sessions).apply('cs_1', {
+      status: 'expired',
+      mode: 'payment',
+      firebaseUid: 'u',
+      created: 1,
+      expiresAt: 2,
+      observedAt: 1,
+    });
+    expect([...sessions.docs.keys()]).toEqual(['stripeCheckoutSessions/cs_1']);
+    const catalogue = createFakePaymentDb();
+    const store = kit.createFirestoreCatalogueStore(catalogue);
+    await store.applyProduct('prod_1', {
+      name: 'n',
+      active: true,
+      description: null,
+      defaultPriceId: null,
+      created: 1,
+      deleted: false,
+      observedAt: 1,
+    });
+    await store.applyPrice('price_1', {
+      productId: 'prod_1',
+      active: true,
+      currency: 'gbp',
+      unitAmount: 1,
+      type: 'one_time',
+      interval: null,
+      intervalCount: null,
+      lookupKey: null,
+      created: 1,
+      deleted: false,
+      observedAt: 1,
+    });
+    expect([...catalogue.docs.keys()].sort()).toEqual([
+      'stripePrices/price_1',
+      'stripeProducts/prod_1',
+    ]);
+    const tableRows = [
+      'stripeEvents',
+      'stripeCustomers',
+      'stripeSubscriptions',
+      'stripePayments',
+      'stripeCheckoutSessions',
+      'stripeInvoices',
+      'stripeEntitlements',
+      'stripeProducts',
+      'stripePrices',
+    ];
+    for (const name of tableRows) expect(guide, name).toContain(`\`${name}\``);
+  });
+
+  it('states the backfill defaults', async () => {
+    const calls: { limit: number; delivery_success?: boolean }[] = [];
+    let next = 0;
+    const page = (limit: number) => ({
+      data: Array.from({ length: limit }, () => {
+        next += 1;
+        return {
+          id: `evt_${String(next)}`,
+          type: 'customer.subscription.updated',
+          livemode: false,
+          created: Math.floor(Date.now() / 1000),
+          data: { object: {} },
+        };
+      }),
+      has_more: true,
+    });
+    const result = await kit.createBackfill({
+      events: {
+        list: (params) => {
+          calls.push({
+            limit: params.limit,
+            ...(params.delivery_success === undefined
+              ? {}
+              : { delivery_success: params.delivery_success }),
+          });
+          return Promise.resolve(page(params.limit));
+        },
+      },
+      process: () => Promise.resolve({ status: 'duplicate' }),
+      types: ['customer.subscription.updated'],
+    })();
+    expect(calls[0]).toEqual({ limit: 100, delivery_success: false });
+    expect(result.listed).toBe(1000);
+    expect(result.stopped).toBe('max_events');
+    expect(row('`undeliveredOnly` (backfill)')?.at(-1)).toBe('`true`');
+    expect(row('`maxEvents` (backfill)')?.at(-1)).toBe('1000');
+    expect(row('`pageSize` (backfill)')?.at(-1)).toBe('100');
+    expect(row('`maxItems` (sync)')?.at(-1)).toBe('1000');
+    expect(row('`pageSize` (sync)')?.at(-1)).toBe('100');
+    expect(() =>
+      kit.createBackfill({ events: { list: noop }, process: noop, types: ['x'], pageSize: 101 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      kit.createBackfill({ events: { list: noop }, process: noop, types: ['x'], maxEvents: 0 }),
+    ).toThrow(RangeError);
+    expect(() => kit.createBackfill({ events: { list: noop }, process: noop, types: [] })).toThrow(
+      RangeError,
+    );
+  });
+
+  it('refuses a live key in every Stripe client the guide names', () => {
+    const live = ['sk', 'live', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
+    for (const create of [
+      kit.createStripeClient,
+      kit.createPaymentStripeClient,
+      kit.createSessionStripeClient,
+      kit.createFlagStripeClient,
+      kit.createInvoiceStripeClient,
+      kit.createEntitlementsStripeClient,
+      kit.createCatalogueStripeClient,
+      kit.createStripeSubscriptionSource,
+      kit.createStripeEventsApi,
+    ]) {
+      expect(() => create(live)).toThrow();
+    }
+  });
+
+  it('only uses exported names, and links to files that exist, and is linked from the README', () => {
+    const names = new Set(Object.keys(kit));
+    const exportedCalled = [
+      ...guide.matchAll(/`(create[A-Za-z]+|compose[A-Za-z]+|syncCatalogue|ensureCustomer)\b/g),
+    ].map((m) => m[1] ?? '');
+    for (const name of exportedCalled)
+      expect(names.has(name) || name === 'createPreview', name).toBe(true);
+    for (const m of guide.matchAll(/\]\((\.\.?\/[^)#]+)\)/g)) {
+      expect(existsSync(resolve(root, 'docs', m[1] ?? '')), m[1]).toBe(true);
+    }
+    expect(readme).toContain('docs/installation-guide.md');
+    expect(guide).toContain('okf/playbooks/uninstall-and-clean-up.md');
+  });
+});
