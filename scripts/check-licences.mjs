@@ -4,7 +4,8 @@
 // scripts/licence-exceptions.json.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 export const ALLOWED = [
   'MIT',
@@ -142,6 +143,6 @@ function main() {
   return r.failures.length || r.checked === 0 ? 1 : 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   process.exitCode = main();
 }

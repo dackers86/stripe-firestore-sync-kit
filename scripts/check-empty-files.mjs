@@ -5,7 +5,8 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 /** Tracked files that are meant to be empty, by repository path. None are expected: add one here, with the reason, only when a file must be empty. */
 export const ALLOWED_EMPTY = [];
@@ -55,6 +56,6 @@ export function run({ root, allow = ALLOWED_EMPTY, out = console.log, err = cons
   return empty.length ? 1 : 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   process.exitCode = run({ root: join(fileURLToPath(new URL('.', import.meta.url)), '..') });
 }
