@@ -19,6 +19,8 @@ describe('createInvoiceStripeClient', () => {
   });
 
   it('accepts a test-mode key and returns the one call the invoice handlers use, with no network call', () => {
-    expect(typeof createInvoiceStripeClient(TEST_KEY).invoices.retrieve).toBe('function');
+    const client = createInvoiceStripeClient(TEST_KEY);
+    expect(typeof client.invoices.retrieve).toBe('function');
+    expect(typeof client.invoices.createPreview).toBe('function');
   });
 });

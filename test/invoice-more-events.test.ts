@@ -10,6 +10,7 @@ import { FAKE_SECRET, eventBody, header } from './support/sign.js';
 const NOW_MS = Date.parse('2026-11-20T12:00:00Z');
 const NOW_S = Math.floor(NOW_MS / 1000);
 const DOC = 'stripeInvoices/in_test_0001';
+const UPCOMING_DOC = 'stripeInvoices/upcoming_sub_test_0001';
 
 function invoice(over: Partial<InvoiceObject> = {}): InvoiceObject {
   return {
@@ -27,9 +28,13 @@ function invoice(over: Partial<InvoiceObject> = {}): InvoiceObject {
   };
 }
 
-function setup(options: { retrieved?: InvoiceObject } = {}) {
+const preview = (over: Partial<InvoiceObject> = {}): InvoiceObject =>
+  invoice({ id: 'upcoming_in_test_0001', status: 'draft', ...over });
+
+function setup(options: { retrieved?: InvoiceObject; previewed?: InvoiceObject | Error } = {}) {
   const state = {
     retrieved: options.retrieved ?? invoice(),
+    previewed: options.previewed ?? preview(),
   };
   const calls: string[] = [];
   const client: InvoiceStripeClient = {
@@ -37,6 +42,12 @@ function setup(options: { retrieved?: InvoiceObject } = {}) {
       retrieve(id) {
         calls.push(`retrieve ${id}`);
         return Promise.resolve(state.retrieved);
+      },
+      createPreview(params) {
+        calls.push(`preview ${params.subscription}`);
+        return state.previewed instanceof Error
+          ? Promise.reject(state.previewed)
+          : Promise.resolve(state.previewed);
       },
     },
   };
@@ -64,6 +75,11 @@ function setup(options: { retrieved?: InvoiceObject } = {}) {
   };
   return { state, calls, db, logs, send, clock };
 }
+
+const upcomingObject = {
+  object: 'invoice',
+  parent: { subscription_details: { subscription: 'sub_test_0001' } },
+};
 
 describe('invoice.finalized', () => {
   it('fetches the invoice again and records it as open, without a payment action', async () => {
@@ -155,5 +171,117 @@ describe('invoice.payment_action_required', () => {
     expect(live.db.docs.size + anon.db.docs.size).toBe(0);
     expect(live.logs.at(-1)).toMatchObject({ code: 'skipped', reason: 'live_object' });
     expect(anon.logs.at(-1)).toMatchObject({ code: 'skipped', reason: 'no_user_id' });
+  });
+});
+
+describe('invoice.upcoming', () => {
+  it('previews the next invoice for the subscription and records it under its own document, never as the event says', async () => {
+    const t = setup({ previewed: preview({ amount_due: 2400 }) });
+    const response = await t.send('evt_test_u1', 'invoice.upcoming', {
+      ...upcomingObject,
+      amount_due: 1,
+      id: null,
+    });
+    expect(response.body).toEqual({ received: true, outcome: 'applied' });
+    expect(t.calls).toEqual(['preview sub_test_0001']);
+    expect(t.db.docs.get(UPCOMING_DOC)).toEqual({
+      status: 'upcoming',
+      amountDue: 2400,
+      amountPaid: 0,
+      currency: 'gbp',
+      firebaseUid: 'user_test_1',
+      customerId: 'cus_test_0001',
+      subscriptionId: 'sub_test_0001',
+      created: 1_798_765_000,
+      observedAt: NOW_MS,
+      paymentActionRequired: false,
+    });
+    expect(t.db.docs.has(DOC)).toBe(false);
+  });
+
+  it('takes the subscription id from the event object too when the older shape is sent', async () => {
+    const t = setup();
+    await t.send('evt_test_u1', 'invoice.upcoming', {
+      object: 'invoice',
+      subscription: 'sub_test_0001',
+    });
+    expect(t.calls).toEqual(['preview sub_test_0001']);
+  });
+
+  it('writes nothing for an event without a usable subscription id', async () => {
+    const t = setup();
+    for (const object of [
+      {},
+      { subscription: 7 },
+      { subscription: 'x' },
+      { parent: null },
+      { subscription: 'sub_ bad' },
+    ]) {
+      await t.send(`evt_test_${String(Math.random()).slice(2, 8)}`, 'invoice.upcoming', object);
+    }
+    expect(t.calls).toEqual([]);
+    expect(t.db.docs.size).toBe(0);
+    expect(
+      t.logs.filter((l) => l.code === 'skipped').every((l) => l.reason === 'no_subscription_id'),
+    ).toBe(true);
+  });
+
+  it('skips a preview of another subscription, a live one or one with no user id', async () => {
+    for (const [previewed, reason] of [
+      [preview({ subscription: 'sub_other' }), 'object_mismatch'],
+      [preview({ livemode: true }), 'live_object'],
+      [preview({ subscription_metadata: null }), 'no_user_id'],
+    ] as const) {
+      const t = setup({ previewed });
+      await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject);
+      expect(t.db.docs.size).toBe(0);
+      expect(t.logs.at(-1)).toMatchObject({ code: 'skipped', reason });
+    }
+  });
+
+  it('answers 500 and records nothing when Stripe fails, so the retry runs again and works', async () => {
+    const t = setup({ previewed: new Error('stripe down') });
+    expect((await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject)).status).toBe(500);
+    expect(t.db.docs.size).toBe(0);
+    t.state.previewed = preview();
+    expect((await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject)).status).toBe(200);
+    expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({ status: 'upcoming' });
+  });
+
+  it('is repeat-safe and out-of-order-safe: a later preview replaces an earlier one, an earlier fetch never replaces a later one', async () => {
+    const t = setup({ previewed: preview({ amount_due: 2400 }) });
+    await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject);
+    expect((await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject)).body).toEqual({
+      received: true,
+      duplicate: true,
+    });
+    expect(t.calls).toHaveLength(1);
+    t.state.previewed = preview({ amount_due: 2900 });
+    t.clock.ms += 10_000;
+    await t.send('evt_test_u2', 'invoice.upcoming', upcomingObject);
+    expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({
+      amountDue: 2900,
+      observedAt: NOW_MS + 10_000,
+    });
+    t.state.previewed = preview({ amount_due: 1000 });
+    t.clock.ms -= 20_000; // a slow delivery whose fetch started earlier
+    await t.send('evt_test_u3', 'invoice.upcoming', upcomingObject);
+    expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({ amountDue: 2900 });
+  });
+
+  it('is not registered when the Stripe client cannot preview an invoice', () => {
+    const client: InvoiceStripeClient = {
+      invoices: { retrieve: () => Promise.resolve(invoice()) },
+    };
+    const handlers = createInvoiceHandlers({
+      stripe: client,
+      invoices: createFirestoreInvoiceStore(createFakePaymentDb()),
+    });
+    expect(Object.keys(handlers).sort()).toEqual([
+      'invoice.finalized',
+      'invoice.paid',
+      'invoice.payment_action_required',
+      'invoice.payment_failed',
+    ]);
   });
 });

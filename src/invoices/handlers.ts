@@ -9,6 +9,7 @@ export interface InvoiceHandlersInput {
 }
 
 const INVOICE_ID = /^in_[A-Za-z0-9_]{1,200}$/;
+const SUBSCRIPTION_ID = /^sub_[A-Za-z0-9_]{1,200}$/;
 const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 function objectId(event: WebhookEvent): unknown {
@@ -20,8 +21,26 @@ function objectId(event: WebhookEvent): unknown {
     : undefined;
 }
 
+function subscriptionId(event: WebhookEvent): unknown {
+  const data = event.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const object = (data as { object?: unknown }).object;
+  if (typeof object !== 'object' || object === null) return undefined;
+  const fields = object as { subscription?: unknown; parent?: unknown };
+  const parent = fields.parent;
+  const details =
+    typeof parent === 'object' && parent !== null
+      ? (parent as { subscription_details?: unknown }).subscription_details
+      : undefined;
+  const nested =
+    typeof details === 'object' && details !== null
+      ? (details as { subscription?: unknown }).subscription
+      : undefined;
+  return nested ?? fields.subscription;
+}
+
 /**
- * The handlers for invoices, to be passed as `handlers` to the webhook handler: `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.finalized` and `invoice.payment_action_required`.
+ * The handlers for invoices, to be passed as `handlers` to the webhook handler: `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required` and, when the Stripe client can preview an invoice, `invoice.upcoming`.
  *
  * An event only says which invoice changed. The handler fetches the invoice from Stripe again and writes what Stripe says now, never
  * what the event body says. The user id comes from the subscription metadata snapshot on the invoice. An invoice with no user id, an
@@ -29,7 +48,9 @@ function objectId(event: WebhookEvent): unknown {
  * The invoice link, email and address are never read into the document. The subscription id is stored as a reference only.
  *
  * `invoice.payment_action_required` sets `paymentActionRequired` to true on the invoice document; every other invoice event sets it to false,
- * so the flag always follows the last write.
+ * so the flag always follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
+ * subscription id from the event, asks Stripe to preview that subscription's next invoice, and writes it under the document id
+ * `upcoming_<subscription id>` with the status `upcoming`; the next preview replaces it. An earlier fetch never replaces a later one.
  *
  * A subscription part that also handles these two event types should be joined with these handlers through `composeHandlers`.
  */
@@ -82,5 +103,34 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
     'invoice.finalized': handler,
     'invoice.payment_action_required': forEvent(true),
   };
+  const createPreview = input.stripe.invoices.createPreview?.bind(input.stripe.invoices);
+  if (createPreview !== undefined) {
+    handlers['invoice.upcoming'] = async (event) => {
+      const subscription = subscriptionId(event);
+      if (typeof subscription !== 'string' || !SUBSCRIPTION_ID.test(subscription))
+        return { skipped: 'no_subscription_id' };
+      const observedAt = now();
+      const next = await createPreview({ subscription });
+      if (next.livemode) return { skipped: 'live_object' };
+      if (next.subscription !== subscription) return { skipped: 'object_mismatch' };
+      const uid = (next.subscription_metadata as Partial<Record<string, string>> | null)?.[
+        'firebaseUid'
+      ];
+      if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+      await input.invoices.apply(`upcoming_${subscription}`, {
+        status: 'upcoming',
+        amountDue: next.amount_due,
+        amountPaid: next.amount_paid,
+        currency: next.currency,
+        firebaseUid: uid,
+        ...(typeof next.customer === 'string' ? { customerId: next.customer } : {}),
+        subscriptionId: subscription,
+        paymentActionRequired: false,
+        created: next.created,
+        observedAt,
+      });
+      return undefined;
+    };
+  }
   return handlers;
 }
