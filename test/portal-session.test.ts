@@ -54,6 +54,12 @@ describe('createPortalSession: success paths', () => {
     expect(s.sessionCalls).toEqual([{ customer: OTHER_CUSTOMER, return_url: BACK }]);
   });
 
+  it('accepts a return url that is an exact entry of the allowlist', async () => {
+    const s = await setup();
+    await s.portal({ uid: UID, returnUrl: BACK_2 });
+    expect(s.sessionCalls[0]?.return_url).toBe(BACK_2);
+  });
+
   it('sends the portal configuration from the config when one is set, and none otherwise', async () => {
     const withConfig = await setup({}, { configuration: 'bpc_fakeConfig1' });
     await withConfig.portal({ uid: UID });
@@ -91,6 +97,58 @@ describe('createPortalSession: authentication', () => {
     };
     await s.portal(request);
     expect(s.sessionCalls).toEqual([{ customer: CUSTOMER, return_url: BACK }]);
+  });
+});
+
+describe('createPortalSession: the return url allowlist', () => {
+  it('refuses a url that is not an exact entry, without touching the store or Stripe', async () => {
+    const lookups: string[] = [];
+    const store: PortalCustomerStore = {
+      get(uid) {
+        lookups.push(uid);
+        return Promise.resolve(CUSTOMER);
+      },
+    };
+    const s = await setup({}, { store });
+    for (const url of [
+      'https://evil.example.test/account',
+      'https://app.example.test/account/',
+      'https://app.example.test/account?x=1',
+      'https://app.example.test.evil.test/account',
+      'http://app.example.test/account',
+      'https://app.example.test/account#frag',
+      'javascript:alert(1)',
+      '',
+      'HTTPS://APP.EXAMPLE.TEST/account',
+    ]) {
+      expect(await s.portal({ uid: UID, returnUrl: url }), url).toEqual({
+        ok: false,
+        code: 'url_not_allowed',
+      });
+    }
+    expect(lookups).toEqual([]);
+    expect(s.sessionCalls).toEqual([]);
+  });
+
+  it('refuses a return url that is not a string', async () => {
+    const s = await setup();
+    for (const url of [42, null, {}, ['https://app.example.test/account'], true]) {
+      expect(await s.portal({ uid: UID, returnUrl: url }), label(url)).toEqual({
+        ok: false,
+        code: 'invalid_request',
+      });
+    }
+    expect(s.sessionCalls).toEqual([]);
+  });
+
+  it('copies the allowlist when the config is defined, so editing the list later cannot widen it', async () => {
+    const list = [BACK];
+    const s = await setup({}, { returnUrls: list });
+    list.push('https://evil.example.test/');
+    expect(await s.portal({ uid: UID, returnUrl: 'https://evil.example.test/' })).toEqual({
+      ok: false,
+      code: 'url_not_allowed',
+    });
   });
 });
 

@@ -3,7 +3,12 @@ import type { PortalCustomerStore, PortalStripeClient } from './types.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type PortalErrorCode =
-  'unauthenticated' | 'no_customer' | 'upstream_error' | 'live_mode_refused';
+  | 'unauthenticated'
+  | 'invalid_request'
+  | 'url_not_allowed'
+  | 'no_customer'
+  | 'upstream_error'
+  | 'live_mode_refused';
 
 export type PortalResult =
   | { readonly ok: true; readonly url: string }
@@ -36,6 +41,7 @@ export type PortalConfig = PortalConfigInput;
  */
 export interface PortalRequest {
   readonly uid: string | undefined;
+  readonly returnUrl?: unknown;
 }
 
 const UID = /^[^\p{C}\s]{1,128}$/u;
@@ -79,6 +85,7 @@ export function createPortalSession(
   input: PortalConfigInput,
 ): (request: PortalRequest) => Promise<PortalResult> {
   const config = definePortalConfig(input);
+  const returnUrls = new Set(config.returnUrls);
 
   const say = (entry: PortalLogEntry): void => {
     try {
@@ -96,8 +103,11 @@ export function createPortalSession(
     const uid: unknown = request.uid;
     if (typeof uid !== 'string' || !UID.test(uid)) return refuse('unauthenticated');
 
-    const target = config.returnUrls[0];
-    if (target === undefined) return refuse('upstream_error'); // not reachable: the config holds at least one url
+    const { returnUrl } = request;
+    if (returnUrl !== undefined && typeof returnUrl !== 'string') return refuse('invalid_request');
+    const target = returnUrl ?? config.returnUrls[0];
+    if (target === undefined) return refuse('invalid_request');
+    if (!returnUrls.has(target)) return refuse('url_not_allowed');
 
     let customer: string | undefined;
     try {
