@@ -198,3 +198,9 @@ export { createCatalogueLookup } from './catalogue/lookup.js';
 export type { PriceCatalogue } from './checkout/types.js';
 export { createFirestoreCustomerStore } from './checkout/firestore-customer-store.js';
 export type { FirestoreCustomerStoreOptions } from './checkout/firestore-customer-store.js';
+export { createCustomerOnUserCreated } from './auth/customer-on-user-created.js';
+export type {
+  AuthCustomerLogEntry,
+  AuthCustomerOptions,
+  UserCreatedEvent,
+} from './auth/customer-on-user-created.js';
