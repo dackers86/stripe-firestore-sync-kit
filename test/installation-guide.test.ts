@@ -77,7 +77,7 @@ describe('the installation guide matches the code', () => {
       'Customer records (`createCustomerRecordHandlers`)': Object.keys(
         kit.createCustomerRecordHandlers({
           stripe: { customers: { retrieve: noop } },
-          customers: { apply: noop, markDeleted: noop },
+          customers: { apply: noop, markDeleted: noop, applyTaxIds: noop },
         }),
       ),
       'Catalogue (`createCatalogueHandlers`)': Object.keys(

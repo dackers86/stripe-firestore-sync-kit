@@ -2,7 +2,7 @@ import type {
   FirestorePaymentStoreOptions,
   PaymentDatabase,
 } from '../payments/firestore-payment-store.js';
-import type { CustomerRecordState, CustomerRecordStore } from './types.js';
+import type { CustomerRecordState, CustomerRecordStore, TaxIdsState } from './types.js';
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
@@ -36,6 +36,21 @@ export function createFirestoreCustomerRecordStore(
         const seen = current?.['observedAt'];
         if (typeof seen === 'number' && seen > state.observedAt) return 'stale';
         transaction.set(ref, { ...state }, { merge: true });
+        return 'written';
+      });
+    },
+    async applyTaxIds(customerId: string, state: TaxIdsState) {
+      const ref = refOf(customerId);
+      return db.runTransaction(async (transaction) => {
+        const current = (await transaction.get(ref)).data();
+        if (current?.['deleted'] === true) return 'stale';
+        const seen = current?.['taxIdsObservedAt'];
+        if (typeof seen === 'number' && seen > state.taxIdsObservedAt) return 'stale';
+        transaction.set(
+          ref,
+          { ...state, taxIds: state.taxIds.map((t) => ({ ...t })) },
+          { merge: true },
+        );
         return 'written';
       });
     },
