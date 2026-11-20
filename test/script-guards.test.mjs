@@ -3,7 +3,7 @@ import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { withoutGitEnv } from '../scripts/check-empty-files.mjs';
+import { withoutGitEnv } from '../scripts/git-env.mjs';
 import { isMain } from '../scripts/is-main.mjs';
 import { cleanUp, run, twoPaths } from './support/two-paths.mjs';
 

@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutGitEnv } from './git-env.mjs';
 import { isMain } from './is-main.mjs';
 
 export const PATTERNS = [
@@ -61,18 +62,30 @@ export function scanFiles(root, files, allow = new Set()) {
 }
 
 export function trackedFiles(root) {
-  const raw = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' });
+  const raw = execFileSync('git', ['ls-files', '-z'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: withoutGitEnv(),
+  });
   return raw.split('\0').filter(Boolean);
 }
 
-function main() {
-  const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+/**
+ * -> exit code: 0 nothing found, 1 a finding or no tracked file at all (a scan of nothing must not pass), 2 not a git repository.
+ * The GIT_* variables of a running git command are ignored, so the scan always reads the repository at `root`.
+ */
+export function run({ root, out = console.log, err = console.error }) {
   let files;
   try {
     files = trackedFiles(root);
   } catch {
-    console.error('scan:secrets: not a git repository or git is missing');
+    err('scan:secrets: not a git repository or git is missing');
     return 2;
+  }
+  if (files.length === 0) {
+    err('scan:secrets: 0 tracked files: nothing was scanned');
+    out('scan:secrets: 0 tracked files, 0 finding(s)');
+    return 1;
   }
   let allow = new Set();
   try {
@@ -81,13 +94,11 @@ function main() {
     /* no allowlist file: nothing is allowed */
   }
   const hits = scanFiles(root, files, allow);
-  for (const h of hits) console.error(`${h.file}:${String(h.line)} ${h.id}`);
-  console.log(
-    `scan:secrets: ${String(files.length)} tracked files, ${String(hits.length)} finding(s)`,
-  );
+  for (const h of hits) err(`${h.file}:${String(h.line)} ${h.id}`);
+  out(`scan:secrets: ${String(files.length)} tracked files, ${String(hits.length)} finding(s)`);
   return hits.length ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) {
-  process.exitCode = main();
+  process.exitCode = run({ root: join(fileURLToPath(new URL('.', import.meta.url)), '..') });
 }

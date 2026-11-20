@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { withoutGitEnv } from '../../scripts/check-empty-files.mjs';
+import { withoutGitEnv } from '../../scripts/git-env.mjs';
 
 export const repoScripts = resolve(import.meta.dirname, '..', '..', 'scripts');
 const made = [];

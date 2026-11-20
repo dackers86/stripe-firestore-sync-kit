@@ -6,7 +6,10 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutGitEnv } from './git-env.mjs';
 import { isMain } from './is-main.mjs';
+
+export { withoutGitEnv };
 
 /** Tracked files that are meant to be empty, by repository path. None are expected: add one here, with the reason, only when a file must be empty. */
 export const ALLOWED_EMPTY = [];
@@ -27,11 +30,6 @@ export function findEmptyFiles(root, files, allow = ALLOWED_EMPTY) {
   return empty;
 }
 
-/** The environment without the GIT_* variables (GIT_DIR, GIT_INDEX_FILE, ...) that a running git command, such as `git rebase --exec`, passes down: the check must read the repository at `root`, not another one. */
-export function withoutGitEnv(env = process.env) {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('GIT_')));
-}
-
 export function trackedFiles(root) {
   const raw = execFileSync('git', ['ls-files', '-z'], {
     cwd: root,
@@ -41,7 +39,7 @@ export function trackedFiles(root) {
   return raw.split('\0').filter(Boolean);
 }
 
-/** -> exit code: 0 no empty tracked file, 1 at least one, 2 not a git repository. */
+/** -> exit code: 0 no empty tracked file, 1 at least one or no tracked file at all (a check of nothing must not pass), 2 not a git repository. */
 export function run({ root, allow = ALLOWED_EMPTY, out = console.log, err = console.error }) {
   let files;
   try {
@@ -49,6 +47,10 @@ export function run({ root, allow = ALLOWED_EMPTY, out = console.log, err = cons
   } catch {
     err('check:empty-files: not a git repository or git is missing');
     return 2;
+  }
+  if (files.length === 0) {
+    err('check:empty-files: 0 tracked files: nothing was checked');
+    return 1;
   }
   const empty = findEmptyFiles(root, files, allow);
   for (const file of empty) err(`${file} is empty`);

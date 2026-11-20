@@ -3,12 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  ALLOWED_EMPTY,
-  findEmptyFiles,
-  run,
-  withoutGitEnv,
-} from '../scripts/check-empty-files.mjs';
+import { ALLOWED_EMPTY, findEmptyFiles, run } from '../scripts/check-empty-files.mjs';
+import { withoutGitEnv } from '../scripts/git-env.mjs';
 
 /** A throwaway git repository with the given files tracked (`git add`, no commit needed). */
 function repo(files) {
@@ -129,5 +125,13 @@ describe('check-empty-files', () => {
         GITHUB_ACTIONS: 'x',
       }),
     ).toEqual({ PATH: 'p', HOME: 'h', GITHUB_ACTIONS: 'x' });
+  });
+
+  it('fails when no file is tracked at all: a check of nothing must not pass', () => {
+    const root = repo({});
+    const c = capture();
+    expect(run({ root, out: c.out, err: c.err })).toBe(1);
+    expect(c.lines.err).toEqual(['check:empty-files: 0 tracked files: nothing was checked']);
+    rmSync(root, { recursive: true });
   });
 });
