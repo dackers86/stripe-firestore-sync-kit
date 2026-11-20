@@ -157,3 +157,11 @@ export type {
   ClaimsLogEntry,
 } from './claims/subscription-claims.js';
 export type { ClaimsAuth } from './claims/types.js';
+export { createFirestoreEntitlementStore } from './entitlements/firestore-entitlement-store.js';
+export type {
+  ActiveEntitlements,
+  CustomerObject,
+  EntitlementState,
+  EntitlementStore,
+  EntitlementsStripeClient,
+} from './entitlements/types.js';

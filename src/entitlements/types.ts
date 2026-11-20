@@ -1,0 +1,37 @@
+/** The Customer fields the entitlement handler reads. */
+export interface CustomerObject {
+  readonly id: string;
+  readonly livemode: boolean;
+  /** True when the customer was deleted; a deleted customer has no metadata. */
+  readonly deleted?: boolean;
+  readonly metadata: Readonly<Record<string, string>> | null;
+}
+
+/** The active entitlements of one customer as a flat list of lookup keys. */
+export interface ActiveEntitlements {
+  readonly lookupKeys: readonly string[];
+  /** True when the customer has more entitlements than the client was willing to list. */
+  readonly truncated: boolean;
+}
+
+/** The Stripe calls the entitlement handler makes. The event is never trusted for the list: the customer and the entitlements are fetched again. */
+export interface EntitlementsStripeClient {
+  readonly customers: { retrieve(id: string): Promise<CustomerObject> };
+  readonly entitlements: { listActive(customerId: string): Promise<ActiveEntitlements> };
+}
+
+/** What is kept about one user's entitlements: lookup keys and times only. */
+export interface EntitlementState {
+  readonly customerId: string;
+  /** The lookup keys of the active entitlements, sorted and without duplicates. */
+  readonly features: readonly string[];
+  readonly truncated: boolean;
+  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  readonly observedAt: number;
+}
+
+/** Where entitlement documents live, one per user. */
+export interface EntitlementStore {
+  /** Writes the state unless a newer one is already stored. Resolves `written` or `stale`. */
+  apply(uid: string, state: EntitlementState): Promise<'written' | 'stale'>;
+}
