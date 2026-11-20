@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { createFirestoreCustomerRecordStore } from '../../src/customers/firestore-record-store.js';
+import type { CustomerRecordState } from '../../src/customers/types.js';
+import { emulatorDb, uniqueCollection } from './support.js';
+
+const STATE: CustomerRecordState = {
+  firebaseUid: 'user_1',
+  deleted: false,
+  taxExempt: 'none',
+  created: 1_798_765_000,
+  observedAt: 1_000,
+};
+
+describe('customer record documents on the emulator', () => {
+  it('stores the kept fields under the customer id, keeps newer state, keeps other fields, and never brings a deleted customer back', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('records');
+    const store = createFirestoreCustomerRecordStore(db, { collection });
+    await db.collection(collection).doc('cus_test_1').set({ note: 'kept', observedAt: 500 });
+    expect(await store.apply('cus_test_1', STATE)).toBe('written');
+    expect(
+      await store.apply('cus_test_1', { ...STATE, taxExempt: 'exempt', observedAt: 3_000 }),
+    ).toBe('written');
+    expect(
+      await store.apply('cus_test_1', { ...STATE, taxExempt: 'reverse', observedAt: 2_000 }),
+    ).toBe('stale');
+    const read = async () => (await db.collection(collection).doc('cus_test_1').get()).data();
+    expect(await read()).toEqual({
+      ...STATE,
+      note: 'kept',
+      taxExempt: 'exempt',
+      observedAt: 3_000,
+    });
+    expect(await store.markDeleted('cus_test_1', 2_500)).toBe('stale');
+    expect(await store.markDeleted('cus_test_1', 4_000)).toBe('written');
+    expect(await read()).toMatchObject({
+      deleted: true,
+      taxExempt: null,
+      firebaseUid: 'user_1',
+      observedAt: 4_000,
+    });
+    expect(await store.apply('cus_test_1', { ...STATE, observedAt: 5_000 })).toBe('stale');
+    expect(await store.markDeleted('cus_never', 1)).toBe('absent');
+    expect((await db.collection(collection).get()).size).toBe(1);
+  });
+
+  it('writes one document for two deliveries at the same time', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('records');
+    const store = createFirestoreCustomerRecordStore(db, { collection });
+    await Promise.all([store.apply('cus_test_1', STATE), store.apply('cus_test_1', STATE)]);
+    expect((await db.collection(collection).get()).size).toBe(1);
+  });
+});
