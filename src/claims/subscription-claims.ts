@@ -1,3 +1,4 @@
+import type { SubscriptionWritten } from '../subscriptions/types.js';
 import type { ClaimsAuth } from './types.js';
 
 export interface ClaimsLogEntry {
@@ -70,4 +71,54 @@ export function defineClaimsConfig(input: ClaimsConfigInput): ClaimsConfig {
     }
   }
   return { auth: input.auth, claimName, activeStatuses, plans };
+}
+
+/**
+ * An optional hook for the subscription sync (`afterWrite`): after the sync has stored a subscription's state, it sets one custom claim on the
+ * user, `true` or a plan name while the subscription is entitled and removed when it is not. It runs only when the sync stored the state, so a
+ * stale event that the sync skipped never touches a claim. Claims are read, changed in the one key this hook owns, and written back whole,
+ * because Firebase replaces all claims on a write; nothing is written when the claims already match, and nothing when the result would exceed
+ * 1000 bytes (logged as `claims_too_large`). A user that does not exist in Auth is logged as `user_not_found`. Any other failure throws, so the
+ * webhook answers 500 and Stripe delivers the event again. One subscription per user is assumed: the claim follows the last stored subscription.
+ * Claims reach the client when its ID token is next refreshed.
+ */
+export function createSubscriptionClaims(
+  input: ClaimsConfigInput,
+): (subscription: SubscriptionWritten) => Promise<void> {
+  const config = defineClaimsConfig(input);
+  const log = input.log ?? (() => undefined);
+  return async (subscription) => {
+    const wanted = config.activeStatuses.includes(subscription.status)
+      ? (subscription.priceIds
+          .map((price) => config.plans[price])
+          .find((plan) => plan !== undefined) ?? true)
+      : undefined;
+    let current: Readonly<Record<string, unknown>>;
+    try {
+      current = (await config.auth.getUser(subscription.uid)).customClaims ?? {};
+    } catch (error) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        (error as { code?: unknown }).code === 'auth/user-not-found'
+      ) {
+        log({ code: 'user_not_found' });
+        return;
+      }
+      throw error;
+    }
+    if (current[config.claimName] === wanted) return;
+    const others = Object.entries(current).filter(([key]) => key !== config.claimName);
+    const next: Record<string, unknown> = Object.fromEntries(
+      wanted === undefined ? others : [...others, [config.claimName, wanted]],
+    );
+    if (Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_CLAIMS_BYTES) {
+      log({ code: 'claims_too_large' });
+      return;
+    }
+    await config.auth.setCustomUserClaims(
+      subscription.uid,
+      Object.keys(next).length === 0 ? null : next,
+    );
+  };
 }
