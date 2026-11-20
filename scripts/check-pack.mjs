@@ -65,12 +65,14 @@ export function evaluatePack(paths, pkg) {
 /**
  * -> [problem strings]: every relative markdown link in a packaged document must name a packaged file. `files` maps a packed .md path to its text.
  * Links with a scheme (https:, mailto:) and fragments alone are ignored; a link inside the okf bundle that starts with a slash is read from
- * the bundle root (`okf/`), as the bundle's own check does; links in fenced code are ignored.
+ * the bundle root (`okf/`), as the bundle's own check does; links in fenced code and inline code spans are ignored.
  */
 export function evaluateLinks(files, paths) {
   const problems = [];
   for (const [file, text] of Object.entries(files)) {
-    const prose = text.replace(/^```[^\n]*\n[\s\S]*?^```[^\n]*$/gm, '');
+    const prose = text
+      .replace(/^```[^\n]*\n[\s\S]*?^```[^\n]*$/gm, '')
+      .replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '');
     for (const m of prose.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
       const link = m[1];
       if (/^[a-z][a-z0-9+.-]*:/i.test(link)) continue;

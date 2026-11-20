@@ -225,6 +225,21 @@ describe('check-pack: documents and their links', () => {
     ]);
   });
 
+  it('ignores a link inside an inline code span, single or multi backtick, and still checks a real link next to one', () => {
+    const files = {
+      'README.md':
+        'Write `[x](docs/nope.md)` or ``[y](docs/also-nope.md) with a ` inside`` as code, and [real](docs/missing.md) as a link.',
+    };
+    expect(evaluateLinks(files, ['README.md'])).toEqual([
+      'README.md: link to docs/missing.md is not in the package',
+    ]);
+    expect(
+      evaluateLinks({ 'README.md': 'a `code` then [ok](README.md) and `more [z](gone.md)`' }, [
+        'README.md',
+      ]),
+    ).toEqual([]);
+  });
+
   it('ignores links in fenced code', () => {
     const files = { 'README.md': '```\n[x](docs/nope.md)\n```\n' };
     expect(evaluateLinks(files, ['README.md'])).toEqual([]);
