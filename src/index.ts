@@ -167,3 +167,7 @@ export type {
 } from './entitlements/types.js';
 export { ENTITLEMENT_EVENT_TYPE, createEntitlementHandlers } from './entitlements/handlers.js';
 export type { EntitlementHandlersInput } from './entitlements/handlers.js';
+export {
+  createEntitlementsStripeClient,
+  MAX_LISTED_ENTITLEMENTS,
+} from './entitlements/stripe-client.js';
