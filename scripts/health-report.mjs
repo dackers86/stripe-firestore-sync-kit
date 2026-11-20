@@ -4,6 +4,8 @@
 //   node scripts/health-report.mjs --readme README.md --write   updates the table between the markers
 //   node scripts/health-report.mjs --readme README.md --check   exits 1 when the table there is not the current one
 // Exit codes: 0 done, 1 `--check` found a different table, 2 an input is missing or not what it should be.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { isMain } from './is-main.mjs';
 
 /** The coverage target in percent for statements, branches, functions and lines. It equals the thresholds in vitest.config.ts (a test keeps the two together). */
 export const TARGET = 90;
@@ -112,3 +114,60 @@ export function replaceSection(readme, table) {
   if (from > to) return fail('the health start marker comes after the end marker');
   return `${readme.slice(0, from + START.length)}\n\n${table}\n${readme.slice(to)}`;
 }
+
+function option(args, name) {
+  const i = args.indexOf(name);
+  if (i === -1) return undefined;
+  const value = args[i + 1];
+  if (value === undefined) return fail(`${name} needs a value`);
+  return value;
+}
+
+/** -> exit code. `read` and `write` are replaceable for tests. */
+export function run({
+  args,
+  out = console.log,
+  err = console.error,
+  read = (path) => readFileSync(path, 'utf8'),
+  write = writeFileSync,
+}) {
+  try {
+    const coverage = parseCoverage(
+      read(option(args, '--coverage') ?? 'coverage/coverage-summary.json'),
+    );
+    const tests = parseJunit(read(option(args, '--junit') ?? 'coverage/junit.xml'));
+    const table = healthTable({ tests, coverage });
+    const readmePath = option(args, '--readme');
+    if (readmePath === undefined) {
+      out(table);
+      return 0;
+    }
+    const current = read(readmePath);
+    const next = replaceSection(current, table);
+    if (args.includes('--write')) {
+      if (next !== current) write(readmePath, next);
+      out(
+        next === current
+          ? 'health: the README table is current'
+          : 'health: the README table was updated',
+      );
+      return 0;
+    }
+    if (args.includes('--check')) {
+      if (next === current) {
+        out('health: the README table is current');
+        return 0;
+      }
+      err(
+        'health: the README table is not the current one; run `npm run health -- --readme README.md --write`',
+      );
+      return 1;
+    }
+    return fail('with --readme, give --write or --check');
+  } catch (error) {
+    err(`health: ${error instanceof Error ? error.message : 'failed'}`);
+    return 2;
+  }
+}
+
+if (isMain(import.meta.url)) process.exitCode = run({ args: process.argv.slice(2) });

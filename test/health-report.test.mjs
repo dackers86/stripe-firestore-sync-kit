@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   END,
@@ -8,6 +11,7 @@ import {
   parseCoverage,
   parseJunit,
   replaceSection,
+  run,
 } from '../scripts/health-report.mjs';
 
 const summary = (over = {}) =>
@@ -145,5 +149,121 @@ describe('replaceSection', () => {
     expect(() => replaceSection(`${START}\n`, 'x')).toThrow('once each');
     expect(() => replaceSection(`${START}${START}${END}`, 'x')).toThrow('once each');
     expect(() => replaceSection(`${END}\n${START}`, 'x')).toThrow('comes after');
+  });
+});
+
+describe('run', () => {
+  const files = (extra = {}) => ({
+    'coverage/coverage-summary.json': summary(),
+    'coverage/junit.xml': junit(),
+    'README.md': README,
+    ...extra,
+  });
+  const io = (contents) => {
+    const log = { out: [], err: [], written: {} };
+    return {
+      log,
+      args: {
+        out: (l) => log.out.push(l),
+        err: (l) => log.err.push(l),
+        read: (path) => {
+          if (!(path in contents)) throw new Error(`cannot read ${path}`);
+          return contents[path];
+        },
+        write: (path, text) => {
+          log.written[path] = text;
+        },
+      },
+    };
+  };
+
+  it('prints the table and exits 0', () => {
+    const t = io(files());
+    expect(run({ args: [], ...t.args })).toBe(0);
+    expect(t.log.out[0]).toContain('| Coverage: statements | 98.85%');
+    expect(t.log.written).toEqual({});
+  });
+
+  it('reads the files named by --coverage and --junit', () => {
+    const t = io(files({ 'a.json': summary({ lines: { pct: 50 } }), 'b.xml': junit() }));
+    expect(run({ args: ['--coverage', 'a.json', '--junit', 'b.xml'], ...t.args })).toBe(0);
+    expect(t.log.out[0]).toMatch(
+      /\| Coverage: lines {6}\| 50\.00% +\| 90% or more \(below target\) \|/,
+    );
+  });
+
+  it('--write updates the README table once and then says it is current', () => {
+    const t = io(files());
+    expect(run({ args: ['--readme', 'README.md', '--write'], ...t.args })).toBe(0);
+    expect(t.log.out).toEqual(['health: the README table was updated']);
+    const written = t.log.written['README.md'];
+    expect(written).toContain(
+      '| Tests                | 800 passed, 0 failed, 1 skipped | none failed |',
+    );
+    expect(written.startsWith('# Title')).toBe(true);
+    const again = io(files({ 'README.md': written }));
+    expect(run({ args: ['--readme', 'README.md', '--write'], ...again.args })).toBe(0);
+    expect(again.log.out).toEqual(['health: the README table is current']);
+    expect(again.log.written).toEqual({});
+  });
+
+  it('--check exits 1 when the README table is out of date and 0 when it is current', () => {
+    const stale = io(files());
+    expect(run({ args: ['--readme', 'README.md', '--check'], ...stale.args })).toBe(1);
+    expect(stale.log.err[0]).toContain('not the current one');
+    const fresh = io(files());
+    run({ args: ['--readme', 'README.md', '--write'], ...fresh.args });
+    const current = io(files({ 'README.md': fresh.log.written['README.md'] }));
+    expect(run({ args: ['--readme', 'README.md', '--check'], ...current.args })).toBe(0);
+  });
+
+  it('exits 2 for a missing file, a bad input, a README without markers, a missing option value or a README with no mode', () => {
+    const missing = io({});
+    expect(run({ args: [], ...missing.args })).toBe(2);
+    expect(missing.log.err[0]).toContain('cannot read');
+    expect(run({ args: [], ...io(files({ 'coverage/junit.xml': 'nope' })).args })).toBe(2);
+    expect(
+      run({
+        args: ['--readme', 'README.md', '--write'],
+        ...io(files({ 'README.md': 'none' })).args,
+      }),
+    ).toBe(2);
+    expect(run({ args: ['--coverage'], ...io(files()).args })).toBe(2);
+    expect(run({ args: ['--coverage', '--junit', 'x'], ...io(files()).args })).toBe(2);
+    expect(run({ args: ['--readme', 'README.md'], ...io(files()).args })).toBe(2);
+  });
+});
+
+describe('the command line', () => {
+  it('prints the table for real files, also when started through a symbolic link path', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'health-'));
+    writeFileSync(join(dir, 'c.json'), summary());
+    writeFileSync(join(dir, 'j.xml'), junit());
+    const result = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, '..', 'scripts', 'health-report.mjs'),
+        '--coverage',
+        join(dir, 'c.json'),
+        '--junit',
+        join(dir, 'j.xml'),
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      '| Coverage: lines      | 99.92%                          | 90% or more |',
+    );
+    const bad = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, '..', 'scripts', 'health-report.mjs'),
+        '--coverage',
+        join(dir, 'none.json'),
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain('health:');
   });
 });
