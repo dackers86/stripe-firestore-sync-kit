@@ -330,15 +330,36 @@ describe('the installation guide matches the code', () => {
       }
     };
     walk(resolve(root, 'src'));
-    const withDelete = files.filter((f) =>
-      /transaction\.delete\(|\.delete\(\)|deleteDoc|recursiveDelete/.test(readFileSync(f, 'utf8')),
-    );
-    expect(withDelete.map((f) => f.slice(root.length + 1))).toEqual([
-      'src/checkout/firestore-customer-store.ts',
-    ]);
+    const deletes = files.flatMap((f) => {
+      const matches = readFileSync(f, 'utf8').match(
+        /transaction\.delete\(|\.delete\(\)|deleteDoc|recursiveDelete/g,
+      );
+      return (matches ?? []).map(() => f.slice(root.length + 1));
+    });
+    expect(deletes).toEqual(['src/checkout/firestore-customer-store.ts']); // exactly one delete call, in the one allowed file
     const playbook = readFileSync(resolve(root, 'okf/playbooks/uninstall-and-clean-up.md'), 'utf8');
     for (const text of [readme, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
     expect(playbook).toContain('found one delete');
     expect(readme).not.toContain('never deletes a document');
+  });
+
+  it('names one import path for the Auth triggers, and the source imports nothing from firebase-functions', () => {
+    const fromPaths = [...guide.matchAll(/from `(firebase-functions\/[a-z0-9/]*identity)`/g)].map(
+      (m) => m[1],
+    );
+    expect(fromPaths.length).toBeGreaterThanOrEqual(2); // onUserCreated, onUserDeleted and the sentence that names the path
+    expect(new Set(fromPaths)).toEqual(new Set(['firebase-functions/identity']));
+    const sources: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = resolve(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (path.endsWith('.ts')) sources.push(readFileSync(path, 'utf8'));
+      }
+    };
+    walk(resolve(root, 'src'));
+    expect(
+      sources.some((text) => /from 'firebase-functions|require\('firebase-functions/.test(text)),
+    ).toBe(false);
   });
 });
