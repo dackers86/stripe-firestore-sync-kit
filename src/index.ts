@@ -190,3 +190,5 @@ export type { CatalogueListApi, CatalogueListParams, ListPage } from './catalogu
 export { createCatalogueStripeClient } from './catalogue/stripe-client.js';
 export { createCatalogueLookup } from './catalogue/lookup.js';
 export type { PriceCatalogue } from './checkout/types.js';
+export { createFirestoreCustomerStore } from './checkout/firestore-customer-store.js';
+export type { FirestoreCustomerStoreOptions } from './checkout/firestore-customer-store.js';
