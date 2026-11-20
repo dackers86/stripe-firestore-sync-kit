@@ -201,6 +201,27 @@ describe('the subscription claims hook', () => {
     expect(t.users.get('user_1')).toEqual({ subscription: true });
   });
 
+  it('rejects with the same error, and writes nothing, when Auth fails for a reason other than a missing user', async () => {
+    const failure = new Error('auth down');
+    const writes: unknown[] = [];
+    const hook = createSubscriptionClaims({
+      auth: {
+        getUser: () => Promise.reject(failure),
+        setCustomUserClaims: (uid, claims) => {
+          writes.push([uid, claims]);
+          return Promise.resolve();
+        },
+      },
+    });
+    await expect(hook({ ...snapshot(), uid: 'user_1' })).rejects.toBe(failure);
+    expect(writes).toEqual([]);
+    const coded = Object.assign(new Error('quota'), { code: 'auth/internal-error' });
+    const other = createSubscriptionClaims({
+      auth: { getUser: () => Promise.reject(coded), setCustomUserClaims: () => Promise.resolve() },
+    });
+    await expect(other({ ...snapshot(), uid: 'user_1' })).rejects.toBe(coded);
+  });
+
   it('is off unless it is passed to the sync: without it no Auth call is made', async () => {
     const events = createMemoryEventStore();
     const fake = fakeAuth({ user_1: {} });
