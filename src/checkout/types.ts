@@ -15,6 +15,11 @@ export interface CheckoutSessionParams {
   readonly payment_intent_data?: { readonly metadata: Readonly<Record<string, string>> };
   /** Subscription mode: the same metadata on the subscription. */
   readonly subscription_data?: { readonly metadata: Readonly<Record<string, string>> };
+  /** Tax ID collection at Checkout, set from the kit's own configuration only. */
+  readonly tax_id_collection?: {
+    readonly enabled: true;
+    readonly required: 'if_supported' | 'never';
+  };
 }
 
 /**

@@ -34,6 +34,11 @@ export interface CheckoutConfigInput {
   readonly successUrls: readonly string[];
   /** Where Stripe may send a customer who backs out. The first entry is the default. Exact matches only. */
   readonly cancelUrls: readonly string[];
+  /**
+   * Optional. Asks Checkout to collect a tax ID: `optional` collects one without requiring it, `if_supported` requires it when collection is supported
+   * for the billing address country. It applies to every session this function creates and is never read from the request. Off when absent.
+   */
+  readonly taxIdCollection?: 'optional' | 'if_supported';
   readonly log?: (entry: CheckoutLogEntry) => void;
 }
 
@@ -113,6 +118,14 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
       throw new TypeError('prices must map price ids (price_...) to payment or subscription');
     }
     prices[id] = mode;
+  }
+  const taxIdSetting: unknown = input.taxIdCollection;
+  if (
+    taxIdSetting !== undefined &&
+    taxIdSetting !== 'optional' &&
+    taxIdSetting !== 'if_supported'
+  ) {
+    throw new TypeError('taxIdCollection must be optional or if_supported');
   }
   return {
     ...input,
@@ -242,6 +255,17 @@ export function createCheckoutSession(
         ...(mode === 'payment'
           ? { payment_intent_data: { metadata } }
           : { subscription_data: { metadata } }),
+        ...(config.taxIdCollection === undefined
+          ? {}
+          : {
+              tax_id_collection: {
+                enabled: true as const,
+                required:
+                  config.taxIdCollection === 'if_supported'
+                    ? ('if_supported' as const)
+                    : ('never' as const),
+              },
+            }),
       });
       if (session.livemode) return refuse('live_mode_refused');
       if (!isHostedPage(session.url)) return refuse('upstream_error');
