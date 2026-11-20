@@ -56,4 +56,5 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Installation and configuration guide, with every parameter, its validation and its default, and uninstall and cleanup notes.
 - Packaging: the package holds the built files, the Firestore rules, the installation guide and the pages it links to. Checks cover the package contents, an install of the packed tarball, and every relative link in the packaged documents.
 - Repository checks: lint, formatting, types, tests with a coverage floor, knowledge bundle, secret scan, licence check, a standards check for commits, branches and pull request text, and a check that fails when a tracked file is empty. The scripts also run when started through a symbolic link.
+- Coverage gate: the coverage run fails below 90 percent on statements, branches, functions and lines, and below 60 on any of them for a single file. It writes a JSON summary report and JUnit test results next to the other reports.
 - Tests run against the Firestore emulator for the stores, the sync, the rules and the ledger.

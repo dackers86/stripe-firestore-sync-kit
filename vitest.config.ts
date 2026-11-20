@@ -4,11 +4,20 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.{ts,mjs}'],
     exclude: ['**/node_modules/**', 'test/emulator/**'],
+    // The test results are also written as JUnit XML, next to the coverage reports (the folder is not committed).
+    reporters: ['default', ['junit', { outputFile: 'coverage/junit.xml' }]],
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      reporter: ['text', 'text-summary'],
-      thresholds: { lines: 80, statements: 80 },
+      reporter: ['text', 'text-summary', 'json-summary'],
+      // A run below any of these exits with a failure: 90 percent overall on all four measures, and no single file below 60 on any of them.
+      thresholds: {
+        statements: 90,
+        branches: 90,
+        functions: 90,
+        lines: 90,
+        perFile: { statements: 60, branches: 60, functions: 60, lines: 60 },
+      },
     },
   },
 });
