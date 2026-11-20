@@ -80,3 +80,7 @@ Public documentation the code and configuration rely on, with what each page was
 | Stripe: the event object | https://docs.stripe.com/api/events/object | the event carries an `api_version` field | 2026-11-20 |
 | Firestore: time to live (Cloud documentation and gcloud reference) | https://docs.cloud.google.com/firestore/docs/ttl | `gcloud firestore fields ttls update` and `list`, the 24 hour deletion, the ten minute setup, one field per collection group, delete costs | 2026-11-20 |
 | Stripe: automatic retries | https://docs.stripe.com/webhooks | live-mode events are retried for up to three days, sandbox events three times over a few hours | 2026-11-20 |
+| Stripe: using webhooks with subscriptions | https://docs.stripe.com/billing/subscriptions/webhooks | invoice.finalized, payment_action_required and upcoming: when each is sent, the upcoming renewal setting | 2026-11-20 |
+| Stripe: create a preview invoice | https://docs.stripe.com/api/invoices/create_preview | the preview of a subscription's next invoice, created and charged never; `upcoming_in` ids | 2026-11-20 |
+| Stripe: types of events | https://docs.stripe.com/api/events/types | the meaning of the three invoice events and that the upcoming invoice has no id | 2026-11-20 |
+| Stripe: invoice workflow transitions | https://docs.stripe.com/invoicing/integration/workflow-transitions | status after finalize and failed payment | 2026-11-20 |
