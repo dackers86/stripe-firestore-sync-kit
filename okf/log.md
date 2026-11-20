@@ -1,6 +1,7 @@
 # Bundle update log
 
 ## 2026-11-20
+* **Updated**: [Webhook handler](/concepts/webhook-handler.md) describes the optional queued flow.
 * **Updated**: [Customer records](/concepts/customer-records.md) covers the tax ID events; [Checkout session](/concepts/checkout-session.md) covers the `taxIdCollection` setting.
 * **Updated**: [Checkout session](/concepts/checkout-session.md) covers the options per price.
 * **Updated**: [Customer on user creation](/concepts/auth-customer.md) describes the user-deleted handler and the bulk-delete limit.

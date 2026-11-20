@@ -21,6 +21,21 @@ sources:
   - id: stripe-webhook-versioning
     resource: https://docs.stripe.com/webhooks/versioning
     title: Webhook versioning (Stripe documentation)
+  - id: stripe-webhooks-queue
+    resource: https://docs.stripe.com/webhooks
+    title: Receive Stripe events in your webhook endpoint (handle events asynchronously)
+  - id: cloud-tasks-quotas
+    resource: https://cloud.google.com/tasks/docs/quotas
+    title: Cloud Tasks quotas and limits
+  - id: cloud-tasks-create
+    resource: https://cloud.google.com/tasks/docs/reference/rest/v2/projects.locations.queues.tasks/create
+    title: Cloud Tasks REST reference, tasks.create
+  - id: cloud-tasks-pitfalls
+    resource: https://cloud.google.com/tasks/docs/common-pitfalls
+    title: Cloud Tasks common pitfalls
+  - id: firebase-task-functions
+    resource: https://firebase.google.com/docs/functions/task-functions
+    title: Enqueue functions with Cloud Tasks (Cloud Functions for Firebase documentation)
   - id: functions-config
     resource: https://firebase.google.com/docs/functions/config-env
     title: Configure your environment (Cloud Functions for Firebase documentation)
@@ -82,6 +97,22 @@ The record's `expiresAt` field is for a time-to-live policy; the in-memory store
 
 Verified with a small fake of the Firestore transaction behaviour: first delivery, repeat, failing work, failing commit, a competing writer and two deliveries at the same time. Also verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tests.md)): the store accepts the real `firebase-admin` database, records the event once, stores `expiresAt` as a Firestore timestamp, records nothing when the work fails, and records one document when two deliveries arrive together (the work may run twice then, so it must be safe to repeat). The emulator tests also check that `skipCode` is stored on a skipped record, is absent on an applied one, and is kept for a skip through the webhook handler. Not verified against a real Firestore database, and the time-to-live policy has not been created anywhere.
 
+## Processing from a queue
+
+Stripe asks an endpoint to return a 2xx before any complex logic and to process events with an asynchronous queue.[^stripe-webhooks-queue] The kit has an optional queued flow for handlers that are slow. It is off unless it is wired in, and the inline handler above is unchanged.
+
+* `createQueuedWebhookHandler({ endpointSecret, ledger, queue })` runs the same checks as the inline handler (method, size, signature, age, event shape, mode), records the event as `queued` once in the ledger, puts one job on the queue and answers 200 at once. No handler runs, no Stripe call is made and nothing is written except the record. A first delivery answers `queued: true`. A repeat of an event whose job has not finished puts the job on the queue again (the first enqueue may have been lost) and answers `duplicate: true, queued: true`; a repeat of a finished event enqueues nothing. If the ledger or the queue fails the answer is 500 (`processing_failed` or `enqueue_failed`) and Stripe delivers the event again.
+* `createEventWorker({ ledger, handlers })` takes one job from the queue, runs the handler for its event type and moves the record from `queued` to `applied` or `skipped` (with the skip code a handler gave). A finished event is left alone. A job that is not a usable test-mode event is dropped (`invalid_job`). If the handler or the ledger fails the worker throws `processing_failed` and the record stays `queued`, so the queue's retry runs the job again and there is never a second record. Handlers must be safe to run again, and two runs of one job at the same time are possible: the first to finish completes the record.
+* The ledger (`createFirestoreEventLedger`, `createMemoryEventLedger`) is the two-step record: `reserve` creates it as `queued`, `complete` moves it to its outcome. It uses the same collection and fields as the inline event store (`stripeEvents`, with the outcome `queued` until the job has finished), so the time-to-live policy covers it, and it never holds the event body. Use either the inline store or the ledger for one collection, not both.
+* The queue is yours: it needs one operation, `enqueue(job)`, which must accept the same event more than once, deliver a job again after the worker threw, and resolve only when the job is safely queued. The job carries the verified event, so the event body passes through the queue (the ledger keeps none). `createMemoryEventQueue` is for tests. Firebase's Cloud Tasks integration can serve as the queue: `onTaskDispatched` runs the worker and `getFunctions().taskQueue(...).enqueue(...)` is the enqueue.[^firebase-task-functions] Google's pages give two sizes for a task: "Maximum task size 1 MiB" on the quotas page and "The maximum task size is 100KB" on the page for creating a task, which conflict; the smaller figure is the safe one for a job that carries an event.[^cloud-tasks-quotas][^cloud-tasks-create] Adding a task with the same name as a recently deleted task is rejected, and that deduplication lasts "up to 24 hours" after the task is deleted.[^cloud-tasks-quotas]
+
+Two limits to know:
+
+* **Handler effects are at least once.** The worker runs the handler and then completes the record. If the worker crashes after the handler has finished and before the record is completed, the record stays `queued` and the retry runs the handler again, so a handler's effects can happen twice. Cloud Tasks itself "aims for a strict exactly once" but "a non-zero number of duplicate executions do occur", and Google says to make sure the app handles duplicate executions gracefully.[^cloud-tasks-pitfalls] Every handler in the kit writes the state that Stripe reports now and is safe to run again; a handler of your own must be too.
+* **A job that the queue loses after the endpoint answered 200 is not redelivered.** If the enqueue itself fails, the endpoint answers 500, the record stays `queued`, and Stripe's repeat delivery enqueues the job. Once the endpoint has answered 200 Stripe does not deliver the event again, so a queue that drops the job leaves the record `queued` for good. The queue must therefore be durable. The kit has no sweep: nothing in it lists records that are stuck in `queued` or enqueues them again (`ledger.status(id)` reads one record). The app's own sweep would query the `stripeEvents` documents whose outcome is `queued` and that are older than the queue's longest retry, and fetch the event again from Stripe's Events API, which holds events for 30 days, before running the worker on it.
+
+What was verified: with a fake queue and a fake ledger, and the ledger on the Firestore emulator. A slow handler does not delay the answer, a failed run is retried with one record, an enqueue that failed (answered 500) is repaired by Stripe's repeat, and the same refusals as the inline endpoint. Not verified: a real queue and a real Cloud Tasks queue.
+
 ## One processing step, shared
 
 After a delivery is verified, the handler calls `processEvent`: run the handler for the event and record it once. The same step is exported as `createEventProcessor`, so a replay of a missed event takes exactly the path a delivery takes (see [Backfill](/concepts/backfill.md)). It verifies nothing: the caller must hold an event that came from Stripe.
@@ -110,3 +141,8 @@ A signed event with `livemode` true is refused. Only test-mode events reach a ha
 [^firestore-transactions]: Transactions and batched writes (Firestore documentation, read 19 Nov 2026).
 [^functions-config]: Configure your environment (Cloud Functions for Firebase documentation, read 19 Nov 2026).
 [^stripe-webhook-versioning]: Webhook versioning (Stripe documentation, read 20 Nov 2026).
+[^stripe-webhooks-queue]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 20 Nov 2026).
+[^firebase-task-functions]: Enqueue functions with Cloud Tasks (Cloud Functions for Firebase documentation, read 20 Nov 2026).
+[^cloud-tasks-quotas]: Cloud Tasks quotas and limits (Google Cloud documentation, read 20 Nov 2026).
+[^cloud-tasks-create]: Cloud Tasks REST reference, tasks.create (Google Cloud documentation, read 20 Nov 2026).
+[^cloud-tasks-pitfalls]: Cloud Tasks common pitfalls (Google Cloud documentation, read 20 Nov 2026).

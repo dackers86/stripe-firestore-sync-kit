@@ -97,25 +97,37 @@ function integerInRange(
   return chosen;
 }
 
-/** Checks the config and fills in the defaults. Error messages never contain the secret. */
-export function defineWebhookConfig(input: WebhookConfigInput): WebhookConfig {
+/** The settings the inline and the queued handler share: the secret, the limits and the expected API version, checked and defaulted. */
+export function defineDeliveryConfig(input: {
+  readonly endpointSecret: string;
+  readonly toleranceSeconds?: number | undefined;
+  readonly ttlDays?: number | undefined;
+  readonly maxBodyBytes?: number | undefined;
+  readonly apiVersion?: string | undefined;
+}): DeliveryConfig & { readonly ttlDays: number } {
   if (typeof input.endpointSecret !== 'string' || !SECRET_SHAPE.test(input.endpointSecret)) {
     throw new TypeError('endpointSecret is not a webhook signing secret');
-  }
-  if (typeof (input.store as Partial<EventStore> | undefined)?.runOnce !== 'function') {
-    throw new TypeError('store must provide runOnce');
   }
   const apiVersion = input.apiVersion ?? STRIPE_API_VERSION;
   if (typeof apiVersion !== 'string' || !API_VERSION.test(apiVersion)) {
     throw new TypeError('apiVersion is not a Stripe API version');
   }
   return {
-    ...input,
+    endpointSecret: input.endpointSecret,
     apiVersion,
     toleranceSeconds: integerInRange(input.toleranceSeconds, 300, 1, 3600, 'toleranceSeconds'),
     ttlDays: integerInRange(input.ttlDays, 30, 1, 365, 'ttlDays'),
     maxBodyBytes: integerInRange(input.maxBodyBytes, 1_048_576, 1, 16_777_216, 'maxBodyBytes'),
   };
+}
+
+/** Checks the config and fills in the defaults. Error messages never contain the secret. */
+export function defineWebhookConfig(input: WebhookConfigInput): WebhookConfig {
+  const delivery = defineDeliveryConfig(input);
+  if (typeof (input.store as Partial<EventStore> | undefined)?.runOnce !== 'function') {
+    throw new TypeError('store must provide runOnce');
+  }
+  return { ...input, ...delivery };
 }
 
 function reply(status: number, body: WebhookResponse['body']): WebhookResponse {
@@ -244,6 +256,89 @@ function makeProcessor(
   };
 }
 
+/** What `verifyDelivery` needs from a config. */
+export interface DeliveryConfig {
+  readonly endpointSecret: string;
+  readonly toleranceSeconds: number;
+  readonly maxBodyBytes: number;
+  readonly apiVersion: string;
+}
+
+export type VerifiedDelivery =
+  | { readonly ok: true; readonly event: WebhookEvent; readonly receivedMs: number }
+  | { readonly ok: false; readonly response: WebhookResponse };
+
+/**
+ * The checks every delivery passes before anything is recorded: method, size, signature on the raw body, age, event shape and mode, in that order.
+ * Every refusal is a fixed code with its answer; nothing from the request is ever echoed or logged. An event in another API version than the
+ * expected one is logged and still accepted.
+ */
+export function verifyDelivery(
+  config: DeliveryConfig,
+  request: WebhookRequest,
+  now: () => number,
+  log: (entry: LogEntry) => void,
+): VerifiedDelivery {
+  const refuse = (status: number, code: string): VerifiedDelivery => ({
+    ok: false,
+    response: reply(status, { error: code }),
+  });
+  if (request.method.toUpperCase() !== 'POST') {
+    log({ code: 'method_not_allowed' });
+    return refuse(405, 'method_not_allowed');
+  }
+  const size =
+    typeof request.rawBody === 'string'
+      ? Buffer.byteLength(request.rawBody, 'utf8')
+      : request.rawBody.byteLength;
+  if (size > config.maxBodyBytes) {
+    log({ code: 'body_too_large' });
+    return refuse(413, 'body_too_large');
+  }
+
+  const header = signatureHeader(request.headers);
+  if (header === null) {
+    log({ code: 'malformed_header' });
+    return refuse(400, 'malformed_header');
+  }
+  const receivedMs = now();
+  const verdict = verifySignature({
+    rawBody: request.rawBody,
+    header,
+    secret: config.endpointSecret,
+    nowSeconds: Math.floor(receivedMs / 1000),
+    toleranceSeconds: config.toleranceSeconds,
+  });
+  if (!verdict.ok) {
+    log({ code: verdict.reason });
+    return refuse(400, verdict.reason);
+  }
+
+  const parsed = parseEvent(request.rawBody);
+  if (parsed.kind !== 'event') {
+    log({
+      code: parsed.kind,
+      ...(parsed.eventId === undefined ? {} : { eventId: parsed.eventId }),
+      ...(parsed.type === undefined ? {} : { type: parsed.type }),
+    });
+    return refuse(400, parsed.kind);
+  }
+
+  const { event } = parsed;
+  if (parsed.apiVersion !== undefined && parsed.apiVersion !== config.apiVersion) {
+    log({
+      code: 'api_version_mismatch',
+      eventId: event.id,
+      type: event.type,
+      ...(typeof parsed.apiVersion === 'string' && API_VERSION.test(parsed.apiVersion)
+        ? { apiVersion: parsed.apiVersion }
+        : {}),
+      expectedApiVersion: config.apiVersion,
+    });
+  }
+  return { ok: true, event, receivedMs };
+}
+
 /**
  * Builds the request handler. The order is fixed: method, size, signature on the raw body, age, event shape, mode, then the
  * one record per event, written with the work. Every refusal is a fixed code; nothing from the request is ever echoed or logged.
@@ -257,61 +352,10 @@ export function createWebhookHandler(
   const processEvent = makeProcessor(config);
 
   return async (request) => {
-    if (request.method.toUpperCase() !== 'POST') {
-      log({ code: 'method_not_allowed' });
-      return reply(405, { error: 'method_not_allowed' });
-    }
-    const size =
-      typeof request.rawBody === 'string'
-        ? Buffer.byteLength(request.rawBody, 'utf8')
-        : request.rawBody.byteLength;
-    if (size > config.maxBodyBytes) {
-      log({ code: 'body_too_large' });
-      return reply(413, { error: 'body_too_large' });
-    }
-
-    const header = signatureHeader(request.headers);
-    if (header === null) {
-      log({ code: 'malformed_header' });
-      return reply(400, { error: 'malformed_header' });
-    }
-    const receivedMs = now();
-    const verdict = verifySignature({
-      rawBody: request.rawBody,
-      header,
-      secret: config.endpointSecret,
-      nowSeconds: Math.floor(receivedMs / 1000),
-      toleranceSeconds: config.toleranceSeconds,
-    });
-    if (!verdict.ok) {
-      log({ code: verdict.reason });
-      return reply(400, { error: verdict.reason });
-    }
-
-    const parsed = parseEvent(request.rawBody);
-    if (parsed.kind !== 'event') {
-      log({
-        code: parsed.kind,
-        ...(parsed.eventId === undefined ? {} : { eventId: parsed.eventId }),
-        ...(parsed.type === undefined ? {} : { type: parsed.type }),
-      });
-      return reply(400, { error: parsed.kind });
-    }
-
-    const { event } = parsed;
-    if (parsed.apiVersion !== undefined && parsed.apiVersion !== config.apiVersion) {
-      log({
-        code: 'api_version_mismatch',
-        eventId: event.id,
-        type: event.type,
-        ...(typeof parsed.apiVersion === 'string' && API_VERSION.test(parsed.apiVersion)
-          ? { apiVersion: parsed.apiVersion }
-          : {}),
-        expectedApiVersion: config.apiVersion,
-      });
-    }
+    const delivery = verifyDelivery(config, request, now, log);
+    if (!delivery.ok) return delivery.response;
     try {
-      const result = await processEvent(event, receivedMs);
+      const result = await processEvent(delivery.event, delivery.receivedMs);
       return result.status === 'duplicate'
         ? reply(200, { received: true, duplicate: true })
         : reply(200, { received: true, outcome: result.outcome });

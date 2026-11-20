@@ -101,3 +101,7 @@ Public documentation the code and configuration rely on, with what each page was
 | Stripe: list customer tax IDs | https://docs.stripe.com/api/customer_tax_ids/list | `GET /v1/customers/{id}/tax_ids`, `limit` up to 100, `has_more` | 2026-11-20 |
 | Stripe: create a Checkout Session (tax ID collection) | https://docs.stripe.com/api/checkout/sessions/create | `tax_id_collection` with `enabled` and `required` (`if_supported` or `never`) | 2026-11-20 |
 | Stripe: collect taxes in Checkout | https://docs.stripe.com/tax/checkout/page.md | automatic tax with an existing customer: `customer_update[address]=auto` in the example and the table for an existing customer, Stripe Tax settings and registrations | 2026-11-20 |
+| Firebase: enqueue functions with Cloud Tasks | https://firebase.google.com/docs/functions/task-functions | `onTaskDispatched`, `getFunctions().taskQueue(...).enqueue(...)`, per-queue retry settings; per-queue retry settings | 2026-11-20 |
+| Cloud Tasks: quotas and limits | https://cloud.google.com/tasks/docs/quotas | "Maximum task size 1 MiB"; task deduplication window up to 24 hours | 2026-11-20 |
+| Cloud Tasks: create a task (REST reference) | https://cloud.google.com/tasks/docs/reference/rest/v2/projects.locations.queues.tasks/create | "The maximum task size is 100KB" (conflicts with the quotas page) | 2026-11-20 |
+| Cloud Tasks: common pitfalls | https://cloud.google.com/tasks/docs/common-pitfalls | aims for exactly once; a non-zero number of duplicate executions occur; handle them gracefully | 2026-11-20 |

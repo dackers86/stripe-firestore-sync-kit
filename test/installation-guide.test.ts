@@ -238,6 +238,58 @@ describe('the installation guide matches the code', () => {
     expect(guide).toContain('`invalid_price_options`');
   });
 
+  it('documents the queued webhook as the code defines it', () => {
+    const ledger = kit.createMemoryEventLedger();
+    const queue = kit.createMemoryEventQueue();
+    const base = { endpointSecret: FAKE_SECRET, ledger, queue };
+    expect(() => kit.createQueuedWebhookHandler(base)).not.toThrow();
+    // the shared options have the webhook's ranges
+    for (const [name, low, high] of [
+      ['toleranceSeconds', 1, 3600],
+      ['ttlDays', 1, 365],
+      ['maxBodyBytes', 1, 16_777_216],
+    ] as const) {
+      expect(() => kit.createQueuedWebhookHandler({ ...base, [name]: low }), name).not.toThrow();
+      expect(() => kit.createQueuedWebhookHandler({ ...base, [name]: high + 1 }), name).toThrow(
+        RangeError,
+      );
+    }
+    expect(() => kit.createQueuedWebhookHandler({ ...base, ledger: {} as never })).toThrow(
+      TypeError,
+    );
+    expect(() => kit.createQueuedWebhookHandler({ ...base, queue: {} as never })).toThrow(
+      TypeError,
+    );
+    expect(row('`ledger`')?.join(' ')).toContain('`reserve`, `status` and `complete`');
+    expect(row('`queue`')?.join(' ')).toContain('`enqueue`');
+    expect(row('Queued processing')).toBeDefined();
+  });
+
+  it('states the limits of the queued flow, and the kit offers no sweep for stuck records', () => {
+    for (const phrase of [
+      'at least once',
+      'not redelivered by Stripe',
+      'must be durable',
+      'no sweep',
+    ]) {
+      expect(guide, phrase).toContain(phrase);
+    }
+    expect(guide).toContain('Maximum task size 1 MiB');
+    expect(guide).toContain('100KB');
+    expect(readme).toContain('no sweep');
+    // nothing exported lists or re-enqueues stuck records: the ledger reads one record by id
+    expect(
+      Object.keys(kit).filter((name) => /sweep|requeue|reenqueue|stuck|pending/i.test(name)),
+    ).toEqual([]);
+    expect(Object.keys(kit.createMemoryEventLedger()).sort()).toEqual([
+      'complete',
+      'get',
+      'reserve',
+      'size',
+      'status',
+    ]);
+  });
+
   it('states the claims defaults', () => {
     const config = kit.defineClaimsConfig({
       auth: { getUser: noop, setCustomUserClaims: noop },
