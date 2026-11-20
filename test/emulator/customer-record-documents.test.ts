@@ -63,6 +63,8 @@ describe('customer record documents on the emulator', () => {
       taxIdsTruncated: false,
       taxIdsObservedAt: at,
     });
+    expect(await store.applyTaxIds('cus_test_1', ids(['txi_1'], 1_500))).toBe('absent');
+    expect((await db.collection(collection).get()).size).toBe(0);
     expect(await store.apply('cus_test_1', STATE)).toBe('written');
     expect(await store.applyTaxIds('cus_test_1', ids(['txi_1', 'txi_2'], 2_000))).toBe('written');
     expect(await store.applyTaxIds('cus_test_1', ids(['txi_2'], 3_000))).toBe('written');

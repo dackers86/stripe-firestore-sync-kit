@@ -43,8 +43,9 @@ export function createFirestoreCustomerRecordStore(
       const ref = refOf(customerId);
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
-        if (current?.['deleted'] === true) return 'stale';
-        const seen = current?.['taxIdsObservedAt'];
+        if (current === undefined) return 'absent';
+        if (current['deleted'] === true) return 'stale';
+        const seen = current['taxIdsObservedAt'];
         if (typeof seen === 'number' && seen > state.taxIdsObservedAt) return 'stale';
         transaction.set(
           ref,

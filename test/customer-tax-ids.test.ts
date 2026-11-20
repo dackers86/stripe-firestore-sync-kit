@@ -31,7 +31,16 @@ const taxId = (id: string, over: Partial<TaxIdObject> = {}): TaxIdObject => ({
   ...over,
 });
 
-function setup(taxIds: readonly TaxIdObject[] = [taxId('txi_1')], hasMore = false) {
+const SEED = {
+  firebaseUid: 'user_test_1',
+  deleted: false,
+  taxExempt: 'none',
+  created: 1_798_765_000,
+  observedAt: 1,
+};
+
+/** A customer record already exists (as it does once `customer.created` was handled) unless `seeded` is false. */
+function setup(taxIds: readonly TaxIdObject[] = [taxId('txi_1')], hasMore = false, seeded = true) {
   const state: {
     customer: CustomerRecordObject;
     taxIds: readonly TaxIdObject[];
@@ -57,6 +66,7 @@ function setup(taxIds: readonly TaxIdObject[] = [taxId('txi_1')], hasMore = fals
   };
   const clock = { ms: NOW_MS };
   const db = createFakePaymentDb();
+  if (seeded) db.docs.set(DOC, { ...SEED });
   const logs: LogEntry[] = [];
   const handle = createWebhookHandler({
     endpointSecret: FAKE_SECRET,
@@ -122,7 +132,7 @@ describe('tax ID events', () => {
     expect(response.body).toEqual({ received: true, outcome: 'applied' });
     expect(t.calls).toEqual(['retrieve cus_test_0001', 'list cus_test_0001']);
     expect(t.db.docs.get(DOC)).toEqual({
-      firebaseUid: 'user_test_1',
+      ...SEED,
       taxIds: [
         { id: 'txi_1', type: 'eu_vat', status: 'pending' },
         { id: 'txi_2', type: 'gb_vat', status: 'verified' },
@@ -265,7 +275,7 @@ describe('tax ID events', () => {
       t.state.customer =
         over === 'deleted' ? { id: 'cus_test_0001', deleted: true } : customer(over);
       await t.send('evt_test_t1', 'customer.tax_id.created', object);
-      expect(t.db.docs.size, reason).toBe(0);
+      expect(t.db.docs.get(DOC), reason).toEqual(SEED); // a skipped event changes nothing
       expect(t.logs.at(-1), reason).toMatchObject({ code: 'skipped', reason });
     }
   });
@@ -274,7 +284,7 @@ describe('tax ID events', () => {
     const t = setup();
     t.state.listError = new Error('stripe down');
     expect((await t.send('evt_test_t1', 'customer.tax_id.created')).status).toBe(500);
-    expect(t.db.docs.size).toBe(0);
+    expect(t.db.docs.get(DOC)).toEqual(SEED);
     delete t.state.listError;
     expect((await t.send('evt_test_t1', 'customer.tax_id.created')).status).toBe(200);
     expect(t.db.docs.get(DOC)).toMatchObject({ taxIds: [{ id: 'txi_1' }] });
@@ -283,5 +293,26 @@ describe('tax ID events', () => {
   it('is built into the real client, which refuses a live key', () => {
     const test = ['sk', 'test', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
     expect(typeof createCustomerRecordsStripeClient(test).taxIds?.list).toBe('function');
+  });
+
+  it('writes nothing for a customer the kit never stored: a tax ID event alone does not create a partial record', async () => {
+    const t = setup([taxId('txi_1')], false, false);
+    const response = await t.send('evt_test_t1', 'customer.tax_id.created');
+    expect(response.body).toEqual({ received: true, outcome: 'skipped' });
+    expect(t.db.docs.size).toBe(0);
+    expect(t.logs.at(-1)).toMatchObject({ code: 'skipped', reason: 'unknown_customer' });
+  });
+
+  it('writes the list once the customer record exists', async () => {
+    const t = setup([taxId('txi_1')], false, false);
+    await t.send('evt_test_t1', 'customer.tax_id.created');
+    await t.send('evt_test_c1', 'customer.created', { id: 'cus_test_0001' });
+    t.clock.ms += 1_000;
+    await t.send('evt_test_t2', 'customer.tax_id.updated');
+    expect(t.db.docs.get(DOC)).toMatchObject({
+      firebaseUid: 'user_test_1',
+      taxExempt: 'none',
+      taxIds: [{ id: 'txi_1' }],
+    });
   });
 });

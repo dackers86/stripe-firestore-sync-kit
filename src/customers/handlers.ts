@@ -140,8 +140,8 @@ export function createCustomerRecordHandlers(
         taxIdsTruncated: listed.hasMore,
         taxIdsObservedAt: observedAt,
       };
-      await input.customers.applyTaxIds(id, state);
-      return undefined;
+      const result = await input.customers.applyTaxIds(id, state);
+      return result === 'absent' ? { skipped: 'unknown_customer' } : undefined;
     };
     handlers['customer.tax_id.created'] = taxIdHandler;
     handlers['customer.tax_id.updated'] = taxIdHandler;

@@ -72,6 +72,9 @@ export interface CustomerRecordStore {
    * stored has no user id to attach one to), `stale` when a later fetch is already stored, else `written`.
    */
   markDeleted(customerId: string, observedAt: number): Promise<'written' | 'stale' | 'absent'>;
-  /** Writes the tax ID list unless a newer list is stored or the customer was deleted. Resolves `written` or `stale`. Other fields are kept. */
-  applyTaxIds(customerId: string, state: TaxIdsState): Promise<'written' | 'stale'>;
+  /**
+   * Writes the tax ID list unless a newer list is stored or the customer was deleted. Resolves `written`, `stale`, or `absent` when no record exists
+   * (a record starts with a customer event, so a tax ID event alone never creates a partial one). Other fields are kept.
+   */
+  applyTaxIds(customerId: string, state: TaxIdsState): Promise<'written' | 'stale' | 'absent'>;
 }
