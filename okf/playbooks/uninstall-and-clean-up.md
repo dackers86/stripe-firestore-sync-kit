@@ -63,7 +63,7 @@ Nothing is deleted by uninstalling. Every collection below is at the top level o
 | `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept, except that the user-deleted handler removes the mapping of a deleted user |
 | `stripeCustomerRecords` | the Stripe customer id | user id, tax-exempt setting, deleted flag, created time, time observed, and the tax ID list (id, type and verification status of each, with the time it was observed); no email, name, address, phone, tax ID value or verified name | kept |
 | `stripeSubscriptions` | the subscription id | user id, customer id, status, price ids, period end, cancel flag, trial end, time synced | kept |
-| `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, created time, time observed, failure code, and the flags `refunded`, `fullyRefunded`, `disputed` and `amountRefunded` | kept |
+| `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, created time, time observed, failure code, and the flags `refunded`, `fullyRefunded`, `disputed` and `amountRefunded`, and the dispute status with the time it was observed (`disputeStatus`, `disputeObservedAt`) | kept |
 | `stripeCheckoutSessions` | the Checkout session id | status (`expired` or `complete`), mode, user id, created and expiry times, time observed | kept |
 | `stripeInvoices` | the invoice id, or `upcoming_` plus the subscription id | status, amounts, currency, user id, customer id, subscription id, payment action flag, created time, time observed | kept |
 | `stripeEntitlements` | the Firebase user id | customer id, the active feature lookup keys, truncated flag, time observed | kept |

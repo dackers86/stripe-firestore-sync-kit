@@ -253,7 +253,7 @@ describe('charge.dispute.created', () => {
 });
 
 describe('createFlagHandlers', () => {
-  it('registers exactly the two event types it handles and refuses an unusable client or store', () => {
+  it('registers exactly the four event types it handles and refuses an unusable client or store', () => {
     const base = setup();
     const stripe = {
       charges: { retrieve: () => Promise.reject(new Error('x')) },
@@ -262,7 +262,9 @@ describe('createFlagHandlers', () => {
     };
     const flags = createFirestorePaymentFlagStore(base.db);
     expect(Object.keys(createFlagHandlers({ stripe, flags })).sort()).toEqual([
+      'charge.dispute.closed',
       'charge.dispute.created',
+      'charge.dispute.updated',
       'charge.refunded',
     ]);
     expect(() => createFlagHandlers({ stripe: {} as never, flags })).toThrow(TypeError);

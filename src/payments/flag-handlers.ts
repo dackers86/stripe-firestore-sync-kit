@@ -4,11 +4,25 @@ import type { PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.j
 export interface FlagHandlersInput {
   readonly stripe: FlagStripeClient;
   readonly flags: PaymentFlagStore;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
 }
 
 const CHARGE_ID = /^(ch|py)_[A-Za-z0-9_]{1,200}$/;
 const DISPUTE_ID = /^(dp|du)_[A-Za-z0-9_]{1,200}$/;
 const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
+const DISPUTE_STATUS = new Set([
+  'warning_needs_response',
+  'warning_under_review',
+  'warning_closed',
+  'needs_response',
+  'under_review',
+  'appeal_needs_response',
+  'appeal_under_review',
+  'won',
+  'lost',
+  'prevented',
+]);
 const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 function objectId(event: WebhookEvent): unknown {
@@ -21,8 +35,8 @@ function objectId(event: WebhookEvent): unknown {
 }
 
 /**
- * The handlers for refunds and disputes, to be passed as `handlers` to the webhook handler: `charge.refunded` and
- * `charge.dispute.created`. They set flags on the payment document that the payment handlers write and decide nothing about money.
+ * The handlers for refunds and disputes, to be passed as `handlers` to the webhook handler: `charge.refunded`, `charge.dispute.created`,
+ * `charge.dispute.updated` and `charge.dispute.closed`. A dispute event also records the dispute's status word (`disputeStatus`, with the time of the fetch). They set flags on the payment document that the payment handlers write and decide nothing about money.
  *
  * An event only says which charge or dispute changed. The handler fetches it from Stripe again and flags what Stripe says now.
  * `charge.refunded` also covers partial refunds, so `refunded` means "some amount was refunded" and `fullyRefunded` is Stripe's own flag.
@@ -53,6 +67,8 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
   }
 
+  const now = input.now ?? Date.now;
+
   const onRefund: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !CHARGE_ID.test(id)) return { skipped: 'no_charge_id' };
@@ -71,6 +87,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   const onDispute: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !DISPUTE_ID.test(id)) return { skipped: 'no_dispute_id' };
+    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const dispute = await input.stripe.disputes.retrieve(id);
     if (dispute.livemode) return { skipped: 'live_object' };
     if (dispute.id !== id) return { skipped: 'object_mismatch' };
@@ -82,8 +99,24 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     }
     if (typeof paymentId !== 'string' || !PAYMENT_ID.test(paymentId))
       return { skipped: 'no_payment_id' };
-    return flag(paymentId, { disputed: true });
+    const status = dispute.status;
+    return flag(paymentId, {
+      disputed: true,
+      ...(status === undefined
+        ? {}
+        : {
+            dispute: {
+              status: typeof status === 'string' && DISPUTE_STATUS.has(status) ? status : null,
+              observedAt,
+            },
+          }),
+    });
   };
 
-  return { 'charge.refunded': onRefund, 'charge.dispute.created': onDispute };
+  return {
+    'charge.refunded': onRefund,
+    'charge.dispute.created': onDispute,
+    'charge.dispute.updated': onDispute,
+    'charge.dispute.closed': onDispute,
+  };
 }
