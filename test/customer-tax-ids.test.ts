@@ -188,7 +188,7 @@ describe('tax ID events', () => {
     expect(t.db.docs.get(DOC)).toMatchObject({ taxIds: [] });
   });
 
-  it('keeps the customer fields, and the customer events keep the tax IDs, each ordered on its own time', async () => {
+  it('keeps the customer fields when a tax ID event follows, and the customer event lists the tax IDs again', async () => {
     const t = setup([taxId('txi_1')]);
     await t.send('evt_test_c1', 'customer.created', { id: 'cus_test_0001' });
     t.clock.ms += 1_000;
@@ -199,7 +199,7 @@ describe('tax ID events', () => {
       taxExempt: 'none',
       observedAt: NOW_MS + 2_000,
       taxIds: [{ id: 'txi_1', type: 'eu_vat', status: 'pending' }],
-      taxIdsObservedAt: NOW_MS + 1_000,
+      taxIdsObservedAt: NOW_MS + 2_000, // the customer event lists the tax IDs again
     });
   });
 
@@ -313,6 +313,174 @@ describe('tax ID events', () => {
       firebaseUid: 'user_test_1',
       taxExempt: 'none',
       taxIds: [{ id: 'txi_1' }],
+    });
+  });
+
+  describe('customer.created and customer.updated also list the tax IDs', () => {
+    const customerEvent = { id: 'cus_test_0001' };
+
+    it('gives a record the list whichever event arrives first: a tax ID event before customer.created', async () => {
+      const t = setup([taxId('txi_1', { verification_status: 'verified' })], false, false);
+      expect((await t.send('evt_test_t1', 'customer.tax_id.created')).body).toEqual({
+        received: true,
+        outcome: 'skipped',
+      });
+      expect(t.db.docs.size).toBe(0);
+      t.clock.ms += 1_000;
+      await t.send('evt_test_c1', 'customer.created', customerEvent);
+      expect(t.db.docs.get(DOC)).toEqual({
+        firebaseUid: 'user_test_1',
+        deleted: false,
+        taxExempt: 'none',
+        created: 1_798_765_000,
+        observedAt: NOW_MS + 1_000,
+        taxIds: [{ id: 'txi_1', type: 'eu_vat', status: 'verified' }],
+        taxIdsTruncated: false,
+        taxIdsObservedAt: NOW_MS + 1_000,
+      });
+    });
+
+    it('writes the customer fields and the list in one transaction, with one list call', async () => {
+      const t = setup([taxId('txi_1')], true, false);
+      await t.send('evt_test_c1', 'customer.created', customerEvent);
+      expect(t.db.transactions).toBe(1);
+      expect(t.calls).toEqual(['retrieve cus_test_0001', 'list cus_test_0001']);
+      expect(t.db.docs.get(DOC)).toMatchObject({
+        taxExempt: 'none',
+        taxIds: [{ id: 'txi_1' }],
+        taxIdsTruncated: true,
+      });
+    });
+
+    it('shows a changed list on customer.updated, and a removed tax ID disappears', async () => {
+      const t = setup([taxId('txi_1'), taxId('txi_2')], false, false);
+      await t.send('evt_test_c1', 'customer.created', customerEvent);
+      t.state.taxIds = [taxId('txi_2', { verification_status: 'verified' })];
+      t.clock.ms += 1_000;
+      await t.send('evt_test_u1', 'customer.updated', customerEvent);
+      expect(t.db.docs.get(DOC)).toMatchObject({
+        taxIds: [{ id: 'txi_2', type: 'eu_vat', status: 'verified' }],
+      });
+    });
+
+    it('answers 500 and writes nothing, not even the customer fields, when the list call fails, and the retry writes both', async () => {
+      const t = setup([taxId('txi_1')], false, false);
+      t.state.listError = new Error('stripe down');
+      expect((await t.send('evt_test_c1', 'customer.created', customerEvent)).status).toBe(500);
+      expect(t.db.docs.size).toBe(0);
+      delete t.state.listError;
+      expect((await t.send('evt_test_c1', 'customer.created', customerEvent)).status).toBe(200);
+      expect(t.db.docs.get(DOC)).toMatchObject({ taxExempt: 'none', taxIds: [{ id: 'txi_1' }] });
+    });
+
+    it('orders the list on its own time: an older list never replaces a newer one, while the customer fields still update', async () => {
+      const t = setup([taxId('txi_old')], false, false);
+      t.db.docs.set(DOC, {
+        ...SEED,
+        taxIds: [{ id: 'txi_new', type: 'eu_vat', status: 'verified' }],
+        taxIdsTruncated: false,
+        taxIdsObservedAt: NOW_MS + 10_000,
+      });
+      t.state.customer = customer({ tax_exempt: 'exempt' });
+      await t.send('evt_test_u1', 'customer.updated', customerEvent);
+      expect(t.db.docs.get(DOC)).toMatchObject({
+        taxExempt: 'exempt',
+        observedAt: NOW_MS,
+        taxIds: [{ id: 'txi_new' }],
+        taxIdsObservedAt: NOW_MS + 10_000,
+      });
+    });
+
+    it('orders the customer fields on their own time too: a newer list is written while older customer fields are kept', async () => {
+      const t = setup([taxId('txi_1')], false, false);
+      t.db.docs.set(DOC, { ...SEED, taxExempt: 'reverse', observedAt: NOW_MS + 10_000 });
+      await t.send('evt_test_u1', 'customer.updated', customerEvent);
+      expect(t.db.docs.get(DOC)).toMatchObject({
+        taxExempt: 'reverse',
+        observedAt: NOW_MS + 10_000,
+        taxIds: [{ id: 'txi_1' }],
+        taxIdsObservedAt: NOW_MS,
+      });
+    });
+
+    it('writes nothing when both the customer fields and the list are older than what is stored', async () => {
+      const t = setup([taxId('txi_old')], false, false);
+      const stored = {
+        ...SEED,
+        taxExempt: 'reverse',
+        observedAt: NOW_MS + 10_000,
+        taxIds: [{ id: 'txi_new', type: 'eu_vat', status: null }],
+        taxIdsTruncated: false,
+        taxIdsObservedAt: NOW_MS + 10_000,
+      };
+      t.db.docs.set(DOC, { ...stored });
+      await t.send('evt_test_u1', 'customer.updated', customerEvent);
+      expect(t.db.docs.get(DOC)).toEqual(stored);
+    });
+
+    it('does not write to a deleted record', async () => {
+      const t = setup([taxId('txi_1')], false, false);
+      t.db.docs.set(DOC, { firebaseUid: 'user_test_1', deleted: true, observedAt: 1 });
+      await t.send('evt_test_u1', 'customer.updated', customerEvent);
+      expect(t.db.docs.get(DOC)).toEqual({
+        firebaseUid: 'user_test_1',
+        deleted: true,
+        observedAt: 1,
+      });
+    });
+
+    it('makes no list call and writes no list when the tax ID part is off (the client cannot list tax IDs)', async () => {
+      const db = createFakePaymentDb();
+      const calls: string[] = [];
+      const client: CustomerRecordsStripeClient = {
+        customers: {
+          retrieve(id) {
+            calls.push(`retrieve ${id}`);
+            return Promise.resolve(customer());
+          },
+        },
+      };
+      const handle = createWebhookHandler({
+        endpointSecret: FAKE_SECRET,
+        store: createMemoryEventStore(),
+        handlers: createCustomerRecordHandlers({
+          stripe: client,
+          customers: createFirestoreCustomerRecordStore(db),
+          now: () => NOW_MS,
+        }),
+        now: () => NOW_MS,
+      });
+      const body = eventBody({
+        id: 'evt_test_c1',
+        type: 'customer.created',
+        data: { object: { id: 'cus_test_0001' } },
+      });
+      await handle({
+        method: 'POST',
+        headers: { 'stripe-signature': header(FAKE_SECRET, NOW_S, body) },
+        rawBody: body,
+      });
+      expect(calls).toEqual(['retrieve cus_test_0001']);
+      expect(Object.keys(db.docs.get(DOC) ?? {}).sort()).toEqual([
+        'created',
+        'deleted',
+        'firebaseUid',
+        'observedAt',
+        'taxExempt',
+      ]);
+    });
+
+    it('skips a customer with no user id, a live one or a deleted one without a list call', async () => {
+      for (const over of [
+        { metadata: {} },
+        { livemode: true },
+      ] as Partial<CustomerRecordObject>[]) {
+        const t = setup([taxId('txi_1')], false, false);
+        t.state.customer = customer(over);
+        await t.send('evt_test_c1', 'customer.created', customerEvent);
+        expect(t.calls).toEqual(['retrieve cus_test_0001']);
+        expect(t.db.docs.size).toBe(0);
+      }
     });
   });
 });

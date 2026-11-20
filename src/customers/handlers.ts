@@ -1,5 +1,6 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type {
+  TaxIdObject,
   CustomerRecordState,
   CustomerRecordStore,
   CustomerRecordsStripeClient,
@@ -29,6 +30,30 @@ function objectId(event: WebhookEvent): unknown {
     : undefined;
 }
 
+/** The tax ID list as the kit keeps it: id, a plain type and a known status of each, sorted by id. Nothing else of a tax ID is read. */
+function taxIdsStateOf(
+  uid: string,
+  listed: { readonly data: readonly TaxIdObject[]; readonly hasMore: boolean },
+  observedAt: number,
+): TaxIdsState {
+  return {
+    firebaseUid: uid,
+    taxIds: listed.data
+      .filter((taxId) => TAX_ID.test(taxId.id))
+      .map((taxId) => ({
+        id: taxId.id,
+        type: TAX_ID_TYPE.test(taxId.type) ? taxId.type : 'unknown',
+        status:
+          taxId.verification_status !== null && TAX_ID_STATUS.has(taxId.verification_status)
+            ? (taxId.verification_status as 'pending' | 'verified' | 'unverified' | 'unavailable')
+            : null,
+      }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    taxIdsTruncated: listed.hasMore,
+    taxIdsObservedAt: observedAt,
+  };
+}
+
 function customerIdOfTaxId(event: WebhookEvent): unknown {
   const data = event.data;
   if (typeof data !== 'object' || data === null) return undefined;
@@ -50,9 +75,11 @@ function customerIdOfTaxId(event: WebhookEvent): unknown {
  * marked deleted on its stored record and never brought back; one the kit never stored is skipped. A customer with no user id, a live-mode
  * object and one that is not the customer the event named are skipped with a code and nothing is written.
  *
- * When the Stripe client can list tax IDs (`taxIds.list`), `customer.tax_id.created`, `.updated` and `.deleted` are handled too. Such an event names a
- * customer; the handler fetches the customer (for the user id) and its tax IDs again and replaces the record's `taxIds` list with the type and
- * verification status of each, ordered on its own time apart from the customer fields. The tax ID value, verified name and address are never kept.
+ * When the Stripe client can list tax IDs (`taxIds.list`), `customer.created` and `customer.updated` also list the customer's tax IDs and write the list
+ * with the customer fields in one transaction, so a record never depends on which event arrived first; a failed list answers 500 with nothing written.
+ * `customer.tax_id.created`, `.updated` and `.deleted` are handled too: such an event names a customer; the handler fetches the customer (for the user
+ * id) and its tax IDs again and replaces the record's `taxIds` list with the type and verification status of each, only on a record that exists. The
+ * list is ordered on its own time, apart from the customer fields. The tax ID value, verified name and address are never kept.
  * The list holds at most 100 tax IDs; `taxIdsTruncated` says when there are more.
  */
 export function createCustomerRecordHandlers(
@@ -73,6 +100,7 @@ export function createCustomerRecordHandlers(
     throw new TypeError('customers must provide apply, markDeleted and applyTaxIds');
   }
   const now = input.now ?? Date.now;
+  const listTaxIds = input.stripe.taxIds?.list.bind(input.stripe.taxIds);
 
   const handler: EventHandler = async (event) => {
     const id = objectId(event);
@@ -100,7 +128,12 @@ export function createCustomerRecordHandlers(
       created: customer.created ?? 0,
       observedAt,
     };
-    await input.customers.apply(id, state);
+    const listed = listTaxIds === undefined ? undefined : await listTaxIds(id); // a failed list answers 500 before anything is written
+    await input.customers.apply(
+      id,
+      state,
+      listed === undefined ? undefined : taxIdsStateOf(uid, listed, observedAt),
+    );
     return undefined;
   };
   const handlers: Record<string, EventHandler> = {
@@ -108,7 +141,6 @@ export function createCustomerRecordHandlers(
     'customer.updated': handler,
     'customer.deleted': handler,
   };
-  const listTaxIds = input.stripe.taxIds?.list.bind(input.stripe.taxIds);
   if (listTaxIds !== undefined) {
     const taxIdHandler: EventHandler = async (event) => {
       const id = customerIdOfTaxId(event);
@@ -123,23 +155,7 @@ export function createCustomerRecordHandlers(
       ];
       if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
       const listed = await listTaxIds(id);
-      const state: TaxIdsState = {
-        firebaseUid: uid,
-        taxIds: listed.data
-          .filter((taxId) => TAX_ID.test(taxId.id))
-          .map((taxId) => ({
-            id: taxId.id,
-            type: TAX_ID_TYPE.test(taxId.type) ? taxId.type : 'unknown',
-            status:
-              taxId.verification_status !== null && TAX_ID_STATUS.has(taxId.verification_status)
-                ? (taxId.verification_status as
-                    'pending' | 'verified' | 'unverified' | 'unavailable')
-                : null,
-          }))
-          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-        taxIdsTruncated: listed.hasMore,
-        taxIdsObservedAt: observedAt,
-      };
+      const state = taxIdsStateOf(uid, listed, observedAt);
       const result = await input.customers.applyTaxIds(id, state);
       return result === 'absent' ? { skipped: 'unknown_customer' } : undefined;
     };

@@ -65,8 +65,16 @@ export interface TaxIdsState {
 
 /** Where customer record documents live, one per Stripe customer. */
 export interface CustomerRecordStore {
-  /** Writes the state unless a newer one is stored or the customer was deleted. Resolves `written` or `stale`. Fields that other code sets are kept. */
-  apply(customerId: string, state: CustomerRecordState): Promise<'written' | 'stale'>;
+  /**
+   * Writes the state unless a newer one is stored or the customer was deleted. Resolves `written` or `stale`. Fields that other code sets are kept.
+   * With `taxIds` the tax ID list is written in the same transaction, ordered by its own time: the customer fields and the list are written together,
+   * or one of them is left as it was when only that part is older than what is stored, and nothing is written when both are (`stale`).
+   */
+  apply(
+    customerId: string,
+    state: CustomerRecordState,
+    taxIds?: TaxIdsState,
+  ): Promise<'written' | 'stale'>;
   /**
    * Marks a stored customer deleted and clears its tax setting, keeping the user id. Resolves `absent` when no record exists (a customer the kit never
    * stored has no user id to attach one to), `stale` when a later fetch is already stored, else `written`.
