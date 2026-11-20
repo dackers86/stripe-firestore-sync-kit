@@ -5,7 +5,19 @@
 //   node scripts/health-report.mjs --readme README.md --check   exits 1 when the table there is not the current one
 // The README is written through a temporary file and a rename, keeps its mode and its line endings, and a symbolic link in its place is refused.
 // Exit codes: 0 done, 1 `--check` found a different table, 2 an input is missing or not what it should be.
-import { lstatSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  fchmodSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { isMain } from './is-main.mjs';
 
@@ -133,8 +145,23 @@ export function isSymlink(path) {
   }
 }
 
-/** Writes `text` to `path` through a temporary file in the same folder and a rename, so a reader never sees half a file and a failure leaves the old file. The file keeps its mode. Refuses a symbolic link. */
-export function writeAtomic(path, text) {
+const randomSuffix = () => randomBytes(8).toString('hex');
+
+/** Creates a NEW temporary file next to `path` and returns its descriptor and name. The name has a random part and the file is opened with `wx` (O_EXCL): the open fails if anything, a link included, is already at that name, so it can never follow a link. One retry with a new name on EEXIST, then a clean failure. */
+function createTemp(path, mode, random) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const temp = join(dirname(path), `.${basename(path)}.${random()}.tmp`);
+    try {
+      return { fd: openSync(temp, 'wx', mode), temp };
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+    }
+  }
+  return fail('could not create a temporary file for the README');
+}
+
+/** Writes `text` to `path` through a new temporary file in the same folder and a rename, so a reader never sees half a file and a failure leaves the old file. The file keeps its mode. Refuses a symbolic link in place of `path`, and never writes through a link planted at the temporary name. `random` is replaceable for tests. */
+export function writeAtomic(path, text, random = randomSuffix) {
   if (isSymlink(path)) return fail('the README is a symbolic link; refusing to write it');
   let mode = 0o644;
   try {
@@ -142,9 +169,15 @@ export function writeAtomic(path, text) {
   } catch {
     /* a new file: the default mode */
   }
-  const temp = join(dirname(path), `.${basename(path)}.${String(process.pid)}.tmp`);
+  const { fd, temp } = createTemp(path, mode, random);
   try {
-    writeFileSync(temp, text, { mode });
+    try {
+      fchmodSync(fd, mode);
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(temp, path);
   } catch (error) {
     try {

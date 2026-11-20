@@ -304,12 +304,12 @@ describe('writing the README', () => {
     const dir = tmp();
     const path = join(dir, 'README.md');
     writeFileSync(path, 'old');
-    chmodSync(path, 0o640);
+    chmodSync(path, 0o664); // group-writable: a plain create under the usual umask would drop that bit
     const before = statSync(path).ino;
     writeAtomic(path, 'new text');
     expect(statSync(path).ino).not.toBe(before); // a new file renamed into place, not the old one overwritten
     expect(readFileSync(path, 'utf8')).toBe('new text');
-    expect(statSync(path).mode & 0o777).toBe(0o640);
+    expect(statSync(path).mode & 0o777).toBe(0o664);
     expect(readdirSync(dir)).toEqual(['README.md']);
     writeAtomic(join(dir, 'fresh.md'), 'x');
     expect(statSync(join(dir, 'fresh.md')).mode & 0o777).toBe(0o644);
@@ -321,6 +321,85 @@ describe('writing the README', () => {
     expect(() => writeAtomic(join(dir, 'README.md'), 'x')).toThrow();
     expect(readdirSync(dir)).toEqual(['README.md']);
     expect(() => writeAtomic(join(dir, 'missing-folder', 'README.md'), 'x')).toThrow();
+  });
+
+  it('never writes through a link planted at the old predictable temporary name', () => {
+    const dir = tmp();
+    const victim = join(dir, 'victim.txt');
+    writeFileSync(victim, 'victim');
+    writeFileSync(join(dir, 'README.md'), 'old');
+    const planted = join(dir, `.README.md.${String(process.pid)}.tmp`);
+    symlinkSync(victim, planted);
+    writeAtomic(join(dir, 'README.md'), 'new');
+    expect(readFileSync(victim, 'utf8')).toBe('victim');
+    expect(readFileSync(join(dir, 'README.md'), 'utf8')).toBe('new');
+    expect(isSymlink(planted)).toBe(true);
+    expect(readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([
+      `.README.md.${String(process.pid)}.tmp`,
+    ]);
+  });
+
+  it('uses a random part in the temporary name, a different one each time', () => {
+    const dir = tmp();
+    const names = [];
+    const spy = () => {
+      const value = `r${String(names.length)}`;
+      names.push(value);
+      return value;
+    };
+    writeAtomic(join(dir, 'README.md'), 'one', spy);
+    writeAtomic(join(dir, 'README.md'), 'two', spy);
+    expect(names).toEqual(['r0', 'r1']);
+    const source = readFileSync(new URL('../scripts/health-report.mjs', import.meta.url), 'utf8');
+    expect(source).toContain('randomBytes(8)');
+    expect(source).toContain("openSync(temp, 'wx', mode)");
+  });
+
+  it('opens the temporary file exclusively: a link or a file at a guessed name is never followed or overwritten, and the write fails cleanly when every guess collides', () => {
+    const dir = tmp();
+    const victim = join(dir, 'victim.txt');
+    writeFileSync(victim, 'victim');
+    const path = join(dir, 'README.md');
+    writeFileSync(path, 'old');
+    symlinkSync(victim, join(dir, '.README.md.fixed.tmp'));
+    expect(() => writeAtomic(path, 'new', () => 'fixed')).toThrow(
+      'could not create a temporary file',
+    );
+    expect(readFileSync(victim, 'utf8')).toBe('victim');
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(isSymlink(join(dir, '.README.md.fixed.tmp'))).toBe(true);
+    // a regular file already at the name is not overwritten either
+    writeFileSync(join(dir, '.README.md.plain.tmp'), 'someone else');
+    expect(() => writeAtomic(path, 'new', () => 'plain')).toThrow('could not create');
+    expect(readFileSync(join(dir, '.README.md.plain.tmp'), 'utf8')).toBe('someone else');
+    expect(readFileSync(path, 'utf8')).toBe('old');
+  });
+
+  it('retries once with a new name when the first guess collides, and removes only its own temporary file', () => {
+    const dir = tmp();
+    const victim = join(dir, 'victim.txt');
+    writeFileSync(victim, 'victim');
+    const path = join(dir, 'README.md');
+    writeFileSync(path, 'old');
+    symlinkSync(victim, join(dir, '.README.md.first.tmp'));
+    const names = ['first', 'second'];
+    writeAtomic(path, 'new', () => names.shift());
+    expect(readFileSync(path, 'utf8')).toBe('new');
+    expect(readFileSync(victim, 'utf8')).toBe('victim');
+    expect(readdirSync(dir).sort()).toEqual(['.README.md.first.tmp', 'README.md', 'victim.txt']);
+    // a failure after the temporary file exists removes that file and nothing else
+    mkdirSync(join(dir, 'blocked'));
+    symlinkSync(victim, join(dir, '.blocked.first.tmp'));
+    const again = ['first', 'second'];
+    expect(() => writeAtomic(join(dir, 'blocked'), 'x', () => again.shift())).toThrow();
+    expect(readdirSync(dir).sort()).toEqual([
+      '.README.md.first.tmp',
+      '.blocked.first.tmp',
+      'README.md',
+      'blocked',
+      'victim.txt',
+    ]);
+    expect(readFileSync(victim, 'utf8')).toBe('victim');
   });
 
   it('refuses a symbolic link and writes nothing through it', () => {
