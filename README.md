@@ -6,6 +6,23 @@ Setup, every parameter and its default: [docs/installation-guide.md](docs/instal
 
 **Status: work in progress.** Nothing here is published, supported or ready to use.
 
+## Health
+
+The table is made by `npm run health` from the last `npm run test:coverage` run (`npm run health -- --readme README.md --write` rewrites it between the two comments below; do not edit it by hand). The coverage run fails below 90 percent on all four measures.
+
+<!-- health:start -->
+
+| Measure              | Result                          | Target      |
+| -------------------- | ------------------------------- | ----------- |
+| Tests                | 817 passed, 0 failed, 0 skipped | none failed |
+| Coverage: statements | 98.85%                          | 90% or more |
+| Coverage: branches   | 96.87%                          | 90% or more |
+| Coverage: functions  | 100.00%                         | 90% or more |
+| Coverage: lines      | 99.92%                          | 90% or more |
+
+Last run: 2026-11-20 (UTC), 10.1 s of test time.
+<!-- health:end -->
+
 - Not affiliated with or endorsed by Stripe or Google.
 - Test mode only and emulators only. No live keys, no accounts, no card data: card numbers must never reach this code, its logs or its storage.
 - The public pages the code relies on are listed in [docs/SOURCES.md](docs/SOURCES.md).
