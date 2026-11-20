@@ -204,3 +204,6 @@ export type {
   AuthCustomerOptions,
   UserCreatedEvent,
 } from './auth/customer-on-user-created.js';
+export { createCustomerOnUserDeleted } from './auth/customer-on-user-deleted.js';
+export type { UserDeletedEvent, UserDeletedOptions } from './auth/customer-on-user-deleted.js';
+export type { RemovableCustomerStore } from './checkout/types.js';
