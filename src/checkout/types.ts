@@ -50,6 +50,12 @@ export interface CustomerStore {
   putIfAbsent(uid: string, customerId: string): Promise<string>;
 }
 
+/** A customer store that can also forget a user's mapping. Both stores in the kit are. */
+export interface RemovableCustomerStore extends CustomerStore {
+  /** Removes the mapping of `uid`. Resolves true when there was one and false when there was none, so a repeat is harmless. Stripe is not touched. */
+  remove(uid: string): Promise<boolean>;
+}
+
 /**
  * Where a price that is not on the allowlist can still be found: a synced catalogue. `lookup` resolves the Checkout mode of a price that may
  * be sold, or undefined for one that may not. It is read only; the allowlist wins and is never overridden.

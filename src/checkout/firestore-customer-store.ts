@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PaymentDatabase } from '../payments/firestore-payment-store.js';
-import type { CustomerStore } from './types.js';
+import type { RemovableCustomerStore } from './types.js';
 
 export interface FirestoreCustomerStoreOptions {
   /** The collection with one document per user. Default `stripeCustomers`. */
@@ -23,7 +23,7 @@ const MAX_UID = 128;
 export function createFirestoreCustomerStore(
   db: PaymentDatabase,
   options: FirestoreCustomerStoreOptions = {},
-): CustomerStore {
+): RemovableCustomerStore {
   if (typeof (db as Partial<PaymentDatabase> | undefined)?.runTransaction !== 'function') {
     throw new TypeError('db must be a Firestore database');
   }
@@ -53,6 +53,14 @@ export function createFirestoreCustomerStore(
         if (typeof existing === 'string') return existing;
         transaction.set(ref, { uid, customerId, recordedAt: now() });
         return customerId;
+      });
+    },
+    async remove(uid) {
+      const ref = refOf(uid);
+      return db.runTransaction(async (transaction) => {
+        const existed = (await transaction.get(ref)).exists;
+        if (existed) transaction.delete(ref);
+        return existed;
       });
     },
   };

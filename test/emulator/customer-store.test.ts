@@ -72,4 +72,22 @@ describe('the Firestore customer store on the emulator', () => {
       recordedAt: 99,
     });
   });
+
+  it('removes a mapping, answers false for a repeat, and leaves other users and other collections alone', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('customers');
+    const other = uniqueCollection('payments');
+    await db.collection(other).doc('pi_1').set({ firebaseUid: 'user_1' });
+    const store = createFirestoreCustomerStore(db, { collection });
+    await store.putIfAbsent('user_1', 'cus_test_1');
+    await store.putIfAbsent('user_2', 'cus_test_2');
+    expect(await store.remove('user_1')).toBe(true);
+    expect(await store.remove('user_1')).toBe(false);
+    expect(await store.get('user_1')).toBeUndefined();
+    expect(await store.get('user_2')).toBe('cus_test_2');
+    expect((await db.collection(other).doc('pi_1').get()).exists).toBe(true);
+    const results = await Promise.all([store.remove('user_2'), store.remove('user_2')]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect((await db.collection(collection).get()).size).toBe(0);
+  });
 });

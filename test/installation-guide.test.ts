@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -318,5 +318,27 @@ describe('the installation guide matches the code', () => {
     }
     expect(readme).toContain('docs/installation-guide.md');
     expect(guide).toContain('okf/playbooks/uninstall-and-clean-up.md');
+  });
+
+  it('says exactly what the source deletes: one Firestore delete, the customer mapping', () => {
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = resolve(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (path.endsWith('.ts')) files.push(path);
+      }
+    };
+    walk(resolve(root, 'src'));
+    const withDelete = files.filter((f) =>
+      /transaction\.delete\(|\.delete\(\)|deleteDoc|recursiveDelete/.test(readFileSync(f, 'utf8')),
+    );
+    expect(withDelete.map((f) => f.slice(root.length + 1))).toEqual([
+      'src/checkout/firestore-customer-store.ts',
+    ]);
+    const playbook = readFileSync(resolve(root, 'okf/playbooks/uninstall-and-clean-up.md'), 'utf8');
+    for (const text of [readme, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
+    expect(playbook).toContain('found one delete');
+    expect(readme).not.toContain('never deletes a document');
   });
 });

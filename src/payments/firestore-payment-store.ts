@@ -19,6 +19,8 @@ export interface PaymentTransaction {
     data: Record<string, unknown>,
     options?: { readonly merge: boolean },
   ): unknown;
+  /** Deletes the document when the transaction commits. */
+  delete(ref: PaymentDocumentRef): unknown;
 }
 export interface PaymentDatabase {
   collection(path: string): { doc(id: string): PaymentDocumentRef };
