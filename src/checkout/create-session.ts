@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { CheckoutMode, CustomerStore, StripeClient } from './types.js';
+import type { CheckoutMode, CustomerStore, PriceCatalogue, StripeClient } from './types.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type CheckoutErrorCode =
@@ -25,6 +25,11 @@ export interface CheckoutConfigInput {
   readonly store: CustomerStore;
   /** The price allowlist: each price id the kit may sell, with the Checkout mode it is sold in. */
   readonly prices: Readonly<Record<string, CheckoutMode>>;
+  /**
+   * Optional. A synced catalogue (see `createCatalogueLookup`) that can sell a price the allowlist does not list. The allowlist is checked first and
+   * wins; the catalogue is read only for a price that is not on it. Without a catalogue only the allowlist sells, and the allowlist must not be empty.
+   */
+  readonly catalogue?: PriceCatalogue;
   /** Where Stripe may send a customer after paying. The first entry is the default. Exact matches only. */
   readonly successUrls: readonly string[];
   /** Where Stripe may send a customer who backs out. The first entry is the default. Exact matches only. */
@@ -94,8 +99,14 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   if (typeof store?.get !== 'function' || typeof store.putIfAbsent !== 'function') {
     throw new TypeError('store must provide get and putIfAbsent');
   }
+  const catalogue = input.catalogue as Partial<PriceCatalogue> | undefined;
+  if (catalogue !== undefined && typeof catalogue.lookup !== 'function') {
+    throw new TypeError('catalogue must provide lookup');
+  }
   const entries = Object.entries(input.prices as Readonly<Record<string, unknown>>);
-  if (entries.length === 0) throw new TypeError('prices must list at least one price id');
+  if (entries.length === 0 && catalogue === undefined) {
+    throw new TypeError('prices must list at least one price id, or a catalogue must be given');
+  }
   const prices: Record<string, CheckoutMode> = {};
   for (const [id, mode] of entries) {
     if (!PRICE_ID.test(id) || (mode !== 'payment' && mode !== 'subscription')) {
@@ -188,13 +199,22 @@ export function createCheckoutSession(
     ) {
       return refuse('invalid_request');
     }
-    if (!Object.hasOwn(config.prices, priceId)) return refuse('price_not_allowed');
-    const mode = config.prices[priceId];
+    let mode: CheckoutMode | undefined = Object.hasOwn(config.prices, priceId)
+      ? config.prices[priceId]
+      : undefined;
+    if (mode === undefined) {
+      if (config.catalogue === undefined || !PRICE_ID.test(priceId))
+        return refuse('price_not_allowed');
+      try {
+        mode = await config.catalogue.lookup(priceId);
+      } catch {
+        return refuse('upstream_error');
+      }
+      if (mode === undefined) return refuse('price_not_allowed');
+    }
     const success = successUrl ?? config.successUrls[0];
     const cancel = cancelUrl ?? config.cancelUrls[0];
-    if (mode === undefined || success === undefined || cancel === undefined) {
-      return refuse('invalid_request');
-    }
+    if (success === undefined || cancel === undefined) return refuse('invalid_request');
     if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
 
     try {

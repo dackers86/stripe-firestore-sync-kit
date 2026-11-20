@@ -188,3 +188,5 @@ export { syncCatalogue } from './catalogue/sync.js';
 export type { CatalogueSyncOptions, CatalogueSyncResult } from './catalogue/sync.js';
 export type { CatalogueListApi, CatalogueListParams, ListPage } from './catalogue/types.js';
 export { createCatalogueStripeClient } from './catalogue/stripe-client.js';
+export { createCatalogueLookup } from './catalogue/lookup.js';
+export type { PriceCatalogue } from './checkout/types.js';
