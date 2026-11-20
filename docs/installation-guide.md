@@ -54,7 +54,7 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 
 `invoice.paid` and `invoice.payment_failed` belong to both the subscription sync and the invoice handlers, so join the registries with `composeHandlers(...)`: the event is recorded once and every handler runs.
 
-With the queued flow the endpoint answers before any handler runs, and a worker function takes the job from your queue. Firebase's Cloud Tasks integration can be that queue (`onTaskDispatched` from `firebase-functions/tasks` for the worker, `getFunctions().taskQueue(name).enqueue(data)` from `firebase-admin/functions`); the Firebase page does not state a payload size limit or how a task id deduplicates, and retry settings are set per queue. [^firebase-task-functions]
+With the queued flow the endpoint answers before any handler runs, and a worker function takes the job from your queue. Firebase's Cloud Tasks integration can be that queue (`onTaskDispatched` from `firebase-functions/tasks` for the worker, `getFunctions().taskQueue(name).enqueue(data)` from `firebase-admin/functions`); retry settings are set per queue. [^firebase-task-functions] Google's pages give "Maximum task size 1 MiB" (quotas) and "The maximum task size is 100KB" (creating a task), which conflict, and say that a task name deduplicates for up to 24 hours after the task is deleted. [^cloud-tasks-quotas] Limits of the queued flow: handler effects are at least once (a crash after the handler and before the record is completed runs the handler again on the retry, and Cloud Tasks itself can run a task twice), so handlers must be safe to run again; and a job that the queue loses after the endpoint answered 200 is not redelivered by Stripe, so the queue must be durable. The kit has no sweep for records stuck in `queued`: the app's own sweep reads the `stripeEvents` documents whose outcome is `queued`.
 
 The webhook function needs the unmodified request body as `rawBody` on the request. A request without it is refused with 400 (`missing_raw_body`). The Firebase pages read for this guide do not mention `rawBody`; check that your runtime provides it.
 
@@ -289,3 +289,5 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 [^firebase-claims]: Control access with custom claims (Firebase documentation, read 20 Nov 2026).
 
 [^firebase-task-functions]: Enqueue functions with Cloud Tasks (Cloud Functions for Firebase documentation, read 20 Nov 2026).
+
+[^cloud-tasks-quotas]: Cloud Tasks quotas and limits (Google Cloud documentation, read 20 Nov 2026); the 100KB figure is on the Cloud Tasks REST reference for creating a task.

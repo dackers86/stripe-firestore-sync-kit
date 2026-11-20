@@ -265,6 +265,31 @@ describe('the installation guide matches the code', () => {
     expect(row('Queued processing')).toBeDefined();
   });
 
+  it('states the limits of the queued flow, and the kit offers no sweep for stuck records', () => {
+    for (const phrase of [
+      'at least once',
+      'not redelivered by Stripe',
+      'must be durable',
+      'no sweep',
+    ]) {
+      expect(guide, phrase).toContain(phrase);
+    }
+    expect(guide).toContain('Maximum task size 1 MiB');
+    expect(guide).toContain('100KB');
+    expect(readme).toContain('no sweep');
+    // nothing exported lists or re-enqueues stuck records: the ledger reads one record by id
+    expect(
+      Object.keys(kit).filter((name) => /sweep|requeue|reenqueue|stuck|pending/i.test(name)),
+    ).toEqual([]);
+    expect(Object.keys(kit.createMemoryEventLedger()).sort()).toEqual([
+      'complete',
+      'get',
+      'reserve',
+      'size',
+      'status',
+    ]);
+  });
+
   it('states the claims defaults', () => {
     const config = kit.defineClaimsConfig({
       auth: { getUser: noop, setCustomUserClaims: noop },
