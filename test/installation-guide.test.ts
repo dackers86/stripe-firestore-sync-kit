@@ -201,6 +201,40 @@ describe('the installation guide matches the code', () => {
     );
   });
 
+  it('documents every Checkout option per price, with the values the code allows', () => {
+    const base = {
+      stripe: { customers: { create: noop }, checkout: { sessions: { create: noop } } },
+      store: kit.createMemoryCustomerStore(),
+      prices: { price_pay: 'payment' as const, price_sub: 'subscription' as const },
+      successUrls: ['https://app.example.test/done'],
+      cancelUrls: ['https://app.example.test/back'],
+    };
+    const accepted = (options: unknown): boolean => {
+      try {
+        kit.defineCheckoutConfig({ ...base, options } as never);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const allowed: Record<string, readonly unknown[]> = {
+      customerCreation: ['always', 'if_required'],
+      automaticTax: [true, false],
+      allowPromotionCodes: [true, false],
+      billingAddressCollection: ['auto', 'required'],
+    };
+    for (const [name, values] of Object.entries(allowed)) {
+      const cells = row(`\`${name}\``)?.join(' ') ?? '';
+      for (const value of values) {
+        expect(accepted({ price_pay: { [name]: value } }), `${name} ${String(value)}`).toBe(true);
+        if (typeof value === 'string') expect(cells, name).toContain(`\`${value}\``);
+      }
+      expect(accepted({ price_pay: { [name]: 'other' } }), name).toBe(false);
+    }
+    expect(accepted({ price_sub: { customerCreation: 'always' } })).toBe(false);
+    expect(row('`options`')).toBeDefined();
+  });
+
   it('states the claims defaults', () => {
     const config = kit.defineClaimsConfig({
       auth: { getUser: noop, setCustomUserClaims: noop },
