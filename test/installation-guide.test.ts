@@ -330,12 +330,13 @@ describe('the installation guide matches the code', () => {
       }
     };
     walk(resolve(root, 'src'));
-    const withDelete = files.filter((f) =>
-      /transaction\.delete\(|\.delete\(\)|deleteDoc|recursiveDelete/.test(readFileSync(f, 'utf8')),
-    );
-    expect(withDelete.map((f) => f.slice(root.length + 1))).toEqual([
-      'src/checkout/firestore-customer-store.ts',
-    ]);
+    const deletes = files.flatMap((f) => {
+      const matches = readFileSync(f, 'utf8').match(
+        /transaction\.delete\(|\.delete\(\)|deleteDoc|recursiveDelete/g,
+      );
+      return (matches ?? []).map(() => f.slice(root.length + 1));
+    });
+    expect(deletes).toEqual(['src/checkout/firestore-customer-store.ts']); // exactly one delete call, in the one allowed file
     const playbook = readFileSync(resolve(root, 'okf/playbooks/uninstall-and-clean-up.md'), 'utf8');
     for (const text of [readme, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
     expect(playbook).toContain('found one delete');
