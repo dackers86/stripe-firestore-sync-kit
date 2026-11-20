@@ -39,7 +39,7 @@ export function createFirestorePaymentFlagStore(
           update['amountRefunded'] =
             typeof was === 'number' ? Math.max(was, flags.amountRefunded) : flags.amountRefunded;
         }
-        transaction.set(ref, update);
+        transaction.set(ref, update, { merge: true });
         return 'written';
       });
     },

@@ -38,7 +38,7 @@ export function createFirestoreInvoiceStore(
           const was = current['status'];
           if (typeof was === 'string' && FINAL.has(was) && !FINAL.has(state.status)) return 'stale';
         }
-        transaction.set(ref, { ...state });
+        transaction.set(ref, { ...state }, { merge: true });
         return 'written';
       });
     },

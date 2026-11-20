@@ -27,14 +27,14 @@ export function createFakePaymentDb(): FakePaymentDb {
     runTransaction<T>(update: (transaction: PaymentTransaction) => Promise<T>): Promise<T> {
       const run = async (): Promise<T> => {
         fake.transactions += 1;
-        const staged: [string, Record<string, unknown>][] = [];
+        const staged: [string, Record<string, unknown>, boolean][] = [];
         const transaction: PaymentTransaction = {
           get: (ref): Promise<PaymentSnapshot> => {
             const data = docs.get(pathOf(ref));
             return Promise.resolve({ exists: data !== undefined, data: () => data });
           },
-          set: (ref, data) => {
-            staged.push([pathOf(ref), data]);
+          set: (ref, data, options) => {
+            staged.push([pathOf(ref), data, options?.merge === true]);
           },
         };
         const result = await update(transaction);
@@ -43,7 +43,8 @@ export function createFakePaymentDb(): FakePaymentDb {
           fake.failNextCommit = undefined;
           throw error;
         }
-        for (const [path, data] of staged) docs.set(path, { ...docs.get(path), ...data }); // set with merge
+        for (const [path, data, merge] of staged)
+          docs.set(path, merge ? { ...docs.get(path), ...data } : { ...data }); // like Firestore: set replaces the document unless merge is asked for
         return result;
       };
       const next = queue.then(run, run);
