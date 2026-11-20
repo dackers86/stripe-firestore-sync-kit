@@ -283,3 +283,18 @@ describe('defineClaimsConfig', () => {
     ).toThrow(TypeError);
   });
 });
+
+describe('createSubscriptionClaims without a logger', () => {
+  it('still answers when the user is unknown or the claims would be too large', async () => {
+    const fake = fakeAuth({ user_1: {} });
+    const claims = createSubscriptionClaims({ auth: fake.auth });
+    const written = (uid: string) => ({ ...snapshot(), uid });
+    await expect(claims(written('user_unknown'))).resolves.toBeUndefined();
+    expect(fake.writes).toEqual([]);
+    const crowded = fakeAuth({ user_1: { other: 'x'.repeat(1100) } });
+    await expect(
+      createSubscriptionClaims({ auth: crowded.auth })(written('user_1')),
+    ).resolves.toBeUndefined();
+    expect(crowded.writes).toEqual([]);
+  });
+});
