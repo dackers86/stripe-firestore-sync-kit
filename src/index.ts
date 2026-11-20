@@ -210,10 +210,17 @@ export type { RemovableCustomerStore } from './checkout/types.js';
 export { createCustomerRecordHandlers } from './customers/handlers.js';
 export type { CustomerRecordHandlersInput } from './customers/handlers.js';
 export { createFirestoreCustomerRecordStore } from './customers/firestore-record-store.js';
-export { createCustomerRecordsStripeClient } from './customers/stripe-client.js';
+export {
+  TAX_ID_LIST_LIMIT,
+  createCustomerRecordsClient,
+  createCustomerRecordsStripeClient,
+} from './customers/stripe-client.js';
+export type { CustomerRecordsApi } from './customers/stripe-client.js';
 export type {
   CustomerRecordObject,
   CustomerRecordState,
   CustomerRecordStore,
   CustomerRecordsStripeClient,
+  TaxIdObject,
+  TaxIdsState,
 } from './customers/types.js';

@@ -22,7 +22,7 @@ Every collection name below is a default that the caller can change when the sto
 |---|---|---|
 | `stripeEvents` | accepted webhook event | `ttlDays` days (default 30, from 1 to 365), then deletable by the time-to-live policy |
 | `stripeCustomers` | Firebase user | until deleted by the app; closed to clients |
-| `stripeCustomerRecords` | Stripe customer | until deleted by the app; a client may read its own |
+| `stripeCustomerRecords` | Stripe customer | until deleted by the app; a client may read its own; created by a customer event (which also writes the tax ID list), never by a tax ID event alone |
 | `stripeSubscriptions`, `stripePayments`, `stripeInvoices`, `stripeCheckoutSessions` | Stripe object | until deleted by the app |
 | `stripeEntitlements`, `stripeProducts`, `stripePrices` | user, product or price | until deleted by the app |
 

@@ -76,8 +76,11 @@ describe('the installation guide matches the code', () => {
       ),
       'Customer records (`createCustomerRecordHandlers`)': Object.keys(
         kit.createCustomerRecordHandlers({
-          stripe: { customers: { retrieve: noop } },
-          customers: { apply: noop, markDeleted: noop },
+          stripe: {
+            customers: { retrieve: noop },
+            taxIds: { list: noop },
+          },
+          customers: { apply: noop, markDeleted: noop, applyTaxIds: noop },
         }),
       ),
       'Catalogue (`createCatalogueHandlers`)': Object.keys(
@@ -119,6 +122,83 @@ describe('the installation guide matches the code', () => {
       expect(make({ [name]: high + 1 }), name).toThrow(RangeError);
       expect(row(`\`${name}\``)?.join(' '), name).toContain(`${String(low)} to ${String(high)}`);
     }
+  });
+
+  it('says that a tax ID event never creates a customer record, as the handler does', async () => {
+    expect(row('Customer records and tax IDs')?.join(' ')).toContain('`unknown_customer`');
+    const retrieve = () =>
+      Promise.resolve({
+        id: 'cus_1',
+        livemode: false,
+        created: 1,
+        metadata: { firebaseUid: 'u' },
+        tax_exempt: null,
+      });
+    const handlers = kit.createCustomerRecordHandlers({
+      stripe: {
+        customers: { retrieve },
+        taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
+      },
+      customers: {
+        apply: noop,
+        markDeleted: noop,
+        applyTaxIds: () => Promise.resolve('absent' as const),
+      },
+    });
+    const handler = handlers['customer.tax_id.created'];
+    const result = await handler?.({
+      id: 'evt_1',
+      type: 'customer.tax_id.created',
+      livemode: false,
+      data: { object: { id: 'txi_1', customer: 'cus_1' } },
+    });
+    expect(result).toEqual({ skipped: 'unknown_customer' });
+    expect(row('Customer records and tax IDs')?.join(' ')).toContain('also list the tax IDs');
+    const applied: unknown[][] = [];
+    const created = kit.createCustomerRecordHandlers({
+      stripe: {
+        customers: { retrieve },
+        taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
+      },
+      customers: {
+        apply: (...args: unknown[]) => {
+          applied.push(args);
+          return Promise.resolve('written' as const);
+        },
+        markDeleted: noop,
+        applyTaxIds: noop,
+      },
+    });
+    await created['customer.created']?.({
+      id: 'evt_2',
+      type: 'customer.created',
+      livemode: false,
+      data: { object: { id: 'cus_1' } },
+    });
+    expect(applied).toHaveLength(1);
+    expect(applied[0]).toHaveLength(3); // the customer fields and the tax ID list, written together
+  });
+
+  it('states the Checkout tax ID setting as the code enforces it', () => {
+    const cells = row('`taxIdCollection`')?.join(' ') ?? '';
+    expect(cells).toContain('`optional`');
+    expect(cells).toContain('`if_supported`');
+    const base = {
+      stripe: { customers: { create: noop }, checkout: { sessions: { create: noop } } },
+      store: kit.createMemoryCustomerStore(),
+      prices: { price_fake1: 'payment' as const },
+      successUrls: ['https://app.example.test/done'],
+      cancelUrls: ['https://app.example.test/back'],
+    };
+    expect(kit.defineCheckoutConfig(base as never).taxIdCollection).toBeUndefined();
+    for (const value of ['optional', 'if_supported'] as const) {
+      expect(kit.defineCheckoutConfig({ ...base, taxIdCollection: value }).taxIdCollection).toBe(
+        value,
+      );
+    }
+    expect(() => kit.defineCheckoutConfig({ ...base, taxIdCollection: 'always' } as never)).toThrow(
+      TypeError,
+    );
   });
 
   it('states the claims defaults', () => {

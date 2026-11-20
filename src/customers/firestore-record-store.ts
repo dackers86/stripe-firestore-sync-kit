@@ -2,7 +2,10 @@ import type {
   FirestorePaymentStoreOptions,
   PaymentDatabase,
 } from '../payments/firestore-payment-store.js';
-import type { CustomerRecordState, CustomerRecordStore } from './types.js';
+import type { CustomerRecordState, CustomerRecordStore, TaxIdsState } from './types.js';
+
+const taxIdsFields = (state: TaxIdsState | undefined): Record<string, unknown> =>
+  state === undefined ? {} : { ...state, taxIds: state.taxIds.map((t) => ({ ...t })) };
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
@@ -28,14 +31,38 @@ export function createFirestoreCustomerRecordStore(
     return db.collection(collection).doc(customerId);
   };
   return {
-    async apply(customerId: string, state: CustomerRecordState) {
+    async apply(customerId: string, state: CustomerRecordState, taxIds?: TaxIdsState) {
       const ref = refOf(customerId);
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
         if (current?.['deleted'] === true) return 'stale';
         const seen = current?.['observedAt'];
-        if (typeof seen === 'number' && seen > state.observedAt) return 'stale';
-        transaction.set(ref, { ...state }, { merge: true });
+        const customerStale = typeof seen === 'number' && seen > state.observedAt;
+        const seenTax = current?.['taxIdsObservedAt'];
+        const taxStale =
+          taxIds === undefined ||
+          (typeof seenTax === 'number' && seenTax > taxIds.taxIdsObservedAt);
+        if (customerStale && taxStale) return 'stale';
+        transaction.set(
+          ref,
+          {
+            ...(customerStale ? {} : { ...state }),
+            ...(taxStale ? {} : taxIdsFields(taxIds)),
+          },
+          { merge: true },
+        );
+        return 'written';
+      });
+    },
+    async applyTaxIds(customerId: string, state: TaxIdsState) {
+      const ref = refOf(customerId);
+      return db.runTransaction(async (transaction) => {
+        const current = (await transaction.get(ref)).data();
+        if (current === undefined) return 'absent';
+        if (current['deleted'] === true) return 'stale';
+        const seen = current['taxIdsObservedAt'];
+        if (typeof seen === 'number' && seen > state.taxIdsObservedAt) return 'stale';
+        transaction.set(ref, taxIdsFields(state), { merge: true });
         return 'written';
       });
     },
