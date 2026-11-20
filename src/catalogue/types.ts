@@ -77,3 +77,22 @@ export interface CatalogueStripeClient {
   readonly products: { retrieve(id: string): Promise<ProductObject | null> };
   readonly prices: { retrieve(id: string): Promise<PriceObject | null> };
 }
+
+/** One page of a Stripe list. */
+export interface ListPage<T> {
+  readonly data: readonly T[];
+  readonly has_more: boolean;
+}
+
+/** The parameters of a catalogue list call. Stripe accepts a limit of 1 to 100. */
+export interface CatalogueListParams {
+  readonly active: true;
+  readonly limit: number;
+  readonly starting_after?: string;
+}
+
+/** The two list calls the one-off sync makes: active products and active prices, a page at a time. */
+export interface CatalogueListApi {
+  readonly products: { list(params: CatalogueListParams): Promise<ListPage<ProductObject>> };
+  readonly prices: { list(params: CatalogueListParams): Promise<ListPage<PriceObject>> };
+}

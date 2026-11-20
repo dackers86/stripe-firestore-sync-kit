@@ -184,3 +184,6 @@ export type {
 export { createCatalogueHandlers } from './catalogue/handlers.js';
 export type { CatalogueHandlersInput } from './catalogue/handlers.js';
 export type { CatalogueStripeClient } from './catalogue/types.js';
+export { syncCatalogue } from './catalogue/sync.js';
+export type { CatalogueSyncOptions, CatalogueSyncResult } from './catalogue/sync.js';
+export type { CatalogueListApi, CatalogueListParams, ListPage } from './catalogue/types.js';

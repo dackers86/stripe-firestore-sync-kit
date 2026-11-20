@@ -1,0 +1,101 @@
+import { priceState, productState } from './mapping.js';
+import type { CatalogueListApi, CatalogueStore } from './types.js';
+
+export interface CatalogueSyncOptions {
+  readonly stripe: CatalogueListApi;
+  readonly catalogue: CatalogueStore;
+  /** Items per request, 1 to 100 (default 100: Stripe's largest page). */
+  readonly pageSize?: number;
+  /** The most products, and the most prices, one run reads (default 1000). A later run continues from the start and writes the same documents. */
+  readonly maxItems?: number;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
+}
+
+export interface CatalogueSyncResult {
+  /** Active products read and handled. */
+  readonly products: number;
+  /** Active prices read and handled. */
+  readonly prices: number;
+  /** Items left out because they are live mode. */
+  readonly refused: number;
+  /** `complete` when every active product and price was read, `max_items` when a limit stopped the run. */
+  readonly stopped: 'complete' | 'max_items';
+}
+
+/**
+ * A one-off sync of the active products and prices from Stripe into the catalogue, a page at a time (Stripe's `active` filter, a limit of up
+ * to 100 and the id of the last item as the cursor). Each page's items carry the time the request for that page was started, so a newer
+ * state that an event wrote in the meantime is never replaced, and running the sync again writes the same documents. It lists only active
+ * items: an item that was archived or deleted while no event reached the kit is not changed here; recover those with the backfill of missed
+ * events. A live-mode item is never written. A failure in a list or a write throws; what was already written stays, and a later run finishes.
+ */
+export async function syncCatalogue(options: CatalogueSyncOptions): Promise<CatalogueSyncResult> {
+  const stripe = options.stripe as
+    { products?: { list?: unknown }; prices?: { list?: unknown } } | undefined;
+  if (typeof stripe?.products?.list !== 'function' || typeof stripe.prices?.list !== 'function') {
+    throw new TypeError('stripe must provide products.list and prices.list');
+  }
+  const catalogue = options.catalogue as Partial<CatalogueStore> | undefined;
+  if (typeof catalogue?.applyProduct !== 'function' || typeof catalogue.applyPrice !== 'function') {
+    throw new TypeError('catalogue must provide applyProduct and applyPrice');
+  }
+  const pageSize = options.pageSize ?? 100;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new RangeError('pageSize must be a whole number from 1 to 100');
+  }
+  const maxItems = options.maxItems ?? 1000;
+  if (!Number.isInteger(maxItems) || maxItems < 1)
+    throw new RangeError('maxItems must be a whole number of at least 1');
+  const now = options.now ?? Date.now;
+
+  let refused = 0;
+  let stopped: CatalogueSyncResult['stopped'] = 'complete';
+
+  async function walk<T extends { readonly id: string; readonly livemode: boolean }>(
+    list: (params: {
+      active: true;
+      limit: number;
+      starting_after?: string;
+    }) => Promise<{ data: readonly T[]; has_more: boolean }>,
+    write: (item: T, observedAt: number) => Promise<unknown>,
+  ): Promise<number> {
+    let handled = 0;
+    let seen = 0;
+    let cursor: string | undefined;
+    for (;;) {
+      const observedAt = now(); // taken before the request: a later fetch always carries a later time
+      const page = await list({
+        active: true,
+        limit: pageSize,
+        ...(cursor === undefined ? {} : { starting_after: cursor }),
+      });
+      for (const item of page.data) {
+        seen += 1;
+        if (item.livemode) {
+          refused += 1;
+          continue;
+        }
+        await write(item, observedAt);
+        handled += 1;
+      }
+      const last = page.data.at(-1);
+      if (!page.has_more || last === undefined) return handled;
+      if (seen >= maxItems) {
+        stopped = 'max_items';
+        return handled;
+      }
+      cursor = last.id;
+    }
+  }
+
+  const products = await walk(
+    (params) => options.stripe.products.list(params),
+    (item, at) => options.catalogue.applyProduct(item.id, productState(item, at)),
+  );
+  const prices = await walk(
+    (params) => options.stripe.prices.list(params),
+    (item, at) => options.catalogue.applyPrice(item.id, priceState(item, at)),
+  );
+  return { products, prices, refused, stopped };
+}
