@@ -31,6 +31,7 @@ The kit writes its collections from the server. The server client libraries bypa
 | `stripePayments` | read a document whose `firebaseUid` is its own user id | `firebaseUid` |
 | `stripeInvoices` | read a document whose `firebaseUid` is its own user id | `firebaseUid` |
 | `stripeSubscriptions` | read a document whose `uid` is its own user id | `uid` |
+| `stripeCustomerRecords` | read a document whose `firebaseUid` is its own user id | `firebaseUid` |
 | `stripeEvents` | nothing | none |
 | `stripeCustomers` | nothing: the mapping from a user to a Stripe customer is for the server only | none |
 | any other collection | nothing | none |

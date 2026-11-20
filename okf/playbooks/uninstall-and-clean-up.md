@@ -50,7 +50,7 @@ The kit is a package of functions that your own Firebase functions call. It is n
 
 3. **Secrets.** The Stripe test key and the endpoint signing secret you stored as function secrets: `firebase functions:secrets:destroy SECRET_NAME`, only after no deployed function references them, because functions that use a deleted secret fail silently.[^firebase-config-env] Roll or expire the Stripe key in the Dashboard too; the Dashboard has no separate delete for a key.
 4. **The time-to-live policy.** `gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --disable-ttl --database='(default)' --project=<project id>`, or delete it in the console's time-to-live table.[^firestore-ttl] The kit writes `expiresAt` as a timestamp only on `stripeEvents`; the `expiresAt` number on a Checkout session document is not a timestamp and no policy applies to it. The pages do not say what happens to expired documents while it is off.
-5. **The Firestore rules.** If you copied the kit's `firestore.rules` entries (`stripePayments`, `stripeInvoices`, `stripeSubscriptions`, `stripeEvents`, `stripeCustomers`), remove them from your rules file and deploy it. The kit's catch-all deny stays correct for any collection you keep.
+5. **The Firestore rules.** If you copied the kit's `firestore.rules` entries (`stripePayments`, `stripeInvoices`, `stripeSubscriptions`, `stripeCustomerRecords`, `stripeEvents`, `stripeCustomers`), remove them from your rules file and deploy it. The kit's catch-all deny stays correct for any collection you keep.
 6. **Custom claims.** If you used `createSubscriptionClaims`, every user who has the claim keeps it until it is cleared. The claim is named `subscription` unless you set `claimName`; its value is `true` or a plan name. Clear it by calling `setCustomUserClaims(uid, null)` (or the same call with the other claims you want to keep and without the kit's) for each user.[^firebase-custom-claims] A token that was already issued carries the old claim until it is refreshed.
 
 ## 3. Data: kept and deleted
@@ -61,6 +61,7 @@ Nothing is deleted by uninstalling. Every collection below is at the top level o
 |---|---|---|---|
 | `stripeEvents` | the Stripe event id | type, time received, outcome, skip code, `expiresAt`; never the event body | kept; expired records are deleted only while the time-to-live policy is on |
 | `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept, except that the user-deleted handler removes the mapping of a deleted user |
+| `stripeCustomerRecords` | the Stripe customer id | user id, tax-exempt setting, deleted flag, created time, time observed; no email, name, address or phone | kept |
 | `stripeSubscriptions` | the subscription id | user id, customer id, status, price ids, period end, cancel flag, trial end, time synced | kept |
 | `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, created time, time observed, failure code, and the flags `refunded`, `fullyRefunded`, `disputed` and `amountRefunded` | kept |
 | `stripeCheckoutSessions` | the Checkout session id | status (`expired` or `complete`), mode, user id, created and expiry times, time observed | kept |

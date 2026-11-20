@@ -207,3 +207,13 @@ export type {
 export { createCustomerOnUserDeleted } from './auth/customer-on-user-deleted.js';
 export type { UserDeletedEvent, UserDeletedOptions } from './auth/customer-on-user-deleted.js';
 export type { RemovableCustomerStore } from './checkout/types.js';
+export { createCustomerRecordHandlers } from './customers/handlers.js';
+export type { CustomerRecordHandlersInput } from './customers/handlers.js';
+export { createFirestoreCustomerRecordStore } from './customers/firestore-record-store.js';
+export { createCustomerRecordsStripeClient } from './customers/stripe-client.js';
+export type {
+  CustomerRecordObject,
+  CustomerRecordState,
+  CustomerRecordStore,
+  CustomerRecordsStripeClient,
+} from './customers/types.js';

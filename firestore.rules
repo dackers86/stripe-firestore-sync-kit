@@ -18,6 +18,10 @@ service cloud.firestore {
       allow read: if request.auth != null && resource.data.uid == request.auth.uid;
       allow write: if false;
     }
+    match /stripeCustomerRecords/{id} {
+      allow read: if request.auth != null && resource.data.firebaseUid == request.auth.uid;
+      allow write: if false;
+    }
     match /stripeEvents/{id} {
       allow read, write: if false;
     }

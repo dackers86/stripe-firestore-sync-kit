@@ -74,6 +74,12 @@ describe('the installation guide matches the code', () => {
           entitlements: { apply: noop },
         }),
       ),
+      'Customer records (`createCustomerRecordHandlers`)': Object.keys(
+        kit.createCustomerRecordHandlers({
+          stripe: { customers: { retrieve: noop } },
+          customers: { apply: noop, markDeleted: noop },
+        }),
+      ),
       'Catalogue (`createCatalogueHandlers`)': Object.keys(
         kit.createCatalogueHandlers({
           stripe: { products: { retrieve: noop }, prices: { retrieve: noop } },
@@ -225,9 +231,19 @@ describe('the installation guide matches the code', () => {
       'stripePrices/price_1',
       'stripeProducts/prod_1',
     ]);
+    const records = createFakePaymentDb();
+    await kit.createFirestoreCustomerRecordStore(records).apply('cus_1', {
+      firebaseUid: 'u',
+      deleted: false,
+      taxExempt: null,
+      created: 1,
+      observedAt: 1,
+    });
+    expect([...records.docs.keys()]).toEqual(['stripeCustomerRecords/cus_1']);
     const tableRows = [
       'stripeEvents',
       'stripeCustomers',
+      'stripeCustomerRecords',
       'stripeSubscriptions',
       'stripePayments',
       'stripeCheckoutSessions',

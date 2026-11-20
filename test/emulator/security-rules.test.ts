@@ -33,6 +33,7 @@ const COLLECTIONS = [
   { name: 'stripePayments', field: 'firebaseUid' },
   { name: 'stripeInvoices', field: 'firebaseUid' },
   { name: 'stripeSubscriptions', field: 'uid' },
+  { name: 'stripeCustomerRecords', field: 'firebaseUid' },
 ] as const;
 
 describe('Firestore security rules on the emulator', () => {
