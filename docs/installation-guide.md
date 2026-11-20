@@ -54,6 +54,8 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 
 `invoice.paid` and `invoice.payment_failed` belong to both the subscription sync and the invoice handlers, so join the registries with `composeHandlers(...)`: the event is recorded once and every handler runs.
 
+With the queued flow the endpoint answers before any handler runs, and a worker function takes the job from your queue. Firebase's Cloud Tasks integration can be that queue (`onTaskDispatched` from `firebase-functions/tasks` for the worker, `getFunctions().taskQueue(name).enqueue(data)` from `firebase-admin/functions`); the Firebase page does not state a payload size limit or how a task id deduplicates, and retry settings are set per queue. [^firebase-task-functions]
+
 The webhook function needs the unmodified request body as `rawBody` on the request. A request without it is refused with 400 (`missing_raw_body`). The Firebase pages read for this guide do not mention `rawBody`; check that your runtime provides it.
 
 ## 4. Firestore rules and the time-to-live policy
@@ -113,18 +115,19 @@ The checkout function calls `createCheckoutSession` with the signed-in user's id
 
 ## 6. Optional parts
 
-| Part                                                  | Passed in as                                                                                                                                                                                                              | Off unless                                    |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Checkout                                              | `createCheckoutSession({ stripe: createStripeClient(key), store, prices, successUrls, cancelUrls })`                                                                                                                      | you create it                                 |
-| Customer store on Firestore                           | `store: createFirestoreCustomerStore(db)` in checkout and in the Auth handler (`createMemoryCustomerStore` is for tests: it forgets everything at restart)                                                                | you pass it; the mapping is closed to clients |
-| Customer on user creation (Preview)                   | `onUserCreated(createCustomerOnUserCreated({ stripe, store }))` from `firebase-functions/identity`                                                                                                                        | you wire it                                   |
-| Customer on user deletion (Preview)                   | `onUserDeleted(createCustomerOnUserDeleted({ store }))` from `firebase-functions/identity`; removes the mapping only                                                                                                      | you wire it                                   |
-| Claims                                                | `afterWrite: createSubscriptionClaims({ auth: getAuth() })` in `createSubscriptionHandlers`                                                                                                                               | you pass `afterWrite`                         |
-| Entitlements                                          | `createEntitlementHandlers({ stripe: createEntitlementsStripeClient(key), entitlements: createFirestoreEntitlementStore(db) })` added to the registry                                                                     | you add it                                    |
-| Catalogue                                             | `createCatalogueHandlers({ stripe: createCatalogueStripeClient(key), catalogue: createFirestoreCatalogueStore(db) })`, one-off `syncCatalogue(...)`, and `catalogue: createCatalogueLookup(store)` in the checkout config | you add it                                    |
-| Backfill                                              | `createBackfill({ events: createStripeEventsApi(key), process: createEventProcessor(webhookConfig), types })`, run by a function of yours                                                                                 | you run it                                    |
-| Refund and dispute flags, checkout sessions, payments | `createFlagHandlers`, `createSessionHandlers`, `createPaymentHandlers`, each with its Stripe client (`createFlagStripeClient`, `createSessionStripeClient`, `createPaymentStripeClient`) and Firestore store              | you add them                                  |
-| Customer portal                                       | not part of the kit                                                                                                                                                                                                       |                                               |
+| Part                                                  | Passed in as                                                                                                                                                                                                                 | Off unless                                    |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Checkout                                              | `createCheckoutSession({ stripe: createStripeClient(key), store, prices, successUrls, cancelUrls })`                                                                                                                         | you create it                                 |
+| Customer store on Firestore                           | `store: createFirestoreCustomerStore(db)` in checkout and in the Auth handler (`createMemoryCustomerStore` is for tests: it forgets everything at restart)                                                                   | you pass it; the mapping is closed to clients |
+| Customer on user creation (Preview)                   | `onUserCreated(createCustomerOnUserCreated({ stripe, store }))` from `firebase-functions/identity`                                                                                                                           | you wire it                                   |
+| Customer on user deletion (Preview)                   | `onUserDeleted(createCustomerOnUserDeleted({ store }))` from `firebase-functions/identity`; removes the mapping only                                                                                                         | you wire it                                   |
+| Claims                                                | `afterWrite: createSubscriptionClaims({ auth: getAuth() })` in `createSubscriptionHandlers`                                                                                                                                  | you pass `afterWrite`                         |
+| Entitlements                                          | `createEntitlementHandlers({ stripe: createEntitlementsStripeClient(key), entitlements: createFirestoreEntitlementStore(db) })` added to the registry                                                                        | you add it                                    |
+| Catalogue                                             | `createCatalogueHandlers({ stripe: createCatalogueStripeClient(key), catalogue: createFirestoreCatalogueStore(db) })`, one-off `syncCatalogue(...)`, and `catalogue: createCatalogueLookup(store)` in the checkout config    | you add it                                    |
+| Backfill                                              | `createBackfill({ events: createStripeEventsApi(key), process: createEventProcessor(webhookConfig), types })`, run by a function of yours                                                                                    | you run it                                    |
+| Refund and dispute flags, checkout sessions, payments | `createFlagHandlers`, `createSessionHandlers`, `createPaymentHandlers`, each with its Stripe client (`createFlagStripeClient`, `createSessionStripeClient`, `createPaymentStripeClient`) and Firestore store                 | you add them                                  |
+| Queued processing                                     | `createQueuedWebhookHandler({ endpointSecret, ledger: createFirestoreEventLedger(db), queue })` as the endpoint and `createEventWorker({ ledger, handlers })` inside the queue's function, with the same `handlers` registry | you wire it                                   |
+| Customer portal                                       | not part of the kit                                                                                                                                                                                                          |                                               |
 
 The trigger functions are imported from `firebase-functions/identity`, the path in the code sample of Firebase's Authentication triggers page; its text calls the same subpackage `firebase-functions/v2/identity`, so use the path that matches your `firebase-functions` version. The kit itself imports nothing from `firebase-functions`.
 
@@ -135,6 +138,16 @@ The trigger functions are imported from `firebase-functions/identity`, the path 
 ## 7. Parameters
 
 Every default and range below is the value in the code. A bad value throws a `TypeError` or `RangeError` when the part is created; the messages never contain a secret. A name column in code font is the option's name. In every part, `log` receives fixed codes only and `now` is a clock that tests replace.
+
+### Queued webhook (`createQueuedWebhookHandler` and `createEventWorker`)
+
+The queued endpoint takes the same `endpointSecret`, `toleranceSeconds`, `ttlDays`, `maxBodyBytes` and `apiVersion` as the webhook above, with the same validation and defaults, and the options below instead of `store` and `handlers`.
+
+| Option              | Label        | Description                                                                                                                                                                                                                                | Validation                                      |
+| ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `ledger`            | Event ledger | The two-step record, from `createFirestoreEventLedger(db)` (collection `stripeEvents` by default, the same name rules as the other stores) or `createMemoryEventLedger()` for tests. Use it instead of the event store for the collection. | must provide `reserve`, `status` and `complete` |
+| `queue`             | Queue        | Where the job goes; yours. It must accept one event more than once, deliver a job again after the worker threw, and resolve only when the job is safely queued.                                                                            | must provide `enqueue`                          |
+| `handlers` (worker) | Handlers     | One handler per event type, as for the webhook.                                                                                                                                                                                            | an object of functions                          |
 
 ### Webhook (`createWebhookHandler`, and `createWebhookFunction` with a different `endpointSecret`)
 
@@ -274,3 +287,5 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 [^firebase-auth-events]: Firebase Authentication triggers (Cloud Functions for Firebase documentation, read 20 Nov 2026).
 
 [^firebase-claims]: Control access with custom claims (Firebase documentation, read 20 Nov 2026).
+
+[^firebase-task-functions]: Enqueue functions with Cloud Tasks (Cloud Functions for Firebase documentation, read 20 Nov 2026).
