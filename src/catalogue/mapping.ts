@@ -1,4 +1,4 @@
-import type { ProductObject, ProductState } from './types.js';
+import type { PriceObject, PriceState, ProductObject, ProductState } from './types.js';
 
 const NAME_MAX = 200;
 const DESCRIPTION_MAX = 500;
@@ -23,6 +23,24 @@ export function productState(product: ProductObject, observedAt: number): Produc
     description: description === '' ? null : description,
     defaultPriceId: typeof product.default_price === 'string' ? product.default_price : null,
     created: product.created,
+    deleted: false,
+    observedAt,
+  };
+}
+
+/** The part of a fetched price the kit keeps. */
+export function priceState(price: PriceObject, observedAt: number): PriceState {
+  return {
+    productId: price.product,
+    active: price.active,
+    currency: price.currency,
+    unitAmount: typeof price.unit_amount === 'number' ? price.unit_amount : null,
+    type: price.type,
+    interval: price.recurring?.interval ?? null,
+    intervalCount: price.recurring?.interval_count ?? null,
+    lookupKey:
+      typeof price.lookup_key === 'string' && price.lookup_key !== '' ? price.lookup_key : null,
+    created: price.created,
     deleted: false,
     observedAt,
   };

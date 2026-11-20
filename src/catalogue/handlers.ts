@@ -1,5 +1,5 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
-import { productState } from './mapping.js';
+import { priceState, productState } from './mapping.js';
 import type { CatalogueStore, CatalogueStripeClient, Tombstone } from './types.js';
 
 export interface CatalogueHandlersInput {
@@ -10,6 +10,7 @@ export interface CatalogueHandlersInput {
 }
 
 const PRODUCT_ID = /^prod_[A-Za-z0-9_]{1,200}$/;
+const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
 
 function objectId(event: WebhookEvent): unknown {
   const data = event.data;
@@ -21,7 +22,8 @@ function objectId(event: WebhookEvent): unknown {
 }
 
 /**
- * The handlers for the product catalogue, to be passed as `handlers` to the webhook handler: `product.created`, `product.updated` and `product.deleted`. They are off unless they are created and passed in.
+ * The handlers for the product and price catalogue, to be passed as `handlers` to the webhook handler: `product.created`, `product.updated`,
+ * `product.deleted`, `price.created`, `price.updated` and `price.deleted`. They are off unless they are created and passed in.
  *
  * An event only says which product or price changed. The handler fetches the object from Stripe again and writes what Stripe says now, never what
  * the event body says, so a stale or replayed body cannot set a name, an amount or an active flag. An archived object is written as inactive. An
@@ -60,9 +62,26 @@ export function createCatalogueHandlers(
     return undefined;
   };
 
+  const onPrice: EventHandler = async (event) => {
+    const id = objectId(event);
+    if (typeof id !== 'string' || !PRICE_ID.test(id)) return { skipped: 'no_object_id' };
+    const observedAt = now();
+    const price = await input.stripe.prices.retrieve(id);
+    if (price === null) await input.catalogue.applyPrice(id, gone(observedAt));
+    else {
+      if (price.livemode) return { skipped: 'live_object' };
+      if (price.id !== id) return { skipped: 'object_mismatch' };
+      await input.catalogue.applyPrice(id, priceState(price, observedAt));
+    }
+    return undefined;
+  };
+
   return {
     'product.created': onProduct,
     'product.updated': onProduct,
     'product.deleted': onProduct,
+    'price.created': onPrice,
+    'price.updated': onPrice,
+    'price.deleted': onPrice,
   };
 }

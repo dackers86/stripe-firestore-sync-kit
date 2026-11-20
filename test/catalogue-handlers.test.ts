@@ -9,6 +9,7 @@ import { FAKE_SECRET, eventBody, header } from './support/sign.js';
 
 const NOW_MS = Date.parse('2026-11-20T12:00:00Z');
 const PRODUCT_DOC = 'stripeProducts/prod_test_1';
+const PRICE_DOC = 'stripePrices/price_test_1';
 
 const product = (over: Partial<ProductObject> = {}): ProductObject => ({
   id: 'prod_test_1',
@@ -199,17 +200,90 @@ describe('product events', () => {
   });
 });
 
-describe('every product event', () => {
-  it.each(['product.created', 'product.updated'])(
+describe('price events', () => {
+  it('creates a price from the fetched object', async () => {
+    const t = setup();
+    await t.send('evt_test_r1', 'price.created', { id: 'price_test_1', unit_amount: 1 });
+    expect(t.calls).toEqual(['price:price_test_1']);
+    expect(t.db.docs.get(PRICE_DOC)).toEqual({
+      productId: 'prod_test_1',
+      active: true,
+      currency: 'eur',
+      unitAmount: 1900,
+      type: 'recurring',
+      interval: 'month',
+      intervalCount: 1,
+      lookupKey: null,
+      created: 1_798_765_000,
+      deleted: false,
+      observedAt: NOW_MS,
+    });
+  });
+
+  it('stores a one-time price without an interval, and updates and archives a price', async () => {
+    const t = setup();
+    t.state.price = price({ type: 'one_time', recurring: null });
+    await t.send('evt_test_r1', 'price.created', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)).toMatchObject({
+      type: 'one_time',
+      interval: null,
+      intervalCount: null,
+    });
+    t.clock.ms += 60_000;
+    t.state.price = price({ type: 'one_time', recurring: null, lookup_key: 'pro_once' });
+    await t.send('evt_test_r2', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ lookupKey: 'pro_once' });
+    t.clock.ms += 60_000;
+    t.state.price = price({ type: 'one_time', recurring: null, active: false });
+    await t.send('evt_test_r3', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ active: false, deleted: false });
+  });
+
+  it('marks a deleted price as deleted and inactive and never revives it, even with no earlier record', async () => {
+    const t = setup();
+    t.state.price = null;
+    await t.send('evt_test_r1', 'price.deleted', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ active: false, deleted: true });
+    t.clock.ms += 60_000;
+    t.state.price = price();
+    await t.send('evt_test_r2', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ active: false, deleted: true });
+  });
+
+  it('writes nothing more for a repeat, and keeps a newer record against an older fetch', async () => {
+    const t = setup();
+    await t.send('evt_test_r1', 'price.created', { id: 'price_test_1' });
+    expect((await t.send('evt_test_r1', 'price.created', { id: 'price_test_1' })).body).toEqual({
+      received: true,
+      duplicate: true,
+    });
+    expect(t.calls).toHaveLength(1);
+    t.clock.ms += 60_000;
+    t.state.price = price({ unit_amount: 2500 });
+    await t.send('evt_test_r2', 'price.updated', { id: 'price_test_1' });
+    t.clock.ms -= 120_000;
+    t.state.price = price({ unit_amount: 100 }); // an older fetch arrives last
+    await t.send('evt_test_r3', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)?.['unitAmount']).toBe(2500);
+  });
+});
+
+describe('both kinds of event', () => {
+  it.each([
+    ['product.created', 'prod_test_1'],
+    ['price.created', 'price_test_1'],
+  ])(
     '%s skips a live-mode object, a mismatched object, a bad id and a body with no id, and writes nothing',
-    async (type) => {
+    async (type, id) => {
       const live = setup();
       live.state.product = product({ livemode: true });
-      await live.send('evt_test_l1', type, { id: 'prod_test_1' });
+      live.state.price = price({ livemode: true });
+      await live.send('evt_test_l1', type, { id });
       expect(live.logs.at(-1)).toMatchObject({ code: 'skipped', reason: 'live_object' });
       const other = setup();
       other.state.product = product({ id: 'prod_test_other' });
-      await other.send('evt_test_l2', type, { id: 'prod_test_1' });
+      other.state.price = price({ id: 'price_test_other' });
+      await other.send('evt_test_l2', type, { id });
       expect(other.logs.at(-1)).toMatchObject({ reason: 'object_mismatch' });
       const bad = setup();
       await bad.send('evt_test_l3', type, {});
@@ -217,37 +291,34 @@ describe('every product event', () => {
       await bad.send('evt_test_l4', type, { id: 'cus_test_1' });
       expect(bad.logs.at(-1)).toMatchObject({ reason: 'no_object_id' });
       expect(bad.calls).toEqual([]);
-      for (const x of [live, other, bad]) expect(x.db.docs.size).toBe(0);
+      for (const t of [live, other, bad]) expect(t.db.docs.size).toBe(0);
     },
   );
 
   it('answers 500 and records nothing when a fetch or the write fails, and the retry works', async () => {
     const t = setup();
-    t.state.product = new Error('stripe down');
-    expect((await t.send('evt_test_f1', 'product.created', { id: 'prod_test_1' })).status).toBe(
-      500,
-    );
-    t.state.product = product();
+    t.state.price = new Error('stripe down');
+    expect((await t.send('evt_test_f1', 'price.created', { id: 'price_test_1' })).status).toBe(500);
+    t.state.price = price();
     t.db.failNextCommit = new Error('store down');
-    expect((await t.send('evt_test_f1', 'product.created', { id: 'prod_test_1' })).status).toBe(
-      500,
-    );
+    expect((await t.send('evt_test_f1', 'price.created', { id: 'price_test_1' })).status).toBe(500);
     expect(t.events.size()).toBe(0);
-    expect((await t.send('evt_test_f1', 'product.created', { id: 'prod_test_1' })).status).toBe(
-      200,
-    );
-    expect(t.db.docs.get(PRODUCT_DOC)?.['active']).toBe(true);
+    expect((await t.send('evt_test_f1', 'price.created', { id: 'price_test_1' })).status).toBe(200);
+    expect(t.db.docs.get(PRICE_DOC)?.['active']).toBe(true);
   });
 });
 
 describe('createCatalogueHandlers', () => {
-  it('registers the product event types and refuses an unusable client or store', () => {
+  it('registers exactly the six event types and refuses an unusable client or store', () => {
     const stripe = {
       products: { retrieve: () => Promise.resolve(null) },
       prices: { retrieve: () => Promise.resolve(null) },
     };
     const catalogue = createFirestoreCatalogueStore(createFakePaymentDb());
     expect(Object.keys(createCatalogueHandlers({ stripe, catalogue })).sort()).toEqual([
+      'price.created',
+      'price.deleted',
+      'price.updated',
       'product.created',
       'product.deleted',
       'product.updated',
