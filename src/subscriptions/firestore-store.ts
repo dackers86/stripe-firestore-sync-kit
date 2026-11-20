@@ -64,6 +64,7 @@ export function createFirestoreSubscriptionStore(
                 ? null
                 : new Date(snapshot.currentPeriodEnd * 1000),
             cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
+            trialEnd: snapshot.trialEnd == null ? null : new Date(snapshot.trialEnd * 1000),
             syncedAt: new Date(fetchedAtMs),
           });
         }

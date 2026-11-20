@@ -30,6 +30,7 @@ describe('toSnapshot', () => {
       priceIds: ['price_test_1'],
       currentPeriodEnd: 1_800_000_000,
       cancelAtPeriodEnd: false,
+      trialEnd: null,
       livemode: false,
     });
   });

@@ -6,6 +6,9 @@ export const SUBSCRIPTION_EVENT_TYPES = [
   'customer.subscription.created',
   'customer.subscription.updated',
   'customer.subscription.deleted',
+  'customer.subscription.paused',
+  'customer.subscription.resumed',
+  'customer.subscription.trial_will_end',
   'invoice.paid',
   'invoice.payment_failed',
 ] as const;
@@ -112,6 +115,9 @@ export function createSubscriptionHandlers(
     'customer.subscription.created': handle,
     'customer.subscription.updated': handle,
     'customer.subscription.deleted': handle,
+    'customer.subscription.paused': handle,
+    'customer.subscription.resumed': handle,
+    'customer.subscription.trial_will_end': handle,
     'invoice.paid': handle,
     'invoice.payment_failed': handle,
   };

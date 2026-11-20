@@ -13,6 +13,8 @@ export interface SubscriptionSnapshot {
   /** The latest period end over the subscription's items, or null when it has none. */
   readonly currentPeriodEnd: number | null;
   readonly cancelAtPeriodEnd: boolean;
+  /** When the trial ends or ended, in seconds since the epoch, or null when the subscription has no trial. Absent is read as null. */
+  readonly trialEnd?: number | null;
   readonly livemode: boolean;
 }
 
@@ -29,6 +31,7 @@ export interface StoredSubscription {
   readonly priceIds: readonly string[];
   readonly currentPeriodEnd: Date | null;
   readonly cancelAtPeriodEnd: boolean;
+  readonly trialEnd: Date | null;
   /** Milliseconds since the epoch at which the subscription was fetched from Stripe. */
   readonly syncedAtMs: number;
 }
