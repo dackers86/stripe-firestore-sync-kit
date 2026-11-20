@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   evaluateImports,
+  evaluateLinks,
   evaluateManifest,
   evaluatePack,
   evaluateWorkflow,
@@ -25,6 +26,12 @@ const good = [
   'dist/index.cjs',
   'dist/index.d.ts',
   'dist/index.d.cts',
+  'docs/installation-guide.md',
+  'docs/SOURCES.md',
+  'docs/smoke-results-2026-11-19.md',
+  'okf/concepts/auth-customer.md',
+  'okf/concepts/data-model.md',
+  'okf/playbooks/uninstall-and-clean-up.md',
 ];
 
 describe('check-pack', () => {
@@ -175,5 +182,66 @@ describe('evaluateWorkflow', () => {
         `w.yml contains ${what}: no workflow may publish`,
       ]);
     }
+  });
+});
+
+describe('check-pack: documents and their links', () => {
+  const packed = ['README.md', 'docs/guide.md', 'okf/concepts/a.md', 'okf/playbooks/b.md'];
+  const md = (links) => links.map((l) => `see [x](${l})`).join('\n');
+
+  it('accepts links that resolve to packaged files, including okf bundle paths from the bundle root and fragments', () => {
+    const files = {
+      'README.md': md(['docs/guide.md#top', 'okf/concepts/a.md']),
+      'docs/guide.md': md(['../okf/playbooks/b.md', '../README.md']),
+      'okf/concepts/a.md': md([
+        '/playbooks/b.md',
+        'https://example.test/x',
+        '#local',
+        'mailto:a@example.test',
+      ]),
+      'okf/playbooks/b.md': 'no links',
+    };
+    expect(evaluateLinks(files, packed)).toEqual([]);
+  });
+
+  it('reports a relative link whose target is not in the package, naming the file and the link', () => {
+    const files = {
+      'README.md': md(['docs/missing.md', 'okf/concepts/a.md']),
+      'okf/concepts/a.md': '',
+    };
+    expect(evaluateLinks(files, ['README.md', 'okf/concepts/a.md'])).toEqual([
+      'README.md: link to docs/missing.md is not in the package',
+    ]);
+  });
+
+  it('reports a link that is in the repository but not packaged, and a bundle link from the root', () => {
+    const files = {
+      'docs/guide.md': md(['../scripts/x.mjs']),
+      'okf/concepts/a.md': md(['/concepts/gone.md']),
+    };
+    expect(evaluateLinks(files, ['docs/guide.md', 'okf/concepts/a.md']).sort()).toEqual([
+      'docs/guide.md: link to scripts/x.mjs is not in the package',
+      'okf/concepts/a.md: link to okf/concepts/gone.md is not in the package',
+    ]);
+  });
+
+  it('ignores links in fenced code', () => {
+    const files = { 'README.md': '```\n[x](docs/nope.md)\n```\n' };
+    expect(evaluateLinks(files, ['README.md'])).toEqual([]);
+  });
+
+  it('packs only the listed documents: another document, even a markdown one, is a stray until it is listed', () => {
+    for (const extra of ['docs/other.md', 'okf/index.md', 'docs/x.mjs']) {
+      expect(evaluatePack([...good, extra], pkg), extra).toEqual([
+        `unexpected file in the package: ${extra}`,
+      ]);
+    }
+  });
+
+  it('requires the installation guide and the pages it links to be packed', () => {
+    const without = good.filter((p) => p !== 'docs/installation-guide.md');
+    expect(evaluatePack(without, pkg)).toEqual([
+      'missing from the package: docs/installation-guide.md',
+    ]);
   });
 });
