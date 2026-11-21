@@ -8,7 +8,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 - Webhook handler: verifies the signature on the raw body, keeps one record per event and answers repeats with 200. A function wrapper reads the signing secret when a request arrives.
 - Event records live in Firestore, one document per event, with an `expiresAt` date and the skip code of a skipped event. A script prints the command that creates the time-to-live policy for them and checks whether the policy is active.
-- The handler logs an event whose `api_version` differs from the pinned Stripe API version, and the README says how to set the version on the endpoint.
+- The handler logs an event whose `api_version` differs from the pinned Stripe API version, and the features page says how to set the version on the endpoint.
 - `composeHandlers` joins handler sets that need the same event type.
 - Optional queued flow: the endpoint records an event as `queued`, puts a job on a queue the app provides and answers 200 at once; a worker runs the handler, and a failed run is retried without a second record. The ledger keeps no event body. A job that a queue loses after the 200 answer is not redelivered and the kit has no sweep for it.
 - Event types with a handler: payment intents (succeeded, payment failed, canceled), Checkout sessions (completed, async payment succeeded and failed, expired), charges and disputes (refunded, dispute created, updated and closed), subscriptions (created, updated, deleted, paused, resumed, trial will end), invoices (paid, payment failed, finalized, payment action required, voided, marked uncollectible, upcoming), customers (created, updated, deleted, tax ID created, updated and deleted), products and prices (created, updated, deleted) and entitlement summaries. Every other type is recorded as skipped and answered 200.
@@ -19,6 +19,10 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Optional catalogue lookup: a price that is not on the allowlist can be sold when the synced catalogue lists it as active.
 - Optional per-price options: `customerCreation` (payment mode), `automaticTax`, `allowPromotionCodes`, `billingAddressCollection` and `saveAddressToCustomer`. They are off unless set, cannot come from the request, and an unknown option or value is refused when the config is defined.
 - Optional tax ID collection for every session (`optional` or `if_supported`), set in the config only.
+
+### Documentation
+
+- The README is a product page: what the kit is, what it supports, install, a usage example and the quality gates with their thresholds. The feature details and the operations notes (security rules, recovering missed events, the upstream watcher, uninstalling) are in `docs/features.md` and `docs/operations.md`.
 
 ### Billing portal
 
@@ -57,5 +61,5 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Packaging: the package holds the built files, the Firestore rules, the installation guide and the pages it links to. Checks cover the package contents, an install of the packed tarball, and every relative link in the packaged documents.
 - Repository checks: lint, formatting, types, tests with a coverage floor, knowledge bundle, secret scan, licence check, a standards check for commits, branches and pull request text, and a check that fails when a tracked file is empty. The scripts also run when started through a symbolic link.
 - Coverage gate: the coverage run fails below 90 percent on statements, branches, functions and lines, and below 60 on any of them for a single file. It writes a JSON summary report and JUnit test results next to the other reports.
-- Health report: `npm run health` reads the coverage summary and the JUnit results of a coverage run and prints a Markdown table of the tests and the four coverage measures. It can rewrite, or check, the Health table in the README between two marker comments. The table is not committed by a workflow yet.
+- Health report: `npm run health` reads the coverage summary and the JUnit results of a coverage run and prints a Markdown table of the test counts and the four coverage measures, for a job summary. It writes no file and prints no date or run time.
 - Tests run against the Firestore emulator for the stores, the sync, the rules and the ledger.
