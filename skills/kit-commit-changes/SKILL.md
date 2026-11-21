@@ -22,5 +22,6 @@ Keep the history a clear trail: one commit, one logical change.
 
 ## Checklist to finish (run it, then report it)
 - [ ] `node scripts/standards-check.mjs commits origin/main..HEAD` prints `0 violation(s)`
+- [ ] `node scripts/standards-check.mjs hygiene .` prints `0 violation(s)`
 - [ ] Every commit has its tests in the same commit, and `npm run ci` passes
 - [ ] The branch name check prints `0 violation(s)`

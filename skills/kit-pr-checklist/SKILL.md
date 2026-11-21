@@ -23,5 +23,6 @@ A pull request is one small reviewable change that a reviewer can read in a minu
 - [ ] `node scripts/standards-check.mjs pr pr-body.md` prints `0 violation(s)`
 - [ ] `node scripts/standards-check.mjs terms pr-body.md` and `node scripts/standards-check.mjs secrets pr-body.md` print `0 violation(s)`
 - [ ] `node scripts/standards-check.mjs commits origin/main..HEAD` prints `0 violation(s)`
+- [ ] `node scripts/standards-check.mjs hygiene .` prints `0 violation(s)`
 - [ ] `node scripts/standards-check.mjs squash title.txt body.txt` prints `0 violation(s)`
 - [ ] You did not claim a check you did not run
