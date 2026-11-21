@@ -1,6 +1,6 @@
 # Releasing
 
-Facts about how a release of this package is meant to work. Nothing has been published: there is no release, no tag, no registry login and no publish workflow. `package.json` says `"private": true` and has no `publishConfig`. **Publishing needs the repository owner's explicit go.** Until then the version stays `0.0.0` and everything below is a rule for later, not a description of something that runs.
+How a release of this package works. The package is private (`"private": true`, no `publishConfig`), there is no registry login and no workflow publishes it. **Publishing needs the repository owner's explicit go.** Until then the version stays `0.0.0`, and the rules below describe how a release is made once it is allowed.
 
 ## Version
 
@@ -13,11 +13,11 @@ The version is in `package.json` and in `src/index.ts` (`VERSION`); a test keeps
 
 ## Changelog and tag
 
-Each release has an entry in `CHANGELOG.md`: the `Unreleased` list becomes a heading with the version and the date, and a new empty `Unreleased` list starts. Each release has an annotated tag `v<version>` on the commit on `main` that was released. No tag exists today.
+Each release has an entry in `CHANGELOG.md`: the `Unreleased` list becomes a heading with the version and the date, and a new empty `Unreleased` list starts. Each release has an annotated tag `v<version>` on the commit on `main` that was released.
 
 ## Conditions for a safe publish
 
-These are the standard for publishing this package; none of them is set up here today.
+These are the standard for publishing this package; none of them is set up in this repository.
 
 1. `main` is protected, with required checks and review.
 2. The pipeline builds once and publishes that build, not a rebuild.
@@ -28,16 +28,9 @@ These are the standard for publishing this package; none of them is set up here 
 
 `npm run pack:check` fails if any workflow contains a publish command, a registry token or the `id-token: write` permission, so a publish path cannot be added by accident. Adding one is the owner's decision, made together with removing `"private": true`.
 
-## Rehearsal (19 Nov 2026)
+## Dry run
 
-`npm publish --dry-run --ignore-scripts` was run against a registry address that nothing listens on, so no request could succeed. It printed the tarball contents and then reported "requires you to be logged in" (dry run) and that it would publish with the tag `latest` and default access. The package it listed:
-
-- `stripe-firestore-sync-kit@0.0.0`, 8 files: `LICENSE`, `NOTICE`, `README.md`, `package.json` and `dist/index.js`, `dist/index.cjs`, `dist/index.d.ts`, `dist/index.d.cts`;
-- package size 44.3 kB, unpacked size 179.7 kB;
-- since that run the package also ships `firestore.rules` and six documents, so it holds 15 files (see Package contents below).
-- no sources, tests, scripts, lockfile, emulator files or maps.
-
-`npm run pack:check` asserts this file list, the manifest (no runtime dependencies; `firebase-admin`, `firebase-functions` and `stripe` as peer dependencies only, the first two optional) and that the built files import only Node's own modules and `stripe`. `npm run pack:install` installs the packed tarball from a local file into a scratch project and checks the exports through `import` and `require` and the type declarations. See [Run the tests](../okf/playbooks/run-the-tests.md).
+`npm publish --dry-run --ignore-scripts` against a registry address that nothing listens on shows what a publish would send without any request succeeding: it prints the tarball contents, then reports that a login is required and that the tag would be `latest` with default access. The package holds only the built files, the licence files, the Firestore rules and the packaged documents (see Package contents): no sources, tests, scripts, lockfile, emulator files or maps.
 
 ## Package contents
 
@@ -45,9 +38,7 @@ These are the standard for publishing this package; none of them is set up here 
 
 The packaged documents also name repository files in code spans that are not packed and are not links: more `okf` pages, `okf/playbooks/run-the-tests.md`, `docs/smoke-test.md` and the scripts `scripts/smoke-checkout.mjs`, `scripts/smoke-server.mjs` and `scripts/upstream-watch.mjs`. A reader of the package cannot open them; they are in the repository. The packaged installation guide says so in one sentence.
 
-`package.json` has no `repository` field today, which provenance needs; adding it belongs to the owner's release decision.
-
-Not done: a real publish, an install from a registry, the npm documentation page for `npm publish` itself (it could not be read), and any check of the protected-branch settings on GitHub.
+`package.json` has no `repository` field, which provenance needs; adding it belongs to the owner's release decision.
 
 [^npm-trusted]: Trusted publishing for npm packages (npm documentation, read 19 Nov 2026).
 

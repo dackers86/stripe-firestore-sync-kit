@@ -3,7 +3,7 @@ type: Reference
 title: Webhook handler
 description: How the webhook handler verifies a delivery, answers it, and keeps one record per event, and the rule that makes Stripe's retries safe.
 status: draft
-generated: { by: process:documentation, at: "2026-11-19T17:45:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-webhooks
@@ -111,7 +111,7 @@ Two limits to know:
 * **Handler effects are at least once.** The worker runs the handler and then completes the record. If the worker crashes after the handler has finished and before the record is completed, the record stays `queued` and the retry runs the handler again, so a handler's effects can happen twice. Cloud Tasks itself "aims for a strict exactly once" but "a non-zero number of duplicate executions do occur", and Google says to make sure the app handles duplicate executions gracefully.[^cloud-tasks-pitfalls] Every handler in the kit writes the state that Stripe reports now and is safe to run again; a handler of your own must be too.
 * **A job that the queue loses after the endpoint answered 200 is not redelivered.** If the enqueue itself fails, the endpoint answers 500, the record stays `queued`, and Stripe's repeat delivery enqueues the job. Once the endpoint has answered 200 Stripe does not deliver the event again, so a queue that drops the job leaves the record `queued` for good. The queue must therefore be durable. The kit has no sweep: nothing in it lists records that are stuck in `queued` or enqueues them again (`ledger.status(id)` reads one record). The app's own sweep would query the `stripeEvents` documents whose outcome is `queued` and that are older than the queue's longest retry, and fetch the event again from Stripe's Events API, which holds events for 30 days, before running the worker on it.
 
-What was verified: with a fake queue and a fake ledger, and the ledger on the Firestore emulator. A slow handler does not delay the answer, a failed run is retried with one record, an enqueue that failed (answered 500) is repaired by Stripe's repeat, and the same refusals as the inline endpoint. Not verified: a real queue and a real Cloud Tasks queue.
+Tested with a fake queue and a fake ledger, and the ledger on the Firestore emulator. A slow handler does not delay the answer, a failed run is retried with one record, an enqueue that failed (answered 500) is repaired by Stripe's repeat, and the same refusals as the inline endpoint. Not verified: a real queue and a real Cloud Tasks queue.
 
 ## One processing step, shared
 
@@ -127,7 +127,7 @@ After a delivery is verified, the handler calls `processEvent`: run the handler 
 
 Verified with a fake request and response: raw bytes with odd spacing, a parsed body, a bad signature, repeat deliveries, a non-POST and the two secret failures. Not verified in the Firebase runtime or the emulator. The pages read for the secret rules do not describe the raw body property, so that `rawBody` is set by the runtime is not checked here.
 
-## Checked against real Stripe test events
+## Real Stripe test events
 
 `docs/smoke-test.md` is the procedure: real, signed test events forwarded by the Stripe CLI to the built handler with the in-memory store. A pass answers every real event `200 applied`, which shows that the whole `whsec_` string, prefix included, is the HMAC key. The procedure does not cover the Firestore store, Stripe retries or reordering, or the event types its trigger commands do not produce.
 

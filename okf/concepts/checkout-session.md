@@ -3,7 +3,7 @@ type: Reference
 title: Checkout session
 description: How the checkout function turns a signed-in user and an allowlisted price into a hosted Stripe Checkout url, what it refuses, and what is not proven yet.
 status: draft
-generated: { by: process:documentation, at: "2026-11-19T18:30:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-idempotency
@@ -19,7 +19,7 @@ tags: [checkout, security]
 ---
 # Checkout session
 
-`createCheckoutSession` is a plain function: it takes the signed-in user's id and a price choice and returns a result. It does not depend on Firebase; it is not yet wired into a callable Cloud Function. The Stripe client and the customer store are passed in as small interfaces, so the tests use fakes and need no key or network.
+`createCheckoutSession` is a plain function: it takes the signed-in user's id and a price choice and returns a result. It does not depend on Firebase and is not a Cloud Function itself: an app wraps it in its own callable function. The Stripe client and the customer store are passed in as small interfaces, so the tests use fakes and need no key or network.
 
 ## What one call does
 
@@ -63,7 +63,7 @@ The customer can also be created earlier, when the user is created: see [Custome
 
 Most automated tests use a fake Stripe client and an in-memory store, and no request is made to Stripe's API. The Firestore customer store is also checked on the Firestore emulator: one customer and one document for concurrent first writers, a second checkout reusing the customer from a new function instance, and the stored shape.
 
-The function was also run once against the Stripe test sandbox, by hand, on 19 Nov 2026, with the smoke script (`scripts/smoke-checkout.mjs`, not part of `npm run ci` or any workflow). The script created one test product and one one-off test price, then made two simultaneous first checkout requests for one throwaway user. Both requests succeeded, both returned a Checkout url on the host `checkout.stripe.com`, and both used the same customer. Nothing was paid: creating a Checkout Session needs no card. That is one run in payment mode, so it shows that the real call works and that two simultaneous first requests ended on one customer in that run; it does not show how Stripe behaves across many runs, in subscription mode, or for a live-mode key (which the kit refuses).
+`scripts/smoke-checkout.mjs` runs the function by hand against the Stripe test sandbox (it is not part of `npm run ci` or any workflow). It creates one test product and one one-off test price, then makes two simultaneous first checkout requests for one throwaway user. A pass means both requests succeed, both return a Checkout url on the host `checkout.stripe.com`, and both use the same customer. Nothing is paid: creating a Checkout Session needs no card. The script covers payment mode only; it does not cover subscription mode or a live-mode key (which the kit refuses).
 
 Not verified: the webhook with real subscription events, a real Firestore database.
 

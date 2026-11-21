@@ -1,9 +1,9 @@
 ---
 type: Reference
 title: Claims and entitlements
-description: How the kit can set a Firebase custom claim from subscription state and store a customer's Stripe entitlements, what each does when it is not configured, and what was verified.
+description: How the kit can set a Firebase custom claim from subscription state and store a customer's Stripe entitlements, what each does when it is not configured, and what the tests cover.
 status: draft
-generated: { by: process:documentation, at: "2026-11-20T11:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-20T00:00:00Z"
 sources:
   - id: firebase-claims
@@ -52,7 +52,7 @@ An event is recorded as skipped, and nothing is written, for a customer with no 
 
 The entitlements are stored; they do not set a claim. A claim from entitlements is not built.
 
-## What was verified
+## What the tests cover
 
 With a fake Firebase Auth, a fake Stripe client and a fake Firestore, and, for the entitlement store, on the Firestore emulator. Checked: a paid subscription sets the claim, a cancelled one clears it, a trial counts, other claims are kept, the 1000 byte limit, a repeat, an out of order delivery, a failing Auth call followed by a retry, and the same for entitlements. Not verified: the Firebase Auth emulator, a real Firebase project, and a live Stripe account. The Stripe page that describes the entitlement summary object does not exist at the address tried, so the summary's fields come from the example in the guide.
 

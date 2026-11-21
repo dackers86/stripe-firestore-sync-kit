@@ -3,7 +3,7 @@ type: Reference
 title: Invoice events
 description: How invoice events are handled, what is written for each, and what is not handled.
 status: draft
-generated: { by: process:documentation, at: "2026-11-19T21:30:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-webhooks
@@ -72,9 +72,9 @@ An event is recorded as skipped, and nothing is written, when the invoice has no
 
 Every other event type is recorded as skipped by the webhook handler. Nothing here handles `invoice.created`, `invoice.sent` or `invoice.deleted`, or changes subscription state, refunds or disputes.
 
-## What was verified
+## What the tests cover
 
-With a fake Stripe client and a fake Firestore, and, for the store, on the Firestore emulator (an invoice write keeps the fields it does not own). The pair of handlers was run together for both of the original invoice event types: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. Each new event type, an out-of-order delivery and a repeat delivery are covered with a fake Stripe client, and the upcoming document's ordering was checked on the emulator. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
+With a fake Stripe client and a fake Firestore, and, for the store, on the Firestore emulator (an invoice write keeps the fields it does not own). The subscription and invoice handlers are tested together for the paid and payment-failed events: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. Each other event type, an out-of-order delivery and a repeat delivery are covered with a fake Stripe client, and the upcoming document's ordering was checked on the emulator. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-invoice]: The Invoice object (Stripe API reference, read 19 Nov 2026).

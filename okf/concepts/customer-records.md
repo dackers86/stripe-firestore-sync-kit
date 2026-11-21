@@ -3,7 +3,7 @@ type: Reference
 title: Customer records
 description: How the optional customer event handlers keep a small record per Stripe customer, what is kept and what is not.
 status: draft
-generated: { by: process:documentation, at: "2026-11-20T18:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-20T00:00:00Z"
 sources:
   - id: stripe-event-types
@@ -48,7 +48,7 @@ The list has its own time, `taxIdsObservedAt`, so the list and the customer fiel
 
 A signed-in client may read a record whose `firebaseUid` is its own user id and may write nothing. See [Security rules](/concepts/security-rules.md).
 
-## What was verified
+## What the tests cover
 
 With a fake Stripe client and a fake Firestore, and, for the store and the rules, on the Firestore emulator: each event, a tax-exempt change, a deletion, a late update after a deletion, an out of order delivery, a repeat, a failing fetch followed by a retry, and that no email, name, address or phone reaches the document. No live Stripe account was used.
 

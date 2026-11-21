@@ -4,7 +4,7 @@ Instructions for coding agents and people working in this repository. Read `okf/
 
 ## What this repository is
 
-A Firebase function kit for Stripe checkout and webhooks. It is a private work in progress, runs in Stripe test mode only, and is not affiliated with Stripe.
+A Firebase function kit for Stripe checkout and webhooks. It is private, runs in Stripe test mode only, and is not affiliated with Stripe.
 
 ## Set up, build and test
 
