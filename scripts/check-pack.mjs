@@ -16,7 +16,6 @@ const DOCUMENTS = [
   'docs/features.md',
   'docs/operations.md',
   'docs/SOURCES.md',
-  'docs/smoke-results-2026-11-19.md',
   'okf/concepts/auth-customer.md',
   'okf/concepts/data-model.md',
   'okf/playbooks/uninstall-and-clean-up.md',

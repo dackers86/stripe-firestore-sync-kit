@@ -127,9 +127,9 @@ After a delivery is verified, the handler calls `processEvent`: run the handler 
 
 Verified with a fake request and response: raw bytes with odd spacing, a parsed body, a bad signature, repeat deliveries, a non-POST and the two secret failures. Not verified in the Firebase runtime or the emulator. The pages read for the secret rules do not describe the raw body property, so that `rawBody` is set by the runtime is not checked here.
 
-## Checked against real Stripe test events (one run)
+## Checked against real Stripe test events
 
-On 19 Nov 2026 the handler verified five real, signed test events forwarded by the Stripe CLI, using the whole `whsec_` string, prefix included, as the HMAC key. The run used the in-memory store and only four of the seven handled event types. It does not cover the Firestore store, Stripe retries or reordering, or the other three types; those are not covered. See `docs/smoke-results-2026-11-19.md`.
+`docs/smoke-test.md` is the procedure: real, signed test events forwarded by the Stripe CLI to the built handler with the in-memory store. A pass answers every real event `200 applied`, which shows that the whole `whsec_` string, prefix included, is the HMAC key. The procedure does not cover the Firestore store, Stripe retries or reordering, or the event types its trigger commands do not produce.
 
 ## Test mode only
 
