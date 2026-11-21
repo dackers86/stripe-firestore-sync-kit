@@ -18,8 +18,8 @@ const summary = (over = {}) =>
 const junit = (
   root = 'tests="801" failures="0" errors="0" time="10.355"',
   suites = [
-    '<testsuite name="a" timestamp="2026-11-20T21:23:30.330Z" tests="3" failures="0" errors="0" skipped="1" time="0.1">',
-    '<testsuite name="b" timestamp="2026-11-20T21:23:31.000Z" tests="2" failures="0" errors="0" skipped="0" time="0.1">',
+    '<testsuite name="a" tests="3" failures="0" errors="0" skipped="1" time="0.1">',
+    '<testsuite name="b" tests="2" failures="0" errors="0" skipped="0" time="0.1">',
   ],
 ) =>
   `<?xml version="1.0" encoding="UTF-8" ?>\n<testsuites name="vitest tests" ${root}>\n${suites.join('\n  </testsuite>\n')}\n  </testsuite>\n</testsuites>\n`;
@@ -49,19 +49,16 @@ describe('parseCoverage', () => {
 });
 
 describe('parseJunit', () => {
-  it('reads the totals, adds failures and errors, sums the skipped tests of the suites and takes the date of the first suite', () => {
+  it('reads the totals, adds failures and errors, sums the skipped tests of the suites and keeps no date or run time', () => {
     expect(parseJunit(junit())).toEqual({
       tests: 801,
       failed: 0,
       skipped: 1,
-      seconds: 10.355,
-      date: '2026-11-20',
     });
-    expect(parseJunit(junit('tests="10" failures="2" errors="1" time="1"', []))).toMatchObject({
+    expect(parseJunit(junit('tests="10" failures="2" errors="1" time="1"', []))).toEqual({
       tests: 10,
       failed: 3,
       skipped: 0,
-      date: undefined,
     });
   });
 
@@ -77,9 +74,9 @@ describe('parseJunit', () => {
 
 describe('healthTable', () => {
   const coverage = { statements: 98.85, branches: 96.87, functions: 100, lines: 99.92 };
-  const tests = { tests: 801, failed: 0, skipped: 1, seconds: 10.355, date: '2026-11-20' };
+  const tests = { tests: 801, failed: 0, skipped: 1 };
 
-  it('shows the tests and the four coverage measures against the target, and the date of the run', () => {
+  it('shows the tests and the four coverage measures against the target, and nothing that changes from run to run', () => {
     expect(healthTable({ tests, coverage })).toBe(
       [
         '| Measure              | Result                          | Target      |',
@@ -89,15 +86,13 @@ describe('healthTable', () => {
         '| Coverage: branches   | 96.87%                          | 90% or more |',
         '| Coverage: functions  | 100.00%                         | 90% or more |',
         '| Coverage: lines      | 99.92%                          | 90% or more |',
-        '',
-        'Last run: 2026-11-20 (UTC), 10.4 s of test time.',
       ].join('\n'),
     );
   });
 
-  it('says so when a measure is below the target, counts failures out of the passed tests and leaves out the date when there is none', () => {
+  it('says so when a measure is below the target, and counts failures out of the passed tests', () => {
     const table = healthTable({
-      tests: { ...tests, failed: 2, date: undefined },
+      tests: { ...tests, failed: 2 },
       coverage: { ...coverage, branches: 89.99 },
     });
     expect(table).toMatch(/\| Tests +\| 798 passed, 2 failed, 1 skipped \| none failed +\|/);

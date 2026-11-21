@@ -43,40 +43,27 @@ const count = (value) => {
   return Number.isInteger(n) && n >= 0 ? n : undefined;
 };
 
-/** -> { tests, failed, skipped, seconds, date } from a JUnit XML text written by Vitest: totals from the `testsuites` element, skipped from the suites, the date (UTC) of the first suite. */
+/** -> { tests, failed, skipped } from a JUnit XML text written by Vitest: totals from the `testsuites` element, skipped from the suites. */
 export function parseJunit(text) {
   const root = /<testsuites\b[^>]*>/.exec(text);
   if (root === null) return fail('the JUnit file has no testsuites element');
   const tests = count(attribute(root[0], 'tests'));
   const failures = count(attribute(root[0], 'failures'));
   const errors = count(attribute(root[0], 'errors') ?? '0');
-  const seconds = Number(attribute(root[0], 'time') ?? '0');
-  if (
-    tests === undefined ||
-    failures === undefined ||
-    errors === undefined ||
-    !Number.isFinite(seconds)
-  ) {
+  if (tests === undefined || failures === undefined || errors === undefined) {
     return fail('the JUnit file has no valid test counts');
   }
   let skipped = 0;
   for (const suite of text.matchAll(/<testsuite\b[^>]*>/g))
     skipped += count(attribute(suite[0], 'skipped') ?? '0') ?? 0;
-  const stamp = /<testsuite\b[^>]*\btimestamp="(\d{4}-\d{2}-\d{2})T/.exec(text);
-  return {
-    tests,
-    failed: failures + errors,
-    skipped,
-    seconds,
-    date: stamp === null ? undefined : stamp[1],
-  };
+  return { tests, failed: failures + errors, skipped };
 }
 
 /** Two decimals; three when two would round a value below the target up onto it. */
 const pct = (n, target) =>
   `${Number(n.toFixed(2)) >= target && n < target ? n.toFixed(3) : n.toFixed(2)}%`;
 
-/** -> the Markdown table (no trailing newline). */
+/** -> the Markdown table (no trailing newline). It holds numbers only: no date, no run stamp. */
 export function healthTable({ tests, coverage, target = TARGET }) {
   const passed = tests.tests - tests.failed - tests.skipped;
   const rows = [
@@ -94,10 +81,9 @@ export function healthTable({ tests, coverage, target = TARGET }) {
   const all = [['Measure', 'Result', 'Target'], ...rows];
   const widths = [0, 1, 2].map((i) => Math.max(...all.map((r) => r[i].length)));
   const line = (cells) => `| ${cells.map((c, i) => c.padEnd(widths[i])).join(' | ')} |`;
-  const lines = [line(all[0]), line(widths.map((w) => '-'.repeat(w))), ...all.slice(1).map(line)];
-  if (tests.date !== undefined)
-    lines.push('', `Last run: ${tests.date} (UTC), ${tests.seconds.toFixed(1)} s of test time.`);
-  return lines.join('\n');
+  return [line(all[0]), line(widths.map((w) => '-'.repeat(w))), ...all.slice(1).map(line)].join(
+    '\n',
+  );
 }
 
 function option(args, name) {
