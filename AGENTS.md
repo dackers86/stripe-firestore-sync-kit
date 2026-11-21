@@ -39,6 +39,7 @@ Follow these rules for every commit, branch and pull request. Each rule can be c
 6. NO SECRETS. Never put a key, token or password in code, a message, a pull request or an image.
 7. MERGING. A pull request is squash-merged when every acceptance criterion is ticked on verified facts and the checks are green: one clean commit on main with a conventional title (a trailing `(#number)` is fine) and a body that says what changed and why, with no list of intermediate commits.
 8. NOTHING IS PUBLIC until the repository owner says so.
+9. WORKING REPOSITORIES ARE TIMELESS. A working repository holds only product, code and timeless documentation: never commit dated test or audit reports, run logs, run-time stamps, personal notes or anecdotes, first-person narration, status commentary beyond a one-line maturity label, names of people or agents, or process chatter. Keep a report in an issue or a pull request, not in the tree. The hygiene check looks at file names, dates and run stamps in a README, first-person pronouns in documentation, internal wording and names on the private list, to-do markers (any case, also inside comments), and a README status label longer than 40 characters after `Status:` (one sentence, first status line only); whether a paragraph is an anecdote or a status story, a personal note, or a name that is not on the private list is left to the author and the reviewer. Names of individual people are not detected unless they are on the private list. A changelog, a sources list with read-on dates, a table of supported and planned features, and dates or pronouns inside code examples are fine. A justified exception is a line in `.hygiene-allow` (`RULE path-glob reason`) or a `hygiene-allow: RULE reason` marker next to the line.
 
 BEFORE YOU OPEN A PULL REQUEST run these and fix every violation (each prints `0 violation(s)` when clean):
 
@@ -46,6 +47,7 @@ BEFORE YOU OPEN A PULL REQUEST run these and fix every violation (each prints `0
 - `node scripts/standards-check.mjs branch "$(git branch --show-current)"`
 - `node scripts/standards-check.mjs pr pr-body.md` (checks the three parts, the checkbox criteria and the Testing notes)
 - `node scripts/standards-check.mjs terms pr-body.md` and `node scripts/standards-check.mjs secrets pr-body.md`
+- `node scripts/standards-check.mjs hygiene .` (the files of the repository, not the pull request text)
   When preparing the squash merge: `node scripts/standards-check.mjs squash title.txt body.txt`.
   A clean result is not a review: the checks look for patterns and cannot judge whether a change is right.
 

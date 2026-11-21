@@ -128,7 +128,7 @@ describe('invoice.payment_action_required', () => {
     expect(t.db.docs.get(DOC)).toMatchObject({ status: 'open', paymentActionRequired: true });
   });
 
-  it('is cleared by the invoice.paid and invoice.payment_failed that follow', async () => {
+  it('stops being pending when the invoice.paid and invoice.payment_failed that follow arrive', async () => {
     const t = setup();
     await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
     t.clock.ms += 1_000;
