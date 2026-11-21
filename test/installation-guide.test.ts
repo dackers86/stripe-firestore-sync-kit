@@ -10,6 +10,8 @@ import { FAKE_SECRET } from './support/sign.js';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const guide = readFileSync(resolve(root, 'docs/installation-guide.md'), 'utf8');
 const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+const features = readFileSync(resolve(root, 'docs/features.md'), 'utf8');
+const operations = readFileSync(resolve(root, 'docs/operations.md'), 'utf8');
 
 /** The cells of the table row of the guide whose first cell is the given text, or undefined. */
 function row(first: string): string[] | undefined {
@@ -276,7 +278,7 @@ describe('the installation guide matches the code', () => {
     }
     expect(guide).toContain('Maximum task size 1 MiB');
     expect(guide).toContain('100KB');
-    expect(readme).toContain('no sweep');
+    expect(features).toContain('no sweep');
     // nothing exported lists or re-enqueues stuck records: the ledger reads one record by id
     expect(
       Object.keys(kit).filter((name) => /sweep|requeue|reenqueue|stuck|pending/i.test(name)),
@@ -523,9 +525,9 @@ describe('the installation guide matches the code', () => {
     });
     expect(deletes).toEqual(['src/checkout/firestore-customer-store.ts']); // exactly one delete call, in the one allowed file
     const playbook = readFileSync(resolve(root, 'okf/playbooks/uninstall-and-clean-up.md'), 'utf8');
-    for (const text of [readme, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
+    for (const text of [features, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
     expect(playbook).toContain('found one delete');
-    expect(readme).not.toContain('never deletes a document');
+    expect(operations).not.toContain('never deletes a document');
   });
 
   it('names one import path for the Auth triggers, and the source imports nothing from firebase-functions', () => {
