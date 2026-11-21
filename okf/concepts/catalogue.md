@@ -3,7 +3,7 @@ type: Reference
 title: Product and price catalogue
 description: How the kit keeps Stripe products and prices in Firestore from events and from a one-off sync, and how Checkout can sell a price from that catalogue.
 status: draft
-generated: { by: process:documentation, at: "2026-11-20T14:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-20T00:00:00Z"
 sources:
   - id: stripe-product
@@ -51,7 +51,7 @@ It lists only active items. A product or price that was archived or deleted whil
 
 `createCatalogueLookup(store)` returns a lookup that can be passed as `catalogue` to `createCheckoutSession`. The allowlist is checked first and always wins: an allowlisted price is sold in the mode the allowlist gives and the catalogue is not read, even if it lists that price as archived. Only for a price that is not on the allowlist is the catalogue read, and only for an id shaped like a price id. A price is sold when its document is active and not deleted and its product's document exists, is active and is not deleted; a one-time price is sold in payment mode and a recurring price in subscription mode, and any other type is not sold. Otherwise the answer is the same `price_not_allowed`. If the catalogue cannot be read the answer is `upstream_error` and Stripe is not called. With a catalogue the allowlist may be empty; without one it may not. See [Checkout session](/concepts/checkout-session.md).
 
-## What was verified
+## What the tests cover
 
 With a fake Stripe client and a fake Firestore, and, for the stores, the sync and the lookup, on the Firestore emulator (a sync of two pages of 120 products and prices, an older observation refused, a deleted price kept deleted). Not verified: a live Stripe account. Stripe's pages do not say what a retrieve of a deleted product returns, so the client treats both a deleted object and `resource_missing` as gone, and the page for deleting a price was not read.
 

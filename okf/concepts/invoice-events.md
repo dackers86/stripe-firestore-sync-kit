@@ -72,7 +72,7 @@ An event is recorded as skipped, and nothing is written, when the invoice has no
 
 Every other event type is recorded as skipped by the webhook handler. Nothing here handles `invoice.created`, `invoice.sent` or `invoice.deleted`, or changes subscription state, refunds or disputes.
 
-## What was verified
+## What the tests cover
 
 With a fake Stripe client and a fake Firestore, and, for the store, on the Firestore emulator (an invoice write keeps the fields it does not own). The subscription and invoice handlers are tested together for the paid and payment-failed events: both succeeding, either one skipping, both skipping, and either one failing followed by a retry. Each other event type, an out-of-order delivery and a repeat delivery are covered with a fake Stripe client, and the upcoming document's ordering was checked on the emulator. No real Stripe call and no real database were used, and the mapping of the real Stripe object into the kit's flat shape has no test.
 

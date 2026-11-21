@@ -3,7 +3,7 @@ type: Reference
 title: Payment events
 description: How one-off payment events are handled, what is written for each, and what is not handled.
 status: draft
-generated: { by: process:documentation, at: "2026-11-19T21:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-19T00:00:00Z"
 sources:
   - id: stripe-webhooks
@@ -99,7 +99,7 @@ An event is recorded as skipped, and nothing is written, when: the payment has n
 
 Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions or any money decision, and an async payment event for a session that is not in payment mode is skipped. Invoices are described in [Invoice events](/concepts/invoice-events.md).
 
-## What was verified
+## What the tests cover
 
 With a fake Stripe client and a fake Firestore, and, for the stores, on the Firestore emulator. No real Stripe call and no real project were used. The fake replaces a document on set unless a merge is asked for, as Firestore does, and the emulator tests check that a payment write keeps the refund and dispute flags and that a flag write keeps the payment fields. The fields were checked against the Stripe API reference pages.[^stripe-session][^stripe-event-types] The reference page does not describe the `code` of a payment error, so `failureCode` is kept only when it is present and has a plain lower case shape.
 

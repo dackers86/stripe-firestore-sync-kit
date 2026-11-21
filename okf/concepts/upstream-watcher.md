@@ -3,7 +3,7 @@ type: Reference
 title: Upstream watcher
 description: What the upstream watcher reads, how it avoids reporting a change twice, what it opens, and what it never does.
 status: draft
-generated: { by: process:documentation, at: "2026-11-20T09:00:00Z" }
+generated: { by: process:documentation, at: "2026-11-21T12:00:00Z" }
 stale_after: "2027-02-20T00:00:00Z"
 sources:
   - id: stripe-node-feed
@@ -66,7 +66,7 @@ One source failing does not stop the others. A page whose layout changed so that
 
 `node scripts/upstream-watch.mjs --dry-run` prints what it would open and writes nothing. `--repo owner/name` and `--since YYYY-MM-DD` are the other options. A real run needs `gh` signed in with permission to write issues.
 
-## What was verified
+## What the tests cover
 
 Every part is tested with saved copies of the sources and a fake `gh`: each parser, hostile text, a repeat, the cap of five, the install date, the failure count and the dry run. No test uses the network. A dry run against the live pages was read through by hand once; no issue was opened by the watcher.
 

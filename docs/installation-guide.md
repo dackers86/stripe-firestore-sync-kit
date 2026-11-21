@@ -1,6 +1,6 @@
 # Installation and configuration guide
 
-This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. Nothing in it has been run against a live Stripe account, and the kit refuses a live key. The example code below is not compiled or deployed by the repository's checks.
+This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It is for test mode only: the kit refuses a live key and has no live-mode path. The example code below is not compiled or deployed by the repository's checks.
 
 Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` or `scripts/smoke-checkout.mjs`, are repository files that are not part of the package.
 
