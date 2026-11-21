@@ -2,7 +2,7 @@
   "name": "stripe-firestore-sync-kit",
   "version": "0.0.0",
   "private": true,
-  "description": "Work in progress, private. A Firebase function kit skeleton; not affiliated with or endorsed by Stripe or Google.",
+  "description": "A Firebase function kit that keeps Stripe and Firestore in sync, in test mode only. Private. Not affiliated with or endorsed by Stripe or Google.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -29,6 +29,8 @@
     "NOTICE",
     "firestore.rules",
     "docs/installation-guide.md",
+    "docs/features.md",
+    "docs/operations.md",
     "docs/SOURCES.md",
     "docs/smoke-results-2026-11-19.md",
     "okf/concepts/auth-customer.md",

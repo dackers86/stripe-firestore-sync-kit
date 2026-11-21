@@ -13,6 +13,8 @@ import { isMain } from './is-main.mjs';
 /** The documents that are packed: the installation guide and every page that the packaged documents link to, followed transitively. */
 const DOCUMENTS = [
   'docs/installation-guide.md',
+  'docs/features.md',
+  'docs/operations.md',
   'docs/SOURCES.md',
   'docs/smoke-results-2026-11-19.md',
   'okf/concepts/auth-customer.md',
