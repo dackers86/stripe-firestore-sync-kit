@@ -3,8 +3,15 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    // scripts/okf-check.mjs is a vendored bundle checker, kept as shipped, so it is not linted here.
-    ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'scripts/okf-check.mjs'],
+    // scripts/okf-check.mjs and scripts/standards-check.mjs are vendored checkers, kept as shipped, so they are not linted here.
+    ignores: [
+      'dist/**',
+      'coverage/**',
+      'node_modules/**',
+      'scripts/okf-check.mjs',
+      'scripts/standards-check.mjs',
+      'scripts/standards-check.test.mjs',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
