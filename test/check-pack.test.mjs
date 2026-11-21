@@ -27,6 +27,8 @@ const good = [
   'dist/index.d.ts',
   'dist/index.d.cts',
   'docs/installation-guide.md',
+  'docs/features.md',
+  'docs/operations.md',
   'docs/SOURCES.md',
   'docs/smoke-results-2026-11-19.md',
   'okf/concepts/auth-customer.md',
