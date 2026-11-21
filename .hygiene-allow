@@ -1,0 +1,3 @@
+# Exceptions to the hygiene check (rule, path pattern, reason). Each needs a reason of at least 10 characters.
+H4 scripts/standards-check.mjs the vendored checker defines the internal wording patterns it looks for
+H4 scripts/standards-check.test.mjs the tests of the vendored checker spell out the wording it must flag
