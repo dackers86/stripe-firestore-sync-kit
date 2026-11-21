@@ -1,6 +1,6 @@
 # Contributing
 
-The project is private and at an early stage. Read `AGENTS.md` and `okf/index.md` first.
+The project is private. Read `AGENTS.md` and `okf/index.md` first.
 
 - Set up and check: `npm ci && npm run ci`. All checks must pass before you open a pull request.
 - Record each public document a change relies on (address and date) in `docs/SOURCES.md`.
