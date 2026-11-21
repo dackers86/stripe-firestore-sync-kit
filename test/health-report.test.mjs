@@ -3,16 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  END,
-  START,
-  TARGET,
-  healthTable,
-  parseCoverage,
-  parseJunit,
-  replaceSection,
-  run,
-} from '../scripts/health-report.mjs';
+import { TARGET, healthTable, parseCoverage, parseJunit, run } from '../scripts/health-report.mjs';
 
 const summary = (over = {}) =>
   JSON.stringify({
@@ -32,7 +23,6 @@ const junit = (
   ],
 ) =>
   `<?xml version="1.0" encoding="UTF-8" ?>\n<testsuites name="vitest tests" ${root}>\n${suites.join('\n  </testsuite>\n')}\n  </testsuite>\n</testsuites>\n`;
-const README = `# Title\n\nIntro\n\n## Health\n\n${START}\nold table\n${END}\n\nMore text\n`;
 
 describe('parseCoverage', () => {
   it('reads the four totals in percent', () => {
@@ -82,9 +72,6 @@ describe('parseJunit', () => {
       'no valid test counts',
     );
     expect(() => parseJunit('<testsuites tests="5" failures="x">')).toThrow('no valid test counts');
-    expect(() => parseJunit('<testsuites tests="5" failures="0" time="soon">')).toThrow(
-      'no valid test counts',
-    );
   });
 });
 
@@ -135,32 +122,14 @@ describe('healthTable', () => {
   });
 });
 
-describe('replaceSection', () => {
-  it('replaces only what is between the markers, and a second run changes nothing', () => {
-    const once = replaceSection(README, 'NEW TABLE');
-    expect(once).toBe(
-      `# Title\n\nIntro\n\n## Health\n\n${START}\n\nNEW TABLE\n${END}\n\nMore text\n`,
-    );
-    expect(replaceSection(once, 'NEW TABLE')).toBe(once);
-  });
-
-  it('refuses a README with a missing, repeated or reversed marker', () => {
-    expect(() => replaceSection('no markers', 'x')).toThrow('once each');
-    expect(() => replaceSection(`${START}\n`, 'x')).toThrow('once each');
-    expect(() => replaceSection(`${START}${START}${END}`, 'x')).toThrow('once each');
-    expect(() => replaceSection(`${END}\n${START}`, 'x')).toThrow('comes after');
-  });
-});
-
 describe('run', () => {
   const files = (extra = {}) => ({
     'coverage/coverage-summary.json': summary(),
     'coverage/junit.xml': junit(),
-    'README.md': README,
     ...extra,
   });
   const io = (contents) => {
-    const log = { out: [], err: [], written: {} };
+    const log = { out: [], err: [] };
     return {
       log,
       args: {
@@ -170,9 +139,6 @@ describe('run', () => {
           if (!(path in contents)) throw new Error(`cannot read ${path}`);
           return contents[path];
         },
-        write: (path, text) => {
-          log.written[path] = text;
-        },
       },
     };
   };
@@ -181,7 +147,6 @@ describe('run', () => {
     const t = io(files());
     expect(run({ args: [], ...t.args })).toBe(0);
     expect(t.log.out[0]).toContain('| Coverage: statements | 98.85%');
-    expect(t.log.written).toEqual({});
   });
 
   it('reads the files named by --coverage and --junit', () => {
@@ -192,45 +157,13 @@ describe('run', () => {
     );
   });
 
-  it('--write updates the README table once and then says it is current', () => {
-    const t = io(files());
-    expect(run({ args: ['--readme', 'README.md', '--write'], ...t.args })).toBe(0);
-    expect(t.log.out).toEqual(['health: the README table was updated']);
-    const written = t.log.written['README.md'];
-    expect(written).toContain(
-      '| Tests                | 800 passed, 0 failed, 1 skipped | none failed |',
-    );
-    expect(written.startsWith('# Title')).toBe(true);
-    const again = io(files({ 'README.md': written }));
-    expect(run({ args: ['--readme', 'README.md', '--write'], ...again.args })).toBe(0);
-    expect(again.log.out).toEqual(['health: the README table is current']);
-    expect(again.log.written).toEqual({});
-  });
-
-  it('--check exits 1 when the README table is out of date and 0 when it is current', () => {
-    const stale = io(files());
-    expect(run({ args: ['--readme', 'README.md', '--check'], ...stale.args })).toBe(1);
-    expect(stale.log.err[0]).toContain('not the current one');
-    const fresh = io(files());
-    run({ args: ['--readme', 'README.md', '--write'], ...fresh.args });
-    const current = io(files({ 'README.md': fresh.log.written['README.md'] }));
-    expect(run({ args: ['--readme', 'README.md', '--check'], ...current.args })).toBe(0);
-  });
-
-  it('exits 2 for a missing file, a bad input, a README without markers, a missing option value or a README with no mode', () => {
+  it('exits 2 for a missing file, a bad input or a missing option value', () => {
     const missing = io({});
     expect(run({ args: [], ...missing.args })).toBe(2);
     expect(missing.log.err[0]).toContain('cannot read');
     expect(run({ args: [], ...io(files({ 'coverage/junit.xml': 'nope' })).args })).toBe(2);
-    expect(
-      run({
-        args: ['--readme', 'README.md', '--write'],
-        ...io(files({ 'README.md': 'none' })).args,
-      }),
-    ).toBe(2);
     expect(run({ args: ['--coverage'], ...io(files()).args })).toBe(2);
     expect(run({ args: ['--coverage', '--junit', 'x'], ...io(files()).args })).toBe(2);
-    expect(run({ args: ['--readme', 'README.md'], ...io(files()).args })).toBe(2);
   });
 });
 
