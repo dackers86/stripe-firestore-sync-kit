@@ -4,7 +4,9 @@ Security rules, recovering missed events, watching upstream changes and removing
 
 ## Security rules
 
-`firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents, and no client may write anything. The kit writes from the server, which bypasses the rules. To deploy, reference the file from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and run `firebase deploy --only firestore`. A list query must filter on the owner field. The rules use the default collection names. They are checked on the Firestore emulator by `npm run test:emulator`. See `okf/concepts/security-rules.md`.
+The kit is for Stripe test mode and the Firebase emulators only: it uses no live keys and no live accounts, and card numbers must never reach this code, its logs or its storage. A live key, a restricted key, a live-mode event and a live-mode session are refused.
+
+`firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents, and no client may write anything. The kit writes from the server, which bypasses the rules. To deploy, reference the file from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and run `firebase deploy --only firestore`. A list query must filter on the owner field. The rules use the default collection names. They are checked on the Firestore emulator by `npm run test:emulator` and are not tested against a deployed project. See `okf/concepts/security-rules.md`.
 
 ## Recover missed events
 
@@ -20,7 +22,7 @@ const run = createBackfill({
 const result = await run(); // counts: listed, applied, skipped, duplicates, refused, failed
 ```
 
-Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is tested with a fake Events API and on the Firestore emulator. See `okf/concepts/backfill.md`.
+Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md`.
 
 ## Watch upstream changes
 
