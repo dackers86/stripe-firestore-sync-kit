@@ -47,6 +47,7 @@ describe('an issue built from untrusted text', () => {
     expect(body).toContain(`May affect: ${source('stripe-node').affects}`);
     expect(body).toContain(`Date read: ${TODAY}`);
     expect(`${title}\n${body}`).not.toMatch(
+      // hygiene-allow: H4 this test lists the words an issue text must not contain
       /\b(slice|sprint|quality|director|agent|claude|gpt|llm|model)\b/i,
     );
   });
