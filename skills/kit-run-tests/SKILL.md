@@ -15,7 +15,7 @@ Run the checks and report what actually happened. Never say "done" or "passing" 
 
 ## Steps
 1. Read `okf/playbooks/run-the-tests.md` and `okf/concepts/test-mode-only.md`.
-2. Run the scripts that `package.json` defines for lint, typecheck, tests and the bundle check (for example `npm run lint`, `npm run typecheck`, `npm test`, `npm run okf:check`), then `npm run test:standards`. If a script a playbook names does not exist, say so; do not invent one.
+2. Run the scripts that `package.json` defines for lint, typecheck, tests and the bundle check (for example `npm run lint`, `npm run typecheck`, `npm test`, `npm run okf:check`), then `npm run hygiene` and `npm run test:standards`. If a script a playbook names does not exist, say so; do not invent one.
 3. If something fails, show the first failing output, find the cause, fix the smallest thing, and run the whole set again.
 
 ## Checklist to finish (run it, then report it)
