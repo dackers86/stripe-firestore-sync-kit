@@ -81,7 +81,7 @@ If you delete the `stripeCustomers` mapping but keep the Stripe customer, the ne
 
 ## What was checked
 
-The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found two deletes, the mapping removal in the Firestore customer store and the record removal in the Firestore unlinked-subscription store. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
+The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found two deletes in the stores, the mapping removal in the Firestore customer store and the record removal in the Firestore unlinked-subscription store, and the deletes of the optional erasure function (`createUserErasure`), which removes one named user's records and is documented in `docs/user-erasure.md`. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, automatic retries, read 20 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).
