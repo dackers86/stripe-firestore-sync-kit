@@ -6,17 +6,17 @@ When a user is deleted, `createCustomerOnUserDeleted` removes only the customer 
 
 ## What it removes
 
-| Collection (default name)       | Found by                                  | What happens           |
-| ------------------------------- | ----------------------------------------- | ---------------------- |
-| `stripePayments`                | `firebaseUid`                             | documents deleted      |
-| `stripeInvoices`                | `firebaseUid`                             | documents deleted      |
-| `stripeCheckoutSessions`        | `firebaseUid`                             | documents deleted      |
-| `stripeSubscriptions`           | `uid`                                     | documents deleted      |
-| `stripeUnlinkedSubscriptions`   | the user's customer id                    | documents deleted      |
-| `stripeEntitlements`            | the user id (the document id)             | document deleted       |
-| `stripeCustomerRecords`         | `firebaseUid`, and the user's customer id | documents deleted      |
-| `stripeTrials`                  | `uid`                                     | documents deleted      |
-| `stripeCustomers` (the mapping) | the user id                               | document deleted, last |
+| Collection (default name)       | Found by                      | What happens           |
+| ------------------------------- | ----------------------------- | ---------------------- |
+| `stripePayments`                | `firebaseUid`                 | documents deleted      |
+| `stripeInvoices`                | `firebaseUid`                 | documents deleted      |
+| `stripeCheckoutSessions`        | `firebaseUid`                 | documents deleted      |
+| `stripeSubscriptions`           | `uid`                         | documents deleted      |
+| `stripeUnlinkedSubscriptions`   | the user's customer id        | documents deleted      |
+| `stripeEntitlements`            | the user id (the document id) | document deleted       |
+| `stripeCustomerRecords`         | `firebaseUid`                 | documents deleted      |
+| `stripeTrials`                  | `uid`                         | documents deleted      |
+| `stripeCustomers` (the mapping) | the user id                   | document deleted, last |
 
 The user's customer ids are found before anything is removed, from the mapping, the customer records, the subscriptions and the entitlement document. A malformed id is never used.
 
