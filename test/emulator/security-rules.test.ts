@@ -120,6 +120,29 @@ describe('Firestore security rules on the emulator', () => {
     );
   });
 
+  it('the trial records are closed to clients: a signed-in user and an anonymous caller cannot read, list, create, change or delete them', async () => {
+    const db = emulatorDb();
+    const id = `trial_${uniqueCollection('t')}`;
+    await db
+      .collection('stripeTrials')
+      .doc(id)
+      .set({ uid: 'user_a', priceId: 'price_test_1', claimed: true, claimedAt: 1 });
+    const fields = { fields: { claimed: { booleanValue: false } } };
+    for (const uid of ['user_a', null]) {
+      const who = uid ?? 'anonymous';
+      expect(await call('GET', `stripeTrials/${id}`, uid), who).toBe(403);
+      expect(await call('GET', 'stripeTrials', uid), who).toBe(403);
+      expect(
+        await call('PATCH', `stripeTrials/${id}?updateMask.fieldPaths=claimed`, uid, fields),
+        who,
+      ).toBe(403);
+      expect(await call('PATCH', `stripeTrials/new_${id}`, uid, fields), who).toBe(403);
+      expect(await call('DELETE', `stripeTrials/${id}`, uid), who).toBe(403);
+    }
+    expect((await db.collection('stripeTrials').doc(id).get()).data()?.['claimed']).toBe(true);
+    expect((await db.collection('stripeTrials').doc(`new_${id}`).get()).exists).toBe(false);
+  });
+
   it('the event records and any collection the kit does not list are closed to clients, even to a signed-in user', async () => {
     const db = emulatorDb();
     const id = `evt_${uniqueCollection('e')}`;
