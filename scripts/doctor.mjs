@@ -18,7 +18,7 @@ export const NODE_MIN = 20;
 const KEY_NAME = 'STRIPE_TEST_SECRET_KEY';
 const SECRET_NAMES = ['STRIPE_WEBHOOK_SECRET', 'SMOKE_WEBHOOK_SECRET'];
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
-const TEST_KEY_SHAPE = /^(sk|rk)_test_[A-Za-z0-9]{8,}$/;
+const TEST_KEY_SHAPE = /^sk_test_[A-Za-z0-9]{8,200}$/; // the same shape the kit's own key guard accepts: a restricted key is refused there too
 const LIVE_KEY_SHAPE = /^(sk|rk)_live_/;
 const USAGE = 'usage: node scripts/doctor.mjs [--no-integration] [--root <folder>]';
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');

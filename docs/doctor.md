@@ -10,17 +10,17 @@ Each line starts with `ok`, `FAIL` or `skip`. A `FAIL` line ends with `Next:` an
 
 ## What it checks
 
-| Check            | Passes when                                                                                              |
-| ---------------- | -------------------------------------------------------------------------------------------------------- |
-| `node`           | Node.js 20 or later is running.                                                                          |
-| `tools`          | The dependencies are installed (`npm ci`).                                                               |
-| `build`          | The package is built (`npm run build`): the smoke server and the quickstart load `dist/`.                |
-| `config`         | `firebase.json` and `package.json` are valid JSON and `firebase.json` names a Firestore emulator port.   |
-| `java`           | A Java runtime is found for the Firestore emulator: `JAVA_HOME`, or the Homebrew `openjdk@21` folder.    |
-| `api_key`        | `STRIPE_TEST_SECRET_KEY` is set and is a test-mode secret or restricted key. A live-mode key is refused. |
-| `webhook_secret` | `STRIPE_WEBHOOK_SECRET` or `SMOKE_WEBHOOK_SECRET` is set and is a signing secret.                        |
-| `firestore_host` | `FIRESTORE_EMULATOR_HOST` is not set, or it is `host:port` and the emulator answers there.               |
-| `quickstart`     | The built webhook handler answers a signed test event `200 applied` and a tampered one `400 no_match`.   |
+| Check            | Passes when                                                                                                                             |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `node`           | Node.js 20 or later is running.                                                                                                         |
+| `tools`          | The dependencies are installed (`npm ci`).                                                                                              |
+| `build`          | The package is built (`npm run build`): the smoke server and the quickstart load `dist/`.                                               |
+| `config`         | `firebase.json` and `package.json` are valid JSON and `firebase.json` names a Firestore emulator port.                                  |
+| `java`           | A Java runtime is found for the Firestore emulator: `JAVA_HOME`, or the Homebrew `openjdk@21` folder.                                   |
+| `api_key`        | `STRIPE_TEST_SECRET_KEY` is set and is a test-mode secret key, the only kind the kit accepts. A live-mode or restricted key is refused. |
+| `webhook_secret` | `STRIPE_WEBHOOK_SECRET` or `SMOKE_WEBHOOK_SECRET` is set and is a signing secret.                                                       |
+| `firestore_host` | `FIRESTORE_EMULATOR_HOST` is not set, or it is `host:port` and the emulator answers there.                                              |
+| `quickstart`     | The built webhook handler answers a signed test event `200 applied` and a tampered one `400 no_match`.                                  |
 
 The `quickstart` check runs the handler on `127.0.0.1` with a signing secret it makes for the check and throws away. It needs no key and no network. If the build is missing it is skipped, so one problem shows as one failure.
 

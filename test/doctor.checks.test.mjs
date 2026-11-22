@@ -91,7 +91,17 @@ describe('checkApiKey', () => {
     }
   });
   it('refuses a live-mode key and any other shape, without printing a value', () => {
-    for (const value of [LIVE, 'not-a-key', 'sk_test_', `${KEY} extra`, ` ${KEY}`]) {
+    const restricted = ['rk', 'test', 'abcdefghijklmnopqrstuvwx'].join('_');
+    const tooLong = `${KEY}${'x'.repeat(200)}`;
+    for (const value of [
+      LIVE,
+      restricted,
+      tooLong,
+      'not-a-key',
+      'sk_test_',
+      `${KEY} extra`,
+      ` ${KEY}`,
+    ]) {
       const r = checkApiKey({ STRIPE_TEST_SECRET_KEY: value });
       expect(r.ok, value).toBe(false);
       expect(`${r.text} ${r.step}`).not.toContain(value.trim());
@@ -99,12 +109,10 @@ describe('checkApiKey', () => {
     expect(checkApiKey({ STRIPE_TEST_SECRET_KEY: LIVE }).text).toMatch(/live-mode/);
     expect(checkApiKey({ STRIPE_TEST_SECRET_KEY: LIVE }).step).toMatch(/test-mode key/);
   });
-  it('passes a test-mode secret or restricted key and says only the name', () => {
-    for (const value of [KEY, ['rk', 'test', 'abcdefghijklmnopqrstuvwx'].join('_')]) {
-      const r = checkApiKey({ STRIPE_TEST_SECRET_KEY: value });
-      expect(r.ok).toBe(true);
-      expect(r.text).not.toContain(value);
-    }
+  it('passes a test-mode secret key and says only the name (the kit accepts nothing else)', () => {
+    const r = checkApiKey({ STRIPE_TEST_SECRET_KEY: KEY });
+    expect(r.ok).toBe(true);
+    expect(r.text).not.toContain(KEY);
   });
 });
 
