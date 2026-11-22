@@ -21,6 +21,7 @@ With any of these missing the command prints one line per missing item and exits
 | Customer and catalogue sync       | a customer record created, its tax exemption changed, a tax id added and removed, a customer deleted; a product and its price created, a product renamed, a price archived, a product deleted                                                                                                                                   |
 | Duplicate and out-of-order events | the same event delivered twice is answered as a duplicate and changes nothing; an older observation written after a cancellation does not revive the subscription                                                                                                                                                               |
 | Customer deletion (user erasure)  | with the option on, the user's customer is deleted at Stripe, whether found through the mapping or its customer record; with it off, Stripe is untouched; a customer that only a subscription claims is left alone; a customer Stripe already deleted counts as deleted and a repeat succeeds. Firestore is a fake in this file |
+| Backfill                          | payments that no webhook delivered are recovered from the Events API with their stored state, and a second run handles nothing again                                                                                                                                                                                            |
 
 ## Clean-up
 
