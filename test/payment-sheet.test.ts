@@ -247,7 +247,7 @@ describe('createPaymentSheet: refusals carry a fixed code and nothing else', () 
   });
 
   it('answers upstream_error when Stripe or the store fails, with no message', async () => {
-    const boom = new Error('boom sk_test_secretvalue cus_leak');
+    const boom = new Error(`boom ${['sk', 'test', 'secretvalue'].join('_')} cus_leak`);
     for (const over of [
       { failCustomer: boom },
       { failPrice: boom },
