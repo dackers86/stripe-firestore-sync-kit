@@ -31,6 +31,7 @@ describe('toSnapshot', () => {
       currentPeriodEnd: 1_800_000_000,
       cancelAtPeriodEnd: false,
       trialEnd: null,
+      created: null,
       livemode: false,
     });
   });

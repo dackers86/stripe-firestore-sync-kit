@@ -32,7 +32,7 @@ The sync takes an optional `afterWrite` hook, called once the store has accepted
 
 ## What is stored
 
-One document per subscription, `stripeSubscriptions/{subscriptionId}`: the user id, the customer id, the status, the price ids, the current period end, whether it cancels at the period end, `trialEnd` (a date, or null when there is no trial), and `syncedAt`, the time the subscription was fetched. The period end is read from the subscription's items (the latest of them), because that is where Stripe keeps it.[^stripe-sub-object]
+One document per subscription, `stripeSubscriptions/{subscriptionId}`: the user id, the customer id, the status, the price ids, the current period end, whether it cancels at the period end, `trialEnd` (a date, or null when there is no trial), `created` (a date: when Stripe created the subscription, or null for a document stored before the kit kept it) and `syncedAt`, the time the subscription was fetched. The period end is read from the subscription's items (the latest of them), because that is where Stripe keeps it.[^stripe-sub-object]
 
 The user id is the `firebaseUid` that the checkout function writes into the subscription's metadata and its customer's metadata. The fetch expands the customer, which the object reference marks as expandable.[^stripe-sub-object] A subscription without a user id, a live-mode subscription, or one Stripe does not know is skipped without a write.
 

@@ -1,5 +1,6 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
+import { createSubscriptionClaims } from '../../src/claims/subscription-claims.js';
 import { createFirestoreSubscriptionStore } from '../../src/subscriptions/firestore-store.js';
 import type { SubscriptionSnapshot } from '../../src/subscriptions/types.js';
 import { emulatorDb, uniqueCollection } from './support.js';
@@ -80,4 +81,65 @@ describe('Firestore subscription store on the emulator', () => {
     expect(await store.upsert(snap({ status: 'paused' }), 2_500)).toBe('skipped_older');
     expect(await read()).toMatchObject({ status: 'active', trialEnd: null });
   });
+});
+
+describe('Firestore subscription store: the subscriptions of one user, on the emulator', () => {
+  it('lists the documents of one user only, keeps to the limit and says when there are more', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('subs');
+    const store = createFirestoreSubscriptionStore(db, { collection });
+    for (const id of ['sub_test_1', 'sub_test_2', 'sub_test_3'])
+      await store.upsert(snap({ id, created: 1_700_000_000 }), 1_000);
+    await store.upsert(snap({ id: 'sub_test_4', uid: 'user_2' }), 1_000);
+    const all = await store.listForUser('user_1', 10);
+    expect(all.truncated).toBe(false);
+    expect(all.subscriptions.map((s) => s.id).sort()).toEqual([
+      'sub_test_1',
+      'sub_test_2',
+      'sub_test_3',
+    ]);
+    expect(all.subscriptions[0]).toMatchObject({ status: 'active', createdMs: 1_700_000_000_000 });
+    const cut = await store.listForUser('user_1', 2);
+    expect([cut.subscriptions.length, cut.truncated]).toEqual([2, true]);
+    expect((await store.listForUser('user_9', 2)).subscriptions).toEqual([]);
+  });
+
+  it('keeps the entitlement through a failed first payment and a paid second subscription, in either write order and when both are written at once', async () => {
+    const db = emulatorDb();
+    const orders: ('failed-first' | 'paid-first' | 'together')[] = [
+      'failed-first',
+      'paid-first',
+      'together',
+    ];
+    for (const order of orders) {
+      const collection = uniqueCollection('subs');
+      const store = createFirestoreSubscriptionStore(db, { collection });
+      let claims: Record<string, unknown> | null = null;
+      const hook = createSubscriptionClaims({
+        auth: {
+          getUser: () => Promise.resolve({ customClaims: claims ?? undefined }),
+          setCustomUserClaims: (_uid, c) => {
+            claims = c;
+            return Promise.resolve();
+          },
+        },
+        subscriptions: store,
+      });
+      const write = async (s: ReturnType<typeof snap>, at: number) => {
+        if ((await store.upsert(s, at)) === 'written') await hook(s);
+      };
+      const failed = snap({ id: 'sub_test_failed', status: 'incomplete', created: 100 });
+      const paid = snap({ id: 'sub_test_paid', status: 'active', created: 200 });
+      if (order === 'failed-first') {
+        await write(failed, 1_000);
+        await write(paid, 2_000);
+      } else if (order === 'paid-first') {
+        await write(paid, 1_000);
+        await write(failed, 2_000);
+      } else {
+        await Promise.all([write(failed, 1_000), write(paid, 1_000)]);
+      }
+      expect(claims, order).toEqual({ subscription: true });
+    }
+  }, 60_000);
 });
