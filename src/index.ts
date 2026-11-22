@@ -75,6 +75,24 @@ export type {
   CustomerStore,
   StripeClient,
 } from './checkout/types.js';
+export {
+  createPaymentSheet,
+  definePaymentSheetConfig,
+} from './payment-sheet/create-payment-sheet.js';
+export { createPaymentSheetStripeClient } from './payment-sheet/stripe-client.js';
+export type {
+  PaymentSheetConfig,
+  PaymentSheetConfigInput,
+  PaymentSheetErrorCode,
+  PaymentSheetLogEntry,
+  PaymentSheetRequest,
+  PaymentSheetResult,
+} from './payment-sheet/create-payment-sheet.js';
+export type {
+  PaymentSheetIntentParams,
+  PaymentSheetPrice,
+  PaymentSheetStripeClient,
+} from './payment-sheet/types.js';
 export { createPortalSession, definePortalConfig } from './portal/create-session.js';
 export { createPortalStripeClient } from './portal/stripe-client.js';
 export type {
