@@ -1,0 +1,47 @@
+{
+  "id": "evt_test_golden_resumed",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1799000001,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": { "id": null, "idempotency_key": null },
+  "type": "customer.subscription.resumed",
+  "data": {
+    "object": {
+      "id": "sub_test_0001",
+      "object": "subscription",
+      "customer": "cus_test_0001",
+      "status": "active",
+      "cancel_at_period_end": false,
+      "currency": "gbp",
+      "livemode": false,
+      "created": 1798700000,
+      "metadata": { "uid": "user_test_1" },
+      "items": {
+        "object": "list",
+        "data": [
+          {
+            "id": "si_test_0001",
+            "object": "subscription_item",
+            "current_period_start": 1798700000,
+            "current_period_end": 1801292000,
+            "price": {
+              "id": "price_test_0001",
+              "object": "price",
+              "currency": "gbp",
+              "unit_amount": 1000,
+              "recurring": { "interval": "month", "interval_count": 1 }
+            },
+            "quantity": 1
+          }
+        ],
+        "has_more": false
+      },
+      "trial_end": null,
+      "pause_collection": null,
+      "canceled_at": null,
+      "ended_at": null
+    }
+  }
+}
