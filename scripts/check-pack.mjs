@@ -14,6 +14,7 @@ import { isMain } from './is-main.mjs';
 const DOCUMENTS = [
   'docs/installation-guide.md',
   'docs/features.md',
+  'docs/client-readable-catalogue.md',
   'docs/user-erasure.md',
   'docs/mobile-payment-sheet.md',
   'docs/operations.md',
@@ -28,6 +29,7 @@ const REQUIRED = [
   'NOTICE',
   'README.md',
   'firestore.rules',
+  'firestore.catalogue-display.rules',
   'package.json',
   'dist/index.js',
   'dist/index.cjs',
@@ -51,6 +53,7 @@ export function evaluatePack(paths, pkg) {
       p === 'LICENSE' ||
       p === 'NOTICE' ||
       p === 'firestore.rules' ||
+      p === 'firestore.catalogue-display.rules' ||
       p === 'README.md' ||
       p === 'package.json' ||
       DOCUMENTS.includes(p) ||
