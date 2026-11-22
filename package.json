@@ -44,6 +44,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:emulator": "node scripts/test-emulator.mjs",
+    "test:integration": "node scripts/test-integration.mjs",
     "build": "tsup",
     "pack:check": "node scripts/check-pack.mjs",
     "pack:install": "node scripts/check-install.mjs",
