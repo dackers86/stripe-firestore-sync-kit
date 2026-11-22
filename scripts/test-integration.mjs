@@ -2,11 +2,42 @@
 // events to a local webhook server. Not part of `npm run ci`. The key is read from the environment variable STRIPE_TEST_SECRET_KEY by the
 // test process only: it is never printed, never put on a command line and never written to a file. A live or restricted key is refused
 // here before any request (exit 2). A missing key, Stripe CLI or Java runtime skips the run with a plain message (exit 0).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { connect } from 'node:net';
+import { setTimeout } from 'node:timers';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
 import { javaEnv } from './test-emulator.mjs';
+
+const PROJECT = 'demo-stripe-kit-integration';
+const EMULATOR_HOST = '127.0.0.1';
+const EMULATOR_PORT = 8187; // the port in firebase.json
+
+/** A copy of the environment without the Stripe key. */
+export function withoutKey(env) {
+  const copy = { ...env };
+  delete copy['STRIPE_TEST_SECRET_KEY'];
+  return copy;
+}
+
+function waitForPort(host, port, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve) => {
+    const attempt = () => {
+      const socket = connect({ host, port }, () => {
+        socket.end();
+        resolve(true);
+      });
+      socket.on('error', () => {
+        socket.destroy();
+        if (Date.now() > deadline) resolve(false);
+        else setTimeout(attempt, 500);
+      });
+    };
+    attempt();
+  });
+}
 
 const TEST_SECRET_KEY = /^sk_test_[A-Za-z0-9]{8,200}$/;
 
@@ -37,7 +68,7 @@ export function checkPrerequisites({ env, stripeCli, java }) {
   return messages.length === 0 ? { run: true } : { run: false, exitCode: 0, messages };
 }
 
-function main() {
+async function main() {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
   const env = javaEnv(process.env);
   const stripeCli = spawnSync('stripe', ['--version'], { stdio: 'ignore' }).status === 0;
@@ -46,22 +77,45 @@ function main() {
     for (const message of verdict.messages) console.error(`test:integration skipped: ${message}`);
     return verdict.exitCode;
   }
-  const result = spawnSync(
-    join(root, 'node_modules', '.bin', 'firebase'),
-    [
-      'emulators:exec',
-      '--only',
-      'firestore',
-      '--project',
-      'demo-stripe-kit-integration',
-      '--non-interactive',
-      'vitest run --config vitest.integration.config.ts',
-    ],
-    { cwd: root, env: { ...env, STRIPE_CLI_TELEMETRY_OPTOUT: '1' }, stdio: 'inherit' },
+  const firebase = join(root, 'node_modules', '.bin', 'firebase');
+  // The emulator process never gets the key: it is started with an environment without it, and only the test process has it.
+  const emulator = spawn(
+    firebase,
+    ['emulators:start', '--only', 'firestore', '--project', PROJECT, '--non-interactive'],
+    { cwd: root, env: withoutKey(env), stdio: 'ignore', detached: true },
   );
-  return result.status ?? 1;
+  const stop = () => {
+    try {
+      process.kill(-emulator.pid, 'SIGTERM');
+    } catch {
+      // already gone
+    }
+  };
+  try {
+    if (!(await waitForPort(EMULATOR_HOST, EMULATOR_PORT, 60_000))) {
+      console.error('test:integration: the Firestore emulator did not start in 60 seconds.');
+      return 1;
+    }
+    const result = spawnSync(
+      join(root, 'node_modules', '.bin', 'vitest'),
+      ['run', '--config', 'vitest.integration.config.ts'],
+      {
+        cwd: root,
+        env: {
+          ...env,
+          STRIPE_CLI_TELEMETRY_OPTOUT: '1',
+          FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
+          GCLOUD_PROJECT: PROJECT,
+        },
+        stdio: 'inherit',
+      },
+    );
+    return result.status ?? 1;
+  } finally {
+    stop();
+  }
 }
 
 if (isMain(import.meta.url)) {
-  process.exitCode = main();
+  process.exitCode = await main();
 }

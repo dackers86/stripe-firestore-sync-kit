@@ -1,3 +1,4 @@
+import type Stripe from 'stripe';
 import { spawn, execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -10,6 +11,8 @@ const run = promisify(execFile);
 /** The metadata key that marks an object a test created, so a later run can find leftovers. */
 export const TAG_KEY = 'kit_integration';
 const LEFTOVER_AGE_S = 3_600;
+/** The exact shape of a tag made by `runTag`; a sweep deletes nothing else. */
+const TAG_VALUE = /^kit-it-[a-f0-9]{12}$/;
 
 /** The key for this run, from the environment only; undefined when the suite should skip. A key that is not a test key throws first. */
 export function integrationKey(): string | undefined {
@@ -22,12 +25,12 @@ export function integrationKey(): string | undefined {
 /** A tag that is different on every call. */
 export const runTag = (): string => `kit-it-${randomBytes(6).toString('hex')}`;
 
-/** True for an object that carries the tag and was created more than an hour before `nowS` (seconds). */
+/** True for an object that carries a tag of exactly the shape `runTag` makes and was created more than an hour before `nowS` (seconds). */
 export function isLeftover(
   object: { readonly metadata?: Readonly<Record<string, string>> | null; readonly created: number },
   nowS: number,
 ): boolean {
-  return object.metadata?.[TAG_KEY] !== undefined && nowS - object.created > LEFTOVER_AGE_S;
+  return TAG_VALUE.test(object.metadata?.[TAG_KEY] ?? '') && nowS - object.created > LEFTOVER_AGE_S;
 }
 
 /** Steps that remove what a test created. `run` runs them newest first, runs all of them even when one fails, and names failed steps only. */
@@ -119,7 +122,13 @@ export async function startForwarding(
   url: string,
   events: readonly string[],
 ): Promise<{ secret: string; stop: () => void }> {
-  const { stdout } = await run('stripe', ['listen', '--print-secret'], { env: cliEnv(key) });
+  // A failed command's own error text can hold its output, so it is replaced by a fixed message.
+  const stdout = await run('stripe', ['listen', '--print-secret'], { env: cliEnv(key) }).then(
+    (done) => done.stdout,
+    () => {
+      throw new Error('stripe listen --print-secret failed');
+    },
+  );
   const secret = stdout.trim();
   if (!/^whsec_[A-Za-z0-9_+/=-]{8,200}$/.test(secret)) throw new Error('no signing secret');
   const child = spawn('stripe', ['listen', '--forward-to', url, '--events', events.join(',')], {
@@ -143,4 +152,22 @@ export async function startForwarding(
     });
   });
   return { secret, stop: () => child.kill('SIGTERM') };
+}
+
+/** Lists customers that carry the tag key (any run), newest first, up to 100. */
+export async function taggedCustomers(stripe: Stripe): Promise<Stripe.Customer[]> {
+  const page = await stripe.customers.list({ limit: 100 });
+  return page.data.filter((c) => c.metadata[TAG_KEY] !== undefined);
+}
+
+/** Deletes tagged customers older than an hour (leftovers of an interrupted run); returns how many. */
+export async function sweepLeftovers(stripe: Stripe): Promise<number> {
+  const nowS = Math.floor(Date.now() / 1000);
+  let swept = 0;
+  for (const customer of await taggedCustomers(stripe)) {
+    if (!isLeftover(customer, nowS)) continue;
+    await stripe.customers.del(customer.id);
+    swept += 1;
+  }
+  return swept;
 }
