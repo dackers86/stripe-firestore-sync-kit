@@ -20,3 +20,9 @@ With any of these missing the command prints one line per missing item and exits
 ## Clean-up
 
 Every Stripe object a test creates is tagged. Test clocks (which remove their customers and subscriptions) and customers are deleted at the end of each file; prices and products are archived, because Stripe does not delete them. A final check sweeps tagged customers and test clocks older than an hour and then asserts that none remain.
+
+## Golden webhook events
+
+`test/fixtures/stripe-events/` holds one hand-written test-mode event for every event type the kit's handlers register: the subscription and invoice events, the checkout, payment and refund events, the dispute events and `checkout.session.expired`. The ids are made up (`evt_test_...`, `pi_test_0001`, `cs_test_0001`, `ch_test_0001`, `dp_test_0001`) and the events carry no card, email or address data. `npm test` checks the shape of each one and fails when a handler registers an event type that has no fixture.
+
+`npm run test:emulator` replays them through a signed delivery, the real webhook handler and the Firestore emulator, with a fake Stripe that answers each fetch. The replay checks that each event writes the document Stripe describes, a duplicate delivery changes nothing and does not fetch again, a refund or dispute that arrives before its payment is not recorded and is applied once the payment exists, a late older read does not overwrite a newer state, flags never go back down, and a wrong secret, a tampered body, an old signing time or a missing header is refused with nothing written.
