@@ -133,6 +133,13 @@ export {
   subscriptionIdOf,
 } from './subscriptions/sync.js';
 export type { SubscriptionSyncLog, SubscriptionSyncOptions } from './subscriptions/sync.js';
+export {
+  attachUnlinkedSubscriptions,
+  countUnlinkedSubscriptions,
+  createUnlinkedAttachHandlers,
+  MAX_ATTACH,
+} from './subscriptions/unlinked.js';
+export type { UnlinkedAttachOptions, UnlinkedAttachResult } from './subscriptions/unlinked.js';
 export { createMemoryUnlinkedStore } from './subscriptions/unlinked-memory-store.js';
 export { createFirestoreUnlinkedStore } from './subscriptions/unlinked-firestore-store.js';
 export type {
