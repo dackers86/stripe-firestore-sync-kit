@@ -13,8 +13,11 @@ export interface CheckoutSessionParams {
   readonly metadata: Readonly<Record<string, string>>;
   /** Payment mode: the same metadata on the payment, so later events carry the user id. */
   readonly payment_intent_data?: { readonly metadata: Readonly<Record<string, string>> };
-  /** Subscription mode: the same metadata on the subscription. */
-  readonly subscription_data?: { readonly metadata: Readonly<Record<string, string>> };
+  /** Subscription mode: the same metadata on the subscription, and the trial length in days when the price has a trial the user has not had yet. */
+  readonly subscription_data?: {
+    readonly metadata: Readonly<Record<string, string>>;
+    readonly trial_period_days?: number;
+  };
   /** Tax ID collection at Checkout, set from the kit's own configuration only. */
   readonly tax_id_collection?: {
     readonly enabled: true;
@@ -77,4 +80,13 @@ export interface RemovableCustomerStore extends CustomerStore {
  */
 export interface PriceCatalogue {
   lookup(priceId: string): Promise<CheckoutMode | undefined>;
+}
+
+/**
+ * Where the kit remembers which user has been offered the trial of which price. `claim` resolves true for the first call for a user and a price and false
+ * for every later one, so a user gets one trial per price. `release` forgets a claim, so a session that could not be created does not use up the trial.
+ */
+export interface TrialStore {
+  claim(uid: string, priceId: string): Promise<boolean>;
+  release(uid: string, priceId: string): Promise<void>;
 }

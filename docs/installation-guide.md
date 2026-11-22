@@ -171,6 +171,7 @@ Each takes the database and an options object. The collection name must start wi
 | --------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------- |
 | `createFirestoreEventStore(db, …)`                                                | `collection`                              | `stripeEvents`                   |
 | `createFirestoreCustomerStore(db, …)`                                             | `collection`                              | `stripeCustomers`                |
+| `createFirestoreTrialStore(db, …)`                                                | `collection`                              | `stripeTrials`                   |
 | `createFirestoreSubscriptionStore(db, …)`                                         | `collection`                              | `stripeSubscriptions`            |
 | `createFirestorePaymentStore(db, …)` and `createFirestorePaymentFlagStore(db, …)` | `collection` (use the same name for both) | `stripePayments`                 |
 | `createFirestoreSessionStore(db, …)`                                              | `collection`                              | `stripeCheckoutSessions`         |
