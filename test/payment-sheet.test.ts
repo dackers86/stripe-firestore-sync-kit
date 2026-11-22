@@ -116,3 +116,175 @@ describe('createPaymentSheet: success', () => {
   });
 });
 
+describe('createPaymentSheet: what the caller cannot set', () => {
+  it('ignores an amount, a currency, a customer and any other field in the request', async () => {
+    const s = setup();
+    await s.store.putIfAbsent(UID, 'cus_mine');
+    const hostile = {
+      uid: UID,
+      priceId: PRICE,
+      amount: 1,
+      currency: 'usd',
+      customer: 'cus_someone_else',
+      customerId: 'cus_someone_else',
+      quantity: 9999,
+      metadata: { firebaseUid: 'uid-other' },
+    };
+    const result = await s.sheet(hostile);
+    expect(result).toMatchObject({ ok: true, customerId: 'cus_mine' });
+    expect(s.intentCalls).toEqual([
+      {
+        amount: 1099,
+        currency: 'eur',
+        customer: 'cus_mine',
+        automatic_payment_methods: { enabled: true },
+        metadata: { firebaseUid: UID },
+      },
+    ]);
+    expect(s.keyCalls[0]?.params).toEqual({ customer: 'cus_mine' });
+  });
+
+  it('refuses a price that is not on the allowlist before Stripe or the store is touched', async () => {
+    const s = setup({ prices: { [OFF_LIST]: { ...PRICE_ONE_OFF, id: OFF_LIST } } });
+    for (const priceId of [OFF_LIST, 'price_', 'toString', '__proto__', 'constructor']) {
+      expect(await s.sheet({ uid: UID, priceId })).toEqual({
+        ok: false,
+        code: 'price_not_allowed',
+      });
+    }
+    expect(s.priceCalls).toEqual([]);
+    expect(s.customerCalls).toEqual([]);
+    expect(await s.store.get(UID)).toBeUndefined();
+  });
+
+  it('refuses a price that is sold in subscription mode: the payment sheet here is for one-off payments', async () => {
+    const s = setup();
+    expect(await s.sheet({ uid: UID, priceId: SUBSCRIPTION_PRICE })).toEqual({
+      ok: false,
+      code: 'price_not_supported',
+    });
+    expect(s.priceCalls).toEqual([]);
+    expect(s.customerCalls).toEqual([]);
+  });
+});
+
+describe('createPaymentSheet: refusals carry a fixed code and nothing else', () => {
+  it('refuses a caller who is not signed in', async () => {
+    const s = setup();
+    for (const uid of [undefined, '', ' ', 'a b', 'x'.repeat(129), 'bad\u0000id', 42, null, {}]) {
+      expect(await s.sheet({ uid: uid as never, priceId: PRICE })).toEqual({
+        ok: false,
+        code: 'unauthenticated',
+      });
+    }
+    expect(s.priceCalls).toEqual([]);
+    expect(s.customerCalls).toEqual([]);
+  });
+
+  it('refuses a request without a usable price id', async () => {
+    const s = setup();
+    for (const priceId of [undefined, '', 5, null, {}, ['x']]) {
+      expect(await s.sheet({ uid: UID, priceId })).toEqual({ ok: false, code: 'invalid_request' });
+    }
+  });
+
+  it('refuses a price that Stripe does not have, is inactive, is recurring, is live-mode or has no fixed amount', async () => {
+    const run = async (price: unknown, code: string) => {
+      const s = setup({ prices: { [PRICE]: price as never } });
+      expect(await s.sheet({ uid: UID, priceId: PRICE })).toEqual({ ok: false, code });
+      expect(s.intentCalls).toEqual([]);
+      expect(s.keyCalls).toEqual([]);
+    };
+    await run(null, 'price_not_supported');
+    await run({ ...PRICE_ONE_OFF, active: false }, 'price_not_supported');
+    await run({ ...PRICE_ONE_OFF, recurring: { interval: 'month' } }, 'price_not_supported');
+    await run({ ...PRICE_ONE_OFF, unit_amount: null }, 'price_not_supported');
+    await run({ ...PRICE_ONE_OFF, unit_amount: 0 }, 'price_not_supported');
+    await run({ ...PRICE_ONE_OFF, unit_amount: 12.5 }, 'price_not_supported');
+    await run({ ...PRICE_ONE_OFF, currency: '' }, 'price_not_supported');
+    await run({ ...PRICE_ONE_OFF, livemode: true }, 'live_mode_refused');
+    await run({ ...PRICE_ONE_OFF, livemode: 'false' }, 'live_mode_refused');
+  });
+
+  it('refuses an amount above the largest Stripe accepts', async () => {
+    const s = setup(
+      { prices: { [PRICE]: { ...PRICE_ONE_OFF, unit_amount: 99_999_999 } } },
+      { quantities: { [PRICE]: 2 } },
+    );
+    expect(await s.sheet({ uid: UID, priceId: PRICE })).toEqual({
+      ok: false,
+      code: 'price_not_supported',
+    });
+    expect(s.intentCalls).toEqual([]);
+  });
+
+  it('accepts exactly the largest amount Stripe accepts and refuses one more', async () => {
+    const top = setup({ prices: { [PRICE]: { ...PRICE_ONE_OFF, unit_amount: 99_999_999 } } });
+    expect(await top.sheet({ uid: UID, priceId: PRICE })).toMatchObject({ ok: true });
+    expect(top.intentCalls[0]?.amount).toBe(99_999_999);
+    const over = setup(
+      { prices: { [PRICE]: { ...PRICE_ONE_OFF, unit_amount: 50_000_000 } } },
+      { quantities: { [PRICE]: 2 } },
+    );
+    expect(await over.sheet({ uid: UID, priceId: PRICE })).toEqual({
+      ok: false,
+      code: 'price_not_supported',
+    });
+  });
+
+  it('refuses a live-mode ephemeral key or payment intent, and answers nothing of them', async () => {
+    for (const over of [
+      { key: { secret: 'ek_live_fakesecret1', livemode: true } },
+      { key: { secret: 'ek_test_fakesecret1', livemode: undefined } },
+      { intent: { client_secret: 'pi_live_secret', livemode: true } },
+      { intent: { client_secret: 'pi_secret', livemode: 'no' } },
+    ]) {
+      const s = setup(over);
+      const result = await s.sheet({ uid: UID, priceId: PRICE });
+      expect(result).toEqual({ ok: false, code: 'live_mode_refused' });
+      expect(JSON.stringify(result)).not.toContain('secret');
+    }
+  });
+
+  it('answers upstream_error when Stripe or the store fails, with no message', async () => {
+    const boom = new Error('boom sk_test_secretvalue cus_leak');
+    for (const over of [
+      { failCustomer: boom },
+      { failPrice: boom },
+      { failKey: boom },
+      { failIntent: boom },
+      { key: { secret: undefined, livemode: false } },
+      { key: { secret: '', livemode: false } },
+      { intent: { client_secret: null, livemode: false } },
+      { intent: { client_secret: undefined, livemode: false } },
+    ]) {
+      const s = setup(over);
+      const result = await s.sheet({ uid: UID, priceId: PRICE });
+      expect(result).toEqual({ ok: false, code: 'upstream_error' });
+      expect(JSON.stringify(result)).not.toMatch(/sk_test|cus_|secret value|boom/);
+    }
+    const s = setup();
+    s.store.get = () => Promise.reject(new Error('store down'));
+    expect(
+      await createPaymentSheet({
+        stripe: s.client,
+        store: s.store,
+        prices: { [PRICE]: 'payment' },
+      })({ uid: UID, priceId: PRICE }),
+    ).toEqual({
+      ok: false,
+      code: 'upstream_error',
+    });
+  });
+
+  it('creates no payment intent when the ephemeral key could not be made, and no key when the price is refused', async () => {
+    const s = setup({ failKey: new Error('x') });
+    await s.sheet({ uid: UID, priceId: PRICE });
+    expect(s.intentCalls).toEqual([]);
+    const t = setup({ prices: { [PRICE]: { ...PRICE_ONE_OFF, livemode: true } } });
+    await t.sheet({ uid: UID, priceId: PRICE });
+    expect(t.keyCalls).toEqual([]);
+    expect(t.customerCalls).toEqual([]);
+  });
+});
+
