@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createFirestoreCustomerStore } from '../../src/checkout/firestore-customer-store.js';
 import { createFirestoreTrialStore } from '../../src/checkout/firestore-trial-store.js';
 import { createFirestoreCustomerRecordStore } from '../../src/customers/firestore-record-store.js';
@@ -16,7 +16,8 @@ const NOW = 1_700_000_000_000;
 /** The kit's own stores write one user's data into one set of collections; the eraser must find all of it by the field names the stores write. */
 describe('user erasure on the Firestore emulator', () => {
   const db = emulatorDb();
-  const names = {
+  // Each test gets its own collections, so no test sees another's documents.
+  const fresh = () => ({
     payments: uniqueCollection('payments'),
     invoices: uniqueCollection('invoices'),
     checkoutSessions: uniqueCollection('sessions'),
@@ -25,9 +26,15 @@ describe('user erasure on the Firestore emulator', () => {
     entitlements: uniqueCollection('entitlements'),
     customerRecords: uniqueCollection('records'),
     trials: uniqueCollection('trials'),
-  };
-  const mappings = uniqueCollection('customers');
-  const store = createFirestoreCustomerStore(db, { collection: mappings });
+  });
+  let names = fresh();
+  let mappings = uniqueCollection('customers');
+  let store = createFirestoreCustomerStore(db, { collection: mappings });
+  beforeEach(() => {
+    names = fresh();
+    mappings = uniqueCollection('customers');
+    store = createFirestoreCustomerStore(db, { collection: mappings });
+  });
 
   async function fill(uid: string, customerId: string, tag: string) {
     await store.putIfAbsent(uid, customerId);
@@ -106,6 +113,44 @@ describe('user erasure on the Firestore emulator', () => {
         ),
       ),
     );
+
+  it("never touches another user's customer when the erased user's own records point at it", async () => {
+    await fill('user_erase_2', 'cus_erase2', 'c');
+    await fill('user_keep_2', 'cus_keep2', 'd');
+    // An inconsistent record: the erased user's subscription and entitlement name the other user's customer.
+    await db
+      .collection(names.subscriptions)
+      .doc('sub_cross_c')
+      .set({ uid: 'user_erase_2', customerId: 'cus_keep2', status: 'active' });
+    await db
+      .collection(names.entitlements)
+      .doc('user_erase_2')
+      .set({ customerId: 'cus_keep2', features: ['pro'] });
+    const deleted: string[] = [];
+    const erase = createUserErasure({
+      db,
+      store,
+      collections: names,
+      stripe: {
+        customers: {
+          del: (id) => {
+            deleted.push(id);
+            return Promise.resolve({ id, deleted: true });
+          },
+        },
+      },
+      deleteStripeCustomer: true,
+    });
+    const summary = await erase({ data: { uid: 'user_erase_2' } });
+    expect(summary).toMatchObject({ skippedCustomers: 1, stripeCustomersDeleted: 1 });
+    expect(deleted).toEqual(['cus_erase2']);
+    expect((await db.collection(names.customerRecords).doc('cus_keep2').get()).exists).toBe(true);
+    expect((await db.collection(names.unlinkedSubscriptions).doc('sub_du').get()).exists).toBe(
+      true,
+    );
+    expect((await db.collection(names.entitlements).doc('user_keep_2').get()).exists).toBe(true);
+    expect(await store.get('user_keep_2')).toBe('cus_keep2');
+  }, 60_000);
 
   it("removes one user's records from every collection the kit writes, and no other user's, and a repeat changes nothing", async () => {
     await fill('user_erase_1', 'cus_erase1', 'a');
