@@ -1,0 +1,53 @@
+/** The part of a Stripe price that the payment sheet function reads. The real client (see `createPaymentSheetStripeClient`) and the test fakes both fit it. */
+export interface PaymentSheetPrice {
+  readonly id: string;
+  readonly active: boolean;
+  readonly livemode: boolean;
+  /** Lower-case ISO currency code, as Stripe keeps it. */
+  readonly currency: string;
+  /** The amount in the smallest currency unit, or null for a price that has no fixed amount. */
+  readonly unit_amount: number | null;
+  /** Null for a one-off price. */
+  readonly recurring: object | null;
+}
+
+/** The parameters sent to Stripe to create the payment intent. Every value is built by the kit from its own config, its own store and the Stripe price. */
+export interface PaymentSheetIntentParams {
+  readonly amount: number;
+  readonly currency: string;
+  /** The Stripe customer mapped to the signed-in user. */
+  readonly customer: string;
+  readonly automatic_payment_methods: { readonly enabled: true };
+  /** Carries the user id, written by the server only, so later payment events carry it. */
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/**
+ * The Stripe calls the payment sheet function makes, as a small interface. The real client (see `createPaymentSheetStripeClient`) and the fakes in
+ * the tests both fit it, so no test needs a key or a network.
+ */
+export interface PaymentSheetStripeClient {
+  readonly customers: {
+    create(
+      params: { readonly metadata: Readonly<Record<string, string>> },
+      options: { readonly idempotencyKey: string },
+    ): Promise<{ readonly id: string }>;
+  };
+  readonly prices: {
+    /** Resolves null when Stripe has no such price. */
+    retrieve(id: string): Promise<PaymentSheetPrice | null>;
+  };
+  readonly ephemeralKeys: {
+    create(
+      params: { readonly customer: string },
+      options: { readonly apiVersion: string },
+    ): Promise<{ readonly secret: string | undefined; readonly livemode: boolean }>;
+  };
+  readonly paymentIntents: {
+    create(params: PaymentSheetIntentParams): Promise<{
+      readonly id: string;
+      readonly client_secret: string | null;
+      readonly livemode: boolean;
+    }>;
+  };
+}
