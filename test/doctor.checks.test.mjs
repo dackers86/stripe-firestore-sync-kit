@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   NODE_MIN,
   checkApiKey,
+  checkConfig,
+  checkFirestoreHost,
   checkBuild,
   checkJava,
   checkNode,
@@ -139,5 +141,108 @@ describe('checkWebhookSecret: blank variables', () => {
     expect(
       checkWebhookSecret({ STRIPE_WEBHOOK_SECRET: '   ', SMOKE_WEBHOOK_SECRET: SECRET }).ok,
     ).toBe(true);
+  });
+});
+
+describe('checkFirestoreHost', () => {
+  it('passes when no emulator host is set (the emulator script starts its own)', async () => {
+    const r = await checkFirestoreHost({}, () => Promise.reject(new Error('never called')));
+    expect(r.ok).toBe(true);
+  });
+  it('fails on a malformed host and never calls the network', async () => {
+    let calls = 0;
+    for (const value of [
+      'nope',
+      'host:',
+      ':8080',
+      'a b:80',
+      'host:99999',
+      'http://127.0.0.1:8080',
+    ]) {
+      const r = await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: value }, () => {
+        calls += 1;
+        return Promise.resolve(true);
+      });
+      expect(r.ok, value).toBe(false);
+      expect(r.step).toMatch(/host:port/);
+    }
+    expect(calls).toBe(0);
+  });
+  it('accepts port 65535 and refuses 65536 and 0', async () => {
+    const up = () => Promise.resolve(true);
+    expect((await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: 'localhost:65535' }, up)).ok).toBe(
+      true,
+    );
+    expect((await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: 'localhost:65536' }, up)).ok).toBe(
+      false,
+    );
+    expect((await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: 'localhost:0' }, up)).ok).toBe(
+      false,
+    );
+    expect((await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: 'localhost:1' }, up)).ok).toBe(
+      true,
+    );
+  });
+  it('checks that the emulator answers, once, with the host and port it was given', async () => {
+    const seen = [];
+    const ok = await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: '127.0.0.1:8187' }, (h, p) => {
+      seen.push([h, p]);
+      return Promise.resolve(true);
+    });
+    expect(ok.ok).toBe(true);
+    expect(seen).toEqual([['127.0.0.1', 8187]]);
+    const down = await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: '127.0.0.1:8187' }, () =>
+      Promise.resolve(false),
+    );
+    expect(down.ok).toBe(false);
+    expect(down.step).toMatch(/Start the Firestore emulator/);
+    const broken = await checkFirestoreHost({ FIRESTORE_EMULATOR_HOST: '127.0.0.1:8187' }, () =>
+      Promise.reject(new Error('boom')),
+    );
+    expect(broken.ok).toBe(false);
+  });
+});
+
+describe('checkConfig', () => {
+  const files = (map) => (p) => {
+    const key = Object.keys(map).find((k) => p.endsWith(k));
+    if (key === undefined) throw new Error('missing');
+    return map[key];
+  };
+  const goodFirebase = JSON.stringify({
+    emulators: { firestore: { host: '127.0.0.1', port: 8187 } },
+  });
+  const goodPackage = JSON.stringify({ name: 'x', engines: { node: '>=20' } });
+  it('passes with a readable firebase.json that names a Firestore emulator port', () => {
+    expect(
+      checkConfig('/p', files({ 'firebase.json': goodFirebase, 'package.json': goodPackage })).ok,
+    ).toBe(true);
+  });
+  it('fails with a clear step for each broken file', () => {
+    const missing = checkConfig('/p', files({ 'package.json': goodPackage }));
+    expect(missing.ok).toBe(false);
+    expect(missing.step).toMatch(/firebase\.json/);
+    const notJson = checkConfig(
+      '/p',
+      files({ 'firebase.json': '{oops', 'package.json': goodPackage }),
+    );
+    expect(notJson.ok).toBe(false);
+    expect(notJson.step).toMatch(/valid JSON/);
+    for (const bad of [
+      '{}',
+      JSON.stringify({ emulators: {} }),
+      JSON.stringify({ emulators: { firestore: { port: 'eight' } } }),
+      JSON.stringify({ emulators: { firestore: { port: 0 } } }),
+      JSON.stringify({ emulators: { firestore: { port: 70000 } } }),
+      '[]',
+      'null',
+    ]) {
+      const r = checkConfig('/p', files({ 'firebase.json': bad, 'package.json': goodPackage }));
+      expect(r.ok, bad).toBe(false);
+      expect(r.step).toMatch(/emulators\.firestore\.port/);
+    }
+    const noPkg = checkConfig('/p', files({ 'firebase.json': goodFirebase }));
+    expect(noPkg.ok).toBe(false);
+    expect(noPkg.step).toMatch(/package\.json/);
   });
 });

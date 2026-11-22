@@ -5,7 +5,8 @@
 // but never prints, logs or stores a value: not the value, not a path taken from a variable, not an error message that might hold one.
 // The quickstart check runs the built webhook handler on 127.0.0.1 with a signing secret made here, so it needs no key and no network.
 // Test mode only. Written from Node's public APIs.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { connect as netConnect } from 'node:net';
 import { join } from 'node:path';
 import { javaEnv } from './test-emulator.mjs';
 
@@ -94,4 +95,98 @@ export function checkWebhookSecret(env) {
     );
   }
   return pass(`${name} is set (a signing secret)`);
+}
+
+/** Tries one TCP connection; resolves true when something accepts it within the time limit. */
+export function tcpReachable(host, port, timeoutMs = 1500) {
+  return new Promise((resolveReach) => {
+    const socket = netConnect({ host, port });
+    const done = (value) => {
+      socket.destroy();
+      resolveReach(value);
+    };
+    socket.setTimeout(timeoutMs, () => {
+      done(false);
+    });
+    socket.once('connect', () => {
+      done(true);
+    });
+    socket.once('error', () => {
+      done(false);
+    });
+  });
+}
+
+export async function checkFirestoreHost(env, connect = tcpReachable) {
+  const value = env['FIRESTORE_EMULATOR_HOST'];
+  if (typeof value !== 'string' || value === '') {
+    return pass(
+      'FIRESTORE_EMULATOR_HOST is not set (npm run test:emulator starts its own emulator)',
+    );
+  }
+  const m = /^([A-Za-z0-9.-]+):(\d{1,5})$/.exec(value);
+  const port = m === null ? 0 : Number(m[2]);
+  if (m === null || port < 1 || port > 65535) {
+    return fail(
+      'FIRESTORE_EMULATOR_HOST is not in the form host:port',
+      'Set FIRESTORE_EMULATOR_HOST to host:port (for example 127.0.0.1:8187) or unset it',
+    );
+  }
+  const reachable = await Promise.resolve()
+    .then(() => connect(m[1], port))
+    .catch(() => false);
+  return reachable
+    ? pass('the Firestore emulator answers')
+    : fail(
+        'nothing answers at FIRESTORE_EMULATOR_HOST',
+        'Start the Firestore emulator (npm run test:emulator starts one for a test run) or unset FIRESTORE_EMULATOR_HOST',
+      );
+}
+
+function readJson(read, path) {
+  let text;
+  try {
+    text = read(path);
+  } catch {
+    return { missing: true };
+  }
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return { invalid: true };
+  }
+}
+
+export function checkConfig(root, readFile = (p) => readFileSync(p, 'utf8')) {
+  const fb = readJson(readFile, join(root, 'firebase.json'));
+  if (fb.missing === true)
+    return fail(
+      'firebase.json is missing',
+      'Restore firebase.json from the repository (it names the Firestore emulator port)',
+    );
+  if (fb.invalid === true)
+    return fail(
+      'firebase.json is not valid JSON',
+      'Fix firebase.json so that it is valid JSON, or restore it from the repository',
+    );
+  const port = fb.value?.emulators?.firestore?.port;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return fail(
+      'firebase.json does not name a Firestore emulator port',
+      'Set emulators.firestore.port in firebase.json to a port number (the repository uses 8187)',
+    );
+  }
+  const pkg = readJson(readFile, join(root, 'package.json'));
+  if (
+    pkg.missing === true ||
+    pkg.invalid === true ||
+    pkg.value === null ||
+    typeof pkg.value !== 'object'
+  ) {
+    return fail(
+      'package.json is missing or not valid JSON',
+      'Run the doctor from the repository folder, or restore package.json',
+    );
+  }
+  return pass('firebase.json and package.json are valid and name a Firestore emulator port');
 }
