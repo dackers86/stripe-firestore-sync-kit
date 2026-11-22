@@ -69,7 +69,8 @@ Nothing is deleted by uninstalling. Every collection below is at the top level o
 | `stripeCheckoutSessions` | the Checkout session id | status (`expired` or `complete`), mode, user id, created and expiry times, time observed | kept |
 | `stripeInvoices` | the invoice id, or `upcoming_` plus the subscription id | status, amounts, currency, user id, customer id, subscription id, payment action flag, created time, time observed | kept |
 | `stripeEntitlements` | the Firebase user id | customer id, the active feature lookup keys, truncated flag, time observed | kept |
-| `stripeProducts`, `stripePrices` | the product or price id | name, description, active and deleted flags, default price id, created time, time observed (products); product id, active and deleted flags, currency, amount, type, interval and interval count, lookup key, created time, time observed (prices) | kept |
+| `stripeProducts`, `stripePrices` | the product or price id | name, description, image urls, active and deleted flags, default price id, created time, time observed (products); product id, active and deleted flags, currency, amount, type, interval and interval count, lookup key, created time, time observed (prices) | kept |
+| `stripeCatalogueDisplay` (only if you turned on the client-readable catalogue) | the product id | name, description, image urls, default price id, and each shown price (id, amount, currency, type, interval and interval count) | kept; it is public to clients if you deployed the opt-in rules, so delete the documents by hand when you stop using the feature |
 
 These documents hold identifiers, statuses, amounts and times. They hold no card data, email address or Stripe event body. A document that carries a Firebase user id is personal data under your own rules; deleting it is your decision, and deleting it does nothing in Stripe.
 
@@ -81,7 +82,7 @@ If you delete the `stripeCustomers` mapping but keep the Stripe customer, the ne
 
 ## What was checked
 
-The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found two deletes in the stores, the mapping removal in the Firestore customer store and the record removal in the Firestore unlinked-subscription store, and the deletes of the optional erasure function (`createUserErasure`), which removes one named user's records and is documented in `docs/user-erasure.md`. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
+The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found two deletes in the stores, the mapping removal in the Firestore customer store and the record removal in the Firestore unlinked-subscription store, the removal of a display document in the optional client-readable catalogue (`createFirestoreDisplayCatalogue`), and the deletes of the optional erasure function (`createUserErasure`), which removes one named user's records and is documented in `docs/user-erasure.md`. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, automatic retries, read 20 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).
