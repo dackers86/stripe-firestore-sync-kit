@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // Rules for the collections this kit writes. The kit writes them from the server (the Admin SDK bypasses these rules), so a client
-// may read its own documents and never write. The event records, the customer mapping and the trial records are closed to clients altogether.
+// may read its own documents and never write. The event records, the customer mapping and the trial records and the unlinked subscriptions are closed to clients altogether.
 // Everything not listed is denied.
 // A client list query must filter on the same field as the rule, for example where('firebaseUid', '==', uid), or the whole query fails.
 service cloud.firestore {
@@ -23,6 +23,9 @@ service cloud.firestore {
       allow write: if false;
     }
     match /stripeEvents/{id} {
+      allow read, write: if false;
+    }
+    match /stripeUnlinkedSubscriptions/{id} {
       allow read, write: if false;
     }
     match /stripeTrials/{id} {

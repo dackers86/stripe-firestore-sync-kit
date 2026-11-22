@@ -143,6 +143,39 @@ describe('Firestore security rules on the emulator', () => {
     expect((await db.collection('stripeTrials').doc(`new_${id}`).get()).exists).toBe(false);
   });
 
+  it('the unlinked subscriptions are closed to clients: a signed-in user and an anonymous caller cannot read, list, create, change or delete them', async () => {
+    const db = emulatorDb();
+    const id = `sub_${uniqueCollection('u')}`;
+    await db
+      .collection('stripeUnlinkedSubscriptions')
+      .doc(id)
+      .set({ customerId: 'cus_test_1', status: 'active', uid: 'user_a', observedAtMs: 1 });
+    const fields = { fields: { status: { stringValue: 'canceled' } } };
+    for (const uid of ['user_a', null]) {
+      const who = uid ?? 'anonymous';
+      expect(await call('GET', `stripeUnlinkedSubscriptions/${id}`, uid), who).toBe(403);
+      expect(await call('GET', 'stripeUnlinkedSubscriptions', uid), who).toBe(403);
+      expect(
+        await call(
+          'PATCH',
+          `stripeUnlinkedSubscriptions/${id}?updateMask.fieldPaths=status`,
+          uid,
+          fields,
+        ),
+        who,
+      ).toBe(403);
+      expect(await call('PATCH', `stripeUnlinkedSubscriptions/new_${id}`, uid, fields), who).toBe(
+        403,
+      );
+      expect(await call('DELETE', `stripeUnlinkedSubscriptions/${id}`, uid), who).toBe(403);
+    }
+    const kept = await db.collection('stripeUnlinkedSubscriptions').doc(id).get();
+    expect(kept.data()?.['status']).toBe('active');
+    expect((await db.collection('stripeUnlinkedSubscriptions').doc(`new_${id}`).get()).exists).toBe(
+      false,
+    );
+  });
+
   it('the event records and any collection the kit does not list are closed to clients, even to a signed-in user', async () => {
     const db = emulatorDb();
     const id = `evt_${uniqueCollection('e')}`;
