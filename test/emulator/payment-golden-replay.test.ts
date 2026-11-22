@@ -297,4 +297,132 @@ describe('payment golden events replayed on the Firestore emulator', () => {
     expect(await r.sessionCount()).toBe(0);
     expect(await r.recorded()).toBe(1);
   });
+
+  describe('events in the wrong order', () => {
+    it('a refund before the payment is not recorded; once the payment is written, the redelivered refund sets its flags', async () => {
+      const r = rig({ charge: charge(500) });
+      const refund = golden('charge.refunded');
+      expect((await r.deliver(refund)).status).toBe(500);
+      expect(await r.isRecorded(refund.id)).toBe(false);
+      expect(await r.paymentCount()).toBe(0);
+      await r.deliver(golden('payment_intent.succeeded'));
+      expect((await r.deliver(refund)).status).toBe(200);
+      expect(await r.payment()).toMatchObject({
+        status: 'succeeded',
+        refunded: true,
+        amountRefunded: 500,
+        fullyRefunded: false,
+      });
+      expect(await r.isRecorded(refund.id)).toBe(true);
+    });
+
+    it('a dispute before the payment is not recorded; once the payment is written, the redelivered dispute flags it', async () => {
+      const r = rig({ dispute: dispute('under_review') });
+      const created = golden('charge.dispute.created');
+      expect((await r.deliver(created)).status).toBe(500);
+      expect(await r.isRecorded(created.id)).toBe(false);
+      expect(await r.paymentCount()).toBe(0);
+      await r.deliver(golden('payment_intent.succeeded'));
+      expect((await r.deliver(created)).status).toBe(200);
+      expect(await r.payment()).toMatchObject({
+        status: 'succeeded',
+        disputed: true,
+        disputeStatus: 'under_review',
+      });
+    });
+
+    it('a failure event that arrives after success, with a stale read, does not undo the success', async () => {
+      const r = rig();
+      await r.deliver(golden('payment_intent.succeeded'));
+      r.state.intent = intent('requires_payment_method', 'card_declined');
+      expect((await r.deliver(golden('payment_intent.payment_failed'))).status).toBe(200);
+      expect(await r.payment()).toMatchObject({ status: 'succeeded', failureCode: null });
+    });
+
+    it('an older fetch that finishes after a newer one is stored does not overwrite it', async () => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let held: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      const r = rig({ intent: intent('processing') }, async (n) => {
+        if (n === 1) {
+          held();
+          await gate;
+        }
+      });
+      const late = r.deliver(golden('checkout.session.completed'));
+      await started;
+      r.state.intent = intent('requires_action');
+      expect((await r.deliver(golden('payment_intent.payment_failed'))).status).toBe(200);
+      expect(await r.payment()).toMatchObject({ status: 'requires_action' });
+      release();
+      expect((await late).status).toBe(200);
+      expect(await r.payment()).toMatchObject({ status: 'requires_action' });
+      expect(await r.recorded()).toBe(2);
+    });
+
+    it('flags only go up: a later read that shows a smaller refund does not lower them', async () => {
+      const r = rig({ charge: charge(1900, true) });
+      await r.deliver(golden('payment_intent.succeeded'));
+      await r.deliver(golden('charge.refunded'));
+      r.state.charge = charge(500);
+      await r.deliver(withId(golden('charge.refunded'), 'evt_test_later'));
+      expect(await r.payment()).toMatchObject({
+        refunded: true,
+        amountRefunded: 1900,
+        fullyRefunded: true,
+      });
+    });
+  });
+
+  describe('a missing event in between', () => {
+    it('a dispute closed with no earlier dispute event still flags the payment with the final status', async () => {
+      const r = rig({ dispute: dispute('won') });
+      await r.deliver(golden('payment_intent.succeeded'));
+      await r.deliver(golden('charge.dispute.closed'));
+      expect(await r.payment()).toMatchObject({ disputed: true, disputeStatus: 'won' });
+      expect(await r.recorded()).toBe(2);
+    });
+
+    it('a refund after a completed checkout and no payment_intent.succeeded event still finds the payment', async () => {
+      const r = rig({ intent: intent('processing'), charge: charge(500) });
+      await r.deliver(golden('checkout.session.completed'));
+      expect((await r.deliver(golden('charge.refunded'))).status).toBe(200);
+      expect(await r.payment()).toMatchObject({ status: 'processing', refunded: true });
+    });
+
+    it('a payment that settles with no completed checkout event still ends succeeded', async () => {
+      const r = rig({ intent: intent('succeeded') });
+      await r.deliver(golden('checkout.session.async_payment_succeeded'));
+      expect(await r.payment()).toMatchObject({ status: 'succeeded' });
+    });
+  });
+
+  it('bad signatures: a wrong secret, a tampered body, an old signing time and a missing header are refused with nothing fetched, written or recorded', async () => {
+    const r = rig();
+    for (const type of ALL_TYPES) {
+      const event = golden(type);
+      const good = signedRequest(event, NOW_S);
+      expect(event.body).toContain('1900');
+      for (const request of [
+        signedRequest(event, NOW_S, `${FAKE_SECRET}x`),
+        { ...good, rawBody: event.body.replace('1900', '1901') },
+        signedRequest(event, NOW_S - 100_000),
+        { ...good, headers: {} },
+      ]) {
+        expect((await r.send(request)).status, type).toBe(400);
+      }
+    }
+    expect(r.total()).toBe(0);
+    expect(await r.paymentCount()).toBe(0);
+    expect(await r.sessionCount()).toBe(0);
+    expect(await r.recorded()).toBe(0);
+    const event = golden('payment_intent.succeeded');
+    expect((await r.send(signedRequest(event, NOW_S))).status).toBe(200);
+    expect(await r.isRecorded(event.id)).toBe(true);
+  });
 });
