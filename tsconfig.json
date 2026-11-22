@@ -21,6 +21,7 @@
     "test/**/*.ts",
     "tsup.config.ts",
     "vitest.config.ts",
-    "vitest.emulator.config.ts"
+    "vitest.emulator.config.ts",
+    "vitest.integration.config.ts"
   ]
 }

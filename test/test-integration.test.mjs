@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { checkPrerequisites } from '../scripts/test-integration.mjs';
+
+const GOOD_KEY = 'sk_test_' + 'a'.repeat(24);
+const ok = { env: { STRIPE_TEST_SECRET_KEY: GOOD_KEY }, stripeCli: true, java: true };
+
+describe('checkPrerequisites', () => {
+  it('runs when the key, the Stripe CLI and Java are all there', () => {
+    expect(checkPrerequisites(ok)).toEqual({ run: true });
+  });
+
+  it('skips with one plain line per missing prerequisite, and never fails the run', () => {
+    const out = checkPrerequisites({ env: {}, stripeCli: false, java: false });
+    expect(out.run).toBe(false);
+    expect(out.exitCode).toBe(0);
+    expect(out.messages).toHaveLength(3);
+    expect(out.messages.join('\n')).toMatch(/STRIPE_TEST_SECRET_KEY/);
+    expect(out.messages.join('\n')).toMatch(/Stripe CLI/);
+    expect(out.messages.join('\n')).toMatch(/Java/);
+  });
+
+  it('refuses a live key, a restricted key and anything else, with exit code 2 and without the value', () => {
+    for (const value of ['sk_live_' + 'b'.repeat(24), 'rk_test_' + 'c'.repeat(24), 'nonsense']) {
+      const out = checkPrerequisites({ ...ok, env: { STRIPE_TEST_SECRET_KEY: value } });
+      expect(out.run).toBe(false);
+      expect(out.exitCode).toBe(2);
+      expect(JSON.stringify(out)).not.toContain(value);
+    }
+  });
+
+  it('refuses a bad key even when other prerequisites are missing', () => {
+    const out = checkPrerequisites({
+      env: { STRIPE_TEST_SECRET_KEY: 'sk_live_' + 'd'.repeat(24) },
+      stripeCli: false,
+      java: false,
+    });
+    expect(out.exitCode).toBe(2);
+  });
+});
