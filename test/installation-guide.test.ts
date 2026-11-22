@@ -382,6 +382,7 @@ describe('the installation guide matches the code', () => {
       active: true,
       description: null,
       defaultPriceId: null,
+      images: [],
       created: 1,
       deleted: false,
       observedAt: 1,

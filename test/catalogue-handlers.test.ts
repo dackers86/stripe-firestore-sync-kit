@@ -101,6 +101,7 @@ describe('product events', () => {
       active: true,
       description: 'All features',
       defaultPriceId: 'price_test_1',
+      images: [],
       created: 1_798_765_000,
       deleted: false,
       observedAt: NOW_MS,
@@ -194,6 +195,7 @@ describe('product events', () => {
       'defaultPriceId',
       'deleted',
       'description',
+      'images',
       'name',
       'observedAt',
     ]);
