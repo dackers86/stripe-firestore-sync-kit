@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to this repository, newest first. The kit has no release yet, so every change is listed under Unreleased. Every part that needs Stripe works in test mode only: a live key, a live-mode event or a live-mode object is refused.
+Notable changes to this repository, newest first. The kit has no release yet, so everything is listed as unreleased. Every part that needs Stripe is in test mode only: a live key, a live-mode event or a live-mode object is refused.
 
 ## [Unreleased]
 
@@ -10,12 +10,12 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Event records live in Firestore, one document per event, with an `expiresAt` date and the skip code of a skipped event. A script prints the command that creates the time-to-live policy for them and checks whether the policy is active.
 - The handler logs an event whose `api_version` differs from the pinned Stripe API version, and the features page says how to set the version on the endpoint.
 - `composeHandlers` joins handler sets that need the same event type.
-- Optional queued webhook flow: the endpoint records an event as `queued`, puts a job on a queue the app provides and answers 200 at once; a worker runs the handler, and a failed run is retried without a second record. The ledger keeps no event body. A job that a queue loses after the 200 answer is not redelivered, and the kit has no sweep for it.
-- Event handlers for payment intents (succeeded, payment failed, canceled), Checkout sessions (completed, async payment succeeded and failed, expired), charges and disputes (refunded, dispute created, updated and closed), subscriptions (created, updated, deleted, paused, resumed, trial will end), invoices (paid, payment failed, finalized, payment action required, voided, marked uncollectible, upcoming), customers (created, updated, deleted, tax ID created, updated and deleted), products and prices (created, updated, deleted) and entitlement summaries. Every other event type is recorded as skipped and answered 200.
-- Checkout session function: creates a hosted Stripe Checkout session for a signed-in user and a price on an allowlist, with success and cancel urls from allowlists. The mode comes from the allowlist, and the user id goes into the metadata from the server.
+- Optional queued flow: the endpoint records an event as `queued`, puts a job on a queue the app provides and answers 200 at once; a worker runs the handler, and a failed run is retried without a second record. The ledger keeps no event body. A job that a queue loses after the 200 answer is not redelivered, and the kit has no sweep for it.
+- Event types with a handler: payment intents (succeeded, payment failed, canceled), Checkout sessions (completed, async payment succeeded and failed, expired), charges and disputes (refunded, dispute created, updated and closed), subscriptions (created, updated, deleted, paused, resumed, trial will end), invoices (paid, payment failed, finalized, payment action required, voided, marked uncollectible, upcoming), customers (created, updated, deleted, tax ID created, updated and deleted), products and prices (created, updated, deleted) and entitlement summaries. Every other type is recorded as skipped and answered 200.
+- Checkout session function: creates a hosted Stripe Checkout session for a signed-in user and a price on an allowlist, with success and cancel urls from allowlists. The mode comes from the allowlist and the user id goes into the metadata from the server.
 - Optional catalogue lookup: a price that is not on the allowlist can be sold when the synced catalogue lists it as active.
-- Optional per-price Checkout options: `customerCreation`, `automaticTax`, `allowPromotionCodes`, `billingAddressCollection` and `saveAddressToCustomer`. They are off unless set, cannot come from the request, and an unknown option or value is refused when the config is defined.
-- Optional tax ID collection for Checkout sessions (`optional` or `if_supported`), set in the configuration only.
+- Optional per-price options: `customerCreation` (payment mode), `automaticTax`, `allowPromotionCodes`, `billingAddressCollection` and `saveAddressToCustomer`. They are off unless set, cannot come from the request, and an unknown option or value is refused when the config is defined.
+- Optional tax ID collection for every session (`optional` or `if_supported`), set in the config only.
 - Billing portal session function: creates a Stripe billing portal session for the signed-in user's own customer and returns only the url. The customer is read from the customer store and never created. The return url must be an exact entry of an allowlist, a user with no customer is refused with `no_customer`, and a live-mode session or a url that is not https is refused. An optional portal configuration id can be set in the config. The portal must be configured in the Stripe Dashboard first.
 - The mapping from a Firebase user to a Stripe customer can be kept in Firestore. It is closed to clients, and the first customer recorded for a user wins.
 - Optional Auth user-created handler: creates the Stripe customer when a user is created, with an idempotency key made from a hash of the user id, so a repeat delivery or a first checkout reuses the same customer. The Auth triggers are in Preview at Firebase.
@@ -31,7 +31,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - `firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing. The event records, the customer mapping and every other collection are closed to clients.
 - A data model page lists the collections the kit writes and how long event records are kept.
 - Backfill job: recovers events that Stripe could not deliver from the last 30 days, through the same processing step as the webhook.
-- Upstream watcher: reads public Stripe and Firebase release pages and opens an issue for each change that concerns the kit.
+- A script reads Stripe's and Firebase's public release pages and opens an issue for each change that concerns the kit.
 - Installation and configuration guide, with every parameter, its validation and its default, and uninstall and cleanup notes.
 - Packaging: the package holds the built files, the Firestore rules, the installation guide and the pages it links to. Checks cover the package contents, an install of the packed tarball, and every relative link in the packaged documents.
 - Repository checks: lint, formatting, types, tests, knowledge bundle, secret scan, licence check, standards check for commits, branches and pull request text, and a check that fails when a tracked file is empty.
@@ -48,5 +48,5 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 ### Fixed
 
 - The Auth user-deleted handler's identity import path is corrected and its delete check is tightened.
-- Repository scripts run correctly when they are started through a symbolic link.
+- The scripts also run when started through a symbolic link.
 - The health report writes the README safely and keeps its line endings.
