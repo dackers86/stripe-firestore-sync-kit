@@ -1,10 +1,10 @@
+import type { SubscriptionDatabase } from '../../src/subscriptions/firestore-store.js';
 import type {
-  FirestoreDatabase,
   FirestoreDocumentRef,
   FirestoreTransaction,
 } from '../../src/webhook/firestore-store.js';
 
-export interface FakeFirestore extends FirestoreDatabase {
+export interface FakeFirestore extends SubscriptionDatabase {
   /** Every stored document as `collection/id` to its data. */
   readonly docs: Map<string, Record<string, unknown>>;
   /** Called after a transaction has read and before it commits: a test uses it to make a competing writer create the document. */
@@ -26,6 +26,17 @@ export function createFakeFirestore(): FakeFirestore {
     transactions: 0,
     collection(path: string) {
       return {
+        where: (field: string, _op: '==', value: string) => ({
+          limit: (count: number) => ({
+            get: () =>
+              Promise.resolve({
+                docs: [...docs.entries()]
+                  .filter(([key, data]) => key.startsWith(`${path}/`) && data[field] === value)
+                  .slice(0, count)
+                  .map(([key, data]) => ({ id: key.slice(path.length + 1), data: () => data })),
+              }),
+          }),
+        }),
         doc: (id: string): FirestoreDocumentRef =>
           ({ id, path: `${path}/${id}` }) as FirestoreDocumentRef,
       };

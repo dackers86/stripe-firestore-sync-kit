@@ -2,6 +2,26 @@ import type { FirestoreDatabase } from '../webhook/firestore-store.js';
 import { decideWrite } from './order.js';
 import type { SubscriptionStore } from './types.js';
 
+/** A Firestore database that can also run the one query the store makes: the documents of one user. A `Firestore` of `firebase-admin` has this shape. */
+export interface SubscriptionDatabase extends FirestoreDatabase {
+  collection(path: string): ReturnType<FirestoreDatabase['collection']> & {
+    where(
+      field: string,
+      op: '==',
+      value: string,
+    ): {
+      limit(count: number): {
+        get(): Promise<{
+          readonly docs: readonly {
+            readonly id: string;
+            data(): Record<string, unknown>;
+          }[];
+        }>;
+      };
+    };
+  };
+}
+
 export interface FirestoreSubscriptionStoreOptions {
   /** The collection that holds one document per subscription. Default `stripeSubscriptions`. */
   readonly collection?: string;
@@ -30,7 +50,7 @@ function millisOf(value: unknown): number {
  * Clients are expected to read only their own documents, and none to write: that is a Firestore security rule, not code here.
  */
 export function createFirestoreSubscriptionStore(
-  db: FirestoreDatabase,
+  db: SubscriptionDatabase,
   options: FirestoreSubscriptionStoreOptions = {},
 ): SubscriptionStore {
   if (typeof (db as Partial<FirestoreDatabase> | undefined)?.runTransaction !== 'function') {
@@ -40,6 +60,32 @@ export function createFirestoreSubscriptionStore(
   if (!COLLECTION.test(collection))
     throw new TypeError('collection is not a valid collection name');
   return {
+    async listForUser(uid, limit) {
+      if (typeof uid !== 'string' || uid === '') throw new TypeError('not a user id');
+      if (!Number.isInteger(limit) || limit < 1)
+        throw new TypeError('limit must be a positive whole number');
+      const result = await db
+        .collection(collection)
+        .where('uid', '==', uid)
+        .limit(limit + 1)
+        .get();
+      const rows = result.docs.flatMap((doc) => {
+        const data = doc.data();
+        if (data['uid'] !== uid || typeof data['status'] !== 'string') return [];
+        const priceIds = data['priceIds'];
+        return [
+          {
+            id: doc.id,
+            status: data['status'],
+            priceIds: Array.isArray(priceIds)
+              ? priceIds.filter((p): p is string => typeof p === 'string')
+              : [],
+            createdMs: millisOf(data['created']),
+          },
+        ];
+      });
+      return { subscriptions: rows.slice(0, limit), truncated: result.docs.length > limit };
+    },
     upsert(snapshot, fetchedAtMs) {
       const ref = db.collection(collection).doc(snapshot.id);
       return db.runTransaction(async (transaction) => {
@@ -65,6 +111,7 @@ export function createFirestoreSubscriptionStore(
                 : new Date(snapshot.currentPeriodEnd * 1000),
             cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
             trialEnd: snapshot.trialEnd == null ? null : new Date(snapshot.trialEnd * 1000),
+            created: snapshot.created == null ? null : new Date(snapshot.created * 1000),
             syncedAt: new Date(fetchedAtMs),
           });
         }

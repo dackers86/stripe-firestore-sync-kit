@@ -30,6 +30,7 @@ describe('createFirestoreSubscriptionStore', () => {
       currentPeriodEnd: new Date(1_800_000_000_000),
       cancelAtPeriodEnd: false,
       trialEnd: null,
+      created: null,
       syncedAt: new Date(1000),
     });
     expect(db.docs.size).toBe(1);

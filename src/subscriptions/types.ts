@@ -15,6 +15,8 @@ export interface SubscriptionSnapshot {
   readonly cancelAtPeriodEnd: boolean;
   /** When the trial ends or ended, in seconds since the epoch, or null when the subscription has no trial. Absent is read as null. */
   readonly trialEnd?: number | null;
+  /** When Stripe created the subscription, in seconds since the epoch. Absent is read as unknown. */
+  readonly created?: number | null;
   readonly livemode: boolean;
 }
 
@@ -32,8 +34,24 @@ export interface StoredSubscription {
   readonly currentPeriodEnd: Date | null;
   readonly cancelAtPeriodEnd: boolean;
   readonly trialEnd: Date | null;
+  /** When Stripe created the subscription; null for a state stored before the kit kept it. */
+  readonly created: Date | null;
   /** Milliseconds since the epoch at which the subscription was fetched from Stripe. */
   readonly syncedAtMs: number;
+}
+
+/** What the claims hook reads about one stored subscription of a user. `createdMs` is 0 when the creation time was not stored. */
+export interface UserSubscription {
+  readonly id: string;
+  readonly status: string;
+  readonly priceIds: readonly string[];
+  readonly createdMs: number;
+}
+
+/** The stored subscriptions of one user. `truncated` is true when the user has more than the `limit` that was asked for; `subscriptions` then holds `limit` of them. */
+export interface UserSubscriptions {
+  readonly subscriptions: readonly UserSubscription[];
+  readonly truncated: boolean;
 }
 
 export type WriteResult = 'written' | 'skipped_older' | 'skipped_terminal';
@@ -44,6 +62,8 @@ export interface SubscriptionStore {
     snapshot: SubscriptionSnapshot & { readonly uid: string },
     fetchedAtMs: number,
   ): Promise<WriteResult>;
+  /** Reads at most `limit` stored subscriptions of the user, in no particular order. */
+  listForUser(uid: string, limit: number): Promise<UserSubscriptions>;
 }
 
 /** A subscription whose state the sync has just stored: the fetched snapshot with its user id. */

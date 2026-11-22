@@ -22,10 +22,23 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
             snapshot.currentPeriodEnd === null ? null : new Date(snapshot.currentPeriodEnd * 1000),
           cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
           trialEnd: snapshot.trialEnd == null ? null : new Date(snapshot.trialEnd * 1000),
+          created: snapshot.created == null ? null : new Date(snapshot.created * 1000),
           syncedAtMs: fetchedAtMs,
         });
       }
       return Promise.resolve(result);
+    },
+    listForUser(uid, limit) {
+      const own = [...docs.entries()].filter(([, doc]) => doc.uid === uid);
+      return Promise.resolve({
+        subscriptions: own.slice(0, limit).map(([id, doc]) => ({
+          id,
+          status: doc.status,
+          priceIds: doc.priceIds,
+          createdMs: doc.created?.getTime() ?? 0,
+        })),
+        truncated: own.length > limit,
+      });
     },
     get: (id) => docs.get(id),
     size: () => docs.size,

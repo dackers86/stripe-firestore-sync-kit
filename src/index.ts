@@ -114,6 +114,8 @@ export type {
   SubscriptionSnapshot,
   SubscriptionSource,
   SubscriptionStore,
+  UserSubscription,
+  UserSubscriptions,
   WriteResult,
   SubscriptionWritten,
 } from './subscriptions/types.js';
@@ -130,7 +132,10 @@ export {
 } from './subscriptions/sync.js';
 export type { SubscriptionSyncLog, SubscriptionSyncOptions } from './subscriptions/sync.js';
 export { createFirestoreSubscriptionStore } from './subscriptions/firestore-store.js';
-export type { FirestoreSubscriptionStoreOptions } from './subscriptions/firestore-store.js';
+export type {
+  FirestoreSubscriptionStoreOptions,
+  SubscriptionDatabase,
+} from './subscriptions/firestore-store.js';
 export { createFirestoreInvoiceStore } from './invoices/firestore-invoice-store.js';
 export type { FirestoreInvoiceStoreOptions } from './invoices/firestore-invoice-store.js';
 export type {

@@ -56,6 +56,7 @@ describe('createMemorySubscriptionStore', () => {
       currentPeriodEnd: new Date(1_800_000_000_000),
       cancelAtPeriodEnd: false,
       trialEnd: null,
+      created: null,
       syncedAtMs: 1000,
     });
   });
