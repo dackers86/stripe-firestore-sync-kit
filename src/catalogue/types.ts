@@ -22,10 +22,35 @@ export interface PriceObject {
   readonly unit_amount: number | null;
   /** `one_time` or `recurring`. */
   readonly type: string;
-  readonly recurring: { readonly interval: string; readonly interval_count: number } | null;
+  readonly recurring: {
+    readonly interval: string;
+    readonly interval_count: number;
+    /** `licensed` (charged by quantity) or `metered` (charged by reported usage). */
+    readonly usage_type?: string;
+  } | null;
+  /** `per_unit` or `tiered`. */
+  readonly billing_scheme?: string;
+  /** `graduated` or `volume` for a tiered price, else null. */
+  readonly tiers_mode?: string | null;
+  /** The tiers of a tiered price; Stripe sends them only when asked to expand them. */
+  readonly tiers?: readonly PriceTierObject[];
   readonly lookup_key: string | null;
   readonly livemode: boolean;
   readonly created: number;
+}
+
+/** One tier of a tiered price as Stripe sends it. `up_to` is null for the last tier. */
+export interface PriceTierObject {
+  readonly up_to: number | null;
+  readonly unit_amount: number | null;
+  readonly flat_amount: number | null;
+}
+
+/** One tier as the kit keeps it, in the smallest currency unit. */
+export interface PriceTier {
+  readonly upTo: number | null;
+  readonly unitAmount: number | null;
+  readonly flatAmount: number | null;
 }
 
 /** What is kept about one product. Public catalogue text and identifiers only: no metadata. */
@@ -50,6 +75,14 @@ export interface PriceState {
   readonly type: string;
   readonly interval: string | null;
   readonly intervalCount: number | null;
+  /** `per_unit` or `tiered`; null when Stripe did not say. */
+  readonly billingScheme: string | null;
+  /** `licensed` or `metered` for a recurring price, else null. */
+  readonly usageType: string | null;
+  /** `graduated` or `volume` for a tiered price, else null. */
+  readonly tiersMode: string | null;
+  /** The tiers of a tiered price, for display; null when there are none. */
+  readonly tiers: readonly PriceTier[] | null;
   readonly lookupKey: string | null;
   readonly created: number;
   readonly deleted: boolean;

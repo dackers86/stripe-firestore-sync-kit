@@ -38,6 +38,17 @@ export function priceState(price: PriceObject, observedAt: number): PriceState {
     type: price.type,
     interval: price.recurring?.interval ?? null,
     intervalCount: price.recurring?.interval_count ?? null,
+    billingScheme: price.billing_scheme ?? null,
+    usageType: price.recurring?.usage_type ?? null,
+    tiersMode: price.tiers_mode ?? null,
+    tiers:
+      price.tiers === undefined
+        ? null
+        : price.tiers.map((tier) => ({
+            upTo: tier.up_to,
+            unitAmount: tier.unit_amount,
+            flatAmount: tier.flat_amount,
+          })),
     lookupKey:
       typeof price.lookup_key === 'string' && price.lookup_key !== '' ? price.lookup_key : null,
     created: price.created,

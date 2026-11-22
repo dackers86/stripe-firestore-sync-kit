@@ -213,6 +213,10 @@ describe('price events', () => {
       type: 'recurring',
       interval: 'month',
       intervalCount: 1,
+      billingScheme: null,
+      usageType: null,
+      tiersMode: null,
+      tiers: null,
       lookupKey: null,
       created: 1_798_765_000,
       deleted: false,
@@ -228,6 +232,10 @@ describe('price events', () => {
       type: 'one_time',
       interval: null,
       intervalCount: null,
+      billingScheme: null,
+      usageType: null,
+      tiersMode: null,
+      tiers: null,
     });
     t.clock.ms += 60_000;
     t.state.price = price({ type: 'one_time', recurring: null, lookup_key: 'pro_once' });

@@ -72,7 +72,53 @@ describe('priceState', () => {
       type: 'recurring',
       interval: 'month',
       intervalCount: 3,
+      billingScheme: null,
+      usageType: null,
+      tiersMode: null,
+      tiers: null,
       observedAt: 5,
+    });
+  });
+
+  it('keeps the billing scheme, the usage type, the tiers mode and the tiers so an application can show them', () => {
+    const state = priceState(
+      price({
+        unit_amount: null,
+        recurring: { interval: 'month', interval_count: 1, usage_type: 'metered' },
+        billing_scheme: 'tiered',
+        tiers_mode: 'volume',
+        tiers: [
+          { up_to: 5, unit_amount: 900, flat_amount: null },
+          { up_to: null, unit_amount: 700, flat_amount: 200 },
+        ],
+      }),
+      5,
+    );
+    expect(state).toMatchObject({
+      billingScheme: 'tiered',
+      usageType: 'metered',
+      tiersMode: 'volume',
+      tiers: [
+        { upTo: 5, unitAmount: 900, flatAmount: null },
+        { upTo: null, unitAmount: 700, flatAmount: 200 },
+      ],
+    });
+  });
+
+  it('keeps a per-unit licensed price as such, and no tiers for a price that has none', () => {
+    const state = priceState(
+      price({
+        recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+        billing_scheme: 'per_unit',
+        tiers_mode: null,
+      }),
+      5,
+    );
+    expect(state).toMatchObject({
+      billingScheme: 'per_unit',
+      usageType: 'licensed',
+      tiersMode: null,
+      tiers: null,
     });
   });
 

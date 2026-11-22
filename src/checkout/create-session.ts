@@ -13,6 +13,7 @@ export type CheckoutErrorCode =
   | 'unauthenticated'
   | 'invalid_request'
   | 'price_not_allowed'
+  | 'price_not_supported'
   | 'url_not_allowed'
   | 'invalid_price_options'
   | 'upstream_error'
@@ -55,6 +56,11 @@ export interface CheckoutConfigInput {
    * wins; the catalogue is read only for a price that is not on it. Without a catalogue only the allowlist sells, and the allowlist must not be empty.
    */
   readonly catalogue?: PriceCatalogue;
+  /**
+   * Optional. The quantity of each price, chosen by the server and keyed by price id (a price from the allowlist or from the catalogue): a whole number
+   * from 1 to 10000. A price without an entry is sold with a quantity of one. The request cannot set it.
+   */
+  readonly quantities?: Readonly<Record<string, number>>;
   /** Where Stripe may send a customer after paying. The first entry is the default. Exact matches only. */
   readonly successUrls: readonly string[];
   /** Where Stripe may send a customer who backs out. The first entry is the default. Exact matches only. */
@@ -120,6 +126,29 @@ export function checkedUrls(value: unknown, name: string): readonly string[] {
       );
     }
     out.push(item);
+  }
+  return out;
+}
+
+const MAX_QUANTITY = 10_000;
+
+function checkedQuantities(value: unknown): Readonly<Record<string, number>> | undefined {
+  if (value === undefined) return undefined;
+  const fail = (): never => {
+    throw new TypeError('quantities must map price ids to whole numbers from 1 to 10000');
+  };
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail();
+  const out: Record<string, number> = {};
+  for (const [priceId, quantity] of Object.entries(value)) {
+    if (
+      !PRICE_ID.test(priceId) ||
+      typeof quantity !== 'number' ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > MAX_QUANTITY
+    )
+      return fail();
+    out[priceId] = quantity;
   }
   return out;
 }
@@ -241,9 +270,11 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   ) {
     throw new TypeError('a price with trialDays needs a trials store');
   }
+  const quantities = checkedQuantities(input.quantities);
   return {
     ...input,
     ...(options === undefined ? {} : { options }),
+    ...(quantities === undefined ? {} : { quantities }),
     prices,
     successUrls: checkedUrls(input.successUrls, 'successUrls'),
     cancelUrls: checkedUrls(input.cancelUrls, 'cancelUrls'),
@@ -328,7 +359,7 @@ function optionParams(
 /**
  * Builds the checkout function: for a signed-in user it creates (or reuses) the Stripe customer mapped to that user,
  * creates a hosted Checkout Session for an allowlisted price, and returns only the session url.
- * The mode comes from the allowlist, quantity is 1, the user id goes into the metadata from the server side, and the
+ * The mode comes from the allowlist, the quantity comes from the config (`quantities`, one when a price has no entry) and never from the request, the user id goes into the metadata from the server side, and the
  * allowlists are checked before Stripe or the store is touched.
  */
 export function createCheckoutSession(
@@ -363,7 +394,7 @@ export function createCheckoutSession(
     ) {
       return refuse('invalid_request');
     }
-    let mode: CheckoutMode | undefined = Object.hasOwn(config.prices, priceId)
+    let mode: CheckoutMode | 'unsupported' | undefined = Object.hasOwn(config.prices, priceId)
       ? config.prices[priceId]
       : undefined;
     if (mode === undefined) {
@@ -375,6 +406,7 @@ export function createCheckoutSession(
         return refuse('upstream_error');
       }
       if (mode === undefined) return refuse('price_not_allowed');
+      if (mode === 'unsupported') return refuse('price_not_supported');
     }
     const priceOptions =
       config.options !== undefined && Object.hasOwn(config.options, priceId)
@@ -401,7 +433,15 @@ export function createCheckoutSession(
       const session = await config.stripe.checkout.sessions.create({
         mode,
         customer,
-        line_items: [{ price: priceId, quantity: 1 }],
+        line_items: [
+          {
+            price: priceId,
+            quantity:
+              config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
+                ? (config.quantities[priceId] ?? 1)
+                : 1,
+          },
+        ],
         success_url: success,
         cancel_url: cancel,
         metadata,
