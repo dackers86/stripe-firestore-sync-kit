@@ -14,6 +14,7 @@ import { isMain } from './is-main.mjs';
 const DOCUMENTS = [
   'docs/installation-guide.md',
   'docs/features.md',
+  'docs/mobile-payment-sheet.md',
   'docs/operations.md',
   'docs/SOURCES.md',
   'okf/concepts/auth-customer.md',
