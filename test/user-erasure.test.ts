@@ -74,4 +74,86 @@ describe('createUserErasure: what it removes', () => {
     expect(await s.store.get(UID)).toBeUndefined();
   });
 
+  it('removes more than one page of documents', async () => {
+    const s = await setup();
+    for (let i = 0; i < 250; i += 1)
+      s.db.put(`stripePayments/pi_many${String(i)}`, { firebaseUid: UID });
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ removed: { payments: 252 } });
+    expect(s.db.count('stripePayments')).toBe(2);
+  });
+
+  it('uses the collection names it is given', async () => {
+    const s = await setup({ collections: { payments: 'myPayments' } });
+    s.db.put('myPayments/pi_x1', { firebaseUid: UID });
+    await s.erase(event(UID));
+    expect(s.db.count('myPayments')).toBe(0);
+    expect(s.db.count('stripePayments')).toBe(4); // the default collection is not touched when another name is set
+  });
+
+  it('removes the mapping last, after every other step', async () => {
+    const s = await setup();
+    const order: string[] = [];
+    const remove = s.store.remove.bind(s.store);
+    s.store.remove = (uid) => {
+      order.push('mapping');
+      return remove(uid);
+    };
+    await s.erase(event(UID));
+    expect(order).toEqual(['mapping']);
+    const lastDelete = s.db.calls.lastIndexOf('delete stripeTrials');
+    expect(lastDelete).toBeGreaterThan(-1);
+  });
+
+  it('finds the customer through the subscription alone, or through the entitlement document alone', async () => {
+    const viaSubscription = await setup();
+    await viaSubscription.store.remove(UID);
+    viaSubscription.db.docs.delete(`stripeCustomerRecords/${CUSTOMER}`);
+    viaSubscription.db.docs.delete(`stripeEntitlements/${UID}`);
+    await viaSubscription.erase(event(UID));
+    expect(viaSubscription.db.docs.has('stripeUnlinkedSubscriptions/sub_mineu')).toBe(false);
+    const viaEntitlement = await setup();
+    await viaEntitlement.store.remove(UID);
+    viaEntitlement.db.docs.delete(`stripeCustomerRecords/${CUSTOMER}`);
+    viaEntitlement.db.docs.delete('stripeSubscriptions/sub_mine1');
+    await viaEntitlement.erase(event(UID));
+    expect(viaEntitlement.db.docs.has('stripeUnlinkedSubscriptions/sub_mineu')).toBe(false);
+  });
+
+  it("removes the record of the user's own customer even when it names another user, and never uses a malformed customer id", async () => {
+    const s = await setup();
+    s.db.put(`stripeCustomerRecords/${CUSTOMER}`, { firebaseUid: 'someone-else', deleted: false });
+    s.db.put('stripeSubscriptions/sub_mine2', { uid: UID, customerId: 'not_a_customer' });
+    s.db.put('stripeUnlinkedSubscriptions/sub_bad', { customerId: 'not_a_customer' });
+    const deleted: string[] = [];
+    const t = await setup({
+      stripe: {
+        customers: {
+          del: (id) => {
+            deleted.push(id);
+            return Promise.resolve({ id, deleted: true });
+          },
+        },
+      },
+      deleteStripeCustomer: true,
+    });
+    t.db.put('stripeSubscriptions/sub_mine2', { uid: UID, customerId: 'not_a_customer' });
+    await s.erase(event(UID));
+    await t.erase(event(UID));
+    expect(s.db.docs.has(`stripeCustomerRecords/${CUSTOMER}`)).toBe(false);
+    expect(s.db.docs.has('stripeUnlinkedSubscriptions/sub_bad')).toBe(true);
+    expect(deleted).toEqual([CUSTOMER]);
+  });
+
+  it('finds the customer of a user with no mapping through the subscription and the customer record', async () => {
+    const s = await setup();
+    await s.store.remove(UID);
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({
+      removed: { unlinkedSubscriptions: 1, customerRecords: 1 },
+      mappingRemoved: false,
+    });
+    expect(s.db.docs.has('stripeUnlinkedSubscriptions/sub_mineu')).toBe(false);
+  });
 });
+
