@@ -69,6 +69,44 @@ export async function waitFor<T>(
   }
 }
 
+type Handle = (request: WebhookRequest) => Promise<WebhookResponse>;
+
+/**
+ * Models Stripe's retry of a delivery that was answered with a server error: the first answer goes back at once, and the same request
+ * (same raw body and signature header) is delivered again after `delayMs`, up to `times` more times, until the handler answers below 500.
+ * The Stripe CLI forwarder does not retry, so this stands in for the retry a real endpoint gets. `cancel` stops pending retries.
+ */
+export function withRedelivery(
+  handle: Handle,
+  { times, delayMs }: { times: number; delayMs: number },
+): { handle: Handle; cancel: () => void; deliveries: () => number } {
+  const timers = new Set<NodeJS.Timeout>();
+  let count = 0;
+  const attempt = async (request: WebhookRequest, left: number): Promise<WebhookResponse> => {
+    count += 1;
+    const response = await handle(request).catch(() => ({
+      status: 500,
+      body: { error: 'processing_failed' },
+    }));
+    if (response.status >= 500 && left > 0) {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        void attempt(request, left - 1);
+      }, delayMs);
+      timers.add(timer);
+    }
+    return response;
+  };
+  return {
+    handle: (request) => attempt(request, times),
+    cancel: () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    },
+    deliveries: () => count,
+  };
+}
+
 /** A local HTTP server that passes each POST to the kit's webhook handler with the raw body, as a deployed function would. */
 export async function startWebhookServer(
   handle: (request: WebhookRequest) => Promise<WebhookResponse>,
@@ -199,6 +237,7 @@ export async function taggedClocks(stripe: Stripe): Promise<Stripe.TestHelpers.T
 export async function startFlow(
   key: string,
   events: readonly string[],
+  options: { redeliver?: { times: number; delayMs: number } } = {},
 ): Promise<{
   useHandler: (handler: Parameters<typeof startWebhookServer>[0]) => void;
   secret: string;
@@ -214,12 +253,21 @@ export async function startFlow(
     await server.stop();
     throw error;
   }
+  let cancel = (): void => undefined;
   return {
     useHandler: (handler) => {
-      handle = handler;
+      cancel();
+      if (options.redeliver === undefined) {
+        handle = handler;
+        return;
+      }
+      const retrying = withRedelivery(handler, options.redeliver);
+      handle = retrying.handle;
+      cancel = retrying.cancel;
     },
     secret: forwarding.secret,
     stop: async () => {
+      cancel();
       forwarding.stop();
       await server.stop();
     },
