@@ -40,7 +40,22 @@ export function toPriceObject(price: Stripe.Price): PriceObject {
     recurring:
       price.recurring === null
         ? null
-        : { interval: price.recurring.interval, interval_count: price.recurring.interval_count },
+        : {
+            interval: price.recurring.interval,
+            interval_count: price.recurring.interval_count,
+            usage_type: price.recurring.usage_type,
+          },
+    billing_scheme: price.billing_scheme,
+    tiers_mode: price.tiers_mode,
+    ...(price.tiers === undefined
+      ? {}
+      : {
+          tiers: price.tiers.map((tier) => ({
+            up_to: tier.up_to,
+            unit_amount: tier.unit_amount,
+            flat_amount: tier.flat_amount,
+          })),
+        }),
     lookup_key: price.lookup_key,
     livemode: price.livemode,
     created: price.created,
@@ -88,14 +103,14 @@ export function createCatalogueStripeClient(
     prices: {
       async retrieve(id) {
         try {
-          return toPriceObject(await stripe.prices.retrieve(id));
+          return toPriceObject(await stripe.prices.retrieve(id, { expand: ['tiers'] }));
         } catch (error) {
           if (isMissing(error)) return null;
           throw error;
         }
       },
       async list(params) {
-        const page = await stripe.prices.list(params);
+        const page = await stripe.prices.list({ ...params, expand: ['data.tiers'] });
         return { data: page.data.map(toPriceObject), has_more: page.has_more };
       },
     },

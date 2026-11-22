@@ -90,7 +90,7 @@ describe('the mapping of what Stripe returns', () => {
       currency: 'eur',
       unit_amount: 1900,
       type: 'recurring',
-      recurring: { interval: 'month', interval_count: 1 },
+      recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
       lookup_key: null,
       livemode: false,
       created: 1,
@@ -98,6 +98,28 @@ describe('the mapping of what Stripe returns', () => {
     expect(
       toPriceObject({ ...rawPrice, product: 'prod_test_2', recurring: null } as never),
     ).toMatchObject({ product: 'prod_test_2', recurring: null });
+  });
+
+  it('copies the billing scheme, the tiers mode and the tiers, and only those fields of a tier', () => {
+    const tiered = {
+      ...rawPrice,
+      unit_amount: null,
+      billing_scheme: 'tiered',
+      tiers_mode: 'graduated',
+      tiers: [
+        { up_to: 10, unit_amount: 500, flat_amount: null, unit_amount_decimal: '500' },
+        { up_to: null, unit_amount: 300, flat_amount: 1000, flat_amount_decimal: '1000' },
+      ],
+    };
+    expect(toPriceObject(tiered as never)).toMatchObject({
+      billing_scheme: 'tiered',
+      tiers_mode: 'graduated',
+      tiers: [
+        { up_to: 10, unit_amount: 500, flat_amount: null },
+        { up_to: null, unit_amount: 300, flat_amount: 1000 },
+      ],
+    });
+    expect(toPriceObject({ ...rawPrice, usage_type: 'metered' } as never).tiers).toBeUndefined();
   });
 
   it('recognises the error Stripe gives for an object that does not exist, and no other', () => {
