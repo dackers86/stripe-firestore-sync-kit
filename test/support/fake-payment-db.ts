@@ -1,11 +1,11 @@
+import type { UnlinkedDatabase } from '../../src/subscriptions/unlinked-firestore-store.js';
 import type {
-  PaymentDatabase,
   PaymentDocumentRef,
   PaymentSnapshot,
   PaymentTransaction,
 } from '../../src/payments/firestore-payment-store.js';
 
-export interface FakePaymentDb extends PaymentDatabase {
+export interface FakePaymentDb extends UnlinkedDatabase {
   /** Every stored document as `collection/id` to its data. */
   readonly docs: Map<string, Record<string, unknown>>;
   transactions: number;
@@ -22,7 +22,24 @@ export function createFakePaymentDb(): FakePaymentDb {
     docs,
     transactions: 0,
     collection(path: string) {
-      return { doc: (id: string) => ({ id, path: `${path}/${id}` }) as PaymentDocumentRef };
+      const rows = (field?: string, value?: string) =>
+        [...docs.entries()]
+          .filter(
+            ([key, data]) =>
+              key.startsWith(`${path}/`) && (field === undefined || data[field] === value),
+          )
+          .map(([key, data]) => ({ id: key.slice(path.length + 1), data: () => data }));
+      return {
+        doc: (id: string) => ({ id, path: `${path}/${id}` }) as PaymentDocumentRef,
+        where: (field: string, _op: '==', value: string) => ({
+          limit: (count: number) => ({
+            get: () => Promise.resolve({ docs: rows(field, value).slice(0, count) }),
+          }),
+        }),
+        limit: (count: number) => ({
+          get: () => Promise.resolve({ docs: rows().slice(0, count) }),
+        }),
+      };
     },
     runTransaction<T>(update: (transaction: PaymentTransaction) => Promise<T>): Promise<T> {
       const run = async (): Promise<T> => {
