@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { connect as netConnect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMain } from './is-main.mjs';
 import { startSmokeServer } from './smoke-server.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
@@ -19,6 +20,7 @@ const SECRET_NAMES = ['STRIPE_WEBHOOK_SECRET', 'SMOKE_WEBHOOK_SECRET'];
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
 const TEST_KEY_SHAPE = /^(sk|rk)_test_[A-Za-z0-9]{8,}$/;
 const LIVE_KEY_SHAPE = /^(sk|rk)_live_/;
+const USAGE = 'usage: node scripts/doctor.mjs [--no-integration] [--root <folder>]';
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const pass = (text) => ({ ok: true, text });
@@ -257,4 +259,86 @@ export async function checkQuickstart({
   } finally {
     if (running !== undefined) await running.close();
   }
+}
+
+/** Runs every check, prints one line each and returns the exit code (0 all fine, 1 a check failed, 2 a bad option). */
+export async function runDoctor({
+  env = process.env,
+  version = process.version,
+  root = defaultRoot,
+  exists = existsSync,
+  readFile = (p) => readFileSync(p, 'utf8'),
+  connect = tcpReachable,
+  factory,
+  load,
+  argv = [],
+  out = console.log,
+} = {}) {
+  let dir = root;
+  let integration = true;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--no-integration') integration = false;
+    else if (
+      argv[i] === '--root' &&
+      typeof argv[i + 1] === 'string' &&
+      argv[i + 1] !== '' &&
+      !argv[i + 1].startsWith('--')
+    ) {
+      i += 1;
+      dir = resolve(argv[i]);
+    } else {
+      out(USAGE);
+      return 2;
+    }
+  }
+  const counts = { ok: 0, failed: 0, skipped: 0 };
+  const emit = (id, r) => {
+    if (r.skip !== undefined) {
+      counts.skipped += 1;
+      out(`skip ${id} ${r.skip}`);
+    } else if (r.ok) {
+      counts.ok += 1;
+      out(`ok ${id} ${r.text}`);
+    } else {
+      counts.failed += 1;
+      out(`FAIL ${id} ${r.text}. Next: ${r.step}`);
+    }
+  };
+  const guarded = async (id, fn) => {
+    try {
+      return await fn();
+    } catch {
+      return fail(`${id} could not be checked`, 'Run the doctor again; if it repeats, report it');
+    }
+  };
+  const skip = (reason) => ({ skip: reason });
+  const off = 'skipped by --no-integration';
+  emit('node', await guarded('node', () => checkNode(version)));
+  emit('tools', await guarded('tools', () => checkTools(dir, exists)));
+  const build = await guarded('build', () => checkBuild(dir, exists));
+  emit('build', build);
+  emit('config', await guarded('config', () => checkConfig(dir, readFile)));
+  emit('java', integration ? await guarded('java', () => checkJava(env, exists)) : skip(off));
+  emit('api_key', integration ? await guarded('api_key', () => checkApiKey(env)) : skip(off));
+  emit('webhook_secret', await guarded('webhook_secret', () => checkWebhookSecret(env)));
+  emit(
+    'firestore_host',
+    integration
+      ? await guarded('firestore_host', () => checkFirestoreHost(env, connect))
+      : skip(off),
+  );
+  emit(
+    'quickstart',
+    build.ok
+      ? await guarded('quickstart', () => checkQuickstart({ factory, load, root: dir }))
+      : skip('the build is missing (run npm run build first)'),
+  );
+  out(
+    `doctor: ${String(counts.ok)} ok, ${String(counts.failed)} failed, ${String(counts.skipped)} skipped`,
+  );
+  return counts.failed > 0 ? 1 : 0;
+}
+
+if (isMain(import.meta.url)) {
+  process.exitCode = await runDoctor({ argv: process.argv.slice(2) });
 }
