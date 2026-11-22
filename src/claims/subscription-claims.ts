@@ -1,14 +1,20 @@
-import type { SubscriptionWritten } from '../subscriptions/types.js';
+import type {
+  SubscriptionStore,
+  SubscriptionWritten,
+  UserSubscription,
+} from '../subscriptions/types.js';
 import type { ClaimsAuth } from './types.js';
 
 export interface ClaimsLogEntry {
-  /** `claims_too_large` or `user_not_found`. */
+  /** `claims_too_large`, `user_not_found` or `subscriptions_truncated`. */
   readonly code: string;
 }
 
 export interface ClaimsConfigInput {
   /** The Firebase Auth the claims are set on (the `Auth` of `firebase-admin` fits). */
   readonly auth: ClaimsAuth;
+  /** The subscription store the sync writes to. The claim is worked out from all of the user's stored subscriptions that it lists. */
+  readonly subscriptions: Pick<SubscriptionStore, 'listForUser'>;
   /** The claim this hook owns. Lower case letters, digits and underscores, starting with a letter, at most 32. Default `subscription`. */
   readonly claimName?: string;
   /** Stripe statuses that count as entitled. Default `active` and `trialing`. */
@@ -20,10 +26,20 @@ export interface ClaimsConfigInput {
 
 export interface ClaimsConfig {
   readonly auth: ClaimsAuth;
+  readonly subscriptions: Pick<SubscriptionStore, 'listForUser'>;
   readonly claimName: string;
   readonly activeStatuses: readonly string[];
   readonly plans: Readonly<Record<string, string>>;
 }
+
+/** The most stored subscriptions of one user that the hook reads. A user with more is left unchanged and logged as `subscriptions_truncated`. */
+export const MAX_USER_SUBSCRIPTIONS = 100;
+
+/** Marks a user whose stored subscriptions cannot all be read. */
+const UNKNOWN = Symbol('unknown');
+
+/** The most times the hook works the claim out again after writing it, to catch a subscription that another write stored in between. */
+const MAX_PASSES = 3;
 
 /** The most bytes Firebase accepts for one user's custom claims. */
 export const MAX_CLAIMS_BYTES = 1000;
@@ -56,6 +72,10 @@ export function defineClaimsConfig(input: ClaimsConfigInput): ClaimsConfig {
   if (typeof auth?.getUser !== 'function' || typeof auth.setCustomUserClaims !== 'function') {
     throw new TypeError('auth must provide getUser and setCustomUserClaims');
   }
+  const subscriptions = input.subscriptions as Partial<SubscriptionStore> | undefined;
+  if (typeof subscriptions?.listForUser !== 'function') {
+    throw new TypeError('subscriptions must provide listForUser');
+  }
   const claimName = input.claimName ?? 'subscription';
   if (!CLAIM_NAME.test(claimName) || RESERVED.has(claimName)) {
     throw new TypeError('claimName is not a usable claim name');
@@ -70,16 +90,41 @@ export function defineClaimsConfig(input: ClaimsConfigInput): ClaimsConfig {
       throw new TypeError('plans must map price ids to short plan names');
     }
   }
-  return { auth: input.auth, claimName, activeStatuses, plans };
+  return { auth: input.auth, subscriptions: input.subscriptions, claimName, activeStatuses, plans };
 }
 
 /**
- * An optional hook for the subscription sync (`afterWrite`): after the sync has stored a subscription's state, it sets one custom claim on the
- * user, `true` or a plan name while the subscription is entitled and removed when it is not. It runs only when the sync stored the state, so a
- * stale event that the sync skipped never touches a claim. Claims are read, changed in the one key this hook owns, and written back whole,
- * because Firebase replaces all claims on a write; nothing is written when the claims already match, and nothing when the result would exceed
- * 1000 bytes (logged as `claims_too_large`). A user that does not exist in Auth is logged as `user_not_found`. Any other failure throws, so the
- * webhook answers 500 and Stripe delivers the event again. One subscription per user is assumed: the claim follows the last stored subscription.
+ * What the claim should be for a user's stored subscriptions: undefined when none is entitled, else the plan name of the most recently created entitled
+ * subscription whose prices map to a plan (a tie on the creation time goes to the higher subscription id), else `true`. The result does not depend on the
+ * order of the list, so it does not depend on the order in which events arrived.
+ */
+export function entitlementFor(
+  config: Pick<ClaimsConfig, 'activeStatuses' | 'plans'>,
+  subscriptions: readonly UserSubscription[],
+): string | true | undefined {
+  const entitled = subscriptions
+    .filter((s) => config.activeStatuses.includes(s.status))
+    .sort((a, b) => b.createdMs - a.createdMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  if (entitled.length === 0) return undefined;
+  for (const subscription of entitled) {
+    const plan = subscription.priceIds
+      .map((price) => config.plans[price])
+      .find((name) => name !== undefined);
+    if (plan !== undefined) return plan;
+  }
+  return true;
+}
+
+/**
+ * An optional hook for the subscription sync (`afterWrite`): after the sync has stored a subscription's state, it works out one custom claim for the
+ * user from ALL of the user's stored subscriptions (at most 100 are read) and sets it: `true` or a plan name while at least one of them has an entitled
+ * status, and removed when none has. A subscription that is incomplete, expired or cancelled therefore never removes an entitlement that another
+ * subscription grants, and the result does not depend on the order of the events. It runs only when the sync stored the state, so a stale event that
+ * the sync skipped never touches a claim. Claims are read, changed in the one key this hook owns, and written back whole, because Firebase replaces
+ * all claims on a write; nothing is written when the claims already match, and nothing when the result would exceed 1000 bytes (logged as
+ * `claims_too_large`). After a write the claim is worked out again, up to three times, so that a subscription stored by a write that ran at the same time
+ * is not missed. A user with more than 100 stored subscriptions is left unchanged (logged as `subscriptions_truncated`). A user that does not exist in
+ * Auth is logged as `user_not_found`. Any other failure throws, so the webhook answers 500 and Stripe delivers the event again.
  * Claims reach the client when its ID token is next refreshed.
  */
 export function createSubscriptionClaims(
@@ -87,15 +132,25 @@ export function createSubscriptionClaims(
 ): (subscription: SubscriptionWritten) => Promise<void> {
   const config = defineClaimsConfig(input);
   const log = input.log ?? (() => undefined);
-  return async (subscription) => {
-    const wanted = config.activeStatuses.includes(subscription.status)
-      ? (subscription.priceIds
-          .map((price) => config.plans[price])
-          .find((plan) => plan !== undefined) ?? true)
-      : undefined;
+
+  /** The claim for the user now, or 'unknown' when the stored subscriptions cannot be trusted to be all of them. */
+  const wantedFor = async (uid: string): Promise<string | true | undefined | typeof UNKNOWN> => {
+    const { subscriptions, truncated } = await config.subscriptions.listForUser(
+      uid,
+      MAX_USER_SUBSCRIPTIONS,
+    );
+    if (truncated) {
+      log({ code: 'subscriptions_truncated' });
+      return UNKNOWN;
+    }
+    return entitlementFor(config, subscriptions);
+  };
+
+  /** Writes the claim when it differs. Resolves false when the user does not exist in Auth. */
+  const apply = async (uid: string, wanted: string | true | undefined): Promise<boolean> => {
     let current: Readonly<Record<string, unknown>>;
     try {
-      current = (await config.auth.getUser(subscription.uid)).customClaims ?? {};
+      current = (await config.auth.getUser(uid)).customClaims ?? {};
     } catch (error) {
       if (
         typeof error === 'object' &&
@@ -103,22 +158,31 @@ export function createSubscriptionClaims(
         (error as { code?: unknown }).code === 'auth/user-not-found'
       ) {
         log({ code: 'user_not_found' });
-        return;
+        return false;
       }
       throw error;
     }
-    if (current[config.claimName] === wanted) return;
+    if (current[config.claimName] === wanted) return true;
     const others = Object.entries(current).filter(([key]) => key !== config.claimName);
     const next: Record<string, unknown> = Object.fromEntries(
       wanted === undefined ? others : [...others, [config.claimName, wanted]],
     );
     if (Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_CLAIMS_BYTES) {
       log({ code: 'claims_too_large' });
-      return;
+      return true;
     }
-    await config.auth.setCustomUserClaims(
-      subscription.uid,
-      Object.keys(next).length === 0 ? null : next,
-    );
+    await config.auth.setCustomUserClaims(uid, Object.keys(next).length === 0 ? null : next);
+    return true;
+  };
+
+  return async (subscription) => {
+    const uid = subscription.uid;
+    let wanted = await wantedFor(uid);
+    for (let pass = 0; pass < MAX_PASSES && wanted !== UNKNOWN; pass += 1) {
+      if (!(await apply(uid, wanted))) return;
+      const again = await wantedFor(uid);
+      if (again === wanted) return;
+      wanted = again;
+    }
   };
 }

@@ -295,6 +295,7 @@ describe('the installation guide matches the code', () => {
   it('states the claims defaults', () => {
     const config = kit.defineClaimsConfig({
       auth: { getUser: noop, setCustomUserClaims: noop },
+      subscriptions: { listForUser: noop },
     });
     expect(row('`claimName`')?.at(-1)).toBe(`\`${config.claimName}\``);
     expect(row('`activeStatuses`')?.at(-1)).toBe(

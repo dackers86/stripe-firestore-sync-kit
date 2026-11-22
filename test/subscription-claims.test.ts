@@ -26,6 +26,20 @@ const snapshot = (over: Partial<SubscriptionSnapshot> = {}): SubscriptionSnapsho
   ...over,
 });
 
+/** A subscription list that holds the given snapshots of one user, as a store's `listForUser` would answer. */
+const listing = (...snapshots: SubscriptionSnapshot[]) => ({
+  listForUser: () =>
+    Promise.resolve({
+      subscriptions: snapshots.map((s) => ({
+        id: s.id,
+        status: s.status,
+        priceIds: s.priceIds,
+        createdMs: 0,
+      })),
+      truncated: false,
+    }),
+});
+
 /** A fake Firebase Auth: one claims object per user, every write recorded. It never touches the network. */
 function fakeAuth(initial: Record<string, Record<string, unknown>> = {}) {
   const users = new Map<string, Record<string, unknown> | undefined>(Object.entries(initial));
@@ -49,7 +63,7 @@ function fakeAuth(initial: Record<string, Record<string, unknown>> = {}) {
 
 function setup(
   options: {
-    config?: Omit<ClaimsConfigInput, 'auth' | 'log'>;
+    config?: Omit<ClaimsConfigInput, 'auth' | 'log' | 'subscriptions'>;
     initial?: Record<string, Record<string, unknown>>;
     answer?: () => Promise<SubscriptionSnapshot | null>;
   } = {},
@@ -61,8 +75,10 @@ function setup(
   const source: SubscriptionSource = { retrieve: () => state.answer() };
   const clock = { ms: NOW_MS };
   const logs: { code: string }[] = [];
+  const subscriptionStore = createMemorySubscriptionStore();
   const claims = createSubscriptionClaims({
     auth: fake.auth,
+    subscriptions: subscriptionStore,
     ...(options.config ?? {}),
     log: (e) => logs.push(e),
   });
@@ -73,7 +89,7 @@ function setup(
     now: () => clock.ms,
     handlers: createSubscriptionHandlers({
       source,
-      store: createMemorySubscriptionStore(),
+      store: subscriptionStore,
       now: () => clock.ms,
       afterWrite: claims,
     }),
@@ -205,6 +221,7 @@ describe('the subscription claims hook', () => {
     const failure = new Error('auth down');
     const writes: unknown[] = [];
     const hook = createSubscriptionClaims({
+      subscriptions: listing(snapshot()),
       auth: {
         getUser: () => Promise.reject(failure),
         setCustomUserClaims: (uid, claims) => {
@@ -217,6 +234,7 @@ describe('the subscription claims hook', () => {
     expect(writes).toEqual([]);
     const coded = Object.assign(new Error('quota'), { code: 'auth/internal-error' });
     const other = createSubscriptionClaims({
+      subscriptions: listing(snapshot()),
       auth: { getUser: () => Promise.reject(coded), setCustomUserClaims: () => Promise.resolve() },
     });
     await expect(other({ ...snapshot(), uid: 'user_1' })).rejects.toBe(coded);
@@ -252,7 +270,7 @@ describe('the subscription claims hook', () => {
 
 describe('defineClaimsConfig', () => {
   it('fills the defaults and refuses a bad claim name, a reserved name and a bad auth client', () => {
-    expect(defineClaimsConfig({ auth: fakeAuth().auth })).toMatchObject({
+    expect(defineClaimsConfig({ auth: fakeAuth().auth, subscriptions: listing() })).toMatchObject({
       claimName: 'subscription',
       activeStatuses: ['active', 'trialing'],
     });
@@ -270,16 +288,23 @@ describe('defineClaimsConfig', () => {
       'firebase',
       'admin-x',
     ]) {
-      expect(() => defineClaimsConfig({ auth: fakeAuth().auth, claimName }), claimName).toThrow(
-        TypeError,
-      );
+      expect(
+        () => defineClaimsConfig({ auth: fakeAuth().auth, subscriptions: listing(), claimName }),
+        claimName,
+      ).toThrow(TypeError);
     }
-    expect(() => defineClaimsConfig({ auth: {} as never })).toThrow(TypeError);
-    expect(() => defineClaimsConfig({ auth: fakeAuth().auth, activeStatuses: [] })).toThrow(
+    expect(() => defineClaimsConfig({ auth: {} as never, subscriptions: listing() })).toThrow(
       TypeError,
     );
     expect(() =>
-      defineClaimsConfig({ auth: fakeAuth().auth, plans: { price_a: 'x'.repeat(100) } }),
+      defineClaimsConfig({ auth: fakeAuth().auth, subscriptions: listing(), activeStatuses: [] }),
+    ).toThrow(TypeError);
+    expect(() =>
+      defineClaimsConfig({
+        auth: fakeAuth().auth,
+        subscriptions: listing(),
+        plans: { price_a: 'x'.repeat(100) },
+      }),
     ).toThrow(TypeError);
   });
 });
@@ -287,13 +312,18 @@ describe('defineClaimsConfig', () => {
 describe('createSubscriptionClaims without a logger', () => {
   it('still answers when the user is unknown or the claims would be too large', async () => {
     const fake = fakeAuth({ user_1: {} });
-    const claims = createSubscriptionClaims({ auth: fake.auth });
+    const claims = createSubscriptionClaims({
+      auth: fake.auth,
+      subscriptions: listing(snapshot()),
+    });
     const written = (uid: string) => ({ ...snapshot(), uid });
     await expect(claims(written('user_unknown'))).resolves.toBeUndefined();
     expect(fake.writes).toEqual([]);
     const crowded = fakeAuth({ user_1: { other: 'x'.repeat(1100) } });
     await expect(
-      createSubscriptionClaims({ auth: crowded.auth })(written('user_1')),
+      createSubscriptionClaims({ auth: crowded.auth, subscriptions: listing(snapshot()) })(
+        written('user_1'),
+      ),
     ).resolves.toBeUndefined();
     expect(crowded.writes).toEqual([]);
   });
