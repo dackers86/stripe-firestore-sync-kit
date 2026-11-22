@@ -33,6 +33,26 @@ describe.skipIf(key === undefined)(
     let stripe: Stripe;
     let stopFlow: () => Promise<void> = () => Promise.resolve();
     let price: string;
+    /** Holds ONE invoice fetch that sees an open invoice, after it has read it and before the handler writes: an older observation that is applied late. */
+    const gate = {
+      armed: false,
+      active: 0,
+      held: Promise.resolve(),
+      release: (): void => undefined,
+      arm() {
+        this.armed = true;
+        this.held = new Promise((resolve) => {
+          this.signal = resolve;
+        });
+        this.released = new Promise((resolve) => {
+          this.release = () => {
+            resolve();
+          };
+        });
+      },
+      signal: (): void => undefined,
+      released: Promise.resolve(),
+    };
 
     const read = (
       collection: string,
@@ -87,20 +107,50 @@ describe.skipIf(key === undefined)(
       const db = emulatorDb();
       const flow = await startFlow(key ?? '', EVENTS);
       stopFlow = flow.stop;
+      const realInvoices = createInvoiceStripeClient(key);
+      const gatedInvoices = {
+        invoices: {
+          ...realInvoices.invoices,
+          retrieve: async (id: string) => {
+            const invoice = await realInvoices.invoices.retrieve(id);
+            if (gate.armed && invoice.status === 'open') {
+              gate.armed = false;
+              gate.signal();
+              await gate.released;
+            }
+            return invoice;
+          },
+        },
+      };
+      const registry = composeHandlers(
+        createInvoiceHandlers({
+          stripe: gatedInvoices,
+          invoices: createFirestoreInvoiceStore(db, { collection: invoices }),
+        }),
+        createSubscriptionHandlers({
+          source: createStripeSubscriptionSource(key),
+          store: createFirestoreSubscriptionStore(db, { collection: subscriptions }),
+        }),
+      );
+      // every handler run is counted while it is under way, so a test can wait for the events it triggered to be fully processed
+      const counted = Object.fromEntries(
+        Object.entries(registry).map(([type, handler]) => [
+          type,
+          async (event: Parameters<typeof handler>[0]) => {
+            gate.active += 1;
+            try {
+              return await handler(event);
+            } finally {
+              gate.active -= 1;
+            }
+          },
+        ]),
+      );
       flow.useHandler(
         createWebhookHandler({
           endpointSecret: flow.secret,
           store: createMemoryEventStore(),
-          handlers: composeHandlers(
-            createInvoiceHandlers({
-              stripe: createInvoiceStripeClient(key),
-              invoices: createFirestoreInvoiceStore(db, { collection: invoices }),
-            }),
-            createSubscriptionHandlers({
-              source: createStripeSubscriptionSource(key),
-              store: createFirestoreSubscriptionStore(db, { collection: subscriptions }),
-            }),
-          ),
+          handlers: counted,
         }),
       );
       const product = await stripe.products.create({
@@ -176,7 +226,7 @@ describe.skipIf(key === undefined)(
       ).toMatchObject({ status: 'incomplete' });
     }, 120_000);
 
-    it('after a failed first payment, a working card pays the same invoice: the invoice is paid and the subscription becomes active', async () => {
+    it('a working card pays the invoice after a failed first payment: the invoice is paid and the subscription is active', async () => {
       const customer = await newCustomer('pm_card_chargeCustomerFail');
       const { sub, invoice } = await subscribe(customer);
       await read(invoices, invoice.id, (d) => d['status'] === 'open', 'the open invoice');
@@ -184,11 +234,7 @@ describe.skipIf(key === undefined)(
       await stripe.invoices.pay(invoice.id, { payment_method: good.id });
       expect(
         await read(invoices, invoice.id, (d) => d['status'] === 'paid', 'the paid invoice'),
-      ).toMatchObject({
-        status: 'paid',
-        amountPaid: 1000,
-        subscriptionId: sub.id,
-      });
+      ).toMatchObject({ status: 'paid', amountPaid: 1000, subscriptionId: sub.id });
       expect(
         await read(
           subscriptions,
@@ -197,10 +243,36 @@ describe.skipIf(key === undefined)(
           'the active subscription',
         ),
       ).toMatchObject({ status: 'active', uid: `user_${tag}` });
-      const stale = await emulatorDb().collection(invoices).doc(invoice.id).get();
-      expect(stale.data()?.['status'], 'a late failure event cannot move a paid invoice back').toBe(
-        'paid',
+    }, 180_000);
+
+    it('an event whose fetch saw the invoice open, but whose write comes after the invoice was paid, does not move the paid invoice back', async () => {
+      // Order, on purpose: (1) the handler of an early event reads the invoice while it is OPEN and is held before it writes; (2) the invoice is paid and its
+      // paid document is stored; (3) the held handler is released and finishes. Its older observation must be refused, so the document stays paid.
+      const customer = await newCustomer('pm_card_chargeCustomerFail');
+      gate.arm();
+      const { sub, invoice } = await subscribe(customer);
+      await gate.held;
+      const good = await stripe.paymentMethods.attach('pm_card_visa', { customer });
+      await stripe.invoices.pay(invoice.id, { payment_method: good.id });
+      await read(invoices, invoice.id, (d) => d['status'] === 'paid', 'the paid invoice');
+      gate.release();
+      await waitFor(
+        () => Promise.resolve(gate.active === 0 ? true : undefined),
+        'every handler to finish',
+        60_000,
       );
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await waitFor(
+        () => Promise.resolve(gate.active === 0 ? true : undefined),
+        'every handler to finish again',
+        60_000,
+      );
+      const doc = (await emulatorDb().collection(invoices).doc(invoice.id).get()).data();
+      expect(doc, 'the late write of an older observation was refused').toMatchObject({
+        status: 'paid',
+        amountPaid: 1000,
+        subscriptionId: sub.id,
+      });
     }, 180_000);
   },
 );
