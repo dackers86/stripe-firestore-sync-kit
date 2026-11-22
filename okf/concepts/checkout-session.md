@@ -15,6 +15,12 @@ sources:
   - id: stripe-checkout-create
     resource: https://docs.stripe.com/api/checkout/sessions/create
     title: Create a Checkout Session (Stripe API reference)
+  - id: stripe-tiered-pricing
+    resource: https://docs.stripe.com/subscriptions/pricing-models/tiered-pricing.md
+    title: Tiered pricing (Stripe documentation)
+  - id: stripe-usage-based
+    resource: https://docs.stripe.com/billing/subscriptions/usage-based
+    title: Usage-based billing (Stripe documentation)
 tags: [checkout, security]
 ---
 # Checkout session
@@ -27,8 +33,23 @@ tags: [checkout, security]
 2. The price id must be on the allowlist in the config, or, when a synced catalogue is passed in (see [Product and price catalogue](/concepts/catalogue.md)), a price the catalogue sells. The allowlist also fixes the mode: a price is sold in `payment` or `subscription` mode, and the caller cannot change that. For a price sold from the catalogue the mode follows the price type.[^stripe-checkout-create]
 3. The success and cancel urls must be exact entries of their allowlists (the first entry is the default). There is no prefix or pattern matching, so a lookalike host, a trailing slash or a query string is refused.
 4. Only then does the function touch the customer store and Stripe. It looks up the Stripe customer for the user id; if there is none it creates one, with the user id in the customer metadata and an idempotency key made from a hash of the user id (Stripe advises against personal identifiers in keys), and records the mapping (the first writer wins). The mapping can be kept in Firestore: `createFirestoreCustomerStore(db)` keeps one document per user in `stripeCustomers`, keyed by a hash of the user id because a user id may hold characters that a document id cannot, with the user id, the customer id and the time recorded. Its `putIfAbsent` runs in one transaction that creates the document only when there is none, so two first checkouts for one user at the same time end with one customer, the first writer's, and both answer it. A second checkout, also from a restarted function, finds the stored customer and creates none. The mapping is for the server only: no client rule reads it (see [Security rules](/concepts/security-rules.md)). The in-memory store remains for tests and local runs, and the Firestore store is off unless it is passed in. Stripe does not save the result of a request that conflicts with one still running under the same key, so a concurrent first call can be refused although the other call worked: the function then looks the stored customer up again before it answers an error.[^stripe-idempotency] The kit trusts this mapping, not anything the caller sends.
-5. It creates a hosted Checkout Session for one unit of the price, with the user id in the session metadata and in the payment or subscription metadata, so later events carry it.[^stripe-checkout-create]
+5. It creates a hosted Checkout Session for the quantity that the config gives the price, one unless it says otherwise (see [Quantity and price types](#quantity-and-price-types)), with the user id in the session metadata and in the payment or subscription metadata, so later events carry it.[^stripe-checkout-create]
 6. It returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session that is not in test mode is refused.
+
+## Quantity and price types
+
+The quantity of a line item is chosen by the server and never by the caller. The config `quantities` maps a price id to a whole number from 1 to 10000, and a price without an entry is sold with a quantity of one; the range is the kit's own choice, not a Stripe limit. It applies to a price on the allowlist and to a price sold from the catalogue, it is copied when the config is defined, and nothing in the request can set or change it.
+
+| Price | Handled how |
+|---|---|
+| One-time, a fixed amount | Supported, payment mode. |
+| Recurring, licensed, a fixed amount per unit | Supported, subscription mode, with the quantity from `quantities`. |
+| Recurring, licensed, tiered (`graduated` or `volume`) | Supported with the quantity from `quantities`: Stripe applies the tiers to the quantity.[^stripe-tiered-pricing] |
+| Recurring, metered (usage type `metered`) | Not supported. The kit does not report usage, and Checkout did not accept a quantity for a metered price when this was tried with a test-mode price, which is the quantity the kit always sends.[^stripe-usage-based] |
+
+A metered price is refused in two places. `assertSupportedPrices({ stripe, prices })` checks each allowlisted price against Stripe once and rejects with an `UnsupportedPriceError` whose code is `metered_price_not_supported` (also `price_not_found` and `live_price_refused`), so the mistake is found when the configuration is created and not when a customer clicks. It is a separate async call because `defineCheckoutConfig` only checks the shape of the config and calls nobody. A price sold from the catalogue is checked at sale time: the catalogue lookup answers `unsupported` for a metered price and the function answers `price_not_supported` before it touches the customer store or Stripe. A catalogue document written before the usage type was kept has none, and is read as not metered until the catalogue is synced again.
+
+The catalogue keeps the billing scheme, the usage type, the tiers mode and the tiers of each price, so an application can show them: see [Product and price catalogue](/concepts/catalogue.md). It does not compute a total from the tiers.
 
 ## Tax ID collection
 
@@ -46,6 +67,7 @@ The config `options` maps a price id to options for that price's sessions: `cust
 | No usable user id | `unauthenticated` |
 | Price or url is not a string | `invalid_request` |
 | Price id not on the allowlist | `price_not_allowed` |
+| A catalogue price that Checkout cannot sell here (a metered price) | `price_not_supported` |
 | Success or cancel url not on the allowlist | `url_not_allowed` |
 | Stripe or the store failed, or the url is missing or not https | `upstream_error` |
 | `customerCreation` set on a catalogue price sold in subscription mode | `invalid_price_options` |
@@ -69,8 +91,10 @@ Not verified: the webhook with real subscription events, a real Firestore databa
 
 ## Not included
 
-A Firestore store, App Check, a per-user rate limit, the callable wrapper and the emulator test suite are not included. Quantity is fixed at one.
+A Firestore store, App Check, a per-user rate limit, the callable wrapper and the emulator test suite are not included.
 
 [^stripe-checkout-create]: Create a Checkout Session (Stripe API reference, read 19 Nov 2026).
+[^stripe-tiered-pricing]: Tiered pricing (Stripe documentation, read 22 Nov 2026).
+[^stripe-usage-based]: Usage-based billing (Stripe documentation, read 22 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 19 Nov 2026).
 [^stripe-tax-checkout]: Collect taxes in Checkout (Stripe documentation, read 20 Nov 2026).

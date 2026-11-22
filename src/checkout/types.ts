@@ -76,5 +76,6 @@ export interface RemovableCustomerStore extends CustomerStore {
  * be sold, or undefined for one that may not. It is read only; the allowlist wins and is never overridden.
  */
 export interface PriceCatalogue {
-  lookup(priceId: string): Promise<CheckoutMode | undefined>;
+  /** The mode, `unsupported` for a price that exists but that Checkout cannot sell here (a metered price), or undefined for one that may not be sold. */
+  lookup(priceId: string): Promise<CheckoutMode | 'unsupported' | undefined>;
 }

@@ -66,6 +66,8 @@ export type {
   CheckoutResult,
 } from './checkout/create-session.js';
 export { createMemoryCustomerStore } from './checkout/memory-store.js';
+export { assertSupportedPrices, UnsupportedPriceError } from './checkout/price-support.js';
+export type { PriceSupportClient, UnsupportedPriceCode } from './checkout/price-support.js';
 export { STRIPE_API_VERSION, createStripeClient } from './checkout/stripe-client.js';
 export type {
   CheckoutMode,
