@@ -167,18 +167,19 @@ The queued endpoint takes the same `endpointSecret`, `toleranceSeconds`, `ttlDay
 
 Each takes the database and an options object. The collection name must start with a letter, then up to 99 letters, digits, `_` or `-`.
 
-| Store                                                                             | Option                                    | Default                          |
-| --------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------- |
-| `createFirestoreEventStore(db, …)`                                                | `collection`                              | `stripeEvents`                   |
-| `createFirestoreCustomerStore(db, …)`                                             | `collection`                              | `stripeCustomers`                |
-| `createFirestoreTrialStore(db, …)`                                                | `collection`                              | `stripeTrials`                   |
-| `createFirestoreSubscriptionStore(db, …)`                                         | `collection`                              | `stripeSubscriptions`            |
-| `createFirestorePaymentStore(db, …)` and `createFirestorePaymentFlagStore(db, …)` | `collection` (use the same name for both) | `stripePayments`                 |
-| `createFirestoreSessionStore(db, …)`                                              | `collection`                              | `stripeCheckoutSessions`         |
-| `createFirestoreInvoiceStore(db, …)`                                              | `collection`                              | `stripeInvoices`                 |
-| `createFirestoreEntitlementStore(db, …)`                                          | `collection`                              | `stripeEntitlements`             |
-| `createFirestoreCatalogueStore(db, …)`                                            | `productsCollection`, `pricesCollection`  | `stripeProducts`, `stripePrices` |
-| `createFirestoreCustomerRecordStore(db, …)`                                       | `collection`                              | `stripeCustomerRecords`          |
+| Store                                                                             | Option                                    | Default                           |
+| --------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------- |
+| `createFirestoreEventStore(db, …)`                                                | `collection`                              | `stripeEvents`                    |
+| `createFirestoreCustomerStore(db, …)`                                             | `collection`                              | `stripeCustomers`                 |
+| `createFirestoreTrialStore(db, …)`                                                | `collection`                              | `stripeTrials`                    |
+| `createFirestoreSubscriptionStore(db, …)`                                         | `collection`                              | `stripeSubscriptions`             |
+| `createFirestoreUnlinkedStore(db, …)`                                             | `collection`, `ttlDays`                   | `stripeUnlinkedSubscriptions`, 90 |
+| `createFirestorePaymentStore(db, …)` and `createFirestorePaymentFlagStore(db, …)` | `collection` (use the same name for both) | `stripePayments`                  |
+| `createFirestoreSessionStore(db, …)`                                              | `collection`                              | `stripeCheckoutSessions`          |
+| `createFirestoreInvoiceStore(db, …)`                                              | `collection`                              | `stripeInvoices`                  |
+| `createFirestoreEntitlementStore(db, …)`                                          | `collection`                              | `stripeEntitlements`              |
+| `createFirestoreCatalogueStore(db, …)`                                            | `productsCollection`, `pricesCollection`  | `stripeProducts`, `stripePrices`  |
+| `createFirestoreCustomerRecordStore(db, …)`                                       | `collection`                              | `stripeCustomerRecords`           |
 
 ### Checkout (`createCheckoutSession`)
 
@@ -219,11 +220,12 @@ The request carries `uid` (from the verified auth context; 1 to 128 visible char
 
 ### Subscription sync (`createSubscriptionHandlers`)
 
-| Option       | Label               | Description                                                                                                                      | Validation                                                       |
-| ------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `source`     | Subscription source | From `createStripeSubscriptionSource(secretKey)`.                                                                                | not checked when created; the key must be a test-mode secret key |
-| `store`      | Subscription store  | Newer state is kept against older.                                                                                               | not checked when created                                         |
-| `afterWrite` | After write         | Called after the store accepted a state, for example the claims hook. A failure answers 500 and Stripe delivers the event again. | optional                                                         |
+| Option       | Label               | Description                                                                                                                                                                                               | Validation                                                           |
+| ------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `source`     | Subscription source | From `createStripeSubscriptionSource(secretKey)`.                                                                                                                                                         | not checked when created; the key must be a test-mode secret key     |
+| `store`      | Subscription store  | Newer state is kept against older.                                                                                                                                                                        | not checked when created                                             |
+| `unlinked`   | Unlinked store      | Where a subscription with no user id is kept until its customer is linked (`createFirestoreUnlinkedStore(db)`); pair it with `createUnlinkedAttachHandlers` on `customer.created` and `customer.updated`. | optional, must provide `put`, `listForCustomer`, `list` and `remove` |
+| `afterWrite` | After write         | Called after the store accepted a state, for example the claims hook. A failure answers 500 and Stripe delivers the event again.                                                                          | optional                                                             |
 
 ### Claims (`createSubscriptionClaims`)
 

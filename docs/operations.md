@@ -37,13 +37,13 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 
 ## Uninstall and clean up
 
-The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only delete the kit makes is the removal of a user's customer mapping by the optional user-deleted handler; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
+The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler and the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
 
 - the webhook endpoint in the Stripe Dashboard (or `DELETE /v1/webhook_endpoints/{id}`);
 - the functions you deployed with it (`firebase functions:delete NAME`, and take them out of the source): the webhook function, the checkout function, the Auth user-created function and any backfill or catalogue sync function;
 - the function secrets for the Stripe test key and the endpoint signing secret (`firebase functions:secrets:destroy SECRET_NAME`, after no deployed function uses them);
 - the time-to-live policy on `stripeEvents` (`gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --disable-ttl --database='(default)' --project=<project id>`);
-- the collections the kit wrote, if you want the data gone: `stripeEvents`, `stripeCustomers`, `stripeTrials`, `stripeCustomerRecords`, `stripeSubscriptions`, `stripePayments`, `stripeCheckoutSessions`, `stripeInvoices`, `stripeEntitlements`, `stripeProducts` and `stripePrices` (default names). All of it is kept until you delete it;
+- the collections the kit wrote, if you want the data gone: `stripeEvents`, `stripeCustomers`, `stripeTrials`, `stripeCustomerRecords`, `stripeSubscriptions`, `stripeUnlinkedSubscriptions`, `stripePayments`, `stripeCheckoutSessions`, `stripeInvoices`, `stripeEntitlements`, `stripeProducts` and `stripePrices` (default names). All of it is kept until you delete it;
 - the `subscription` custom claim (or your `claimName`) on users, if you used the claims hook.
 
 The customers, subscriptions and payments in Stripe also stay until you delete them there. The order, the details and what each collection holds are in `okf/playbooks/uninstall-and-clean-up.md`.

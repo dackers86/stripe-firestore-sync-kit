@@ -1,5 +1,6 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SubscriptionSource, SubscriptionStore, SubscriptionWritten } from './types.js';
+import type { UnlinkedStore } from './unlinked-types.js';
 
 /** The event types that keep subscription state right: the subscription's own events and the invoice events that change its status. */
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -17,6 +18,8 @@ export interface SubscriptionSyncLog {
   /** `written`, `skipped_older`, `skipped_terminal`, `no_subscription`, `not_found`, `live_refused` or `no_uid`. */
   readonly code: string;
   readonly subscriptionId?: string;
+  /** On `no_uid`, when an unlinked store is set: how many unlinked subscriptions are kept now, counting at most 100. */
+  readonly unlinkedCount?: number;
 }
 
 export interface SubscriptionSyncOptions {
@@ -30,8 +33,15 @@ export interface SubscriptionSyncOptions {
    * cannot reach it. A failure throws: the webhook answers 500 and Stripe delivers the event again, so the hook must be safe to run twice.
    */
   readonly afterWrite?: (subscription: SubscriptionWritten) => Promise<void>;
+  /**
+   * Optional. Where a subscription with no user link is kept (see `createUnlinkedAttachHandlers`). Without it such a subscription is only logged as
+   * `no_uid` and skipped. With it the record is kept until the link appears; a subscription that is stored with a user, or that Stripe no longer has,
+   * has its record removed.
+   */
+  readonly unlinked?: UnlinkedStore;
 }
 
+const UNLINKED_LOG_LIMIT = 100;
 const SUBSCRIPTION_ID = /^sub_[A-Za-z0-9_]{1,200}$/;
 
 function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
@@ -76,40 +86,71 @@ export function subscriptionIdOf(event: WebhookEvent): string | undefined {
 }
 
 /**
+ * Fetches one subscription from Stripe and stores its state, the one path every subscription write takes. Resolves the code that was logged:
+ * `written`, `skipped_older`, `skipped_terminal`, `not_found`, `live_refused` or `no_uid`. With an `unlinked` store, a subscription with no user is
+ * kept there, and the record of one that is stored with a user (or that Stripe does not have) is removed after the write and the hook have succeeded.
+ */
+export async function syncSubscription(
+  options: SubscriptionSyncOptions,
+  subscriptionId: string,
+): Promise<string> {
+  const now = options.now ?? Date.now;
+  const log = options.log ?? (() => undefined);
+  const fetchedAtMs = now();
+  const snapshot = await options.source.retrieve(subscriptionId);
+  if (snapshot === null) {
+    await options.unlinked?.remove(subscriptionId);
+    log({ code: 'not_found', subscriptionId });
+    return 'not_found';
+  }
+  if (snapshot.livemode) {
+    await options.unlinked?.remove(subscriptionId);
+    log({ code: 'live_refused', subscriptionId });
+    return 'live_refused';
+  }
+  if (snapshot.uid === undefined) {
+    if (options.unlinked === undefined) {
+      log({ code: 'no_uid', subscriptionId });
+      return 'no_uid';
+    }
+    await options.unlinked.put({
+      id: subscriptionId,
+      customerId: snapshot.customerId,
+      status: snapshot.status,
+      priceIds: snapshot.priceIds,
+      observedAtMs: fetchedAtMs,
+    });
+    const kept = await options.unlinked.list(UNLINKED_LOG_LIMIT);
+    log({ code: 'no_uid', subscriptionId, unlinkedCount: kept.records.length });
+    return 'no_uid';
+  }
+  const stored = { ...snapshot, uid: snapshot.uid };
+  const result = await options.store.upsert(stored, fetchedAtMs);
+  log({ code: result, subscriptionId });
+  if (result === 'written' && options.afterWrite !== undefined) await options.afterWrite(stored);
+  await options.unlinked?.remove(subscriptionId);
+  return result;
+}
+
+/**
  * Handlers for the webhook handler's `handlers` option. Each one treats the event as a notification: it fetches the subscription from
  * Stripe again and writes that state, so an old event can never put old state in place. The fetch time is taken before the request,
  * and the store keeps newer state (see `decideWrite`). A subscription without a user id, a live-mode subscription, or one Stripe does
- * not know is skipped without a write, and the event is recorded as skipped with a fixed code. A failed fetch or write throws, so the webhook answers 500 and Stripe sends the event again.
+ * not know is skipped without a write, and the event is recorded as skipped with a fixed code; with the `unlinked` option a subscription without a user id is kept so that it can be attached later. A failed fetch or write throws, so the webhook answers 500 and Stripe sends the event again.
  */
 export function createSubscriptionHandlers(
   options: SubscriptionSyncOptions,
 ): Record<(typeof SUBSCRIPTION_EVENT_TYPES)[number], EventHandler> {
-  const now = options.now ?? Date.now;
-  const log = options.log ?? (() => undefined);
   const handle: EventHandler = async (event) => {
     const subscriptionId = subscriptionIdOf(event);
     if (subscriptionId === undefined) {
-      log({ code: 'no_subscription' });
+      (options.log ?? (() => undefined))({ code: 'no_subscription' });
       return { skipped: 'no_subscription' };
     }
-    const fetchedAtMs = now();
-    const snapshot = await options.source.retrieve(subscriptionId);
-    if (snapshot === null) {
-      log({ code: 'not_found', subscriptionId });
-      return { skipped: 'not_found' };
+    const code = await syncSubscription(options, subscriptionId);
+    if (code === 'not_found' || code === 'live_refused' || code === 'no_uid') {
+      return { skipped: code };
     }
-    if (snapshot.livemode) {
-      log({ code: 'live_refused', subscriptionId });
-      return { skipped: 'live_refused' };
-    }
-    if (snapshot.uid === undefined) {
-      log({ code: 'no_uid', subscriptionId });
-      return { skipped: 'no_uid' };
-    }
-    const stored = { ...snapshot, uid: snapshot.uid };
-    const result = await options.store.upsert(stored, fetchedAtMs);
-    log({ code: result, subscriptionId });
-    if (result === 'written' && options.afterWrite !== undefined) await options.afterWrite(stored);
   };
   return {
     'customer.subscription.created': handle,

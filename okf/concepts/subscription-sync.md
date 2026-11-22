@@ -45,6 +45,14 @@ Stripe can deliver events more than once and out of order, so the order of arriv
 * A canceled subscription stays canceled: canceled is a terminal state that cannot be updated.[^stripe-sub-webhooks] A later fetch that shows another status is skipped (`skipped_terminal`).
 * A repeated delivery is answered by the event record and does no work. A failed fetch or write answers 500 and records nothing, so Stripe sends the event again; the handlers are safe to run twice.
 
+## Subscriptions with no user link
+
+The user id comes from the subscription's metadata, or else its customer's.[^stripe-sub-object] When neither has it, the sync cannot name a user. With the optional `unlinked` store it keeps the subscription instead of dropping it: `stripeUnlinkedSubscriptions/{subscriptionId}` holds the customer id, the status, the price ids, the time the state was observed and `expiresAt`, and nothing about a person. The collection is for the server only and closed to clients in `firestore.rules`. The event is still skipped as `no_uid`, and the log line carries `unlinkedCount`, how many records are kept (counted up to 100). A newer observation replaces an older one and an older one never replaces a newer.
+
+`createUnlinkedAttachHandlers` handles `customer.created` and `customer.updated`. The event only names the customer: for each unlinked subscription of that customer (at most 100 per event) the handler fetches the subscription again, which reads the user id from the customer as it is now, and sends it through the same write and the same `afterWrite` hook as any subscription event, so the user's claim is recomputed from all of the user's subscriptions. When the state is stored the record is removed; a record whose customer still has no user stays. A failure throws, the record stays and Stripe's repeat delivery attaches it. Attaching twice changes nothing, a stored newer state is kept as for any write, and a subscription that is later stored with a user by its own event, or that Stripe no longer has, has its record removed. The app can call `attachUnlinkedSubscriptions` itself, for example right after it records a customer-to-user mapping, and `countUnlinkedSubscriptions` returns the number of records (up to a limit, default 1000) for monitoring.
+
+Limits: a user link that is added in Stripe without a `customer.created` or `customer.updated` event, and without a call to attach, is not picked up until one of them happens. A subscription whose customer is never linked stays. Records are not deleted by the kit except on attach: `expiresAt` is a date a Firestore time-to-live policy can use, the kit does not create one, and without one a record stays until it is attached. Tested with fakes and on the Firestore emulator; not with a real Stripe account.
+
 ## Using it with other handlers
 
 The webhook handler takes one handler per event type, so a kit that handles payments and subscriptions joins the registries:
@@ -55,7 +63,7 @@ handlers: composeHandlers(paymentHandlers, subscriptionHandlers)
 
 where `subscriptionHandlers` is the result of `createSubscriptionHandlers`. The sync handles `customer.subscription.*`, `invoice.paid` and `invoice.payment_failed`; it does not handle `checkout.session.completed`, because the new subscription arrives as `customer.subscription.created`. When another part of the kit handles the same invoice types, `composeHandlers` runs each handler in turn and records the event once; if one fails, the others still run, then the event answers 500 and Stripe sends it again. The sync is safe to run twice: it fetches the current state and a second write of the same fetch leaves the same document. See [Webhook handler](/concepts/webhook-handler.md).
 
-A subscription that is skipped (no subscription id, not found, live mode, no user id) is recorded as skipped with a fixed code: `no_subscription`, `not_found`, `live_refused` or `no_uid`.
+A subscription that is skipped (no subscription id, not found, live mode, no user id) is recorded as skipped with a fixed code: `no_subscription`, `not_found`, `live_refused` or `no_uid`. The attach handlers skip with `no_customer_id`, `no_unlinked` (the customer has none) or `still_unlinked` (it has some, and none could be attached).
 
 ## Verified and not verified
 

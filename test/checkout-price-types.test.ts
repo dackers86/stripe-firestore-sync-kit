@@ -156,7 +156,7 @@ describe('a metered price is not sold from the catalogue', () => {
   });
 });
 
-describe('assertSupportedPrices (run when the configuration is created)', () => {
+describe('assertSupportedPrices (run by the app, for example at start-up)', () => {
   const object = (over: Partial<PriceObject> = {}): PriceObject => ({
     id: SUB,
     product: 'prod_test_1',
