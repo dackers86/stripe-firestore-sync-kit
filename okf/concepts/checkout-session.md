@@ -47,7 +47,7 @@ The quantity of a line item is chosen by the server and never by the caller. The
 | Recurring, licensed, tiered (`graduated` or `volume`) | Supported with the quantity from `quantities`: Stripe applies the tiers to the quantity.[^stripe-tiered-pricing] |
 | Recurring, metered (usage type `metered`) | Not supported. The kit does not report usage, and Checkout did not accept a quantity for a metered price when this was tried with a test-mode price, which is the quantity the kit always sends.[^stripe-usage-based] |
 
-A metered price is refused in two places. `assertSupportedPrices({ stripe, prices })` checks each allowlisted price against Stripe once and rejects with an `UnsupportedPriceError` whose code is `metered_price_not_supported` (also `price_not_found` and `live_price_refused`), so the mistake is found when the configuration is created and not when a customer clicks. It is a separate async call because `defineCheckoutConfig` only checks the shape of the config and calls nobody. A price sold from the catalogue is checked at sale time: the catalogue lookup answers `unsupported` for a metered price and the function answers `price_not_supported` before it touches the customer store or Stripe. A catalogue document written before the usage type was kept has none, and is read as not metered until the catalogue is synced again.
+A metered price is refused in two places. `assertSupportedPrices({ stripe, prices })` checks each allowlisted price against Stripe and rejects with an `UnsupportedPriceError` whose code is `metered_price_not_supported` (also `price_not_found` and `live_price_refused`), so the mistake is found when the app makes the call, for example at start-up, and not when a customer clicks. The app has to call it: it is a separate async function, and neither `defineCheckoutConfig` nor `createCheckoutSession` calls it, because they only check the shape of the config and call nobody. Without it, a metered allowlisted price is sent to Checkout, which does not accept the quantity, and the customer gets `upstream_error`. A price sold from the catalogue is checked at sale time: the catalogue lookup answers `unsupported` for a metered price and the function answers `price_not_supported` before it touches the customer store or Stripe. A catalogue document written before the usage type was kept has none, and is read as not metered until the catalogue is synced again.
 
 The catalogue keeps the billing scheme, the usage type, the tiers mode and the tiers of each price, so an application can show them: see [Product and price catalogue](/concepts/catalogue.md). It does not compute a total from the tiers.
 
@@ -99,7 +99,7 @@ Not verified: the webhook with real subscription events, a real Firestore databa
 
 ## Not included
 
-A Firestore store, App Check, a per-user rate limit, the callable wrapper and the emulator test suite are not included.
+A Firestore store, App Check, a per-user rate limit, and the callable wrapper are not included.
 
 [^stripe-checkout-create]: Create a Checkout Session (Stripe API reference, read 19 Nov 2026).
 [^stripe-tiered-pricing]: Tiered pricing (Stripe documentation, read 22 Nov 2026).

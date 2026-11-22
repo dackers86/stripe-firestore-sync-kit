@@ -359,7 +359,7 @@ function optionParams(
 /**
  * Builds the checkout function: for a signed-in user it creates (or reuses) the Stripe customer mapped to that user,
  * creates a hosted Checkout Session for an allowlisted price, and returns only the session url.
- * The mode comes from the allowlist, quantity is 1, the user id goes into the metadata from the server side, and the
+ * The mode comes from the allowlist, the quantity comes from the config (`quantities`, one when a price has no entry) and never from the request, the user id goes into the metadata from the server side, and the
  * allowlists are checked before Stripe or the store is touched.
  */
 export function createCheckoutSession(
