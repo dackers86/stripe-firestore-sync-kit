@@ -288,3 +288,82 @@ describe('createPaymentSheet: refusals carry a fixed code and nothing else', () 
   });
 });
 
+describe('createPaymentSheet: logs and secrets', () => {
+  it('no log line and no result holds a user id, price, customer, amount, key or message', async () => {
+    const s = setup({ failIntent: new Error('secret sk_test_abcdefgh cus_xyz') });
+    const result = await s.sheet({ uid: UID, priceId: PRICE });
+    const text = JSON.stringify([s.logs, result]);
+    for (const leak of [UID, PRICE, 'cus_', 'sk_test', 'ek_test', '1099', 'eur'])
+      expect(text).not.toContain(leak);
+    expect(s.logs).toEqual([{ code: 'upstream_error' }]);
+  });
+
+  it('a logger that throws never changes the answer', async () => {
+    const s = setup(
+      {},
+      {
+        log: () => {
+          throw new Error('logger down');
+        },
+      },
+    );
+    expect(await s.sheet({ uid: UID, priceId: PRICE })).toMatchObject({ ok: true });
+    expect(await s.sheet({ uid: undefined, priceId: PRICE })).toEqual({
+      ok: false,
+      code: 'unauthenticated',
+    });
+  });
+});
+
+describe('definePaymentSheetConfig', () => {
+  const store = createMemoryCustomerStore();
+  const { client } = createFakePaymentSheetStripe();
+  it('accepts a complete config and copies the allowlist', () => {
+    const prices: Record<string, 'payment' | 'subscription'> = { [PRICE]: 'payment' };
+    const config = definePaymentSheetConfig({ stripe: client, store, prices });
+    prices['price_added1'] = 'payment';
+    expect(Object.keys(config.prices)).toEqual([PRICE]);
+  });
+  it('refuses a missing or incomplete Stripe client, store or allowlist', () => {
+    const base = { stripe: client, store, prices: { [PRICE]: 'payment' as const } };
+    expect(() => definePaymentSheetConfig({ ...base, stripe: {} as never })).toThrow(
+      /stripe must provide/,
+    );
+    for (const part of ['customers', 'prices', 'ephemeralKeys', 'paymentIntents'] as const) {
+      expect(
+        () => definePaymentSheetConfig({ ...base, stripe: { ...client, [part]: undefined } }),
+        part,
+      ).toThrow(/stripe must provide/);
+    }
+    expect(() =>
+      definePaymentSheetConfig({
+        ...base,
+        store: { get: () => Promise.resolve(undefined) } as never,
+      }),
+    ).toThrow(/store must provide/);
+    expect(() => definePaymentSheetConfig({ ...base, prices: {} })).toThrow(/at least one price/);
+    for (const prices of [{ nope: 'payment' }, { [PRICE]: 'weekly' }, { [PRICE]: 5 }]) {
+      expect(() => definePaymentSheetConfig({ ...base, prices: prices as never })).toThrow(
+        /price ids/,
+      );
+    }
+  });
+  it('checks the quantities like Checkout does', () => {
+    const base = { stripe: client, store, prices: { [PRICE]: 'payment' as const } };
+    expect(
+      definePaymentSheetConfig({ ...base, quantities: { [PRICE]: 10_000 } }).quantities,
+    ).toEqual({ [PRICE]: 10_000 });
+    for (const quantities of [
+      { [PRICE]: 0 },
+      { [PRICE]: 10_001 },
+      { [PRICE]: 1.5 },
+      { bad: 1 },
+      [],
+      'x',
+    ]) {
+      expect(() => definePaymentSheetConfig({ ...base, quantities: quantities as never })).toThrow(
+        /quantities/,
+      );
+    }
+  });
+});
