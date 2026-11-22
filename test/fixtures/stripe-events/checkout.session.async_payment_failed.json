@@ -1,0 +1,26 @@
+{
+  "id": "evt_test_golden_checkout_session_async_payment_failed",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790106,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": { "id": null, "idempotency_key": null },
+  "type": "checkout.session.async_payment_failed",
+  "data": {
+    "object": {
+      "id": "cs_test_0001",
+      "object": "checkout.session",
+      "mode": "payment",
+      "status": "complete",
+      "payment_status": "unpaid",
+      "payment_intent": "pi_test_0001",
+      "amount_total": 1900,
+      "currency": "gbp",
+      "livemode": false,
+      "created": 1798790000,
+      "expires_at": 1798876400,
+      "metadata": { "firebaseUid": "user_test_1" }
+    }
+  }
+}

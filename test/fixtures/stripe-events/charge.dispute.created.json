@@ -1,0 +1,24 @@
+{
+  "id": "evt_test_golden_charge_dispute_created",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790109,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": { "id": null, "idempotency_key": null },
+  "type": "charge.dispute.created",
+  "data": {
+    "object": {
+      "id": "dp_test_0001",
+      "object": "dispute",
+      "amount": 1900,
+      "currency": "gbp",
+      "charge": "ch_test_0001",
+      "payment_intent": "pi_test_0001",
+      "reason": "general",
+      "status": "needs_response",
+      "livemode": false,
+      "created": 1798790300
+    }
+  }
+}

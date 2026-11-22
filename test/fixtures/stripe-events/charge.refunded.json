@@ -1,0 +1,24 @@
+{
+  "id": "evt_test_golden_charge_refunded",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790108,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": { "id": null, "idempotency_key": null },
+  "type": "charge.refunded",
+  "data": {
+    "object": {
+      "id": "ch_test_0001",
+      "object": "charge",
+      "amount": 1900,
+      "amount_refunded": 500,
+      "refunded": false,
+      "currency": "gbp",
+      "status": "succeeded",
+      "payment_intent": "pi_test_0001",
+      "livemode": false,
+      "created": 1798790050
+    }
+  }
+}
