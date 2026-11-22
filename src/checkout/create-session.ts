@@ -132,7 +132,7 @@ export function checkedUrls(value: unknown, name: string): readonly string[] {
 
 const MAX_QUANTITY = 10_000;
 
-function checkedQuantities(value: unknown): Readonly<Record<string, number>> | undefined {
+export function checkedQuantities(value: unknown): Readonly<Record<string, number>> | undefined {
   if (value === undefined) return undefined;
   const fail = (): never => {
     throw new TypeError('quantities must map price ids to whole numbers from 1 to 10000');

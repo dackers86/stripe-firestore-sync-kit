@@ -1,0 +1,177 @@
+import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js';
+import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import type { CheckoutMode, CustomerStore } from '../checkout/types.js';
+import type { PaymentSheetPrice, PaymentSheetStripeClient } from './types.js';
+
+/** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
+export type PaymentSheetErrorCode =
+  | 'unauthenticated'
+  | 'invalid_request'
+  | 'price_not_allowed'
+  | 'price_not_supported'
+  | 'upstream_error'
+  | 'live_mode_refused';
+
+/** What the mobile app receives, and nothing else: the three values the platform payment sheet needs. */
+export type PaymentSheetResult =
+  | {
+      readonly ok: true;
+      /** The payment intent client secret. */
+      readonly clientSecret: string;
+      /** The secret of an ephemeral key for the user's own customer. */
+      readonly ephemeralKeySecret: string;
+      readonly customerId: string;
+    }
+  | { readonly ok: false; readonly code: PaymentSheetErrorCode };
+
+/** A log line: a fixed code. Never a user id, price, customer, amount, key or message. */
+export interface PaymentSheetLogEntry {
+  readonly code: PaymentSheetErrorCode | 'payment_sheet_created';
+}
+
+export interface PaymentSheetConfigInput {
+  readonly stripe: PaymentSheetStripeClient;
+  /** The user-id to customer mapping. The customer is created or reused through it, as Checkout does. */
+  readonly store: CustomerStore;
+  /**
+   * The price allowlist: each price id the kit may sell, with the mode it is sold in. The same map can be shared with the Checkout config. Only a price sold in
+   * `payment` mode can be paid with the payment sheet here; a price sold in `subscription` mode is refused with `price_not_supported`.
+   */
+  readonly prices: Readonly<Record<string, CheckoutMode>>;
+  /** Optional. The quantity of each price, chosen by the server: a whole number from 1 to 10000. A price without an entry is sold with a quantity of one. The request cannot set it. */
+  readonly quantities?: Readonly<Record<string, number>>;
+  readonly log?: (entry: PaymentSheetLogEntry) => void;
+}
+
+export type PaymentSheetConfig = PaymentSheetConfigInput;
+
+/**
+ * What the caller supplies. `uid` is the id of the signed-in user as the platform verified it (for a callable function, the auth context): it is
+ * never read from the request data. Nothing else of the request is read: not an amount, a currency, a customer or a quantity.
+ */
+export interface PaymentSheetRequest {
+  readonly uid: string | undefined;
+  readonly priceId: unknown;
+}
+
+const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
+const UID = /^[^\p{C}\s]{1,128}$/u;
+/** The largest amount Stripe accepts for one payment, in the smallest currency unit (eight digits). */
+const MAX_AMOUNT = 99_999_999;
+
+/** Checks the config and copies the allowlist, so editing the list passed in later cannot widen it. */
+export function definePaymentSheetConfig(input: PaymentSheetConfigInput): PaymentSheetConfig {
+  const stripe = input.stripe as Partial<PaymentSheetStripeClient> | undefined;
+  if (
+    typeof stripe?.customers?.create !== 'function' ||
+    typeof stripe.prices?.retrieve !== 'function' ||
+    typeof stripe.ephemeralKeys?.create !== 'function' ||
+    typeof stripe.paymentIntents?.create !== 'function'
+  ) {
+    throw new TypeError(
+      'stripe must provide customers.create, prices.retrieve, ephemeralKeys.create and paymentIntents.create',
+    );
+  }
+  const store = input.store as Partial<CustomerStore> | undefined;
+  if (typeof store?.get !== 'function' || typeof store.putIfAbsent !== 'function') {
+    throw new TypeError('store must provide get and putIfAbsent');
+  }
+  const entries = Object.entries(input.prices as Readonly<Record<string, unknown>>);
+  if (entries.length === 0) throw new TypeError('prices must list at least one price id');
+  const prices: Record<string, CheckoutMode> = {};
+  for (const [id, mode] of entries) {
+    if (!PRICE_ID.test(id) || (mode !== 'payment' && mode !== 'subscription')) {
+      throw new TypeError('prices must map price ids (price_...) to payment or subscription');
+    }
+    prices[id] = mode;
+  }
+  const quantities = checkedQuantities(input.quantities);
+  return { ...input, ...(quantities === undefined ? {} : { quantities }), prices };
+}
+
+/** The amount in the smallest currency unit for this price and quantity, or undefined when the price cannot be paid for with a payment intent. */
+function amountOf(price: PaymentSheetPrice | null, quantity: number): number | undefined {
+  if (price === null || price.recurring !== null) return undefined;
+  const active: unknown = price.active;
+  if (active !== true) return undefined;
+  const unit: unknown = price.unit_amount;
+  if (typeof unit !== 'number' || !Number.isInteger(unit) || unit < 1) return undefined;
+  if (typeof price.currency !== 'string' || !/^[a-z]{3}$/.test(price.currency)) return undefined;
+  const total = unit * quantity;
+  return total <= MAX_AMOUNT ? total : undefined;
+}
+
+/**
+ * Builds the payment sheet function for a mobile app: for a signed-in user it creates (or reuses) the Stripe customer mapped to that user, creates a payment
+ * intent for an allowlisted one-off price, creates an ephemeral key for that customer, and returns the payment intent client secret, the ephemeral key
+ * secret and the customer id, and nothing else. The amount and the currency come from the Stripe price and the quantity from the config, never from the
+ * request; the customer comes from the store, keyed by the verified user id. The allowlist is checked before Stripe or the store is touched. No card data is
+ * handled or stored. The function does no rate limiting: the caller applies it, for example per user.
+ */
+export function createPaymentSheet(
+  input: PaymentSheetConfigInput,
+): (request: PaymentSheetRequest) => Promise<PaymentSheetResult> {
+  const config = definePaymentSheetConfig(input);
+
+  const say = (entry: PaymentSheetLogEntry): void => {
+    try {
+      config.log?.(entry);
+    } catch {
+      /* a failing logger never changes an answer */
+    }
+  };
+  const refuse = (code: PaymentSheetErrorCode): PaymentSheetResult => {
+    say({ code });
+    return { ok: false, code };
+  };
+
+  return async (request) => {
+    const uid: unknown = request.uid;
+    if (typeof uid !== 'string' || !UID.test(uid)) return refuse('unauthenticated');
+
+    const priceId: unknown = request.priceId;
+    if (typeof priceId !== 'string' || priceId === '') return refuse('invalid_request');
+    const mode = Object.hasOwn(config.prices, priceId) ? config.prices[priceId] : undefined;
+    if (mode === undefined) return refuse('price_not_allowed');
+    if (mode !== 'payment') return refuse('price_not_supported');
+    const quantity =
+      config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
+        ? (config.quantities[priceId] ?? 1)
+        : 1;
+
+    try {
+      const price = await config.stripe.prices.retrieve(priceId);
+      const priceLive: unknown = price?.livemode;
+      if (price !== null && priceLive !== false) return refuse('live_mode_refused'); // fail closed: only an explicit false is test mode
+      const amount = amountOf(price, quantity);
+      if (price === null || amount === undefined) return refuse('price_not_supported');
+
+      const { customerId } = await ensureCustomer(config, uid);
+      const key = await config.stripe.ephemeralKeys.create(
+        { customer: customerId },
+        { apiVersion: STRIPE_API_VERSION },
+      );
+      const keyLive: unknown = key.livemode;
+      if (keyLive !== false) return refuse('live_mode_refused');
+      const keySecret: unknown = key.secret;
+      if (typeof keySecret !== 'string' || keySecret === '') return refuse('upstream_error');
+
+      const intent = await config.stripe.paymentIntents.create({
+        amount,
+        currency: price.currency,
+        customer: customerId,
+        automatic_payment_methods: { enabled: true },
+        metadata: { firebaseUid: uid },
+      });
+      const intentLive: unknown = intent.livemode;
+      if (intentLive !== false) return refuse('live_mode_refused');
+      const clientSecret: unknown = intent.client_secret;
+      if (typeof clientSecret !== 'string' || clientSecret === '') return refuse('upstream_error');
+
+      say({ code: 'payment_sheet_created' });
+      return { ok: true, clientSecret, ephemeralKeySecret: keySecret, customerId };
+    } catch {
+      return refuse('upstream_error');
+    }
+  };
+}
