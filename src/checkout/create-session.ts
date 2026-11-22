@@ -5,6 +5,7 @@ import type {
   CustomerStore,
   PriceCatalogue,
   StripeClient,
+  TrialStore,
 } from './types.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
@@ -32,6 +33,8 @@ export interface CheckoutLogEntry {
  * `customerCreation` (payment mode only), `automaticTax`, `allowPromotionCodes` and `billingAddressCollection` map to the Checkout Session
  * parameters of the same names. `saveAddressToCustomer` sends `customer_update` with `address` set to `auto`: Checkout then decides whether to update
  * the customer with details from the session. `automaticTax` alone never changes the customer.
+ * `trialDays` (subscription mode only) is a whole number of days from 1 to 730 that goes to Checkout as `subscription_data.trial_period_days`. It needs a
+ * `trials` store in the config, and each user gets the trial of a price once: a later session for the same user and price has no trial.
  */
 export interface CheckoutPriceOptions {
   readonly customerCreation?: 'always' | 'if_required';
@@ -39,6 +42,7 @@ export interface CheckoutPriceOptions {
   readonly allowPromotionCodes?: boolean;
   readonly billingAddressCollection?: 'auto' | 'required';
   readonly saveAddressToCustomer?: boolean;
+  readonly trialDays?: number;
 }
 
 export interface CheckoutConfigInput {
@@ -66,6 +70,8 @@ export interface CheckoutConfigInput {
    * subscription mode is refused when the config is defined.
    */
   readonly options?: Readonly<Record<string, CheckoutPriceOptions>>;
+  /** Required when any price sets `trialDays`: remembers which user has had the trial of which price. */
+  readonly trials?: TrialStore;
   readonly log?: (entry: CheckoutLogEntry) => void;
 }
 
@@ -124,7 +130,9 @@ const OPTION_NAMES = new Set([
   'allowPromotionCodes',
   'billingAddressCollection',
   'saveAddressToCustomer',
+  'trialDays',
 ]);
+const MAX_TRIAL_DAYS = 730;
 
 function checkedOptions(
   value: unknown,
@@ -156,6 +164,17 @@ function checkedOptions(
         case 'automaticTax':
           if (typeof option !== 'boolean') return fail();
           copy.automaticTax = option;
+          break;
+        case 'trialDays':
+          if (
+            typeof option !== 'number' ||
+            !Number.isInteger(option) ||
+            option < 1 ||
+            option > MAX_TRIAL_DAYS
+          )
+            return fail();
+          if (Object.hasOwn(prices, priceId) && prices[priceId] === 'payment') return fail();
+          copy.trialDays = option;
           break;
         case 'saveAddressToCustomer':
           if (typeof option !== 'boolean') return fail();
@@ -208,6 +227,20 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
     throw new TypeError('taxIdCollection must be optional or if_supported');
   }
   const options = checkedOptions(input.options, prices);
+  const trials = input.trials as Partial<TrialStore> | undefined;
+  if (
+    trials !== undefined &&
+    (typeof trials.claim !== 'function' || typeof trials.release !== 'function')
+  ) {
+    throw new TypeError('trials must provide claim and release');
+  }
+  if (
+    trials === undefined &&
+    options !== undefined &&
+    Object.values(options).some((entry) => entry.trialDays !== undefined)
+  ) {
+    throw new TypeError('a price with trialDays needs a trials store');
+  }
   return {
     ...input,
     ...(options === undefined ? {} : { options }),
@@ -347,16 +380,24 @@ export function createCheckoutSession(
       config.options !== undefined && Object.hasOwn(config.options, priceId)
         ? config.options[priceId]
         : undefined;
-    if (mode === 'subscription' && priceOptions?.customerCreation !== undefined)
-      return refuse('invalid_price_options'); // customer_creation is for payment mode only; a catalogue price's mode is known only here
+    if (
+      (mode === 'subscription' && priceOptions?.customerCreation !== undefined) ||
+      (mode === 'payment' && priceOptions?.trialDays !== undefined)
+    )
+      return refuse('invalid_price_options'); // customer_creation is for payment mode and trial days for subscription mode only; a catalogue price's mode is known only here
     const success = successUrl ?? config.successUrls[0];
     const cancel = cancelUrl ?? config.cancelUrls[0];
     if (success === undefined || cancel === undefined) return refuse('invalid_request');
     if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
 
+    let claimed = false;
     try {
       const { customerId: customer } = await ensureCustomer(config, uid);
       const metadata = { firebaseUid: uid };
+      if (priceOptions?.trialDays !== undefined && config.trials !== undefined) {
+        claimed = await config.trials.claim(uid, priceId);
+      }
+      const trialDays = claimed ? priceOptions?.trialDays : undefined;
       const session = await config.stripe.checkout.sessions.create({
         mode,
         customer,
@@ -366,7 +407,12 @@ export function createCheckoutSession(
         metadata,
         ...(mode === 'payment'
           ? { payment_intent_data: { metadata } }
-          : { subscription_data: { metadata } }),
+          : {
+              subscription_data: {
+                metadata,
+                ...(trialDays === undefined ? {} : { trial_period_days: trialDays }),
+              },
+            }),
         ...(config.taxIdCollection === undefined
           ? {}
           : {
@@ -385,6 +431,7 @@ export function createCheckoutSession(
       say({ code: 'session_created', mode });
       return { ok: true, url: session.url };
     } catch {
+      if (claimed) await config.trials?.release(uid, priceId).catch(() => undefined);
       return refuse('upstream_error');
     }
   };

@@ -213,6 +213,10 @@ export { createCatalogueStripeClient } from './catalogue/stripe-client.js';
 export { createCatalogueLookup } from './catalogue/lookup.js';
 export type { PriceCatalogue } from './checkout/types.js';
 export { createFirestoreCustomerStore } from './checkout/firestore-customer-store.js';
+export { createFirestoreTrialStore } from './checkout/firestore-trial-store.js';
+export type { FirestoreTrialStoreOptions } from './checkout/firestore-trial-store.js';
+export { createMemoryTrialStore } from './checkout/memory-trial-store.js';
+export type { TrialStore } from './checkout/types.js';
 export type { FirestoreCustomerStoreOptions } from './checkout/firestore-customer-store.js';
 export { createCustomerOnUserCreated } from './auth/customer-on-user-created.js';
 export type {
