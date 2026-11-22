@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPrerequisites, withoutKey } from '../scripts/test-integration.mjs';
+import { checkPrerequisites, withRunId, withoutKey } from '../scripts/test-integration.mjs';
 
 const GOOD_KEY = 'sk_test_' + 'a'.repeat(24);
 const ok = { env: { STRIPE_TEST_SECRET_KEY: GOOD_KEY }, stripeCli: true, java: true };
@@ -35,6 +35,18 @@ describe('checkPrerequisites', () => {
       java: false,
     });
     expect(out.exitCode).toBe(2);
+  });
+});
+
+describe('withRunId', () => {
+  it('adds a six-character hex run id, a new one each time, and keeps the rest of the environment', () => {
+    const env = { PATH: '/usr/bin' };
+    const a = withRunId(env);
+    expect(a.KIT_IT_RUN_ID).toMatch(/^[a-f0-9]{6}$/);
+    expect(a.PATH).toBe('/usr/bin');
+    expect(withRunId(env).KIT_IT_RUN_ID).not.toBe(a.KIT_IT_RUN_ID);
+    expect(env).toEqual({ PATH: '/usr/bin' });
+    expect(withRunId(env, 'abc123').KIT_IT_RUN_ID).toBe('abc123');
   });
 });
 

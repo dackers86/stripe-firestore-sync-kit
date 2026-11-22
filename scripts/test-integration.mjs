@@ -5,6 +5,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { setTimeout } from 'node:timers';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
@@ -13,6 +14,11 @@ import { javaEnv } from './test-emulator.mjs';
 const PROJECT = 'demo-stripe-kit-integration';
 const EMULATOR_HOST = '127.0.0.1';
 const EMULATOR_PORT = 8187; // the port in firebase.json
+
+/** A copy of the environment with the id of this run, six hex characters: every test file tags what it creates with it, so the clean-up check can tell this run's objects from another run's. */
+export function withRunId(env, id = randomBytes(3).toString('hex')) {
+  return { ...env, KIT_IT_RUN_ID: id };
+}
 
 /** A copy of the environment without the Stripe key. */
 export function withoutKey(env) {
@@ -102,7 +108,7 @@ async function main() {
       {
         cwd: root,
         env: {
-          ...env,
+          ...withRunId(env),
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
           FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
           GCLOUD_PROJECT: PROJECT,
