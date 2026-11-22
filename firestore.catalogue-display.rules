@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// Rules for the collections this kit writes. The kit writes them from the server (the Admin SDK bypasses these rules), so a client
+// may read its own documents and never write. The event records, the customer mapping and the trial records and the unlinked subscriptions are closed to clients altogether.
+// Everything not listed is denied.
+// A client list query must filter on the same field as the rule, for example where('firebaseUid', '==', uid), or the whole query fails.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /stripePayments/{id} {
+      allow read: if request.auth != null && resource.data.firebaseUid == request.auth.uid;
+      allow write: if false;
+    }
+    match /stripeInvoices/{id} {
+      allow read: if request.auth != null && resource.data.firebaseUid == request.auth.uid;
+      allow write: if false;
+    }
+    match /stripeSubscriptions/{id} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+    match /stripeCustomerRecords/{id} {
+      allow read: if request.auth != null && resource.data.firebaseUid == request.auth.uid;
+      allow write: if false;
+    }
+    match /stripeEvents/{id} {
+      allow read, write: if false;
+    }
+    match /stripeUnlinkedSubscriptions/{id} {
+      allow read, write: if false;
+    }
+    match /stripeTrials/{id} {
+      allow read, write: if false;
+    }
+    match /stripeCustomers/{id} {
+      allow read, write: if false;
+    }
+    // Opt-in (see docs/client-readable-catalogue.md): the display catalogue is public to every client, signed in or not, and no client may write it.
+    // It holds only product names, descriptions, image urls, price amounts, currencies and intervals. The private stripeProducts and stripePrices stay closed.
+    match /stripeCatalogueDisplay/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
