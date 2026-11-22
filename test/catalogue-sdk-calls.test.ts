@@ -103,11 +103,12 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
       currency: 'gbp',
       unit_amount: 1200,
       type: 'recurring',
-      recurring: { interval: 'month', interval_count: 1 },
+      recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
       lookup_key: null,
       livemode: false,
       created: 1_800_000_000,
     });
+    expect(retrieve).toHaveBeenCalledWith('price_fake1', { expand: ['tiers'] });
     const second = await client.prices.retrieve('price_fake2');
     expect(second).toMatchObject({ product: 'prod_fake7', recurring: null, type: 'one_time' });
   });
@@ -131,7 +132,7 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
       limit: 100,
       active: true,
     });
-    expect(list).toHaveBeenCalledWith({ limit: 100, active: true });
+    expect(list).toHaveBeenCalledWith({ limit: 100, active: true, expand: ['data.tiers'] });
     expect(page.data.map((p) => p.id)).toEqual(['price_fake1', 'price_fake2']);
     expect(page.has_more).toBe(false);
   });
