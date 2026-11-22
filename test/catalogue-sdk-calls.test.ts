@@ -19,7 +19,7 @@ const product = (over: Record<string, unknown> = {}) => ({
   default_price: 'price_fake1',
   livemode: false,
   created: 1_800_000_000,
-  images: ['must-not-travel'],
+  images: ['https://files.example.test/pro.png'],
   ...over,
 });
 const price = (over: Record<string, unknown> = {}) => ({
@@ -50,6 +50,7 @@ describe('createCatalogueStripeClient: products through the SDK', () => {
       active: true,
       description: null,
       default_price: 'price_fake9',
+      images: ['https://files.example.test/pro.png'],
       livemode: false,
       created: 1_800_000_000,
     });

@@ -287,6 +287,7 @@ describe('syncCatalogue', () => {
       active: false,
       description: null,
       defaultPriceId: null,
+      images: [],
       created: 1,
       deleted: false,
       observedAt: NOW_MS - 1_000,

@@ -382,6 +382,7 @@ describe('the installation guide matches the code', () => {
       active: true,
       description: null,
       defaultPriceId: null,
+      images: [],
       created: 1,
       deleted: false,
       observedAt: 1,
@@ -512,7 +513,7 @@ describe('the installation guide matches the code', () => {
     expect(guide).toContain('okf/playbooks/uninstall-and-clean-up.md');
   });
 
-  it('says exactly what the source deletes: the customer mapping, an attached unlinked record, and the optional erasure function', () => {
+  it('says exactly what the source deletes: the customer mapping, an attached unlinked record, a display document, and the optional erasure function', () => {
     const files: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -529,11 +530,12 @@ describe('the installation guide matches the code', () => {
       return (matches ?? []).map(() => f.slice(root.length + 1));
     });
     expect([...deletes].sort()).toEqual([
+      'src/catalogue/display.ts',
       'src/checkout/firestore-customer-store.ts',
       'src/erasure/erase-user.ts',
       'src/erasure/erase-user.ts',
       'src/subscriptions/unlinked-firestore-store.ts',
-    ]); // one delete call in each of the two stores, and the two of the optional erasure function
+    ]); // one delete call in each of the two stores, one in the optional display catalogue, and the two of the optional erasure function
     const playbook = readFileSync(resolve(root, 'okf/playbooks/uninstall-and-clean-up.md'), 'utf8');
     for (const text of [features, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
     expect(playbook).toContain('found two deletes');

@@ -6,6 +6,8 @@ export interface ProductObject {
   readonly description: string | null;
   /** The id of the default price, or null. */
   readonly default_price: string | null;
+  /** The urls of the product's images, as Stripe sends them. Optional: a client that does not copy them is still accepted. */
+  readonly images?: readonly string[];
   readonly livemode: boolean;
   /** Seconds since the epoch, set by Stripe. */
   readonly created: number;
@@ -59,6 +61,8 @@ export interface ProductState {
   readonly active: boolean;
   readonly description: string | null;
   readonly defaultPriceId: string | null;
+  /** The product's image urls for display: https urls only, at most 8, each at most 2048 characters. */
+  readonly images: readonly string[];
   readonly created: number;
   /** True once Stripe no longer has the product. A deleted product never comes back. */
   readonly deleted: boolean;

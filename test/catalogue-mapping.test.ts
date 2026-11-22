@@ -27,12 +27,33 @@ const price = (over: Partial<PriceObject> = {}): PriceObject => ({
 });
 
 describe('productState', () => {
+  it('keeps only https image urls without credentials, at most eight, each at most 2048 characters', () => {
+    const good = 'https://files.example.test/a.png';
+    const many = Array.from(
+      { length: 10 },
+      (_, i) => `https://files.example.test/${String(i)}.png`,
+    );
+    const long = `https://files.example.test/${'x'.repeat(2048)}`;
+    const images = (list: unknown): readonly string[] =>
+      productState(product({ images: list as never }), 1).images;
+    expect(images([good])).toEqual([good]);
+    expect(images(['http://files.example.test/a.png', 'javascript:alert(1)', 'not a url'])).toEqual(
+      [],
+    );
+    expect(images(['https://user:pw@files.example.test/a.png'])).toEqual([]);
+    expect(images([long, good, 7, null])).toEqual([good]);
+    expect(images(many)).toEqual(many.slice(0, 8));
+    expect(images('https://files.example.test/a.png')).toEqual([]);
+    expect(productState(product({ images: undefined as never }), 1).images).toEqual([]);
+  });
+
   it('keeps the name, description, default price and creation time', () => {
     expect(productState(product(), 5)).toEqual({
       name: 'Fake product',
       active: true,
       description: 'A fake description',
       defaultPriceId: 'price_fake1',
+      images: [],
       created: 1_800_000_000,
       deleted: false,
       observedAt: 5,

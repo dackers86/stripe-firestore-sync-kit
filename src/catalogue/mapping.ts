@@ -2,6 +2,25 @@ import type { PriceObject, PriceState, ProductObject, ProductState } from './typ
 
 const NAME_MAX = 200;
 const DESCRIPTION_MAX = 500;
+const IMAGES_MAX = 8;
+const IMAGE_URL_MAX = 2048;
+
+/** The image urls the kit keeps for display: https urls only, no credentials, at most `IMAGES_MAX`, each at most `IMAGE_URL_MAX` characters. */
+function imageUrls(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== 'string' || item.length > IMAGE_URL_MAX) continue;
+    try {
+      const url = new URL(item);
+      if (url.protocol === 'https:' && url.username === '' && url.password === '') out.push(item);
+    } catch {
+      /* not a url: left out */
+    }
+    if (out.length === IMAGES_MAX) break;
+  }
+  return out;
+}
 
 /** Plain catalogue text: control characters become spaces, runs of white space collapse, and the text is cut to `max`. */
 function text(value: unknown, max: number): string {
@@ -22,6 +41,7 @@ export function productState(product: ProductObject, observedAt: number): Produc
     active: product.active,
     description: description === '' ? null : description,
     defaultPriceId: typeof product.default_price === 'string' ? product.default_price : null,
+    images: imageUrls(product.images),
     created: product.created,
     deleted: false,
     observedAt,

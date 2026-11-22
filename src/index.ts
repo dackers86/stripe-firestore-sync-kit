@@ -269,6 +269,13 @@ export type { CatalogueSyncOptions, CatalogueSyncResult } from './catalogue/sync
 export type { CatalogueListApi, CatalogueListParams, ListPage } from './catalogue/types.js';
 export { createCatalogueStripeClient } from './catalogue/stripe-client.js';
 export { createCatalogueLookup } from './catalogue/lookup.js';
+export { createFirestoreDisplayCatalogue, displayProduct } from './catalogue/display.js';
+export type {
+  DisplayCatalogue,
+  DisplayPrice,
+  DisplayProduct,
+  FirestoreDisplayCatalogueOptions,
+} from './catalogue/display.js';
 export type { PriceCatalogue } from './checkout/types.js';
 export { createFirestoreCustomerStore } from './checkout/firestore-customer-store.js';
 export { createFirestoreTrialStore } from './checkout/firestore-trial-store.js';
