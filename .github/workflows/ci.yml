@@ -3,6 +3,8 @@ name: ci
 on:
   push:
   pull_request:
+  schedule:
+    - cron: '17 5 * * 1' # weekly on the default branch: catches upstream drift
 
 permissions:
   contents: read
@@ -28,8 +30,44 @@ jobs:
       - run: npm run okf:check
       - run: npm run test:okf
       - run: npm run test:coverage
+      - name: Health summary
+        if: ${{ !cancelled() }}
+        run: node scripts/health-report.mjs >> "$GITHUB_STEP_SUMMARY"
+      - name: Coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            coverage/coverage-summary.json
+            coverage/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
       - run: npm run build
       - run: npm run pack:check
+      - run: npm run pack:install
       - run: npm run audit
       - run: npm run licence:check
       - run: npm run scan:secrets
+      - run: npm run check:empty-files
+      - run: npm run hygiene
+      - run: npm run test:standards
+      - run: npm run test:evals
+      - run: npm run eval:standards
+
+  emulator:
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run test:emulator
