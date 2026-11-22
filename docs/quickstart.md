@@ -6,18 +6,12 @@ This takes you from a clone of the repository to a webhook handler that answers 
 
 - Node.js 20 or later and npm.
 - The [Stripe CLI](https://docs.stripe.com/stripe-cli), with a Stripe account in test mode.
-- For the optional integration run only: Java 21 (for the Firestore emulator).
+- For the optional integration run only: Java 21 or later, for the Firestore emulator. The script uses the runtime that `JAVA_HOME` points to, or else the Homebrew `openjdk@21` folder if it exists.
 
 Log the CLI in once. This opens a browser to approve the test account:
 
 ```sh
 stripe login
-```
-
-Turn off the CLI's telemetry in each terminal you use:
-
-```sh
-export STRIPE_CLI_TELEMETRY_OPTOUT=1
 ```
 
 ## 1. Install and build
@@ -58,7 +52,7 @@ Each forwarded event should appear in terminal A as `200 applied`, counted under
 
 ## 5. Stop and read the summary
 
-Press Ctrl-C in terminal A. The summary line shows the counts. A pass has no status other than 200 and no 400. With `--self-checks`, the server also re-sends one signed event in four altered forms:
+Press Ctrl-C in terminal A. The summary line shows the request counts. A valid event is answered `200` (`applied` for a new event, `duplicate` for a repeat). With `--self-checks`, the server also re-sends one signed event in four altered forms. Those four answers are deliberate refusals, so a `400` line for each one is expected. They are printed on a `self-checks:` line and are not counted in the request totals:
 
 - the same event id again answers `200 duplicate`;
 - a body changed by one byte answers `400 no_match`;
@@ -69,7 +63,7 @@ A trigger command can cause events of other types too, so the counts may be high
 
 ## Optional: the integration run
 
-`npm run test:integration` runs the kit against the Stripe test-mode API and the Firestore emulator. It needs a test-mode secret key in the environment variable `STRIPE_TEST_SECRET_KEY`, the Stripe CLI on the path and Java 21. Set the key in your shell without writing it to a file:
+`npm run test:integration` runs the kit against the Stripe test-mode API and the Firestore emulator. It needs a test-mode secret key in the environment variable `STRIPE_TEST_SECRET_KEY`, the Stripe CLI on the path and Java 21 or later. Set the key in your shell without writing it to a file:
 
 ```sh
 export STRIPE_TEST_SECRET_KEY=<your test-mode secret key, starting with sk_test_>
