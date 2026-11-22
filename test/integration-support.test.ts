@@ -6,6 +6,10 @@ import { describe, expect, it } from 'vitest';
 import {
   createCleanup,
   isLeftover,
+  isOfRun,
+  RUN_ID_ENV,
+  runId,
+  runLeftovers,
   runTag,
   startForwarding,
   sweepClocks,
@@ -48,6 +52,96 @@ describe('createCleanup', () => {
     const cleanup = createCleanup();
     cleanup.add('delete customer', () => Promise.reject(new Error('secret sk_test_value')));
     await expect(cleanup.run()).rejects.toThrow(/^(?!.*sk_test_value).*delete customer/s);
+  });
+});
+
+describe('the run id in a tag', () => {
+  const saved = process.env[RUN_ID_ENV];
+  const restore = (): void => {
+    if (saved === undefined) Reflect.deleteProperty(process.env, RUN_ID_ENV);
+    else process.env[RUN_ID_ENV] = saved;
+  };
+
+  it('puts the run id from the environment first in every tag, and keeps the exact tag shape the sweep needs', () => {
+    process.env[RUN_ID_ENV] = 'abc123';
+    try {
+      const tag = runTag();
+      expect(tag).toMatch(/^kit-it-abc123[a-f0-9]{6}$/);
+      expect(tag).toMatch(/^kit-it-[a-f0-9]{12}$/);
+      expect(runTag()).not.toBe(tag);
+      expect(isOfRun(tag, 'abc123')).toBe(true);
+      expect(isOfRun(tag, 'abc124')).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('ignores a run id that is not six hex characters, and keeps one id for the process', () => {
+    for (const bad of ['', 'ABC123', 'abc12', 'abc1234', 'abc12g']) {
+      process.env[RUN_ID_ENV] = bad;
+      try {
+        expect(runId()).toMatch(/^[a-f0-9]{6}$/);
+        expect(runId()).not.toBe(bad);
+        expect(runId()).toBe(runId());
+      } finally {
+        restore();
+      }
+    }
+  });
+
+  it('claims no object for a run unless its tag has the exact kit shape', () => {
+    expect(isOfRun('kit-it-abc123def456', 'abc123')).toBe(true);
+    expect(isOfRun('kit-it-abc123', 'abc123')).toBe(false); // too short
+    expect(isOfRun('xkit-it-abc123def456', 'abc123')).toBe(false);
+    expect(isOfRun('kit-it-abc123def456-extra', 'abc123')).toBe(false);
+    expect(isOfRun(undefined, 'abc123')).toBe(false);
+    expect(isOfRun(null, 'abc123')).toBe(false);
+  });
+});
+
+describe('runLeftovers', () => {
+  const list = (items: unknown[]) => ({ autoPagingToArray: () => Promise.resolve(items) });
+  const fake = (customers: unknown[], clocks: unknown[]) =>
+    ({
+      customers: { list: () => list(customers) },
+      testHelpers: { testClocks: { list: () => list(clocks) } },
+    }) as unknown as Stripe;
+  const mine = 'kit-it-abc123def456';
+  const theirs = 'kit-it-111111222222';
+
+  it("fails nothing for objects of other runs and counts them; names this run's own", async () => {
+    const stripe = fake(
+      [
+        { id: 'cus_mine', created: 1, metadata: { [TAG_KEY]: mine } },
+        { id: 'cus_theirs', created: 1, metadata: { [TAG_KEY]: theirs } },
+        { id: 'cus_odd', created: 1, metadata: { [TAG_KEY]: 'someone-else' } },
+        { id: 'cus_plain', created: 1, metadata: {} },
+      ],
+      [
+        { id: 'clock_mine', created: 1, name: mine },
+        { id: 'clock_theirs', created: 1, name: theirs },
+        { id: 'clock_unnamed', created: 1 },
+      ],
+    );
+    expect(await runLeftovers(stripe, 'abc123')).toEqual({
+      customers: ['cus_mine'],
+      clocks: ['clock_mine'],
+      foreign: 3, // cus_theirs, cus_odd (carries the tag key) and clock_theirs
+    });
+  });
+
+  it("is clean when only other runs' objects exist, and when nothing exists", async () => {
+    const foreign = fake([{ id: 'cus_theirs', created: 1, metadata: { [TAG_KEY]: theirs } }], []);
+    expect(await runLeftovers(foreign, 'abc123')).toEqual({
+      customers: [],
+      clocks: [],
+      foreign: 1,
+    });
+    expect(await runLeftovers(fake([], []), 'abc123')).toEqual({
+      customers: [],
+      clocks: [],
+      foreign: 0,
+    });
   });
 });
 

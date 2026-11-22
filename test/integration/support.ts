@@ -22,8 +22,23 @@ export function integrationKey(): string | undefined {
   return key;
 }
 
-/** A tag that is different on every call. */
-export const runTag = (): string => `kit-it-${randomBytes(6).toString('hex')}`;
+/** The environment variable that names one run of the whole integration suite: six hex characters, set by `npm run test:integration` for every test file. */
+export const RUN_ID_ENV = 'KIT_IT_RUN_ID';
+const RUN_ID = /^[a-f0-9]{6}$/;
+const ownId = randomBytes(3).toString('hex'); // used when a file runs alone, with no run id from the command
+
+/** The id of this run: from the environment when the command set one, else one id per process. */
+export function runId(): string {
+  const given = process.env[RUN_ID_ENV];
+  return given !== undefined && RUN_ID.test(given) ? given : ownId;
+}
+
+/** A tag that is different on every call. Its first six hex characters are the id of the run, so every object of one run can be told from another run's. */
+export const runTag = (): string => `kit-it-${runId()}${randomBytes(3).toString('hex')}`;
+
+/** True when the tag was made by `runTag` in the run with this id. */
+export const isOfRun = (tag: string | undefined | null, id: string): boolean =>
+  TAG_VALUE.test(tag ?? '') && (tag ?? '').startsWith(`kit-it-${id}`);
 
 /** True for an object that carries a tag of exactly the shape `runTag` makes and was created more than an hour before `nowS` (seconds). */
 export function isLeftover(
@@ -271,5 +286,26 @@ export async function startFlow(
       forwarding.stop();
       await server.stop();
     },
+  };
+}
+
+/** What a run left in the account: its own objects (a failure of the run's clean-up) and the number of tagged objects that belong to other runs. */
+export interface RunLeftovers {
+  readonly customers: readonly string[];
+  readonly clocks: readonly string[];
+  /** Tagged customers and test clocks of other runs: reported, never a failure here; the sweep removes them once they are over an hour old. */
+  readonly foreign: number;
+}
+
+/** Splits the tagged customers and test clocks into those of the run with this id and the number that belong to other runs. */
+export async function runLeftovers(stripe: Stripe, id: string): Promise<RunLeftovers> {
+  const customers = await taggedCustomers(stripe);
+  const clocks = await taggedClocks(stripe);
+  const own = customers.filter((c) => isOfRun(c.metadata[TAG_KEY], id));
+  const ownClocks = clocks.filter((c) => isOfRun(c.name, id));
+  return {
+    customers: own.map((c) => c.id),
+    clocks: ownClocks.map((c) => c.id),
+    foreign: customers.length - own.length + (clocks.length - ownClocks.length),
   };
 }
