@@ -12,10 +12,11 @@ With any of these missing the command prints one line per missing item and exits
 
 ## What is covered
 
-| Flow                         | What is asserted in Firestore                                                                                    |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| One-off payment              | the payment document for a paid and a declined payment                                                           |
-| Subscriptions on test clocks | active, trialing, renewed period, cancel at period end then canceled, upgrade and downgrade, paused then resumed |
+| Flow                         | What is asserted in Firestore                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One-off payment              | the payment document for a paid and a declined payment                                                                                                              |
+| Invoices                     | a paid first invoice; a failed first payment (open invoice, incomplete subscription); a working card then pays the same invoice (paid invoice, active subscription) |
+| Subscriptions on test clocks | active, trialing, renewed period, cancel at period end then canceled, upgrade and downgrade, paused then resumed                                                    |
 
 ## Clean-up
 
