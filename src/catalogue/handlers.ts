@@ -1,10 +1,13 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
+import type { DisplayCatalogue } from './display.js';
 import { priceState, productState } from './mapping.js';
 import type { CatalogueStore, CatalogueStripeClient, Tombstone } from './types.js';
 
 export interface CatalogueHandlersInput {
   readonly stripe: CatalogueStripeClient;
   readonly catalogue: CatalogueStore;
+  /** Optional: refreshes the client-readable display document of the product after each product or price event. */
+  readonly display?: DisplayCatalogue;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
 }
@@ -59,6 +62,7 @@ export function createCatalogueHandlers(
       if (product.id !== id) return { skipped: 'object_mismatch' };
       await input.catalogue.applyProduct(id, productState(product, observedAt));
     }
+    await input.display?.refresh(id);
     return undefined;
   };
 
@@ -72,6 +76,11 @@ export function createCatalogueHandlers(
       if (price.livemode) return { skipped: 'live_object' };
       if (price.id !== id) return { skipped: 'object_mismatch' };
       await input.catalogue.applyPrice(id, priceState(price, observedAt));
+    }
+    if (input.display !== undefined) {
+      const productId = (await input.catalogue.getPrice(id))?.['productId']; // a deleted price keeps the product it had
+      if (typeof productId === 'string' && PRODUCT_ID.test(productId))
+        await input.display.refresh(productId);
     }
     return undefined;
   };

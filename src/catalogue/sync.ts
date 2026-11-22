@@ -1,3 +1,4 @@
+import type { DisplayCatalogue } from './display.js';
 import { priceState, productState } from './mapping.js';
 import type { CatalogueListApi, CatalogueStore } from './types.js';
 
@@ -11,6 +12,8 @@ export interface CatalogueSyncOptions {
    * stops at exactly that many, in the middle of a page if need be, and requests no further page. A later run starts again from the first page and writes the same documents.
    */
   readonly maxItems?: number;
+  /** Optional: after the sync, refreshes the display document of every product it wrote, or that a price it wrote belongs to. */
+  readonly display?: DisplayCatalogue;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
 }
@@ -52,6 +55,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
     throw new RangeError('maxItems must be a whole number of at least 1');
   const now = options.now ?? Date.now;
 
+  const touched = new Set<string>();
   let refused = 0;
   let stopped: CatalogueSyncResult['stopped'] = 'complete';
 
@@ -98,11 +102,18 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
 
   const products = await walk(
     (params) => options.stripe.products.list(params),
-    (item, at) => options.catalogue.applyProduct(item.id, productState(item, at)),
+    async (item, at) => {
+      await options.catalogue.applyProduct(item.id, productState(item, at));
+      touched.add(item.id);
+    },
   );
   const prices = await walk(
     (params) => options.stripe.prices.list(params),
-    (item, at) => options.catalogue.applyPrice(item.id, priceState(item, at)),
+    async (item, at) => {
+      await options.catalogue.applyPrice(item.id, priceState(item, at));
+      touched.add(item.product);
+    },
   );
+  for (const productId of touched) await options.display?.refresh(productId);
   return { products, prices, refused, stopped };
 }
