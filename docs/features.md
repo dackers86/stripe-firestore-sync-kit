@@ -23,6 +23,10 @@ What each part of the kit does, and the limits that matter when you rely on it. 
 
 The portal function (`createPortalSession`) turns a signed-in user into a Stripe billing portal url for that user's own customer, read from the customer store and never created. The return url must be an exact entry of an allowlist in the configuration, a user with no customer gets the `no_customer` error, and a live-mode session is refused. Configure the customer portal in the Stripe Dashboard first (test mode; the kit does not create the configuration). The session url is short-lived (assume about 5 minutes), so send the user to it at once. The function does no rate limiting: apply it in the caller, for example per user. Tested with a fake Stripe client. See `okf/concepts/portal-session.md`.
 
+## Mobile payment sheet
+
+The payment sheet function (`createPaymentSheet`) gives a mobile app a payment intent client secret, an ephemeral key secret and the customer id for a signed-in user and an allowlisted one-off price, and nothing else. The amount and currency come from the Stripe price and the quantity from the configuration, never from the request, and the customer comes from the customer store. Subscription-mode prices are not supported. See [mobile-payment-sheet.md](mobile-payment-sheet.md).
+
 ## Customers
 
 - The checkout function's user-to-customer mapping can be kept in Firestore (`createFirestoreCustomerStore`, off unless passed in): a second checkout for the same user reuses the customer, also after a restart, and two first checkouts at the same time end with one customer. The mapping is closed to clients. Tested on the Firestore emulator.
