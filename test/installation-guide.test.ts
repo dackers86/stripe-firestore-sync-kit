@@ -539,6 +539,22 @@ describe('the installation guide matches the code', () => {
     const playbook = readFileSync(resolve(root, 'okf/playbooks/uninstall-and-clean-up.md'), 'utf8');
     for (const text of [features, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
     expect(playbook).toContain('found two deletes');
+    // the playbook names the erasure function, the page that documents it and each collection it removes records from
+    expect(playbook).toContain('docs/user-erasure.md');
+    for (const name of [
+      'createUserErasure',
+      'stripePayments',
+      'stripeInvoices',
+      'stripeCheckoutSessions',
+      'stripeSubscriptions',
+      'stripeUnlinkedSubscriptions',
+      'stripeEntitlements',
+      'stripeCustomerRecords',
+      'stripeTrials',
+      'deleteStripeCustomer',
+    ]) {
+      expect(playbook).toContain(name);
+    }
     expect(operations).not.toContain('never deletes a document');
   });
 
