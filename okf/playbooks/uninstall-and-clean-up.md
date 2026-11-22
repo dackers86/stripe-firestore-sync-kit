@@ -39,7 +39,7 @@ tags: [operations, firestore, stripe]
 
 The setup this page undoes is described in `docs/installation-guide.md`, the installation and configuration guide.
 
-The kit is a package of functions that your own Firebase functions call. It is not a Firebase extension, deploys nothing itself and has no uninstall hook. Removing the package, or the code that imports it, deletes nothing in Firebase or in Stripe. The only delete the kit makes is the removal of one user's customer mapping when the optional user-deleted handler (`createCustomerOnUserDeleted`) runs. It deletes no other document, no Stripe customer and no webhook endpoint, so everything else it wrote stays until you remove it. Do the steps in this order, in the test project and the Stripe test mode account that you used.
+The kit is a package of functions that your own Firebase functions call. It is not a Firebase extension, deploys nothing itself and has no uninstall hook. Removing the package, or the code that imports it, deletes nothing in Firebase or in Stripe. The only deletes the kit makes are the removal of one user's customer mapping when the optional user-deleted handler (`createCustomerOnUserDeleted`) runs, and the removal of an unlinked-subscription record when that subscription is attached to a user or Stripe no longer has it. It deletes no other document, no Stripe customer and no webhook endpoint, so everything else it wrote stays until you remove it. Do the steps in this order, in the test project and the Stripe test mode account that you used.
 
 ## 1. Stop the input
 
@@ -50,7 +50,7 @@ The kit is a package of functions that your own Firebase functions call. It is n
 
 3. **Secrets.** The Stripe test key and the endpoint signing secret you stored as function secrets: `firebase functions:secrets:destroy SECRET_NAME`, only after no deployed function references them, because functions that use a deleted secret fail silently.[^firebase-config-env] Roll or expire the Stripe key in the Dashboard too; the Dashboard has no separate delete for a key.
 4. **The time-to-live policy.** `gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --disable-ttl --database='(default)' --project=<project id>`, or delete it in the console's time-to-live table.[^firestore-ttl] The kit writes `expiresAt` as a timestamp only on `stripeEvents`; the `expiresAt` number on a Checkout session document is not a timestamp and no policy applies to it. The pages do not say what happens to expired documents while it is off.
-5. **The Firestore rules.** If you copied the kit's `firestore.rules` entries (`stripePayments`, `stripeInvoices`, `stripeSubscriptions`, `stripeCustomerRecords`, `stripeEvents`, `stripeCustomers`, `stripeTrials`), remove them from your rules file and deploy it. The kit's catch-all deny stays correct for any collection you keep.
+5. **The Firestore rules.** If you copied the kit's `firestore.rules` entries (`stripePayments`, `stripeInvoices`, `stripeSubscriptions`, `stripeCustomerRecords`, `stripeEvents`, `stripeCustomers`, `stripeTrials`, `stripeUnlinkedSubscriptions`), remove them from your rules file and deploy it. The kit's catch-all deny stays correct for any collection you keep.
 6. **Custom claims.** If you used `createSubscriptionClaims`, every user who has the claim keeps it until it is cleared. The claim is named `subscription` unless you set `claimName`; its value is `true` or a plan name. Clear it by calling `setCustomUserClaims(uid, null)` (or the same call with the other claims you want to keep and without the kit's) for each user.[^firebase-custom-claims] A token that was already issued carries the old claim until it is refreshed.
 
 ## 3. Data: kept and deleted
@@ -63,6 +63,7 @@ Nothing is deleted by uninstalling. Every collection below is at the top level o
 | `stripeTrials` | a hash of the user id and the price id | user id, price id, whether the trial is claimed, time of the last change | kept; deleting a record lets that user have that trial again |
 | `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept, except that the user-deleted handler removes the mapping of a deleted user |
 | `stripeCustomerRecords` | the Stripe customer id | user id, tax-exempt setting, deleted flag, created time, time observed, and the tax ID list (id, type and verification status of each, with the time it was observed); no email, name, address, phone, tax ID value or verified name | kept |
+| `stripeUnlinkedSubscriptions` | the subscription id | customer id, status, price ids, time observed, `expiresAt`; no user id | kept until the subscription is attached to a user; `expiresAt` is a date for an optional time-to-live policy, and without one nothing expires |
 | `stripeSubscriptions` | the subscription id | user id, customer id, status, price ids, period end, cancel flag, trial end, time synced | kept |
 | `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, created time, time observed, failure code, and the flags `refunded`, `fullyRefunded`, `disputed` and `amountRefunded`, and the dispute status with the time it was observed (`disputeStatus`, `disputeObservedAt`) | kept |
 | `stripeCheckoutSessions` | the Checkout session id | status (`expired` or `complete`), mode, user id, created and expiry times, time observed | kept |
@@ -80,7 +81,7 @@ If you delete the `stripeCustomers` mapping but keep the Stripe customer, the ne
 
 ## What was checked
 
-The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found one delete, the mapping removal in the Firestore customer store. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
+The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found two deletes, the mapping removal in the Firestore customer store and the record removal in the Firestore unlinked-subscription store. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, automatic retries, read 20 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).

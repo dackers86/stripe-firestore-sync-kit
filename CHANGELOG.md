@@ -6,6 +6,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Added
 
+- Optional unlinked subscriptions: a subscription with no user id is kept (customer id, status and price ids, closed to clients) instead of being dropped, and it is attached to the user, with the claim recomputed, when its customer is created or updated with a user id or the app asks. The number kept is logged with the skip and exposed as a count. Records are removed only on attach and never expire unless you turn on a time-to-live policy on their `expiresAt` date; a link added with no customer event and no call to attach is not picked up until one happens.
 - Webhook handler: verifies the signature on the raw body, keeps one record per event and answers repeats with 200. A function wrapper reads the signing secret when a request arrives.
 - Event records live in Firestore, one document per event, with an `expiresAt` date and the skip code of a skipped event. A script prints the command that creates the time-to-live policy for them and checks whether the policy is active.
 - The handler logs an event whose `api_version` differs from the pinned Stripe API version, and the features page says how to set the version on the endpoint.
