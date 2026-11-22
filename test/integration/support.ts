@@ -154,10 +154,10 @@ export async function startForwarding(
   return { secret, stop: () => child.kill('SIGTERM') };
 }
 
-/** Lists customers that carry the tag key (any run), newest first, up to 100. */
+/** Lists customers that carry the tag key (any run), all pages. */
 export async function taggedCustomers(stripe: Stripe): Promise<Stripe.Customer[]> {
-  const page = await stripe.customers.list({ limit: 100 });
-  return page.data.filter((c) => c.metadata[TAG_KEY] !== undefined);
+  const all = await stripe.customers.list({ limit: 100 }).autoPagingToArray({ limit: 10_000 });
+  return all.filter((c) => c.metadata[TAG_KEY] !== undefined);
 }
 
 /** Deletes tagged customers older than an hour (leftovers of an interrupted run); returns how many. */
@@ -170,4 +170,58 @@ export async function sweepLeftovers(stripe: Stripe): Promise<number> {
     swept += 1;
   }
   return swept;
+}
+
+/** Deletes test clocks that a run named with its tag and left behind for more than an hour (deleting a clock deletes its customers); returns how many. */
+export async function sweepClocks(stripe: Stripe): Promise<number> {
+  const nowS = Math.floor(Date.now() / 1000);
+  const clocks = await stripe.testHelpers.testClocks
+    .list({ limit: 100 })
+    .autoPagingToArray({ limit: 10_000 });
+  let swept = 0;
+  for (const clock of clocks) {
+    if (!TAG_VALUE.test(clock.name ?? '') || nowS - clock.created <= LEFTOVER_AGE_S) continue;
+    await stripe.testHelpers.testClocks.del(clock.id);
+    swept += 1;
+  }
+  return swept;
+}
+
+/** Lists test clocks that a run named with its tag (any run), all pages. */
+export async function taggedClocks(stripe: Stripe): Promise<Stripe.TestHelpers.TestClock[]> {
+  const all = await stripe.testHelpers.testClocks
+    .list({ limit: 100 })
+    .autoPagingToArray({ limit: 10_000 });
+  return all.filter((clock) => TAG_VALUE.test(clock.name ?? ''));
+}
+
+/** The webhook server and the Stripe CLI forwarder for one test file, with the handler set when `handlers` is called. */
+export async function startFlow(
+  key: string,
+  events: readonly string[],
+): Promise<{
+  useHandler: (handler: Parameters<typeof startWebhookServer>[0]) => void;
+  secret: string;
+  stop: () => Promise<void>;
+}> {
+  let handle: Parameters<typeof startWebhookServer>[0] = () =>
+    Promise.resolve({ status: 503, body: { error: 'not_ready' } });
+  const server = await startWebhookServer((request) => handle(request));
+  let forwarding: Awaited<ReturnType<typeof startForwarding>>;
+  try {
+    forwarding = await startForwarding(key, server.url, events);
+  } catch (error) {
+    await server.stop();
+    throw error;
+  }
+  return {
+    useHandler: (handler) => {
+      handle = handler;
+    },
+    secret: forwarding.secret,
+    stop: async () => {
+      forwarding.stop();
+      await server.stop();
+    },
+  };
 }
