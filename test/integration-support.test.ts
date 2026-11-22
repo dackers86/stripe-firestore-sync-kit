@@ -1,12 +1,16 @@
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
 import {
   createCleanup,
   isLeftover,
   runTag,
   startForwarding,
+  sweepClocks,
+  sweepLeftovers,
+  taggedCustomers,
   TAG_KEY,
 } from './integration/support.js';
 
@@ -96,5 +100,71 @@ describe('startForwarding failures', () => {
     } finally {
       process.env['PATH'] = saved;
     }
+  });
+});
+
+describe('the sweep helpers', () => {
+  const nowS = Math.floor(Date.now() / 1000);
+  const old = nowS - 7_200;
+  const tag = 'kit-it-aaaaaaaaaaaa';
+  function fake() {
+    const deleted: string[] = [];
+    const calls: unknown[] = [];
+    const list = (items: unknown[]) => ({
+      autoPagingToArray: (options: unknown) => {
+        calls.push(options);
+        return Promise.resolve(items);
+      },
+    });
+    const stripe = {
+      customers: {
+        list: () =>
+          list([
+            { id: 'cus_old_tagged', created: old, metadata: { [TAG_KEY]: tag } },
+            { id: 'cus_new_tagged', created: nowS - 60, metadata: { [TAG_KEY]: tag } },
+            { id: 'cus_old_other', created: old, metadata: { [TAG_KEY]: 'someone-else' } },
+            { id: 'cus_old_untagged', created: old, metadata: {} },
+          ]),
+        del: (id: string) => {
+          deleted.push(id);
+          return Promise.resolve({});
+        },
+      },
+      testHelpers: {
+        testClocks: {
+          list: () =>
+            list([
+              { id: 'clock_old_tagged', created: old, name: tag },
+              { id: 'clock_new_tagged', created: nowS - 60, name: tag },
+              { id: 'clock_old_other', created: old, name: 'mine' },
+              { id: 'clock_old_unnamed', created: old },
+            ]),
+          del: (id: string) => {
+            deleted.push(id);
+            return Promise.resolve({});
+          },
+        },
+      },
+    };
+    return { stripe: stripe as unknown as Stripe, deleted, calls };
+  }
+
+  it('reads every page of customers, not only the first 100', async () => {
+    const { stripe, calls } = fake();
+    expect((await taggedCustomers(stripe)).map((c) => c.id)).toContain('cus_old_other');
+    expect(calls).toHaveLength(1);
+    expect((calls[0] as { limit: number }).limit).toBeGreaterThan(100);
+  });
+
+  it('deletes only customers with an exact kit tag that are older than an hour', async () => {
+    const { stripe, deleted } = fake();
+    expect(await sweepLeftovers(stripe)).toBe(1);
+    expect(deleted).toEqual(['cus_old_tagged']);
+  });
+
+  it('deletes only test clocks named with an exact kit tag that are older than an hour', async () => {
+    const { stripe, deleted } = fake();
+    expect(await sweepClocks(stripe)).toBe(1);
+    expect(deleted).toEqual(['clock_old_tagged']);
   });
 });
