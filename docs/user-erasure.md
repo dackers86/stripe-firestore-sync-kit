@@ -18,7 +18,9 @@ When a user is deleted, `createCustomerOnUserDeleted` removes only the customer 
 | `stripeTrials`                  | `uid`                                     | documents deleted      |
 | `stripeCustomers` (the mapping) | the user id                               | document deleted, last |
 
-The user's customer ids are found before anything is removed, from the mapping, the customer records, the subscriptions and the entitlement document. A malformed id is never used. `stripeEvents` holds no user id (the kit keeps no event body) and is not touched. If you changed a collection name when you created a store, pass the same name in `collections`.
+The user's customer ids are found before anything is removed, from the mapping, the customer records, the subscriptions and the entitlement document. A malformed id is never used.
+
+A customer id is acted on (its unlinked subscriptions are removed, and its Stripe customer is deleted when you ask for that) only when it is proven to belong to this user: it is the id the customer mapping holds for the user, or its customer record names this user in `firebaseUid`. An id found only through a subscription or the entitlement document, with no such proof (no record, a record that names another user or no user), is left alone and counted. The count is `skippedCustomers` in the result, in the log entry and on `ErasureIncompleteError`; it is a number, never an id. A non-zero count means that a record of this user pointed at a customer that nothing proves is theirs: look at it by hand. `stripeEvents` holds no user id (the kit keeps no event body) and is not touched. If you changed a collection name when you created a store, pass the same name in `collections`.
 
 The kit's claim is cleared on the user (`subscription` by default, or the `claimName` you pass in `claims`). The user's other claims are kept. A user who no longer exists in Auth has nothing to clear.
 
