@@ -105,22 +105,7 @@ describe('createUserErasure: what it removes', () => {
     expect(lastDelete).toBeGreaterThan(-1);
   });
 
-  it('finds the customer through the subscription alone, or through the entitlement document alone', async () => {
-    const viaSubscription = await setup();
-    await viaSubscription.store.remove(UID);
-    viaSubscription.db.docs.delete(`stripeCustomerRecords/${CUSTOMER}`);
-    viaSubscription.db.docs.delete(`stripeEntitlements/${UID}`);
-    await viaSubscription.erase(event(UID));
-    expect(viaSubscription.db.docs.has('stripeUnlinkedSubscriptions/sub_mineu')).toBe(false);
-    const viaEntitlement = await setup();
-    await viaEntitlement.store.remove(UID);
-    viaEntitlement.db.docs.delete(`stripeCustomerRecords/${CUSTOMER}`);
-    viaEntitlement.db.docs.delete('stripeSubscriptions/sub_mine1');
-    await viaEntitlement.erase(event(UID));
-    expect(viaEntitlement.db.docs.has('stripeUnlinkedSubscriptions/sub_mineu')).toBe(false);
-  });
-
-  it("removes the record of the user's own customer even when it names another user, and never uses a malformed customer id", async () => {
+  it("keeps a record that names another user even for the user's own customer, and never uses a malformed customer id", async () => {
     const s = await setup();
     s.db.put(`stripeCustomerRecords/${CUSTOMER}`, { firebaseUid: 'someone-else', deleted: false });
     s.db.put('stripeSubscriptions/sub_mine2', { uid: UID, customerId: 'not_a_customer' });
@@ -138,9 +123,10 @@ describe('createUserErasure: what it removes', () => {
       deleteStripeCustomer: true,
     });
     t.db.put('stripeSubscriptions/sub_mine2', { uid: UID, customerId: 'not_a_customer' });
-    await s.erase(event(UID));
+    const summary = await s.erase(event(UID));
     await t.erase(event(UID));
-    expect(s.db.docs.has(`stripeCustomerRecords/${CUSTOMER}`)).toBe(false);
+    expect(summary).toMatchObject({ skippedCustomers: 0 }); // a malformed id is not a customer id and is not counted
+    expect(s.db.docs.has(`stripeCustomerRecords/${CUSTOMER}`)).toBe(true); // a record is removed by id only when it names this user
     expect(s.db.docs.has('stripeUnlinkedSubscriptions/sub_bad')).toBe(true);
     expect(deleted).toEqual([CUSTOMER]);
   });
@@ -268,6 +254,149 @@ describe('createUserErasure: the Stripe customer', () => {
   });
 });
 
+describe("createUserErasure: only the user's own customers are acted on", () => {
+  const tracking = () => {
+    const deleted: string[] = [];
+    const client: ErasureStripeClient = {
+      customers: {
+        del: (id) => {
+          deleted.push(id);
+          return Promise.resolve({ id, deleted: true });
+        },
+      },
+    };
+    return { client, deleted };
+  };
+  const intact = (db: FakeErasureDb) => [
+    db.docs.has(`stripeCustomerRecords/${OTHER_CUSTOMER}`),
+    db.docs.has('stripeUnlinkedSubscriptions/sub_otheru'),
+    db.docs.has(`stripeEntitlements/${OTHER}`),
+    db.docs.has('stripeSubscriptions/sub_other1'),
+    db.docs.has('stripePayments/pi_other1'),
+  ];
+
+  it("leaves another user's customer alone when the user's subscription names it, and counts one skipped id", async () => {
+    const st = tracking();
+    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    s.db.put('stripeSubscriptions/sub_cross', {
+      uid: UID,
+      customerId: OTHER_CUSTOMER,
+      status: 'active',
+    });
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({
+      skippedCustomers: 1,
+      mappingRemoved: true,
+      stripeCustomersDeleted: 1,
+    });
+    expect(intact(s.db)).toEqual([true, true, true, true, true]);
+    expect(st.deleted).toEqual([CUSTOMER]);
+    expect(await s.store.get(OTHER)).toBe(OTHER_CUSTOMER);
+    expect(s.db.docs.has('stripeSubscriptions/sub_cross')).toBe(false); // the user's own subscription is still removed
+    expect(s.logs).toEqual([{ code: 'erasure_done', skippedCustomers: 1 }]);
+    expect(JSON.stringify(s.logs)).not.toContain('cus_');
+  });
+
+  it("leaves another user's customer alone when the user's entitlement document points at it", async () => {
+    const st = tracking();
+    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    s.db.put(`stripeEntitlements/${UID}`, { customerId: OTHER_CUSTOMER, features: ['pro'] });
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ skippedCustomers: 1, removed: { entitlements: 1 } });
+    expect(intact(s.db)).toEqual([true, true, true, true, true]);
+    expect(st.deleted).toEqual([CUSTOMER]);
+  });
+
+  it('skips an id that has no record and no mapping, and removes nothing by it', async () => {
+    const st = tracking();
+    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    s.db.put('stripeSubscriptions/sub_orphan', { uid: UID, customerId: 'cus_orphan1' });
+    s.db.put('stripeUnlinkedSubscriptions/sub_orphanu', { customerId: 'cus_orphan1' });
+    s.db.put('stripeCustomerRecords/cus_orphan1', { deleted: false });
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ skippedCustomers: 1 });
+    expect(s.db.docs.has('stripeUnlinkedSubscriptions/sub_orphanu')).toBe(true);
+    expect(s.db.docs.has('stripeCustomerRecords/cus_orphan1')).toBe(true);
+    expect(st.deleted).toEqual([CUSTOMER]);
+  });
+
+  it('does not count a record that names a different user or no user as proof of ownership', async () => {
+    const st = tracking();
+    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    s.db.put('stripeCustomerRecords/cus_diff1', { firebaseUid: OTHER });
+    s.db.put('stripeCustomerRecords/cus_miss1', {});
+    s.db.put('stripeCustomerRecords/cus_null1', { firebaseUid: null });
+    for (const id of ['cus_diff1', 'cus_miss1', 'cus_null1']) {
+      s.db.put(`stripeSubscriptions/sub_${id}`, { uid: UID, customerId: id });
+      s.db.put(`stripeUnlinkedSubscriptions/sub_${id}u`, { customerId: id });
+    }
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ skippedCustomers: 3 });
+    for (const id of ['cus_diff1', 'cus_miss1', 'cus_null1']) {
+      expect(s.db.docs.has(`stripeCustomerRecords/${id}`)).toBe(true);
+      expect(s.db.docs.has(`stripeUnlinkedSubscriptions/sub_${id}u`)).toBe(true);
+    }
+    expect(st.deleted).toEqual([CUSTOMER]);
+  });
+
+  it("acts on an id that the user's customer record names, and on the mapping's id even without a record", async () => {
+    const st = tracking();
+    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    s.db.put('stripeCustomerRecords/cus_rec1', { firebaseUid: UID });
+    s.db.put('stripeSubscriptions/sub_rec', { uid: UID, customerId: 'cus_rec1' });
+    s.db.put('stripeUnlinkedSubscriptions/sub_recu', { customerId: 'cus_rec1' });
+    s.db.docs.delete(`stripeCustomerRecords/${CUSTOMER}`);
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ skippedCustomers: 0 });
+    expect(s.db.docs.has('stripeUnlinkedSubscriptions/sub_recu')).toBe(false);
+    expect(s.db.docs.has('stripeUnlinkedSubscriptions/sub_mineu')).toBe(false); // the mapping's customer
+    expect(st.deleted.sort()).toEqual([CUSTOMER, 'cus_rec1']);
+  });
+
+  it('acts on a customer that only its record names for this user (no mapping, no subscription, no entitlement)', async () => {
+    const st = tracking();
+    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    await s.store.remove(UID);
+    s.db.docs.delete('stripeSubscriptions/sub_mine1');
+    s.db.docs.delete(`stripeEntitlements/${UID}`);
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ skippedCustomers: 0, removed: { unlinkedSubscriptions: 1 } });
+    expect(st.deleted).toEqual([CUSTOMER]);
+  });
+
+  it('with no mapping and no record, a customer found only through a subscription or the entitlement is skipped', async () => {
+    const s = await setup();
+    await s.store.remove(UID);
+    s.db.docs.delete(`stripeCustomerRecords/${CUSTOMER}`);
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ skippedCustomers: 1, mappingRemoved: false }); // subscription and entitlement name the same id: counted once
+    expect(s.db.docs.has('stripeUnlinkedSubscriptions/sub_mineu')).toBe(true);
+  });
+
+  it('counts each skipped id once, and the error and the log carry the count and no id', async () => {
+    const s = await setup();
+    s.db.put('stripeSubscriptions/sub_c1', { uid: UID, customerId: OTHER_CUSTOMER });
+    s.db.put('stripeSubscriptions/sub_c2', { uid: UID, customerId: OTHER_CUSTOMER });
+    s.db.put(`stripeEntitlements/${UID}`, { customerId: OTHER_CUSTOMER });
+    s.db.failDelete.set('stripeInvoices', new Error('x'));
+    let caught: unknown;
+    try {
+      await s.erase(event(UID));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ErasureIncompleteError);
+    expect((caught as ErasureIncompleteError).skippedCustomers).toBe(1);
+    expect(String(caught)).not.toMatch(/cus_|uid-fake/);
+    expect(s.logs).toEqual([{ code: 'erasure_incomplete', skippedCustomers: 1 }]);
+  });
+
+  it('the normal path is unchanged: nothing is skipped', async () => {
+    const s = await setup();
+    expect(await s.erase(event(UID))).toMatchObject({ skippedCustomers: 0, mappingRemoved: true });
+  });
+});
+
 describe('createUserErasure: retries and repeats', () => {
   it('is idempotent: a second run removes nothing and does not fail', async () => {
     const s = await setup();
@@ -315,7 +444,7 @@ describe('createUserErasure: retries and repeats', () => {
     await expect(s.erase(event(UID))).rejects.toMatchObject({ steps: ['discovery'] });
     expect(s.db.count('stripePayments')).toBe(4);
     expect(await s.store.get(UID)).toBe(CUSTOMER);
-    expect(s.logs).toEqual([{ code: 'erasure_incomplete' }]);
+    expect(s.logs).toEqual([{ code: 'erasure_incomplete', skippedCustomers: 0 }]);
     s.db.failQuery.clear();
     expect(await s.erase(event(UID))).toMatchObject({ mappingRemoved: true });
   });
@@ -383,11 +512,11 @@ describe('createUserErasure: the event and the logs', () => {
   it('logs fixed codes only: no user id, customer id or message', async () => {
     const s = await setup();
     await s.erase(event(UID));
-    expect(s.logs).toEqual([{ code: 'erasure_done' }]);
+    expect(s.logs).toEqual([{ code: 'erasure_done', skippedCustomers: 0 }]);
     const t = await setup();
     t.db.failDelete.set('stripeInvoices', new Error('boom uid-fake-001 cus_fake1'));
     await t.erase(event(UID)).catch(() => undefined);
-    expect(t.logs).toEqual([{ code: 'erasure_incomplete' }]);
+    expect(t.logs).toEqual([{ code: 'erasure_incomplete', skippedCustomers: 0 }]);
     expect(JSON.stringify([s.logs, t.logs])).not.toMatch(/uid-fake|cus_|boom/);
   });
 

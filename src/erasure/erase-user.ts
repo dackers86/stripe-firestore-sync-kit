@@ -26,6 +26,8 @@ export interface ErasureCollections {
 export interface ErasureLogEntry {
   /** `erasure_done`, `erasure_incomplete` or `invalid_user`. */
   readonly code: string;
+  /** How many discovered customer ids were not acted on because they were not proven to belong to the user. A count only, never an id. */
+  readonly skippedCustomers?: number;
 }
 
 export interface UserErasureOptions {
@@ -57,6 +59,8 @@ export interface ErasureSummary {
   readonly stripeCustomersDeleted: number;
   /** True when the mapping existed and was removed in this run. */
   readonly mappingRemoved: boolean;
+  /** How many discovered customer ids were left alone because nothing proved they belong to this user (see `createUserErasure`). */
+  readonly skippedCustomers: number;
 }
 
 /**
@@ -65,10 +69,13 @@ export interface ErasureSummary {
  */
 export class ErasureIncompleteError extends Error {
   readonly steps: readonly string[];
-  constructor(steps: readonly string[]) {
+  /** The number of customer ids left alone so far (see `ErasureSummary`); never an id. */
+  readonly skippedCustomers: number;
+  constructor(steps: readonly string[], skippedCustomers = 0) {
     super(`erasure is incomplete: ${steps.join(', ')}`);
     this.name = 'ErasureIncompleteError';
     this.steps = steps;
+    this.skippedCustomers = skippedCustomers;
   }
 }
 
@@ -95,6 +102,10 @@ const DEFAULTS: Readonly<Record<keyof ErasureCollections, string>> = {
  * subscriptions, unlinked subscriptions of the user's customers, entitlements, customer records, trial markers and the customer mapping), clears the kit's
  * claim, and optionally deletes the Stripe customer. It is meant for the Auth user-deleted trigger or for trusted server code: it reads only the user id of
  * the event, and it is never a function a client may call.
+ *
+ * A customer id is acted on (unlinked subscriptions removed, Stripe customer deleted) only when it is proven to belong to this user: it is the id the
+ * customer mapping holds for the user, or the customer record of that id names this user in `firebaseUid`. An id found only through a subscription or the
+ * entitlement document, with no such proof (no record, a record that names another user or no user), is left alone and counted in `skippedCustomers`.
  *
  * It is idempotent and retryable. Every step runs even if another failed; if any failed it rejects with `ErasureIncompleteError` and keeps the mapping,
  * so a retry still finds the customer. A repeat run removes nothing and succeeds. Event records (`stripeEvents`) hold no user id and are not touched.
@@ -193,33 +204,43 @@ export function createUserErasure(
       }
     };
 
-    // Find the user's customers before anything is removed: from the mapping, the customer records, the subscriptions and the entitlement document.
+    // Find the user's customers before anything is removed. An id is trusted when the mapping holds it for this user or when its customer record names
+    // this user; an id found only through a subscription or the entitlement document must pass the same test or it is skipped and counted.
     const customers = new Set<string>();
-    const note = (value: unknown): void => {
-      if (typeof value === 'string' && CUSTOMER_ID.test(value)) customers.add(value);
-    };
+    const skipped = new Set<string>();
+    const isCustomerId = (value: unknown): value is string =>
+      typeof value === 'string' && CUSTOMER_ID.test(value);
     await attempt('discovery', async () => {
-      note(await mapping.get(uid));
-      for (const [collection, field] of [
-        [names.customerRecords, 'firebaseUid'],
-        [names.subscriptions, 'uid'],
-      ] as const) {
-        const page = await database
-          .collection(collection)
-          .where(field, '==', uid)
-          .limit(PAGE)
-          .get();
-        for (const doc of page.docs) {
-          if (collection === names.customerRecords) {
-            note(doc.id);
-          } else note(doc.data()['customerId']);
-        }
+      const mapped = await mapping.get(uid);
+      if (isCustomerId(mapped)) customers.add(mapped);
+      const records = await database
+        .collection(names.customerRecords)
+        .where('firebaseUid', '==', uid)
+        .limit(PAGE)
+        .get();
+      for (const doc of records.docs) if (isCustomerId(doc.id)) customers.add(doc.id);
+      const claimed = new Set<string>();
+      const subscriptions = await database
+        .collection(names.subscriptions)
+        .where('uid', '==', uid)
+        .limit(PAGE)
+        .get();
+      for (const doc of subscriptions.docs) {
+        const id = doc.data()['customerId'];
+        if (isCustomerId(id)) claimed.add(id);
       }
-      note((await database.collection(names.entitlements).doc(uid).get()).data()?.['customerId']);
+      const entitlement = (await database.collection(names.entitlements).doc(uid).get()).data();
+      if (isCustomerId(entitlement?.['customerId'])) claimed.add(entitlement['customerId']);
+      for (const id of claimed) {
+        if (customers.has(id)) continue;
+        const record = await database.collection(names.customerRecords).doc(id).get();
+        if (record.exists && record.data()?.['firebaseUid'] === uid) customers.add(id);
+        else skipped.add(id);
+      }
     });
     if (failed.length > 0) {
-      say({ code: 'erasure_incomplete' });
-      throw new ErasureIncompleteError(failed);
+      say({ code: 'erasure_incomplete', skippedCustomers: skipped.size });
+      throw new ErasureIncompleteError(failed, skipped.size);
     }
 
     let stripeDeleted = 0;
@@ -242,13 +263,6 @@ export function createUserErasure(
     });
     await attempt('customerRecords', async () => {
       removed.customerRecords += await removeWhere(names.customerRecords, 'firebaseUid', uid);
-      for (const id of customers) {
-        const ref = database.collection(names.customerRecords).doc(id);
-        if ((await ref.get()).exists) {
-          await ref.delete();
-          removed.customerRecords += 1;
-        }
-      }
     });
     await attempt('subscriptions', async () => {
       removed.subscriptions += await removeWhere(names.subscriptions, 'uid', uid);
@@ -291,11 +305,17 @@ export function createUserErasure(
       });
     }
     if (failed.length > 0) {
-      say({ code: 'erasure_incomplete' });
-      throw new ErasureIncompleteError(failed);
+      say({ code: 'erasure_incomplete', skippedCustomers: skipped.size });
+      throw new ErasureIncompleteError(failed, skipped.size);
     }
     const mappingRemoved = await mapping.remove(uid);
-    say({ code: 'erasure_done' });
-    return { removed, claimsCleared, stripeCustomersDeleted: stripeDeleted, mappingRemoved };
+    say({ code: 'erasure_done', skippedCustomers: skipped.size });
+    return {
+      removed,
+      claimsCleared,
+      stripeCustomersDeleted: stripeDeleted,
+      mappingRemoved,
+      skippedCustomers: skipped.size,
+    };
   };
 }
