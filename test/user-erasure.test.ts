@@ -157,3 +157,114 @@ describe('createUserErasure: what it removes', () => {
   });
 });
 
+describe('createUserErasure: claims', () => {
+  const auth = (claims: Record<string, unknown> | undefined, failure?: Error) => {
+    const written: (Record<string, unknown> | null)[] = [];
+    return {
+      written,
+      auth: {
+        getUser: () =>
+          failure === undefined
+            ? Promise.resolve({ customClaims: claims })
+            : Promise.reject(failure),
+        setCustomUserClaims: (_uid: string, next: Record<string, unknown> | null) => {
+          written.push(next);
+          return Promise.resolve();
+        },
+      },
+    };
+  };
+
+  it('removes only the kit claim and keeps the others', async () => {
+    const a = auth({ subscription: 'pro', admin: true });
+    const s = await setup({ claims: { auth: a.auth } });
+    expect(await s.erase(event(UID))).toMatchObject({ claimsCleared: true });
+    expect(a.written).toEqual([{ admin: true }]);
+  });
+
+  it('clears all claims when the kit claim was the only one, and honours a claim name', async () => {
+    const a = auth({ plan: 'pro' });
+    const s = await setup({ claims: { auth: a.auth, claimName: 'plan' } });
+    await s.erase(event(UID));
+    expect(a.written).toEqual([null]);
+  });
+
+  it('writes nothing when the user has no such claim', async () => {
+    const a = auth({ admin: true });
+    const s = await setup({ claims: { auth: a.auth } });
+    expect(await s.erase(event(UID))).toMatchObject({ claimsCleared: false });
+    expect(a.written).toEqual([]);
+  });
+
+  it('treats a user who no longer exists as having no claim, and fails on any other error', async () => {
+    const gone = auth(
+      undefined,
+      Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+    );
+    const s = await setup({ claims: { auth: gone.auth } });
+    expect(await s.erase(event(UID))).toMatchObject({ claimsCleared: false, mappingRemoved: true });
+    const bad = auth(undefined, new Error('auth down'));
+    const t = await setup({ claims: { auth: bad.auth } });
+    await expect(t.erase(event(UID))).rejects.toBeInstanceOf(ErasureIncompleteError);
+    expect(await t.store.get(UID)).toBe(CUSTOMER); // the mapping stays, so a retry can find the customer
+  });
+});
+
+describe('createUserErasure: the Stripe customer', () => {
+  const stripe = (over: { fail?: Error } = {}) => {
+    const deleted: string[] = [];
+    const client: ErasureStripeClient = {
+      customers: {
+        del: (id) => {
+          deleted.push(id);
+          return over.fail ? Promise.reject(over.fail) : Promise.resolve({ id, deleted: true });
+        },
+      },
+    };
+    return { client, deleted };
+  };
+
+  it('never deletes a Stripe customer by default, even when a client is given', async () => {
+    const st = stripe();
+    const s = await setup({ stripe: st.client });
+    await s.erase(event(UID));
+    expect(st.deleted).toEqual([]);
+  });
+
+  it('deletes the customer only when asked, once per customer, and counts it', async () => {
+    const st = stripe();
+    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const summary = await s.erase(event(UID));
+    expect(st.deleted).toEqual([CUSTOMER]);
+    expect(summary).toMatchObject({ stripeCustomersDeleted: 1 });
+  });
+
+  it('is retryable: a failed Stripe delete keeps the mapping, and the retry deletes the customer', async () => {
+    let calls = 0;
+    const deleted: string[] = [];
+    const client: ErasureStripeClient = {
+      customers: {
+        del: (id) => {
+          calls += 1;
+          if (calls === 1) return Promise.reject(new Error('stripe down sk_test_abc'));
+          deleted.push(id);
+          return Promise.resolve({ id, deleted: true });
+        },
+      },
+    };
+    const s = await setup({ stripe: client, deleteStripeCustomer: true });
+    await expect(s.erase(event(UID))).rejects.toBeInstanceOf(ErasureIncompleteError);
+    expect(await s.store.get(UID)).toBe(CUSTOMER);
+    await s.erase(event(UID));
+    expect(deleted).toEqual([CUSTOMER]);
+    expect(await s.store.get(UID)).toBeUndefined();
+  });
+
+  it('refuses a config that asks for the deletion without a Stripe client', () => {
+    const db = createFakeErasureDb();
+    expect(() =>
+      createUserErasure({ db, store: createMemoryCustomerStore(), deleteStripeCustomer: true }),
+    ).toThrow(/stripe/);
+  });
+});
+
