@@ -1,0 +1,146 @@
+import { spawn, execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { promisify } from 'node:util';
+import { assertTestModeKey } from '../../src/test-key.js';
+import type { WebhookRequest, WebhookResponse } from '../../src/webhook/handler.js';
+
+const run = promisify(execFile);
+
+/** The metadata key that marks an object a test created, so a later run can find leftovers. */
+export const TAG_KEY = 'kit_integration';
+const LEFTOVER_AGE_S = 3_600;
+
+/** The key for this run, from the environment only; undefined when the suite should skip. A key that is not a test key throws first. */
+export function integrationKey(): string | undefined {
+  const key = process.env['STRIPE_TEST_SECRET_KEY'];
+  if (key === undefined || key === '') return undefined;
+  assertTestModeKey(key);
+  return key;
+}
+
+/** A tag that is different on every call. */
+export const runTag = (): string => `kit-it-${randomBytes(6).toString('hex')}`;
+
+/** True for an object that carries the tag and was created more than an hour before `nowS` (seconds). */
+export function isLeftover(
+  object: { readonly metadata?: Readonly<Record<string, string>> | null; readonly created: number },
+  nowS: number,
+): boolean {
+  return object.metadata?.[TAG_KEY] !== undefined && nowS - object.created > LEFTOVER_AGE_S;
+}
+
+/** Steps that remove what a test created. `run` runs them newest first, runs all of them even when one fails, and names failed steps only. */
+export function createCleanup() {
+  const steps: { name: string; step: () => Promise<unknown> }[] = [];
+  return {
+    add(name: string, step: () => Promise<unknown>): void {
+      steps.push({ name, step });
+    },
+    async run(): Promise<void> {
+      const failed: string[] = [];
+      for (const { name, step } of steps.splice(0).reverse()) {
+        try {
+          await step();
+        } catch {
+          failed.push(name);
+        }
+      }
+      if (failed.length > 0) throw new Error(`cleanup failed for: ${failed.join(', ')}`);
+    },
+  };
+}
+
+/** Polls until `read` returns something other than undefined, or throws after `timeoutMs`. */
+export async function waitFor<T>(
+  read: () => Promise<T | undefined>,
+  what: string,
+  timeoutMs = 45_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await read();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/** A local HTTP server that passes each POST to the kit's webhook handler with the raw body, as a deployed function would. */
+export async function startWebhookServer(
+  handle: (request: WebhookRequest) => Promise<WebhookResponse>,
+): Promise<{ url: string; stop: () => Promise<void> }> {
+  const server: Server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      handle({
+        method: req.method ?? 'POST',
+        headers: req.headers,
+        rawBody: Buffer.concat(chunks),
+      }).then(
+        (response) => {
+          res.writeHead(response.status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(response.body));
+        },
+        () => {
+          res.writeHead(500).end();
+        },
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return {
+    url: `http://127.0.0.1:${String(address.port)}/webhook`,
+    stop: () =>
+      new Promise((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      }),
+  };
+}
+
+/** The Stripe CLI environment: the key travels in the child's environment only, never on a command line. */
+const cliEnv = (key: string) => ({
+  ...process.env,
+  STRIPE_API_KEY: key,
+  STRIPE_CLI_TELEMETRY_OPTOUT: '1',
+});
+
+/**
+ * Starts `stripe listen --forward-to <url>` and returns the signing secret it uses (from `--print-secret`, held in memory only). Nothing the
+ * CLI prints is kept or shown. `stop` ends the listener.
+ */
+export async function startForwarding(
+  key: string,
+  url: string,
+  events: readonly string[],
+): Promise<{ secret: string; stop: () => void }> {
+  const { stdout } = await run('stripe', ['listen', '--print-secret'], { env: cliEnv(key) });
+  const secret = stdout.trim();
+  if (!/^whsec_[A-Za-z0-9_+/=-]{8,200}$/.test(secret)) throw new Error('no signing secret');
+  const child = spawn('stripe', ['listen', '--forward-to', url, '--events', events.join(',')], {
+    env: cliEnv(key),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('the Stripe CLI did not become ready'));
+    }, 30_000);
+    const onData = (chunk: Buffer) => {
+      if (chunk.toString('utf8').includes('Ready!')) {
+        clearTimeout(timer);
+        resolve();
+      }
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('exit', () => {
+      reject(new Error('the Stripe CLI stopped'));
+    });
+  });
+  return { secret, stop: () => child.kill('SIGTERM') };
+}

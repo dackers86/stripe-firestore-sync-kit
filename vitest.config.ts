@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/**/*.test.{ts,mjs}'],
-    exclude: ['**/node_modules/**', 'test/emulator/**'],
+    exclude: ['**/node_modules/**', 'test/emulator/**', 'test/integration/**'],
     // The test results are also written as JUnit XML, next to the coverage reports (the folder is not committed).
     reporters: ['default', ['junit', { outputFile: 'coverage/junit.xml' }]],
     coverage: {
