@@ -5,9 +5,12 @@
 // but never prints, logs or stores a value: not the value, not a path taken from a variable, not an error message that might hold one.
 // The quickstart check runs the built webhook handler on 127.0.0.1 with a signing secret made here, so it needs no key and no network.
 // Test mode only. Written from Node's public APIs.
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { connect as netConnect } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { startSmokeServer } from './smoke-server.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
 export const NODE_MIN = 20;
@@ -16,6 +19,7 @@ const SECRET_NAMES = ['STRIPE_WEBHOOK_SECRET', 'SMOKE_WEBHOOK_SECRET'];
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
 const TEST_KEY_SHAPE = /^(sk|rk)_test_[A-Za-z0-9]{8,}$/;
 const LIVE_KEY_SHAPE = /^(sk|rk)_live_/;
+const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const pass = (text) => ({ ok: true, text });
 const fail = (text, step) => ({ ok: false, text, step });
@@ -189,4 +193,68 @@ export function checkConfig(root, readFile = (p) => readFileSync(p, 'utf8')) {
     );
   }
   return pass('firebase.json and package.json are valid and name a Firestore emulator port');
+}
+
+export async function checkQuickstart({
+  factory,
+  load,
+  root = defaultRoot,
+  start = startSmokeServer,
+} = {}) {
+  const loadBuild = load ?? (() => import(pathToFileURL(join(root, 'dist', 'index.js')).href));
+  let pkg = factory;
+  if (pkg === undefined) {
+    try {
+      pkg = await loadBuild();
+    } catch {
+      return fail('the built package cannot be loaded', 'Run: npm run build');
+    }
+  }
+  if (
+    typeof pkg?.createWebhookHandler !== 'function' ||
+    typeof pkg.createMemoryEventStore !== 'function'
+  ) {
+    return fail('the built package does not export the webhook handler', 'Run: npm run build');
+  }
+  const secret = `whsec_${randomBytes(16).toString('hex')}`;
+  let running;
+  try {
+    running = await start({ factory: pkg, secret, port: 0, out: () => undefined });
+    const body = JSON.stringify({
+      id: 'evt_doctor_0001',
+      object: 'event',
+      type: 'invoice.paid',
+      livemode: false,
+      data: { object: { id: 'in_doctor_1' } },
+    });
+    const t = String(Math.floor(Date.now() / 1000));
+    const header = `t=${t},v1=${createHmac('sha256', secret).update(`${t}.`).update(body).digest('hex')}`;
+    const send = async (text) =>
+      (
+        await globalThis.fetch(`http://127.0.0.1:${String(running.port)}/webhook`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'stripe-signature': header },
+          body: text,
+        })
+      ).status;
+    const good = await send(body);
+    const tampered = await send(`${body} `);
+    const codes = running.summary().byCode;
+    if (good === 200 && tampered === 400 && codes['applied'] === 1 && codes['no_match'] === 1) {
+      return pass(
+        'a signed test event was answered 200 applied and a tampered one 400 no_match (the check used a signing secret made for it)',
+      );
+    }
+    return fail(
+      'the webhook server did not answer as the quickstart says',
+      'Run: npm run build, then npm test, and report the failing test if it repeats',
+    );
+  } catch {
+    return fail(
+      'the webhook server could not be started or reached',
+      'Run: npm run build, then run the doctor again',
+    );
+  } finally {
+    if (running !== undefined) await running.close();
+  }
 }

@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { createMemoryEventStore, createWebhookHandler } from '../src/index.js';
 import {
   NODE_MIN,
   checkApiKey,
+  checkBuild,
   checkConfig,
   checkFirestoreHost,
-  checkBuild,
   checkJava,
   checkNode,
+  checkQuickstart,
   checkTools,
   checkWebhookSecret,
 } from '../scripts/doctor.mjs';
+import { startSmokeServer } from '../scripts/smoke-server.mjs';
 import { join } from 'node:path';
 
 // Fake values only. They are assembled from parts so no scanner mistakes them for real ones.
@@ -18,8 +21,6 @@ const KEY = ['sk', 'test', 'abcdefghijklmnopqrstuvwx'].join('_');
 const LIVE = ['sk', 'live', 'abcdefghijklmnopqrstuvwx'].join('_');
 const factory = { createWebhookHandler, createMemoryEventStore };
 const everything = () => true;
-const nothing = () => false;
-
 const nothing = () => false;
 
 describe('checkNode', () => {
@@ -244,5 +245,79 @@ describe('checkConfig', () => {
     const noPkg = checkConfig('/p', files({ 'firebase.json': goodFirebase }));
     expect(noPkg.ok).toBe(false);
     expect(noPkg.step).toMatch(/package\.json/);
+  });
+});
+
+describe('checkQuickstart', () => {
+  it('starts the webhook server with a secret made here, sends a signed test event and a bad one, and stops', async () => {
+    const r = await checkQuickstart({ factory });
+    expect(r.ok).toBe(true);
+    expect(r.text).toMatch(/200 applied/);
+    expect(r.text).toMatch(/400/);
+  });
+  it('fails with a next step when the handler does not answer as expected', async () => {
+    const wrong = {
+      createMemoryEventStore,
+      createWebhookHandler: () => () => Promise.resolve({ status: 500, body: { error: 'boom' } }),
+    };
+    const r = await checkQuickstart({ factory: wrong });
+    expect(r.ok).toBe(false);
+    expect(r.step).toMatch(/npm run build/);
+  });
+  it('fails when the package cannot be loaded', async () => {
+    const r = await checkQuickstart({ load: () => Promise.reject(new Error('no build')) });
+    expect(r.ok).toBe(false);
+    expect(r.step).toBe('Run: npm run build');
+  });
+  it('stops the server it started, on success and on failure', async () => {
+    let closed = 0;
+    const start = (options) => {
+      const real = startSmokeServer(options);
+      return real.then((r) => ({
+        ...r,
+        close: () => {
+          closed += 1;
+          return r.close();
+        },
+      }));
+    };
+    expect((await checkQuickstart({ factory, start })).ok).toBe(true);
+    expect(closed).toBe(1);
+    const brokenSend = async () => ({
+      port: 1,
+      summary: () => ({ byCode: {} }),
+      close: () => {
+        closed += 1;
+        return Promise.resolve();
+      },
+    });
+    expect((await checkQuickstart({ factory, start: brokenSend })).ok).toBe(false);
+    expect(closed).toBe(2);
+  });
+  it('uses a signing secret made for the check, not the one in the environment', async () => {
+    const seen = [];
+    const old = process.env['SMOKE_WEBHOOK_SECRET'];
+    process.env['SMOKE_WEBHOOK_SECRET'] = SECRET;
+    try {
+      const start = (options) => {
+        seen.push(options.secret);
+        return startSmokeServer(options);
+      };
+      await checkQuickstart({ factory, start });
+      await checkQuickstart({ factory, start });
+    } finally {
+      if (old === undefined) delete process.env['SMOKE_WEBHOOK_SECRET'];
+      else process.env['SMOKE_WEBHOOK_SECRET'] = old;
+    }
+    expect(seen).toHaveLength(2);
+    for (const v of seen) expect(v).toMatch(/^whsec_[0-9a-f]{32}$/);
+    expect(seen[0]).not.toBe(seen[1]);
+    expect(seen).not.toContain(SECRET);
+  });
+  it('never uses or prints the secret of the environment', async () => {
+    const lines = [];
+    const r = await checkQuickstart({ factory, out: (l) => lines.push(l) });
+    expect(r.ok).toBe(true);
+    expect(lines.join('\n')).not.toMatch(/whsec_/);
   });
 });
