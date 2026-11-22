@@ -268,3 +268,165 @@ describe('createUserErasure: the Stripe customer', () => {
   });
 });
 
+describe('createUserErasure: retries and repeats', () => {
+  it('is idempotent: a second run removes nothing and does not fail', async () => {
+    const s = await setup();
+    await s.erase(event(UID));
+    const again = await s.erase(event(UID));
+    expect(again).toMatchObject({
+      removed: {
+        payments: 0,
+        invoices: 0,
+        checkoutSessions: 0,
+        subscriptions: 0,
+        unlinkedSubscriptions: 0,
+        entitlements: 0,
+        customerRecords: 0,
+        trials: 0,
+      },
+      mappingRemoved: false,
+    });
+  });
+
+  it('a partial failure rejects with the failed step names, keeps the mapping, and a retry finishes', async () => {
+    const s = await setup();
+    s.db.failDelete.set('stripeInvoices', new Error('firestore down for uid-fake-001 cus_fake1'));
+    let caught: unknown;
+    try {
+      await s.erase(event(UID));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ErasureIncompleteError);
+    expect((caught as ErasureIncompleteError).steps).toEqual(['invoices']);
+    expect(String(caught)).not.toMatch(/uid-fake|cus_|firestore down/);
+    expect(s.db.count('stripeInvoices')).toBe(2);
+    expect(s.db.count('stripePayments')).toBe(2); // the other steps were still done
+    expect(await s.store.get(UID)).toBe(CUSTOMER);
+    s.db.failDelete.clear();
+    const summary = await s.erase(event(UID));
+    expect(summary).toMatchObject({ removed: { invoices: 1 }, mappingRemoved: true });
+    expect(mine(s.db)).toEqual([]);
+  });
+
+  it('stops before changing anything when the customers cannot be found, and the retry works', async () => {
+    const s = await setup();
+    s.db.failQuery.set('stripeSubscriptions', new Error('down'));
+    await expect(s.erase(event(UID))).rejects.toMatchObject({ steps: ['discovery'] });
+    expect(s.db.count('stripePayments')).toBe(4);
+    expect(await s.store.get(UID)).toBe(CUSTOMER);
+    expect(s.logs).toEqual([{ code: 'erasure_incomplete' }]);
+    s.db.failQuery.clear();
+    expect(await s.erase(event(UID))).toMatchObject({ mappingRemoved: true });
+  });
+
+  it('names every step that failed', async () => {
+    const s = await setup();
+    s.db.failDelete.set('stripeInvoices', new Error('x'));
+    s.db.failDelete.set('stripeTrials', new Error('y'));
+    await expect(s.erase(event(UID))).rejects.toMatchObject({ steps: ['invoices', 'trials'] });
+  });
+
+  it('a retry after the first run removed the customer records still finds the customer through the mapping', async () => {
+    const st = { deleted: [] as string[] };
+    const client: ErasureStripeClient = {
+      customers: {
+        del: (id) => {
+          st.deleted.push(id);
+          return Promise.resolve({ id, deleted: true });
+        },
+      },
+    };
+    const s = await setup({ stripe: client, deleteStripeCustomer: true });
+    s.db.failDelete.set('stripeInvoices', new Error('x'));
+    await expect(s.erase(event(UID))).rejects.toBeInstanceOf(ErasureIncompleteError);
+    s.db.failDelete.clear();
+    await s.erase(event(UID));
+    expect(st.deleted).toEqual([CUSTOMER, CUSTOMER]); // deleting an already deleted customer is harmless
+  });
+});
+
+describe('createUserErasure: the event and the logs', () => {
+  it('skips an event without a usable user id and touches nothing', async () => {
+    const s = await setup();
+    for (const e of [
+      undefined,
+      null,
+      {},
+      { data: {} },
+      event(''),
+      event(' '),
+      event(42),
+      event('a b'),
+      event('x'.repeat(129)),
+      event('bad\u0000id'),
+      { uid: UID },
+      { uid: UID, data: undefined },
+    ]) {
+      expect(await s.erase(e as never)).toEqual({ skipped: 'invalid_user' });
+    }
+    expect(s.db.calls).toEqual([]);
+    expect(s.db.count('stripePayments')).toBe(4);
+    expect(s.logs.every((l) => l.code === 'invalid_user')).toBe(true);
+  });
+
+  it('reads only the user id of the event, so nothing a client sends can widen the erasure', async () => {
+    const s = await setup();
+    await s.erase({
+      data: { uid: UID, customerId: OTHER_CUSTOMER, collection: 'stripePayments', all: true },
+      customerId: OTHER_CUSTOMER,
+    } as never);
+    expect(s.db.docs.has(`stripeEntitlements/${OTHER}`)).toBe(true);
+    expect(await s.store.get(OTHER)).toBe(OTHER_CUSTOMER);
+  });
+
+  it('logs fixed codes only: no user id, customer id or message', async () => {
+    const s = await setup();
+    await s.erase(event(UID));
+    expect(s.logs).toEqual([{ code: 'erasure_done' }]);
+    const t = await setup();
+    t.db.failDelete.set('stripeInvoices', new Error('boom uid-fake-001 cus_fake1'));
+    await t.erase(event(UID)).catch(() => undefined);
+    expect(t.logs).toEqual([{ code: 'erasure_incomplete' }]);
+    expect(JSON.stringify([s.logs, t.logs])).not.toMatch(/uid-fake|cus_|boom/);
+  });
+
+  it('a logger that throws changes nothing', async () => {
+    const s = await setup({
+      log: () => {
+        throw new Error('logger down');
+      },
+    });
+    expect(await s.erase(event(UID))).toMatchObject({ mappingRemoved: true });
+  });
+});
+
+describe('createUserErasure: the config', () => {
+  const store = createMemoryCustomerStore();
+  it('refuses a missing database, a store that cannot remove, and a bad collection name', () => {
+    const db = createFakeErasureDb();
+    expect(() => createUserErasure({ db: {} as never, store })).toThrow(/db must/);
+    expect(() =>
+      createUserErasure({ db, store: { get: () => Promise.resolve(undefined) } as never }),
+    ).toThrow(/store must/);
+    for (const bad of ['', 'a/b', '1abc', 'x'.repeat(101), 'a b']) {
+      expect(() => createUserErasure({ db, store, collections: { payments: bad } })).toThrow(
+        /collection/,
+      );
+    }
+    expect(() => createUserErasure({ db, store, collections: { bogus: 'x' } as never })).toThrow(
+      /collections/,
+    );
+  });
+  it('refuses a claim name that is not valid and a claims object without an auth', () => {
+    const db = createFakeErasureDb();
+    expect(() => createUserErasure({ db, store, claims: { auth: {} as never } })).toThrow(/claims/);
+    const auth = {
+      getUser: () => Promise.resolve({}),
+      setCustomUserClaims: () => Promise.resolve(),
+    };
+    for (const claimName of ['', 'Plan', '1x', 'a-b', 'x'.repeat(33)]) {
+      expect(() => createUserErasure({ db, store, claims: { auth, claimName } })).toThrow(/claim/);
+    }
+  });
+});
