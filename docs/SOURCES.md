@@ -114,3 +114,4 @@ Public documentation the code and configuration rely on, with what each page was
 | Cloud Tasks: quotas and limits | https://cloud.google.com/tasks/docs/quotas | "Maximum task size 1 MiB"; task deduplication window up to 24 hours | 2026-11-20 |
 | Cloud Tasks: create a task (REST reference) | https://cloud.google.com/tasks/docs/reference/rest/v2/projects.locations.queues.tasks/create | "The maximum task size is 100KB" (conflicts with the quotas page) | 2026-11-20 |
 | Cloud Tasks: common pitfalls | https://cloud.google.com/tasks/docs/common-pitfalls | aims for exactly once; a non-zero number of duplicate executions occur; handle them gracefully | 2026-11-20 |
+| Firestore: get started with security rules (display catalogue) | https://firebase.google.com/docs/firestore/security/get-started | the shape of a `match` block with `allow read` and `allow write` conditions that the opt-in rules file follows; read-only rules and the Admin SDK bypassing rules | 2026-11-22 |
