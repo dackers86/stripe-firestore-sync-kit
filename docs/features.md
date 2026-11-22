@@ -27,6 +27,10 @@ The portal function (`createPortalSession`) turns a signed-in user into a Stripe
 
 The payment sheet function (`createPaymentSheet`) gives a mobile app a payment intent client secret, an ephemeral key secret and the customer id for a signed-in user and an allowlisted one-off price, and nothing else. The amount and currency come from the Stripe price and the quantity from the configuration, never from the request, and the customer comes from the customer store. Subscription-mode prices are not supported. See [mobile-payment-sheet.md](mobile-payment-sheet.md).
 
+## Erasing a user's data
+
+The optional erasure function (`createUserErasure`) removes the Firestore records of one user (payments, invoices, Checkout sessions, subscriptions, unlinked subscriptions of the user's customers, entitlements, customer records, trial markers and the customer mapping) and clears the kit's claim. Deleting the Stripe customer is a separate option that is off by default. It is idempotent and rejects with the failed step names so that a retry finishes the job. See [user-erasure.md](user-erasure.md).
+
 ## Customers
 
 - The checkout function's user-to-customer mapping can be kept in Firestore (`createFirestoreCustomerStore`, off unless passed in): a second checkout for the same user reuses the customer, also after a restart, and two first checkouts at the same time end with one customer. The mapping is closed to clients. Tested on the Firestore emulator.
