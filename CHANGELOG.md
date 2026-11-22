@@ -42,6 +42,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Changed
 
+- The subscription claim is worked out from all of the user's stored subscriptions instead of the last one stored: it is set while any of them is in an entitled status, so an incomplete, expired or cancelled subscription no longer removes an entitlement that another subscription grants. The claims hook now needs the subscription store (`subscriptions`), the subscription documents keep Stripe's creation time, and the plan name comes from the most recently created entitled subscription. At most 100 subscriptions of a user are read; a user with more is left unchanged.
 - The README is a product page: what the kit is, what it supports, install, a usage example and the quality gates with their thresholds. The feature details and the operations notes (security rules, recovering missed events, the upstream watcher, uninstalling) are in `docs/features.md` and `docs/operations.md`.
 - The documentation is timeless: dated smoke results are removed and the procedure is kept.
 
