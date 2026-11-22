@@ -11,6 +11,7 @@ import {
   sweepClocks,
   sweepLeftovers,
   taggedCustomers,
+  withRedelivery,
   TAG_KEY,
 } from './integration/support.js';
 
@@ -166,5 +167,56 @@ describe('the sweep helpers', () => {
     const { stripe, deleted } = fake();
     expect(await sweepClocks(stripe)).toBe(1);
     expect(deleted).toEqual(['clock_old_tagged']);
+  });
+});
+
+describe('withRedelivery', () => {
+  const request = { method: 'POST', headers: {}, rawBody: 'x' };
+  const ok = { status: 200, body: {} };
+  const fail = { status: 500, body: {} };
+
+  it('answers the first delivery at once and delivers the same request again after a server error until it succeeds', async () => {
+    const seen: string[] = [];
+    let calls = 0;
+    const wrapped = withRedelivery(
+      (req) => {
+        calls += 1;
+        seen.push(String(req.rawBody));
+        return Promise.resolve(calls < 3 ? fail : ok);
+      },
+      { times: 5, delayMs: 10 },
+    );
+    expect(await wrapped.handle(request)).toEqual(fail);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(calls).toBe(3);
+    expect(seen).toEqual(['x', 'x', 'x']);
+    expect(wrapped.deliveries()).toBe(3);
+  });
+
+  it('does not deliver again after a success or a client error, and stops after the given number of retries', async () => {
+    for (const status of [200, 400]) {
+      const wrapped = withRedelivery(() => Promise.resolve({ status, body: {} }), {
+        times: 3,
+        delayMs: 5,
+      });
+      await wrapped.handle(request);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(wrapped.deliveries()).toBe(1);
+    }
+    const always = withRedelivery(() => Promise.resolve(fail), { times: 2, delayMs: 5 });
+    await always.handle(request);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(always.deliveries()).toBe(3);
+  });
+
+  it('treats a throwing handler as a server error, and cancel stops the pending retries', async () => {
+    const wrapped = withRedelivery(() => Promise.reject(new Error('boom')), {
+      times: 5,
+      delayMs: 30,
+    });
+    expect((await wrapped.handle(request)).status).toBe(500);
+    wrapped.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(wrapped.deliveries()).toBe(1);
   });
 });
