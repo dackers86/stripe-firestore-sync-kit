@@ -37,7 +37,7 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 
 ## Uninstall and clean up
 
-The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler and the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
+The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler, the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it, and the optional erasure function (`createUserErasure`, off unless you wire it), which removes the records of a user you name from the collections listed in [user-erasure.md](user-erasure.md) and, only when `deleteStripeCustomer` is set, that user's Stripe customer; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
 
 - the webhook endpoint in the Stripe Dashboard (or `DELETE /v1/webhook_endpoints/{id}`);
 - the functions you deployed with it (`firebase functions:delete NAME`, and take them out of the source): the webhook function, the checkout function, the Auth user-created function and any backfill or catalogue sync function;
