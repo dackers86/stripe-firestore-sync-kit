@@ -6,45 +6,43 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Added
 
-- Webhook handler: verifies the signature on the raw body, keeps one record per event and answers repeats with 200.
-- Function wrapper for the webhook handler, and a Firestore event store with one document per event.
-- Event records carry an `expiresAt` date and the skip code of a skipped event; a script prints the time-to-live policy command and checks whether the policy is active.
-- The handler logs an event whose `api_version` differs from the pinned Stripe API version.
+- Webhook handler: verifies the signature on the raw body, keeps one record per event and answers repeats with 200. A function wrapper reads the signing secret when a request arrives.
+- Event records live in Firestore, one document per event, with an `expiresAt` date and the skip code of a skipped event. A script prints the command that creates the time-to-live policy for them and checks whether the policy is active.
+- The handler logs an event whose `api_version` differs from the pinned Stripe API version, and the features page says how to set the version on the endpoint.
 - `composeHandlers` joins handler sets that need the same event type.
-- Optional queued webhook flow: the endpoint records an event as `queued`, puts a job on a queue the app provides and answers 200 at once; a worker runs the handler and a failed run is retried without a second record.
-- Event handlers for payment intents (succeeded, payment failed, canceled), Checkout sessions (completed, async payment succeeded and failed, expired), charges and disputes (refunded, dispute created, updated and closed), subscriptions, invoices, customers, products and prices, and entitlement summaries.
-- Checkout session function: creates a hosted Stripe Checkout session for a signed-in user and an allowlisted price, with success and cancel urls from allowlists.
+- Optional queued webhook flow: the endpoint records an event as `queued`, puts a job on a queue the app provides and answers 200 at once; a worker runs the handler, and a failed run is retried without a second record. The ledger keeps no event body. A job that a queue loses after the 200 answer is not redelivered, and the kit has no sweep for it.
+- Event handlers for payment intents (succeeded, payment failed, canceled), Checkout sessions (completed, async payment succeeded and failed, expired), charges and disputes (refunded, dispute created, updated and closed), subscriptions (created, updated, deleted, paused, resumed, trial will end), invoices (paid, payment failed, finalized, payment action required, voided, marked uncollectible, upcoming), customers (created, updated, deleted, tax ID created, updated and deleted), products and prices (created, updated, deleted) and entitlement summaries. Every other event type is recorded as skipped and answered 200.
+- Checkout session function: creates a hosted Stripe Checkout session for a signed-in user and a price on an allowlist, with success and cancel urls from allowlists. The mode comes from the allowlist, and the user id goes into the metadata from the server.
 - Optional catalogue lookup: a price that is not on the allowlist can be sold when the synced catalogue lists it as active.
-- Optional per-price Checkout options: `customerCreation`, `automaticTax`, `allowPromotionCodes`, `billingAddressCollection` and `saveAddressToCustomer`, all off unless set.
-- Optional tax ID collection for Checkout sessions, set in the configuration only.
-- Billing portal session function: creates a Stripe billing portal session for the signed-in user's own customer and returns only the url.
-- Customer mapping from a Firebase user to a Stripe customer, kept in Firestore and closed to clients.
-- Optional Auth user-created handler: creates the Stripe customer when a user is created.
-- Optional Auth user-deleted handler: removes the user's customer mapping and nothing else.
-- Optional customer records: `customer.*` and customer tax ID events keep the user id, tax-exempt setting, deleted flag and tax ID type and verification status, never the tax ID value.
-- One-off payments: the PaymentIntent is fetched from Stripe again and stored, in an order-safe and repeat-safe way.
-- Refund and dispute events set flags on a payment, and dispute events record the dispute status.
+- Optional per-price Checkout options: `customerCreation`, `automaticTax`, `allowPromotionCodes`, `billingAddressCollection` and `saveAddressToCustomer`. They are off unless set, cannot come from the request, and an unknown option or value is refused when the config is defined.
+- Optional tax ID collection for Checkout sessions (`optional` or `if_supported`), set in the configuration only.
+- Billing portal session function: creates a Stripe billing portal session for the signed-in user's own customer and returns only the url. The customer is read from the customer store and never created. The return url must be an exact entry of an allowlist, a user with no customer is refused with `no_customer`, and a live-mode session or a url that is not https is refused. An optional portal configuration id can be set in the config. The portal must be configured in the Stripe Dashboard first.
+- The mapping from a Firebase user to a Stripe customer can be kept in Firestore. It is closed to clients, and the first customer recorded for a user wins.
+- Optional Auth user-created handler: creates the Stripe customer when a user is created, with an idempotency key made from a hash of the user id, so a repeat delivery or a first checkout reuses the same customer. The Auth triggers are in Preview at Firebase.
+- Optional Auth user-deleted handler: removes the user's customer mapping and nothing else. Deleting many users at once with the Admin SDK does not fire the trigger.
+- Optional customer records: `customer.created`, `customer.updated` and `customer.deleted`, and the customer tax ID events, keep the user id, the tax-exempt setting, a deleted flag and the tax ID list (id, type and verification status, never the value) in `stripeCustomerRecords`. No email, name, address or phone is stored.
+- One-off payments: the PaymentIntent is fetched from Stripe again and its state is written to `stripePayments`, in an order-safe and repeat-safe way. Refund and dispute events set flags on the payment, and dispute events record the dispute status.
 - Delayed payment methods and expired Checkout sessions are recorded.
-- Subscription sync: the subscription is fetched from Stripe again on subscription and invoice events and its state is stored, keeping newer state and cancellations; an optional hook runs after each write.
-- Subscription paused, resumed and trial-ending events are handled.
-- Invoice handlers store invoices on paid, payment failed, finalized, voided, uncollectible, payment action required and upcoming events; an upcoming invoice is stored as a preview under its own document.
-- Optional custom claim hook: a subscription in an active status sets one Firebase custom claim, and an inactive one clears it.
+- Subscription sync: the subscription is fetched from Stripe again on subscription, invoice, paused, resumed and trial-ending events, and its status, prices, period end, cancel flag and trial end are stored, keeping newer state and a cancellation. An optional hook runs after each write.
+- Invoices are stored with their status, amounts and a payment action flag; the next invoice of a subscription is stored as a preview under its own document.
+- Optional custom claim: a subscription in an active status sets one Firebase custom claim on the user, and an inactive one clears it, within Firebase's 1000 byte limit.
 - Optional entitlement store: the active entitlements of a customer are stored as lookup keys per user.
-- Optional product and price catalogue: events and a one-off sync write active products and prices to Firestore.
-- `firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing.
+- Optional product and price catalogue: events and a one-off sync write the active products and prices to Firestore.
+- `firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing. The event records, the customer mapping and every other collection are closed to clients.
 - A data model page lists the collections the kit writes and how long event records are kept.
 - Backfill job: recovers events that Stripe could not deliver from the last 30 days, through the same processing step as the webhook.
 - Upstream watcher: reads public Stripe and Firebase release pages and opens an issue for each change that concerns the kit.
 - Installation and configuration guide, with every parameter, its validation and its default, and uninstall and cleanup notes.
-- Package contents check and an install check of the packed tarball, plus a check of every relative link in the packaged documents.
+- Packaging: the package holds the built files, the Firestore rules, the installation guide and the pages it links to. Checks cover the package contents, an install of the packed tarball, and every relative link in the packaged documents.
 - Repository checks: lint, formatting, types, tests, knowledge bundle, secret scan, licence check, standards check for commits, branches and pull request text, and a check that fails when a tracked file is empty.
-- Coverage gate and a health report that prints a Markdown table of test counts and coverage for a job summary.
+- Coverage gate: the coverage run fails below 90 percent on statements, branches, functions and lines, and below 60 on any of them for a single file. It writes a JSON summary report and JUnit test results next to the other reports.
+- Health report: `npm run health` reads the coverage summary and the JUnit results of a coverage run and prints a Markdown table of the test counts and the four coverage measures, for a job summary. It writes no file and prints no date or run time.
 - Tests run against the Firestore emulator for the stores, the sync, the rules and the ledger.
+- Changelog check: fails when the changelog does not have exactly one Unreleased heading.
 
 ### Changed
 
-- The coverage gate requires 90 percent on statements, branches, functions and lines, and a floor for each single file.
-- The README is a product page; the feature details and operations notes are in `docs/features.md` and `docs/operations.md`.
+- The README is a product page: what the kit is, what it supports, install, a usage example and the quality gates with their thresholds. The feature details and the operations notes (security rules, recovering missed events, the upstream watcher, uninstalling) are in `docs/features.md` and `docs/operations.md`.
 - The documentation is timeless: dated smoke results are removed and the procedure is kept.
 
 ### Fixed
