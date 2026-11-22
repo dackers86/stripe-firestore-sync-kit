@@ -10,6 +10,11 @@ import { join } from 'node:path';
 import { javaEnv } from './test-emulator.mjs';
 
 export const NODE_MIN = 20;
+const KEY_NAME = 'STRIPE_TEST_SECRET_KEY';
+const SECRET_NAMES = ['STRIPE_WEBHOOK_SECRET', 'SMOKE_WEBHOOK_SECRET'];
+const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
+const TEST_KEY_SHAPE = /^(sk|rk)_test_[A-Za-z0-9]{8,}$/;
+const LIVE_KEY_SHAPE = /^(sk|rk)_live_/;
 
 const pass = (text) => ({ ok: true, text });
 const fail = (text, step) => ({ ok: false, text, step });
@@ -49,4 +54,44 @@ export function checkJava(env, exists = existsSync) {
         'Set JAVA_HOME to a JDK 21 folder (for example the Homebrew openjdk@21 folder)',
       )
     : pass('a Java runtime was found for the Firestore emulator');
+}
+
+export function checkApiKey(env) {
+  const value = env[KEY_NAME];
+  if (typeof value !== 'string' || value.trim() === '') {
+    return fail(
+      `${KEY_NAME} is not set`,
+      `Run: export ${KEY_NAME}=<your test-mode secret key> in your shell (not in a file), then run the doctor again`,
+    );
+  }
+  if (LIVE_KEY_SHAPE.test(value.trim())) {
+    return fail(
+      `${KEY_NAME} holds a live-mode key, which this kit refuses`,
+      'Use a test-mode key: switch the Stripe Dashboard to test mode and copy its secret key',
+    );
+  }
+  if (!TEST_KEY_SHAPE.test(value)) {
+    return fail(
+      `${KEY_NAME} does not look like a test-mode secret key`,
+      'Copy the secret key from the Stripe Dashboard in test mode, with no spaces around it',
+    );
+  }
+  return pass(`${KEY_NAME} is set (a test-mode key)`);
+}
+
+export function checkWebhookSecret(env) {
+  const name = SECRET_NAMES.find((n) => typeof env[n] === 'string' && env[n].trim() !== '');
+  if (name === undefined) {
+    return fail(
+      `${SECRET_NAMES.join(' or ')} is not set`,
+      'Run: export SMOKE_WEBHOOK_SECRET="$(stripe listen --print-secret)" in your shell (not in a file), then run the doctor again',
+    );
+  }
+  if (!SECRET_SHAPE.test(env[name])) {
+    return fail(
+      `${name} does not hold a webhook signing secret`,
+      'Set it to the signing secret that `stripe listen --print-secret` prints, with no spaces around it',
+    );
+  }
+  return pass(`${name} is set (a signing secret)`);
 }

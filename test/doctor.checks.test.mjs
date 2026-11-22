@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { NODE_MIN, checkBuild, checkJava, checkNode, checkTools } from '../scripts/doctor.mjs';
+import {
+  NODE_MIN,
+  checkApiKey,
+  checkBuild,
+  checkJava,
+  checkNode,
+  checkTools,
+  checkWebhookSecret,
+} from '../scripts/doctor.mjs';
 import { join } from 'node:path';
 
+// Fake values only. They are assembled from parts so no scanner mistakes them for real ones.
+const SECRET = ['whsec', 'doctortest', 'abcdefghijklmnop'].join('_');
+const KEY = ['sk', 'test', 'abcdefghijklmnopqrstuvwx'].join('_');
+const LIVE = ['sk', 'live', 'abcdefghijklmnopqrstuvwx'].join('_');
+const factory = { createWebhookHandler, createMemoryEventStore };
 const everything = () => true;
+const nothing = () => false;
+
 const nothing = () => false;
 
 describe('checkNode', () => {
@@ -60,5 +75,69 @@ describe('checkJava', () => {
     const r = checkJava({}, nothing);
     expect(r.ok).toBe(false);
     expect(r.step).toMatch(/Set JAVA_HOME to a JDK 21 folder/);
+  });
+});
+
+describe('checkApiKey', () => {
+  it('fails when the variable is not set or empty, naming the variable only', () => {
+    for (const env of [{}, { STRIPE_TEST_SECRET_KEY: '' }, { STRIPE_TEST_SECRET_KEY: '   ' }]) {
+      const r = checkApiKey(env);
+      expect(r.ok).toBe(false);
+      expect(r.text).toContain('STRIPE_TEST_SECRET_KEY');
+      expect(r.step).toMatch(/export STRIPE_TEST_SECRET_KEY/);
+    }
+  });
+  it('refuses a live-mode key and any other shape, without printing a value', () => {
+    for (const value of [LIVE, 'not-a-key', 'sk_test_', `${KEY} extra`, ` ${KEY}`]) {
+      const r = checkApiKey({ STRIPE_TEST_SECRET_KEY: value });
+      expect(r.ok, value).toBe(false);
+      expect(`${r.text} ${r.step}`).not.toContain(value.trim());
+    }
+    expect(checkApiKey({ STRIPE_TEST_SECRET_KEY: LIVE }).text).toMatch(/live-mode/);
+    expect(checkApiKey({ STRIPE_TEST_SECRET_KEY: LIVE }).step).toMatch(/test-mode key/);
+  });
+  it('passes a test-mode secret or restricted key and says only the name', () => {
+    for (const value of [KEY, ['rk', 'test', 'abcdefghijklmnopqrstuvwx'].join('_')]) {
+      const r = checkApiKey({ STRIPE_TEST_SECRET_KEY: value });
+      expect(r.ok).toBe(true);
+      expect(r.text).not.toContain(value);
+    }
+  });
+});
+
+describe('checkWebhookSecret', () => {
+  it('fails when neither variable is set', () => {
+    const r = checkWebhookSecret({});
+    expect(r.ok).toBe(false);
+    expect(r.text).toMatch(/STRIPE_WEBHOOK_SECRET or SMOKE_WEBHOOK_SECRET/);
+    expect(r.step).toMatch(/stripe listen --print-secret/);
+  });
+  it('fails on a value that is not a webhook signing secret and never shows it', () => {
+    for (const value of ['abc', 'whsec_', 'whsec_short', ` ${SECRET}`, KEY]) {
+      const r = checkWebhookSecret({ SMOKE_WEBHOOK_SECRET: value });
+      expect(r.ok, value).toBe(false);
+      expect(`${r.text} ${r.step}`).not.toContain(value.trim());
+      expect(r.text).toContain('SMOKE_WEBHOOK_SECRET');
+    }
+  });
+  it('passes with either variable and names the one it used', () => {
+    expect(checkWebhookSecret({ STRIPE_WEBHOOK_SECRET: SECRET }).text).toContain(
+      'STRIPE_WEBHOOK_SECRET',
+    );
+    const r = checkWebhookSecret({ SMOKE_WEBHOOK_SECRET: SECRET });
+    expect(r.ok).toBe(true);
+    expect(r.text).toContain('SMOKE_WEBHOOK_SECRET');
+    expect(r.text).not.toContain(SECRET);
+  });
+});
+
+describe('checkWebhookSecret: blank variables', () => {
+  it('skips a blank variable and uses the next one', () => {
+    const r = checkWebhookSecret({ STRIPE_WEBHOOK_SECRET: '', SMOKE_WEBHOOK_SECRET: SECRET });
+    expect(r.ok).toBe(true);
+    expect(r.text).toContain('SMOKE_WEBHOOK_SECRET');
+    expect(
+      checkWebhookSecret({ STRIPE_WEBHOOK_SECRET: '   ', SMOKE_WEBHOOK_SECRET: SECRET }).ok,
+    ).toBe(true);
   });
 });
