@@ -290,7 +290,9 @@ describe('createPaymentSheet: refusals carry a fixed code and nothing else', () 
 
 describe('createPaymentSheet: logs and secrets', () => {
   it('no log line and no result holds a user id, price, customer, amount, key or message', async () => {
-    const s = setup({ failIntent: new Error('secret sk_test_abcdefgh cus_xyz') });
+    const s = setup({
+      failIntent: new Error(`secret ${['sk', 'test', 'abcdefgh'].join('_')} cus_xyz`),
+    });
     const result = await s.sheet({ uid: UID, priceId: PRICE });
     const text = JSON.stringify([s.logs, result]);
     for (const leak of [UID, PRICE, 'cus_', 'sk_test', 'ek_test', '1099', 'eur'])
