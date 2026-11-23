@@ -9,4 +9,4 @@ The project is private. Read `AGENTS.md` and `okf/index.md` first.
 - Emulator and integration runs (`npm run test:emulator`, `npm run test:integration`) take a lock and choose free ports, so two runs started together wait for each other instead of colliding; see `scripts/emulator-lock.mjs`.
 - Mutation testing (development only, Node 22 or later): `npm run test:mutation` mutates the source files you changed and lists the survivors; see `docs/mutation-testing.md`. It does not run in CI.
 - The standards checker in `scripts/standards-check.mjs` is a copy of the one in the standards repository with three changes for this repository (`docs/vendored-checker-patch.md`). It is replaced by the merged upstream version once that exists.
-- The guide in `okf/` carries a `stale_after` date. When it passes, `npm run okf:check` fails on main until a human has reviewed the pages and renewed the date.
+- The guide in `okf/` carries a `stale_after` date. When it passes, `npm run okf:check` only warns, and `npm run okf:check:stale` (the scheduled mode) fails until a human has reviewed the pages and renewed the date.

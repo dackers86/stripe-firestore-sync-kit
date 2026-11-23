@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { check } from "./okf-check.mjs";
 
 const NOW = new Date("2026-11-20T00:00:00Z");
@@ -45,9 +46,12 @@ test("path fields need a leading slash and must exist; URLs and scope descriptor
   assert.ok(has(run({ "a.md": page("sources:\n  - resource: /nope.md\n") }), "does not exist"));
   assert.deepEqual(run({ "a.md": page("sources:\n  - id: s\n    resource: https://example.org/doc\n  - resource: all open issues\nsuperseded_by: /b.md\n"), "b.md": page() }).errors, []);
 });
-test("timestamps need Z or an offset, and a passed stale_after is an error", () => {
+test("timestamps need Z or an offset, and a passed stale_after is an error only in the scheduled mode", () => {
   assert.ok(has(run({ "a.md": page('generated: { by: tool/1, at: "2026-11-19T12:00:00" }\n') }), "ISO 8601"));
-  assert.ok(has(run({ "a.md": page('stale_after: "2026-11-19T00:00:00Z"\n') }), "STALE"));
+  assert.ok(has(run({ "a.md": page('stale_after: "2026-11-19T00:00:00Z"\n') }, { failOnStale: true }), "STALE"));
+  const pr = run({ "a.md": page('stale_after: "2026-11-19T00:00:00Z"\n') });
+  assert.deepEqual(pr.errors, []);
+  assert.ok(pr.warnings.some((w) => w.includes("STALE")));
   assert.deepEqual(run({ "a.md": page('stale_after: "2027-01-01T00:00:00Z"\ngenerated: { by: tool/1, at: "2026-11-19T12:00:00Z" }\n') }).errors, []);
 });
 test("verified events need by and at; the actor must have a known form; generated needs by", () => {
@@ -95,4 +99,27 @@ test("every page is listed in its folder index, and the root index links every f
   assert.ok(has(unlinked, "the root index does not link concepts/index.md"), unlinked.errors.join("\n"));
   const noIndex = run({ "index.md": ROOT_LINKING(), "concepts/a.md": page() });
   assert.ok(has(noIndex, "concepts: has pages but no index.md"), noIndex.errors.join("\n"));
+});
+test("a page warns 30 days before stale_after, and not earlier", () => {
+  const files = { "a.md": page('stale_after: "2026-12-20T00:00:00Z"\n') };
+  const soon = run(files, { now: new Date("2026-11-25T00:00:00Z") });
+  assert.deepEqual(soon.errors, []);
+  assert.ok(soon.warnings.some((w) => w.includes("RENEWAL DUE")));
+  assert.deepEqual(run(files, { now: new Date("2026-11-10T00:00:00Z") }).warnings, []);
+  assert.ok(has(run(files, { now: new Date("2026-12-21T00:00:00Z"), failOnStale: true }), "STALE"));
+});
+test("the real bundle passes on a date after 2027-02-19 in the pull request mode and fails there only in the scheduled mode", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const real = (failOnStale) => check(join(here, "..", "okf"), { now: new Date("2027-02-20T00:00:00Z"), pkg: join(here, "..", "package.json"), failOnStale });
+  assert.deepEqual(real(false).errors, []);
+  assert.ok(real(false).warnings.some((w) => w.includes("STALE")));
+  assert.ok(real(true).errors.some((e) => e.includes("STALE")));
+});
+test("the command line takes --fail-on-stale: a stale page exits 1 with it and 0 without it", () => {
+  const d = bundle({ "a.md": page('stale_after: "2026-11-19T00:00:00Z"\n') });
+  try {
+    const run2 = (extra) => spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "okf-check.mjs"), d, ...extra], { encoding: "utf8" });
+    assert.equal(run2([]).status, 0);
+    assert.equal(run2(["--fail-on-stale"]).status, 1);
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });
