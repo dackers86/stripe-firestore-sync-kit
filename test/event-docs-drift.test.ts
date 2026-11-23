@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createCatalogueHandlers } from '../src/catalogue/handlers.js';
 import { createCustomerRecordHandlers } from '../src/customers/handlers.js';
@@ -106,7 +107,7 @@ function registeredTypes(): string[] {
   const types = new Set<string>(SUBSCRIPTION_EVENT_TYPES);
   const groups: Record<string, unknown>[] = [
     createInvoiceHandlers({
-      stripe: { invoices: { retrieve: unused } },
+      stripe: { invoices: { retrieve: unused, createPreview: unused } }, // createPreview makes the builder register invoice.upcoming too
       invoices: createFirestoreInvoiceStore(createFakePaymentDb()),
     }),
     createPaymentHandlers({
@@ -150,6 +151,39 @@ const EXPECTED = [
   'invoice.deleted',
   'invoice.sent',
 ];
+
+/** Quoted strings in `src` that look like an event type but are not one: a field path of an API answer and an expand path. */
+const NOT_EVENT_TYPES = new Set(['data.tiers', 'latest_invoice.confirmation_secret']);
+
+/** Every quoted string of the shape `word.word` (more dots allowed) in the source files, so a type that a builder registers behind an optional gate cannot be missed. */
+function quotedTypesInSource(dir: string): string[] {
+  const found = new Set<string>();
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk(join(current, entry.name));
+      else if (entry.name.endsWith('.ts')) {
+        const text = readFileSync(join(current, entry.name), 'utf8');
+        for (const m of text.matchAll(/'([a-z_]+(?:\.[a-z_]+)+)'/g)) found.add(m[1] ?? '');
+      }
+    }
+  };
+  walk(dir);
+  return [...found].filter((type) => !NOT_EVENT_TYPES.has(type)).sort();
+}
+
+describe('the registry the test builds', () => {
+  it('holds the types that a builder registers only behind an optional part, such as invoice.upcoming', () => {
+    expect(registeredTypes()).toContain('invoice.upcoming');
+    expect(registeredTypes()).toContain('customer.tax_id.created');
+  });
+
+  it('holds every event type that the source names in quotes, so the registry is the same as the real one', () => {
+    const named = quotedTypesInSource('src');
+    expect(named.length).toBeGreaterThan(25);
+    const registered = registeredTypes();
+    expect(named.filter((type) => !registered.includes(type))).toEqual([]);
+  });
+});
 
 describe('the handler registry and the docs list of event types without a handler', () => {
   it('agree: a type listed as unhandled has no handler, and every type that has none on purpose is listed', () => {
