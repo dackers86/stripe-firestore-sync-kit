@@ -1,12 +1,19 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SessionState, SessionStore, SessionStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { isErased } from '../erasure/is-erased.js';
 
 export interface SessionHandlersInput {
   readonly stripe: SessionStripeClient;
   readonly sessions: SessionStore;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
+  /**
+   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   */
+  readonly erased?: ErasedUserStore;
 }
 
 const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
@@ -51,6 +58,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
       'firebaseUid'
     ];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     const state: SessionState = {
       status: 'expired',
       mode: session.mode,

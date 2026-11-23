@@ -1,12 +1,19 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { InvoiceState, InvoiceStore, InvoiceStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { isErased } from '../erasure/is-erased.js';
 
 export interface InvoiceHandlersInput {
   readonly stripe: InvoiceStripeClient;
   readonly invoices: InvoiceStore;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
+  /**
+   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   */
+  readonly erased?: ErasedUserStore;
 }
 
 const INVOICE_ID = /^in_[A-Za-z0-9_]{1,200}$/;
@@ -79,6 +86,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
         invoice.subscription_metadata as Partial<Record<string, string>> | null | undefined
       )?.['firebaseUid'];
       if (!isUserId(uid)) return { skipped: 'no_user_id' };
+      if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
       const state: InvoiceState = {
         status: invoice.status ?? 'draft',
         amountDue: invoice.amount_due,
@@ -119,6 +127,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
         'firebaseUid'
       ];
       if (!isUserId(uid)) return { skipped: 'no_user_id' };
+      if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
       await input.invoices.apply(`upcoming_${subscription}`, {
         status: 'upcoming',
         amountDue: next.amount_due,

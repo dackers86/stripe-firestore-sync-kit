@@ -1,6 +1,8 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SubscriptionSource, SubscriptionStore, SubscriptionWritten } from './types.js';
 import type { UnlinkedStore } from './unlinked-types.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { isErased } from '../erasure/is-erased.js';
 
 /** The event types that keep subscription state right: the subscription's own events and the invoice events that change its status. */
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -15,7 +17,7 @@ export const SUBSCRIPTION_EVENT_TYPES = [
 ] as const;
 
 export interface SubscriptionSyncLog {
-  /** `written`, `skipped_older`, `skipped_terminal`, `no_subscription`, `not_found`, `live_refused` or `no_uid`. */
+  /** `written`, `skipped_older`, `skipped_terminal`, `no_subscription`, `not_found`, `live_refused`, `no_uid` or `user_erased`. */
   readonly code: string;
   readonly subscriptionId?: string;
   /** On `no_uid`, when an unlinked store is set: how many unlinked subscriptions are kept now, counting at most 100. */
@@ -39,6 +41,11 @@ export interface SubscriptionSyncOptions {
    * has its record removed.
    */
   readonly unlinked?: UnlinkedStore;
+  /**
+   * Optional. The store that erasure writes to: a subscription of a user it names is not stored, its unlinked record is removed, and the event is skipped as
+   * `user_erased`. Without it every subscription is stored as before.
+   */
+  readonly erased?: ErasedUserStore;
 }
 
 const UNLINKED_LOG_LIMIT = 100;
@@ -124,6 +131,11 @@ export async function syncSubscription(
     log({ code: 'no_uid', subscriptionId, unlinkedCount: kept.records.length });
     return 'no_uid';
   }
+  if (await isErased(options.erased, snapshot.uid)) {
+    await options.unlinked?.remove(subscriptionId);
+    log({ code: 'user_erased', subscriptionId });
+    return 'user_erased';
+  }
   const stored = { ...snapshot, uid: snapshot.uid };
   const result = await options.store.upsert(stored, fetchedAtMs);
   log({ code: result, subscriptionId });
@@ -148,7 +160,12 @@ export function createSubscriptionHandlers(
       return { skipped: 'no_subscription' };
     }
     const code = await syncSubscription(options, subscriptionId);
-    if (code === 'not_found' || code === 'live_refused' || code === 'no_uid') {
+    if (
+      code === 'not_found' ||
+      code === 'live_refused' ||
+      code === 'no_uid' ||
+      code === 'user_erased'
+    ) {
       return { skipped: code };
     }
   };
