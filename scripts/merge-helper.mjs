@@ -8,7 +8,10 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { withoutGitEnv } from './git-env.mjs';
 import { isMain } from './is-main.mjs';
 
+export const GUIDANCE_CONFIG = 'evals/gate/config.json';
+export const CHECK_NAME = 'evals-gate';
 const SHA40 = /^[0-9a-f]{40}$/;
+// hygiene-allow: H4 the helper detects the co-author trailer that a commit can carry, so the word is needed
 const TRAILER = /^co-authored-by:/im;
 const GREEN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 
@@ -46,6 +49,77 @@ function acceptanceBoxes(body) {
   return { unticked, total };
 }
 
+function guidanceList(mainFile) {
+  const raw = mainFile(GUIDANCE_CONFIG);
+  if (raw === null || raw === undefined) return null;
+  try {
+    const list = JSON.parse(raw).guidance_paths;
+    return Array.isArray(list) && list.every((p) => typeof p === 'string') ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+const touchesGuidance = (files, list) =>
+  (files ?? []).some((f) =>
+    list.some((p) => f.path === p || (p.endsWith('/') && f.path.startsWith(p))),
+  );
+
+/**
+ * The gate for a guidance pull request. Every evals-gate check run from the pinned app on this head sha must be completed with success and name the
+ * current pull request, base, harness and baseline; one failure, neutral or in-progress run refuses. Runs are read beyond the first page. Another app's
+ * run with the same name neither satisfies the gate nor blocks it, and commit statuses are never read.
+ */
+async function checkRunProblems({ gh, repo, number, pr, appId, expected }) {
+  const raw = await gh([
+    'api',
+    '--paginate',
+    `repos/${repo}/commits/${pr.headRefOid}/check-runs?check_name=${CHECK_NAME}&per_page=100`,
+    '--jq',
+    '.check_runs[]',
+  ]);
+  const runs = String(raw)
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line));
+  const mine = runs.filter(
+    (r) => r.name === CHECK_NAME && r.app?.id === appId && r.head_sha === pr.headRefOid,
+  );
+  if (mine.length === 0) return [`no ${CHECK_NAME} check run from the pinned app on this head`];
+  const headTime = Date.parse(
+    (
+      await gh(['api', `repos/${repo}/commits/${pr.headRefOid}`, '--jq', '.commit.committer.date'])
+    ).trim(),
+  );
+  const want = `${String(number)}:${pr.baseRefOid}:${expected.harness}:${expected.baseline}`;
+  const problems = [];
+  for (const r of mine) {
+    if (r.status !== 'completed') problems.push(`a ${CHECK_NAME} run is ${String(r.status)}`);
+    else if (r.conclusion !== 'success')
+      problems.push(`a ${CHECK_NAME} run concluded ${String(r.conclusion)}`);
+    if (r.external_id !== want)
+      problems.push(`a ${CHECK_NAME} run names other base, harness or baseline shas`);
+    if (r.status === 'completed' && !(Date.parse(r.completed_at) >= headTime))
+      problems.push(`a ${CHECK_NAME} run completed before the head commit`);
+  }
+  return [...new Set(problems)];
+}
+
+/** Whether the merge commit of the pull request carries a co-author trailer; null when it cannot be read. */
+async function mergeCommitHasTrailer(gh, repo, number) {
+  try {
+    const mergeOid = JSON.parse(
+      await gh(['pr', 'view', String(number), '--repo', repo, '--json', 'mergeCommit']),
+    ).mergeCommit?.oid;
+    const message = mergeOid
+      ? await gh(['api', `repos/${repo}/commits/${mergeOid}`, '--jq', '.commit.message'])
+      : '';
+    return TRAILER.test(message);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Merges pull request `number` only when every gate passes. The owner may override only the guidance gate, with a reason of at least 10 characters,
  * which is appended to the log with the reason it overrode. A missing clearance, another head, red checks, unticked boxes and trailers are never overridden.
@@ -54,7 +128,10 @@ export async function mergeIfCleared({
   number,
   repo,
   gh,
+  appId,
   clearancesText,
+  expected,
+  mainFile,
   override = null,
   log,
   now = () => new Date(),
@@ -92,6 +169,11 @@ export async function mergeIfCleared({
     hard.push('a commit of this pull request carries a co-author trailer');
 
   const soft = [];
+  const list = guidanceList(mainFile);
+  if (list === null)
+    soft.push('the guidance list on main cannot be read, so guidance cannot be ruled out');
+  else if (touchesGuidance(pr.files, list))
+    soft.push(...(await checkRunProblems({ gh, repo, number, pr, appId, expected })));
 
   const reasons = [...hard, ...soft];
   if (hard.length > 0) return { merged: false, reasons };
@@ -126,18 +208,7 @@ export async function mergeIfCleared({
     };
   }
   // The squash commit is on main now. A trailer that GitHub added cannot be undone here, so it is reported loudly.
-  let trailerFound = null;
-  try {
-    const mergeOid = JSON.parse(
-      await gh(['pr', 'view', String(number), '--repo', repo, '--json', 'mergeCommit']),
-    ).mergeCommit?.oid;
-    const message = mergeOid
-      ? await gh(['api', `repos/${repo}/commits/${mergeOid}`, '--jq', '.commit.message'])
-      : '';
-    trailerFound = TRAILER.test(message);
-  } catch {
-    trailerFound = null;
-  }
+  const trailerFound = await mergeCommitHasTrailer(gh, repo, number);
   return { merged: true, reasons, overridden: overriding, trailerFound };
 }
 
@@ -152,9 +223,20 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   const number = Number(opt('--pr'));
   const clearances = opt('--clearances') ?? env.KIT_CLEARANCES;
   const logPath = opt('--log') ?? env.KIT_MERGE_LOG;
-  if (!repo || !Number.isInteger(number) || !clearances || !logPath) {
+  const appId = Number(opt('--app-id') ?? env.KIT_EVALS_APP_ID);
+  const harness = opt('--harness');
+  const baseline = opt('--baseline');
+  if (
+    !repo ||
+    !Number.isInteger(number) ||
+    !clearances ||
+    !logPath ||
+    !Number.isInteger(appId) ||
+    !harness ||
+    !baseline
+  ) {
     console.error(
-      'usage: merge-helper --pr N --repo OWNER/NAME --clearances FILE --log FILE [--override-reason TEXT]',
+      'usage: merge-helper --pr N --repo OWNER/NAME --app-id ID --clearances FILE --harness SHA --baseline SHA --log FILE [--override-reason TEXT]',
     );
     return 2;
   }
@@ -164,11 +246,25 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       return 2;
     }
   const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', env: withoutGitEnv() });
+  const mainFile = (path) => {
+    try {
+      return execFileSync('git', ['show', `origin/main:${path}`], {
+        cwd: root,
+        encoding: 'utf8',
+        env: withoutGitEnv(),
+      });
+    } catch {
+      return null;
+    }
+  };
   const result = await mergeIfCleared({
     number,
     repo,
     gh,
+    appId,
     clearancesText: readFileSync(clearances, 'utf8'),
+    expected: { harness, baseline },
+    mainFile,
     log: logPath,
     override: opt('--override-reason') ? { reason: opt('--override-reason') } : null,
   });
