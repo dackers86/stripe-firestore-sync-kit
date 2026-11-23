@@ -1,0 +1,26 @@
+{
+  "id": "evt_test_golden_customer_tax_id_updated",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790101,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "customer.tax_id.updated",
+  "data": {
+    "object": {
+      "id": "txi_test_0001",
+      "object": "tax_id",
+      "customer": "cus_test_0001",
+      "type": "eu_vat",
+      "verification": {
+        "status": "verified"
+      },
+      "livemode": false,
+      "created": 1798790050
+    }
+  }
+}

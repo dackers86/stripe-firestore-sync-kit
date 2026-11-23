@@ -1,0 +1,31 @@
+{
+  "id": "evt_test_golden_price_created",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790101,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "price.created",
+  "data": {
+    "object": {
+      "id": "price_test_0001",
+      "object": "price",
+      "livemode": false,
+      "created": 1798790010,
+      "product": "prod_test_0001",
+      "active": true,
+      "currency": "gbp",
+      "unit_amount": 1000,
+      "type": "recurring",
+      "recurring": {
+        "interval": "month",
+        "interval_count": 1
+      },
+      "lookup_key": null
+    }
+  }
+}

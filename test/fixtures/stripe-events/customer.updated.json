@@ -1,0 +1,25 @@
+{
+  "id": "evt_test_golden_customer_updated",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790101,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "customer.updated",
+  "data": {
+    "object": {
+      "id": "cus_test_0001",
+      "object": "customer",
+      "livemode": false,
+      "created": 1798790000,
+      "metadata": {
+        "firebaseUid": "user_test_1"
+      },
+      "tax_exempt": "none"
+    }
+  }
+}
