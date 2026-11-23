@@ -92,6 +92,34 @@ describe('createFirestoreUnlinkedStore', () => {
     expect(() => createFirestoreUnlinkedStore({} as never)).toThrow(TypeError);
   });
 
+  it('refuses an id or collection with anything around a valid one, so no path can be built from it', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreUnlinkedStore(db);
+    for (const id of ['sub_test_1/other', 'x/sub_test_1', 'sub_test_1 ', 'sub_']) {
+      await expect(store.put(record({ id })), id).rejects.toThrow('not a subscription id');
+      await expect(store.remove(id), id).rejects.toThrow('not a subscription id');
+    }
+    for (const customerId of ['cus_test_1/x', 'x/cus_test_1', 'cus_test_1 ']) {
+      await expect(store.put(record({ customerId })), customerId).rejects.toThrow(
+        'not a customer id',
+      );
+      await expect(store.listForCustomer(customerId, 5), customerId).rejects.toThrow(
+        'not a customer id',
+      );
+    }
+    for (const collection of ['good/../x', 'good x', 'good\n']) {
+      expect(() => createFirestoreUnlinkedStore(db, { collection }), collection).toThrow(TypeError);
+    }
+    expect(db.docs.size).toBe(0);
+  });
+
+  it('accepts a ttl of 1 day and of 3650 days, the two ends of the allowed range', () => {
+    const db = createFakePaymentDb();
+    expect(() => createFirestoreUnlinkedStore(db, { ttlDays: 1 })).not.toThrow();
+    expect(() => createFirestoreUnlinkedStore(db, { ttlDays: 3650 })).not.toThrow();
+    expect(() => createFirestoreUnlinkedStore(db, { ttlDays: 3651 })).toThrow(TypeError);
+  });
+
   it('skips a document that does not have the kept fields', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreUnlinkedStore(db);

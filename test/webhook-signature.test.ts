@@ -49,6 +49,11 @@ describe('parseSignatureHeader', () => {
     }
   });
 
+  it('rejects a timestamp with anything after its digits', () => {
+    expect(parseSignatureHeader('t=123abc,v1=aa')).toBeNull();
+    expect(parseSignatureHeader('t=123 ,v1=aa')).toBeNull();
+  });
+
   it('skips entries without an equals sign instead of failing', () => {
     expect(parseSignatureHeader('junk,t=5,v1=aa')).toEqual({ timestamp: 5, signatures: ['aa'] });
   });
@@ -149,6 +154,15 @@ describe('verifySignature', () => {
         ok: false,
         reason: 'no_match',
       });
+    }
+  });
+
+  it('refuses a signature with junk before or after the 64 hex characters, without throwing', () => {
+    const good = sign(FAKE_SECRET, NOW, BODY);
+    for (const candidate of [`zz${good}`, `${good}zz`, `${good}00`, ` ${good}`]) {
+      expect(verify({ header: `t=${String(NOW)},v1=${candidate}` }), candidate.slice(0, 4)).toEqual(
+        { ok: false, reason: 'no_match' },
+      );
     }
   });
 
