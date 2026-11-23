@@ -25,7 +25,31 @@ describe.skipIf(!emulators)(
       await deleteApp(app);
     });
 
+    /**
+     * The Functions emulator opens its port before it has registered the trigger, and an Auth event sent earlier is lost. A throwaway user is created,
+     * given a mapping and deleted, until the trigger has answered once (the mapping is gone). Bounded: 12 tries of at most 8 seconds each; every probe user
+     * is deleted by the trigger or, when it never answers, the test fails with a plain message.
+     */
+    async function waitForTrigger(): Promise<void> {
+      const auth = getAuth(app);
+      const store = createFirestoreCustomerStore(getFirestore(app));
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const uid = `probe_${tag}_${String(attempt)}`;
+        await auth.createUser({ uid });
+        await store.putIfAbsent(uid, 'cus_test_probe');
+        await auth.deleteUser(uid);
+        const gone = await waitFor(
+          async () => ((await store.get(uid)) === undefined ? true : undefined),
+          'the probe mapping to be removed',
+          8_000,
+        ).catch(() => false);
+        if (gone) return;
+      }
+      throw new Error('the user-deleted trigger never answered');
+    }
+
     it("removes the deleted user's mapping, keeps another user's mapping and the payment records", async () => {
+      await waitForTrigger();
       const auth = getAuth(app);
       const db = getFirestore(app);
       const store = createFirestoreCustomerStore(db);
