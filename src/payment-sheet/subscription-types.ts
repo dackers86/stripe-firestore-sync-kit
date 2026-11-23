@@ -1,0 +1,74 @@
+/** The part of a Stripe price that the subscription sheet function reads. */
+export interface SubscriptionSheetPrice {
+  readonly id: string;
+  readonly active: boolean;
+  readonly livemode: boolean;
+  /** Null for a one-off price. */
+  readonly recurring: { readonly usage_type?: string } | null;
+}
+
+/**
+ * A subscription as the function reads it, with what it needs from the expanded answer already copied out: the client secret of the first invoice's
+ * payment intent (null when the invoice has none, for example a free first invoice) and the client secret of the pending setup intent (null when there is none).
+ */
+export interface SubscriptionSheetSubscription {
+  readonly id: string;
+  readonly status: string;
+  readonly livemode: boolean;
+  /** Who and what the subscription is for, so the function reuses only its own user's subscription to the price it was asked for. */
+  readonly customerId: string | null;
+  readonly priceIds: readonly string[];
+  /** The user id in the subscription's metadata, which the function and Checkout write. */
+  readonly firebaseUid: string | null;
+  readonly invoiceClientSecret: string | null;
+  readonly setupClientSecret: string | null;
+}
+
+/** The parameters sent to Stripe to create the subscription. Every value is built by the kit from its own config, its own stores and the Stripe price. */
+export interface SubscriptionSheetCreateParams {
+  /** The Stripe customer mapped to the signed-in user. */
+  readonly customer: string;
+  readonly items: readonly { readonly price: string; readonly quantity: number }[];
+  readonly payment_behavior: 'default_incomplete';
+  readonly payment_settings: { readonly save_default_payment_method: 'on_subscription' };
+  /** Carries the user id, written by the server only, so later subscription events carry it. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** Only for a price with a trial that this user has not had. */
+  readonly trial_period_days?: number;
+}
+
+/**
+ * The Stripe calls the subscription sheet function makes, as a small interface. The real client (see `createSubscriptionSheetStripeClient`) and the fakes in the
+ * tests both fit it, so no test needs a key or a network.
+ */
+export interface SubscriptionSheetStripeClient {
+  readonly customers: {
+    create(
+      params: { readonly metadata: Readonly<Record<string, string>> },
+      options: { readonly idempotencyKey: string },
+    ): Promise<{ readonly id: string }>;
+  };
+  readonly prices: {
+    /** Resolves null when Stripe has no such price. */
+    retrieve(id: string): Promise<SubscriptionSheetPrice | null>;
+  };
+  readonly ephemeralKeys: {
+    create(
+      params: { readonly customer: string },
+      options: { readonly apiVersion: string },
+    ): Promise<{ readonly secret: string | undefined; readonly livemode: boolean }>;
+  };
+  readonly subscriptions: {
+    /** The customer's subscriptions to this price, in any status, newest first. */
+    list(params: {
+      readonly customer: string;
+      readonly price: string;
+    }): Promise<readonly { readonly id: string; readonly status: string }[]>;
+    /** One subscription with its client secrets expanded. Resolves null when Stripe has no such subscription. */
+    retrieve(id: string): Promise<SubscriptionSheetSubscription | null>;
+    create(
+      params: SubscriptionSheetCreateParams,
+      options: { readonly idempotencyKey: string },
+    ): Promise<SubscriptionSheetSubscription>;
+  };
+}
