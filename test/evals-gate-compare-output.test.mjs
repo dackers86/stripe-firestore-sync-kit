@@ -28,9 +28,9 @@ describe('the public line', () => {
     const allowed = new Set(Object.values(PUBLIC_LINES));
     const runs = [
       compare(records(), baselineFile()),
-      compare(records({ std: 10 }), baselineFile()),
-      compare(records({ std: 10 }), baselineFile(), { first: records({ std: 10 }) }),
-      compare(records(), baselineFile(), { first: records({ std: 10 }) }),
+      compare(records({ worse: true }), baselineFile()),
+      compare(records({ worse: true }), baselineFile(), { first: records({ worse: true }) }),
+      compare(records(), baselineFile(), { first: records({ worse: true }) }),
       compare(records({ over: { modelDigest: 'c'.repeat(12) } }), baselineFile()),
       compare(records(), { schemaVersion: 1, baseline: null }),
     ];
@@ -43,7 +43,7 @@ describe('the public line', () => {
 
 describe('the commit under test, as the poller names it', () => {
   it('is the head commit of the pull request, whether it is given as headSha or as guidanceSha, and nothing else of the context is used', () => {
-    const rs = records({ std: 10 });
+    const rs = records({ worse: true });
     const head = 'e'.repeat(40);
     const context = {
       pr: 12,
@@ -63,7 +63,7 @@ describe('the commit under test, as the poller names it', () => {
   });
 
   it('shows nothing from a context that is not valid: a head that is not a full hash, a pull request that is not a whole number', () => {
-    const rs = records({ std: 10 });
+    const rs = records({ worse: true });
     for (const context of [
       { headSha: 'main', pr: 'x; rm' },
       { headSha: 5, pr: -1 },
@@ -82,11 +82,14 @@ describe('the commit under test, as the poller names it', () => {
 describe('the detail for the owner', () => {
   it('names the failing metrics with the baseline and current counts, the task ids, the reason codes and the command to reproduce', () => {
     const rs = records({
-      std: 20,
+      worse: true,
       tasks: { [TASKS[0]]: { hidden: 0, standards: 0, reasons: ['commit-length', 'commit-wip'] } },
     });
     const r = compare(rs, baselineFile(), { context: { guidanceSha: 'd'.repeat(40) } });
-    expect(r.owner.text).toContain('standards guided: baseline 30 of 36, now 20 of 36');
+    expect(r.owner.text).toContain('reason pr-testing-few-checks guided: baseline 20, now 31');
+    expect(r.owner.text).toContain(
+      'guided reasons: pr-testing-few-checks 31, commit-format 15, wrong-scope 12',
+    );
     expect(r.owner.text).toContain(`${TASKS[0]}`);
     expect(r.owner.text).toContain('commit-length');
     expect(r.owner.text).toContain('commit-wip');
@@ -97,7 +100,7 @@ describe('the detail for the owner', () => {
 
   it('takes a reason only from the fixed list of rule names, and shows anything else as other', () => {
     const rs = records({
-      std: 20,
+      worse: true,
       tasks: {
         [TASKS[0]]: {
           reasons: [
@@ -117,7 +120,7 @@ describe('the detail for the owner', () => {
   });
 
   it('never holds what a model said: a reply or a commit message that is in the records stays out of every output', () => {
-    const rs = records({ std: 20 });
+    const rs = records({ worse: true });
     rs[1].arms.guided[TASKS[0]].replies = ['SECRET-REPLY'];
     rs[1].arms.guided[TASKS[0]].commitMessage = 'SECRET-MESSAGE';
     rs[1].arms.guided[TASKS[0]].note = 'SECRET-NOTE';
@@ -159,8 +162,8 @@ describe('a held-out set', () => {
   });
 
   it('is counted for the owner and never named: no held-out id and no held-out reason reaches the public line or the owner detail', () => {
-    const r = compare(records({ std: 10, extra: [heldout()] }), baselineFile(), {
-      first: records({ std: 10 }),
+    const r = compare(records({ worse: true, extra: [heldout()] }), baselineFile(), {
+      first: records({ worse: true }),
     });
     expect(r.heldout).toEqual({ guided: { tasks: 2, runs: 6, fixed: 3, cleanCommit: 3 } });
     const everything = JSON.stringify(r);
@@ -203,11 +206,20 @@ describe('the module', () => {
       "import { REASON_CODES } from './evals-gate-reasons.mjs';",
     ]);
     expect(source).not.toMatch(/\brequire\(|\bimport\(|process\.|fetch\(|child_process|node:/);
-    const reasons = readFileSync(
-      new URL('../scripts/evals-gate-reasons.mjs', import.meta.url),
-      'utf8',
-    );
-    expect(reasons).not.toMatch(/^\s*import\b|\brequire\(|process\.|node:/m);
+    const files = {
+      reasons: [],
+      'standards-reasons': [],
+      records: ["import { STANDARDS_REASON_CODES } from './evals-gate-standards-reasons.mjs';"],
+    };
+    for (const [name, allowed] of Object.entries(files)) {
+      const text = readFileSync(
+        new URL(`../scripts/evals-gate-${name}.mjs`, import.meta.url),
+        'utf8',
+      );
+      const found = (text.match(/^[ \t]*import\b.*$/gm) ?? []).map((l) => l.trim());
+      expect(found, name).toEqual(allowed);
+      expect(text, name).not.toMatch(/\brequire\(|process\.|fetch\(|child_process|node:/);
+    }
   });
 });
 
@@ -216,9 +228,23 @@ describe('a run with input that is not valid', () => {
     const cases = [
       [[], baselineFile()],
       [records().slice(1), baselineFile()],
-      [[{ kind: 'standards', ...facts, arms: standards(30, 20) }, records()[1]], baselineFile()],
+      [
+        [
+          { kind: 'standards', ...facts, arms: standards(30, 20), reasons: { guided: {} } },
+          records()[1],
+        ],
+        baselineFile(),
+      ],
+      [[{ kind: 'standards', ...facts, arms: standards(30) }, records()[1]], baselineFile()],
       [records({ std: -1 }), baselineFile()],
       [records({ std: 40 }), baselineFile()],
+      [records({ reasons: { 'wrong-scope': -1 } }), baselineFile()],
+      [records({ reasons: { 'wrong-scope': 1.5 } }), baselineFile()],
+      [records({ reasons: { 'wrong-scope': 'many' } }), baselineFile()],
+      [records(), baselineFile({ guidance: undefined })],
+      [records(), baselineFile({ guidance: { standardsBlock: 'a'.repeat(40) } })],
+      [records(), baselineFile({ standards: { guided: { runs: 2, passed: [1], reasons: {} } } })],
+      [records(), baselineFile({ standards: {} })],
       [records({ tasks: { [TASKS[0]]: { hidden: 4 } } }), baselineFile()],
       [records({ tasks: { [TASKS[0]]: { runs: 0 } } }), baselineFile()],
       [records({ tasks: { [TASKS[0]]: { hidden: 1.5 } } }), baselineFile()],

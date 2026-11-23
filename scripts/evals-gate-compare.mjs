@@ -3,24 +3,27 @@
 // record, an id, a count, a reason or a link is in it. The detail for the owner names the failing metrics with their counts, the public task ids
 // and the names of the rules a commit broke (from a fixed list), and the command to reproduce; it never holds what a model said.
 //
-// A gate run is a list of records, each { kind, model, modelDigest, temperature, repeats, arms }:
-//   kind 'standards'  arms.guided = { passed, total }                       the standards evaluation, for example 36 runs (12 cases, 3 repeats)
-//   kind 'smoke'      arms.guided = { <task id>: cell }                    the nine public tasks
-//   kind 'heldout'    arms.guided = { <task id>: cell }                    optional; counted for the owner only, never named
+// A gate run is a list of records, each { kind, model, modelDigest, temperature, repeats, arms, reasons? }:
+//   kind 'standards'  arms.guided = { passed, total }, reasons.guided = { <reason code>: count }   the standards evaluation (12 cases, 3 repeats)
+//   kind 'smoke'      arms.guided = { <task id>: cell }                                              the nine public tasks
+//   kind 'heldout'    arms.guided = { <task id>: cell }                                              optional; counted for the owner only, never named
 // where cell = { runs, hidden, suite, standards, scope, finished, reasons } is the counts line of one task, as the results file of a run has it.
-// The baseline file is { schemaVersion: 1, baseline: null | { model, modelDigest, temperature, repeats, standards, smoke } }; null means no baseline yet.
+// The baseline file is { schemaVersion: 1, baseline: null | { model, modelDigest, temperature, repeats, guidance, standards, smoke } }; null means no baseline
+// yet. baseline.standards.<arm> = { runs, passed, reasons } holds at least two runs, and for each reason the largest count of any of them.
 //
-// Rules: the guided standards count is at least the baseline's minus 3; the smoke fixes and the smoke clean commits are each at least the baseline's
-// minus 1, counted over all tasks; and a task that was fixed in every baseline run and is now fixed in none is a named failure. The first regression
-// asks for one more run (verdict error, retry true); it fails only if that run regresses too; a clean second run is unstable, for the owner to review.
-// A changed model, model digest, temperature or number of repeats needs a new baseline. Only a clean run passes.
+// Rules: a reason of the guided arm may not rise by more than 10 over the baseline's count for it (a reason that is not there counts as 0, and a reason
+// that is not on the list of known codes is refused); the number of cases that pass is recorded and never used to reject, because it moves by a case or two
+// between identical runs; the smoke fixes and the smoke clean commits are each at least the baseline's minus 1, counted over all tasks; and a task that was
+// fixed in every baseline run and is now fixed in none is a named failure. The first regression asks for one more run (verdict error, retry true); it fails
+// only if that run regresses too; a clean second run is unstable, for the owner to review. A changed model, model digest, temperature or number of
+// repeats, or a baseline of fewer than two runs for an arm, needs a new baseline. Only a clean run passes.
 
 import { Invalid, assemble, assembleBaseline, bad } from './evals-gate-records.mjs';
 import { REASON_CODES } from './evals-gate-reasons.mjs';
 
 export { REASON_CODES };
 
-export const TOLERANCE = { standardsOutOf: 3, smoke: 1 };
+export const TOLERANCE = { reason: 10, smoke: 1 };
 
 export const PUBLIC_LINES = {
   pass: 'passed',
@@ -46,20 +49,22 @@ const publicOrOutside = (id) => (PUBLIC_TASK.test(id) ? id : OUTSIDE);
 
 /** What got worse than the baseline allows. Throws Invalid when the two cannot be compared for lack of a task or an unequal count of runs. */
 function failures(cur, base) {
-  if (cur.standards.total !== base.standards.total)
-    bad('the standards runs are not the same number');
   const ids = Object.keys(base.smoke);
   for (const id of ids) {
     if (cur.smoke[id] === undefined) bad('a baseline task is missing from the run');
     if (cur.smoke[id].runs !== base.smoke[id].runs) bad('a task has another number of runs');
   }
   const out = [];
-  if (cur.standards.passed < base.standards.passed - TOLERANCE.standardsOutOf) {
-    out.push({
-      metric: 'standards guided',
-      baseline: ofTotal(base.standards.passed, base.standards.total),
-      current: ofTotal(cur.standards.passed, cur.standards.total),
-    });
+  const reasons = new Set([
+    ...Object.keys(cur.standards.reasons),
+    ...Object.keys(base.standards.guided.reasons),
+  ]);
+  for (const code of [...reasons].sort()) {
+    const was = base.standards.guided.reasons[code] ?? 0;
+    const now = cur.standards.reasons[code] ?? 0;
+    if (now - was > TOLERANCE.reason) {
+      out.push({ metric: `reason ${code} guided`, baseline: String(was), current: String(now) });
+    }
   }
   const runs = sum(base.smoke, ids, 'runs');
   for (const [metric, key] of [
@@ -123,6 +128,16 @@ function taskLines(cur, base) {
     );
   }
   return lines;
+}
+
+/** The reasons of the guided arm with their counts, the most frequent first, for the owner. */
+function reasonLine(cur) {
+  const listed = Object.entries(cur.standards.reasons)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  return listed.length === 0
+    ? []
+    : [`guided reasons: ${listed.map(([code, n]) => `${code} ${String(n)}`).join(', ')}`];
 }
 
 function heldoutCounts(heldout) {
@@ -194,6 +209,18 @@ export function compare(records, baselineFile, { first, context } = {}) {
       heldout,
     );
   }
+  if (Object.values(base.standards).some((arm) => arm.runs < 2)) {
+    return finish(
+      'error',
+      'rebaseline',
+      false,
+      ownerOf('rebaseline', [
+        'rebaseline needed: the baseline has fewer than two runs for an arm, so the size of the noise is not known',
+        ...heldoutLine,
+      ]),
+      heldout,
+    );
+  }
   for (const run of [cur, ...(firstRun === undefined ? [] : [firstRun])]) {
     if (!sameSetup(run.facts, base.facts)) {
       return finish(
@@ -230,6 +257,7 @@ export function compare(records, baselineFile, { first, context } = {}) {
       (f) =>
         `${f.metric}${f.task === undefined ? '' : ` (${f.task})`}: baseline ${f.baseline}, now ${f.current}`,
     ),
+    ...reasonLine(cur),
     ...taskLines(cur, base),
     ...heldoutLine,
     `to reproduce: ${reproduce(cur.facts, context)}`,

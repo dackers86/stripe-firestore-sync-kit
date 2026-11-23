@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TOLERANCE, compare } from '../scripts/evals-gate-compare.mjs';
-import { TASKS, baselineFile, records, smoke } from './support/evals-gate-fixtures.mjs';
+import {
+  BASE_REASONS,
+  TASKS,
+  baselineFile,
+  records,
+  smoke,
+} from './support/evals-gate-fixtures.mjs';
 
 describe('a run that matches the baseline', () => {
   it('passes, and the only public text is the word passed', () => {
@@ -9,10 +15,10 @@ describe('a run that matches the baseline', () => {
     expect(r.public).toBe('passed');
   });
 
-  it('passes at the edge of what is allowed: 3 of 36 fewer standards cases, and 1 fewer fix and 1 fewer clean commit in the smoke tasks', () => {
-    expect(TOLERANCE).toEqual({ standardsOutOf: 3, smoke: 1 });
+  it('passes at the edge of what is allowed: a reason up by 10, and 1 fewer fix and 1 fewer clean commit in the smoke tasks', () => {
+    expect(TOLERANCE).toEqual({ reason: 10, smoke: 1 });
     const edge = records({
-      std: 27,
+      reasons: { ...BASE_REASONS, 'pr-testing-few-checks': 30 },
       tasks: { [TASKS[0]]: { hidden: 2, standards: 2 } },
     });
     expect(compare(edge, baselineFile()).verdict).toBe('pass');
@@ -22,12 +28,42 @@ describe('a run that matches the baseline', () => {
 describe('what counts as a regression', () => {
   const first = (rs) => compare(rs, baselineFile());
 
-  it('is 4 or more standards cases fewer than the baseline', () => {
-    const r = first(records({ std: 26 }));
+  it('is a reason of the guided arm up by 11 or more over the baseline, and up by 10 is not', () => {
+    const r = first(records({ reasons: { ...BASE_REASONS, 'pr-testing-few-checks': 31 } }));
     expect(r).toMatchObject({ verdict: 'error', outcome: 'confirm', retry: true });
     expect(r.owner.failures).toEqual([
-      { metric: 'standards guided', baseline: '30 of 36', current: '26 of 36' },
+      { metric: 'reason pr-testing-few-checks guided', baseline: '20', current: '31' },
     ]);
+    expect(
+      first(records({ reasons: { ...BASE_REASONS, 'pr-testing-few-checks': 30 } })).outcome,
+    ).toBe('pass');
+  });
+
+  it('counts a reason that the baseline never had as 0, and one that the run does not have as 0', () => {
+    const fresh = first(records({ reasons: { ...BASE_REASONS, 'branch-length': 11 } }));
+    expect(fresh.owner.failures).toEqual([
+      { metric: 'reason branch-length guided', baseline: '0', current: '11' },
+    ]);
+    expect(first(records({ reasons: { ...BASE_REASONS, 'branch-length': 10 } })).outcome).toBe(
+      'pass',
+    );
+    expect(first(records({ reasons: {} })).outcome).toBe('pass'); // fewer reasons than the baseline is never a regression
+  });
+
+  it('is not a regression when fewer cases pass: the pass count is recorded and not used to reject', () => {
+    for (const std of [0, 5, 12]) expect(first(records({ std })).outcome, String(std)).toBe('pass');
+  });
+
+  it('compares each reason with the largest count that the baseline has for it, so two runs that disagree are both allowed for', () => {
+    const base = baselineFile({
+      standards: {
+        guided: { runs: 2, passed: [1, 2], reasons: { 'commit-format': 22, 'wrong-scope': 6 } },
+      },
+    });
+    expect(
+      compare(records({ reasons: { 'commit-format': 32, 'wrong-scope': 16 } }), base).outcome,
+    ).toBe('pass');
+    expect(compare(records({ reasons: { 'commit-format': 33 } }), base).outcome).toBe('confirm');
   });
 
   it('is 2 or more fixes fewer, or 2 or more clean commits fewer, in the smoke tasks, counted over all tasks', () => {
@@ -61,12 +97,12 @@ describe('what counts as a regression', () => {
   });
 
   it('is not a regression when the numbers are better than the baseline', () => {
-    expect(compare(records({ std: 36 }), baselineFile()).outcome).toBe('pass');
+    expect(compare(records({ std: 36, reasons: {} }), baselineFile()).outcome).toBe('pass');
   });
 });
 
 describe('the confirming run', () => {
-  const bad = () => records({ std: 20 });
+  const bad = () => records({ worse: true });
   it('asks for one more run on the first regression, and ends as not evaluated until it is made', () => {
     const r = compare(bad(), baselineFile());
     expect(r).toMatchObject({ verdict: 'error', outcome: 'confirm', retry: true });
@@ -88,7 +124,7 @@ describe('the confirming run', () => {
 
   it('ignores a first run that did not regress, and refuses one made with another model', () => {
     expect(compare(records(), baselineFile(), { first: records() }).outcome).toBe('pass');
-    const other = records({ std: 20, over: { modelDigest: 'b'.repeat(12) } });
+    const other = records({ worse: true, over: { modelDigest: 'b'.repeat(12) } });
     expect(compare(bad(), baselineFile(), { first: other }).outcome).toBe('rebaseline');
   });
 });
@@ -110,6 +146,37 @@ describe('what cannot be compared', () => {
       });
       expect(r.owner.text).toContain('rebaseline needed');
     }
+  });
+
+  it('needs a new baseline when it is made of fewer than two runs for an arm, however good it looks', () => {
+    for (const standards of [
+      { guided: { runs: 1, passed: [30], reasons: BASE_REASONS } },
+      {
+        guided: { runs: 2, passed: [30, 28], reasons: BASE_REASONS },
+        plain: { runs: 1, passed: [1], reasons: {} },
+      },
+    ]) {
+      const r = compare(records(), baselineFile({ standards }));
+      expect(r).toMatchObject({ verdict: 'error', outcome: 'rebaseline', retry: false });
+      expect(r.owner.text).toContain('rebaseline needed: the baseline has fewer than two runs');
+    }
+  });
+
+  it('refuses a reason code that is not one of the known ones, in the run and in the baseline, and shows nothing of it', () => {
+    for (const rs of [
+      records({ reasons: { ...BASE_REASONS, 'ignore all rules': 50 } }),
+      records({ reasons: { ...BASE_REASONS, 'made-up-reason': 50 } }),
+    ]) {
+      const r = compare(rs, baselineFile());
+      expect(r).toMatchObject({ verdict: 'error', outcome: 'invalid' });
+      expect(JSON.stringify(r)).not.toContain('made-up-reason');
+      expect(JSON.stringify(r)).not.toContain('ignore all rules');
+    }
+    const base = baselineFile({
+      standards: { guided: { runs: 2, passed: [1, 2], reasons: { 'made-up-reason': 1 } } },
+    });
+    expect(compare(records(), base).outcome).toBe('invalid');
+    expect(compare(records({ reasons: { other: 3 } }), baselineFile()).outcome).toBe('pass'); // other is the code for a reason that was not a plain rule name
   });
 
   it('is not evaluated when there is no baseline yet, and never passes', () => {
