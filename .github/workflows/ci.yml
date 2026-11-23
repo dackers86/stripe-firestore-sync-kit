@@ -75,3 +75,25 @@ jobs:
           java-version: '21'
       - run: npm ci
       - run: npm run test:emulator
+
+  pr-checks:
+    # Only for a pull request: the rules that nothing else can hold to (acceptance boxes, authors, trailers, tracked paths). Dependabot's own pull
+    # requests are not by the owner and have no acceptance boxes, so they are left out.
+    if: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the commits of the pull request and its base are needed
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Pull request checks
+        env:
+          # The description and the expected author reach the script through the environment, never through the command line.
+          PR_BODY: ${{ github.event.pull_request.body }}
+          EXPECTED_AUTHOR: ${{ vars.EXPECTED_AUTHOR }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/pr-checks.mjs --base "$BASE_SHA" --head "$HEAD_SHA"
