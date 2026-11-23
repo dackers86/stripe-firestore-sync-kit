@@ -4,6 +4,7 @@ import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
 import { subscriptionRefOfInvoice } from './subscription-ref.js';
+import { orGone } from '../webhook/gone.js';
 
 export interface InvoiceHandlersInput {
   readonly stripe: InvoiceStripeClient;
@@ -70,7 +71,8 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       const id = objectId(event);
       if (typeof id !== 'string' || !INVOICE_ID.test(id)) return { skipped: 'no_invoice_id' };
       const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-      const invoice = await input.stripe.invoices.retrieve(id);
+      const invoice = await orGone(() => input.stripe.invoices.retrieve(id));
+      if (invoice === undefined) return { skipped: 'invoice_gone' }; // Stripe no longer has it: nothing to retry
       if (invoice.livemode) return { skipped: 'live_object' };
       if (invoice.id !== id) return { skipped: 'object_mismatch' };
       const uid = (
@@ -111,7 +113,8 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       if (typeof subscription !== 'string' || !SUBSCRIPTION_ID.test(subscription))
         return { skipped: 'no_subscription_id' };
       const observedAt = now();
-      const next = await createPreview({ subscription });
+      const next = await orGone(() => createPreview({ subscription }));
+      if (next === undefined) return { skipped: 'subscription_gone' };
       if (next.livemode) return { skipped: 'live_object' };
       if (next.subscription !== subscription) return { skipped: 'object_mismatch' };
       const uid = (next.subscription_metadata as Partial<Record<string, string>> | null)?.[
