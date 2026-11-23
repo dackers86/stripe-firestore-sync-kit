@@ -75,7 +75,7 @@ Checked: on the Firestore emulator (`test/emulator/security-rules.test.ts`). Che
 - To remove everything: the endpoint, the functions, the function secrets, the time-to-live policy, the collections and the `subscription` claim, in the order given in `okf/playbooks/uninstall-and-clean-up.md`. The same list is in "Uninstall and clean up" in [operations.md](operations.md).
 - On a shared Stripe account, delete or archive only objects you tagged yourself. An untagged object cannot be told from someone else's. See [integration-tests.md](integration-tests.md).
 
-Checked on a real project: the notes were followed up to teardown, and they were corrected where they were incomplete. Not checked: deleting the functions, the secrets, the endpoints and the project, and what happens to the queue and to a deleted function's trigger.
+Checked on a real project: the notes were followed up to teardown, and they were corrected where they were incomplete; the test project is kept as an ongoing environment (see [deployed-run.md](deployed-run.md)), so the removal steps are not run on it. Not checked: deleting the functions, the secrets, the endpoints and the project, and what happens to the queue and to a deleted function's trigger.
 
 ## What is verified, and what is not
 
