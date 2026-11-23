@@ -9,14 +9,12 @@ import { setTimeout } from 'node:timers';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { acquireLock, freePorts, writePortedConfig } from './emulator-lock.mjs';
 import { isMain } from './is-main.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
 const PROJECT = 'demo-stripe-kit-integration';
 const EMULATOR_HOST = '127.0.0.1';
-const EMULATOR_PORT = 8187; // the port in firebase.json
-const AUTH_PORT = 9199;
-const FUNCTIONS_PORT = 5199;
 
 /** A copy of the environment with the id of this run, six hex characters: every test file tags what it creates with it, so the clean-up check can tell this run's objects from another run's. */
 export function withRunId(env, id = randomBytes(3).toString('hex')) {
@@ -103,6 +101,16 @@ async function main() {
     );
     return 1;
   }
+  // The run takes the repository's emulator lock and free ports (see scripts/emulator-lock.mjs): two runs started together do not collide.
+  const release = await acquireLock({
+    onWait: () => console.error('test:integration: another emulator run holds the lock; waiting'),
+  });
+  const [EMULATOR_PORT, AUTH_PORT, FUNCTIONS_PORT] = await freePorts(3);
+  const config = writePortedConfig(root, {
+    firestore: EMULATOR_PORT,
+    auth: AUTH_PORT,
+    functions: FUNCTIONS_PORT,
+  });
   const firebase = join(root, 'node_modules', '.bin', 'firebase');
   // KIT_IT_EMULATOR_LOG=<file> keeps the emulators' own output there (it is otherwise discarded); the key is not in the emulators' environment.
   const emulatorLog = process.env['KIT_IT_EMULATOR_LOG'];
@@ -112,6 +120,8 @@ async function main() {
     firebase,
     [
       'emulators:start',
+      '--config',
+      config.file,
       '--only',
       'firestore,auth,functions',
       '--project',
@@ -153,6 +163,7 @@ async function main() {
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
           FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
           FIREBASE_AUTH_EMULATOR_HOST: `${EMULATOR_HOST}:${String(AUTH_PORT)}`,
+          KIT_IT_FUNCTIONS_URL: `http://${EMULATOR_HOST}:${String(FUNCTIONS_PORT)}`,
           GCLOUD_PROJECT: PROJECT,
         },
         stdio: 'inherit',
@@ -161,6 +172,8 @@ async function main() {
     return result.status ?? 1;
   } finally {
     stop();
+    config.remove();
+    release();
   }
 }
 
