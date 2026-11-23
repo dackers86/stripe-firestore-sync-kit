@@ -78,10 +78,10 @@ describe('agent skills', () => {
       expect(scripts[m[1] ?? ''], m[1]).toBeDefined();
   });
 
-  it('are no longer pointed to as a skills folder in AGENTS.md or the evals guidance list', () => {
+  it('are not pointed to as the old skills folder in AGENTS.md, and the evals guidance list names the new folder', () => {
     expect(readFileSync(join(ROOT, 'AGENTS.md'), 'utf8')).not.toContain('`skills/`');
     expect(readFileSync(join(ROOT, 'evals/agent-tasks/lib/workdir.mjs'), 'utf8')).toContain(
-      "'.claude'", // hygiene-allow: H4 the folder name that agent clients discover skills in
+      "'.claude/skills'", // hygiene-allow: H4 the folder name that agent clients discover skills in
     );
   });
 });
