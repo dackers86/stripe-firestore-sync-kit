@@ -13,10 +13,20 @@
 
 ## Testing
 
-<!-- Only notes a reviewer can use:
+<!-- Fill in the three lines. Only notes a reviewer can use:
 Run: the exact command.
-Checked: 3 to 6 short plain statements of what was checked.
+Checked: 3 to 6 short plain statements of what was checked, one for each dash.
 Not tested: one line, as a fact.
-An image, recording or terminal capture only where it helps. For a documentation only change write "Not applicable: documentation only change." -->
+An image, recording or terminal capture only where it helps. For a documentation only change write "Not applicable: documentation only change." instead of the three lines. -->
+
+Run:
+
+Checked:
+
+-
+-
+-
+
+Not tested:
 
 The pull request is merged (squash) when every criterion above is ticked on verified facts and CI is green.
