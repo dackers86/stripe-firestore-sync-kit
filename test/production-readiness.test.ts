@@ -52,13 +52,9 @@ describe('docs/production-readiness.md points only at things that exist', () => 
     expect(doc).toContain('A blocked item is not a pass');
   });
 
-  it('keeps item 2 true: every check of `npm run ci` is a step of the gates job', () => {
-    const workflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
-    const steps = (pkg.scripts['ci'] ?? '')
-      .split(' && ')
-      .map((c) => c.replace('npm run ', '').trim());
-    expect(steps.length).toBeGreaterThan(10);
-    for (const step of steps) expect(workflow, step).toMatch(new RegExp(`npm run ${step}$`, 'm'));
+  it('keeps item 2 true: it names the test that compares the two step lists, and that test exists', () => {
+    expect(doc).toContain('`npx vitest run test/ci-steps.test.ts`');
+    expect(existsSync(resolve(root, 'test/ci-steps.test.ts'))).toBe(true);
   });
 
   it('keeps item 5 true: a workflow runs the upstream watch and starts as a dry run', () => {
