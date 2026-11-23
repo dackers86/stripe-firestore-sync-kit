@@ -71,6 +71,43 @@ describe('createSubscriptionSheet: the same user and price twice', () => {
     expect(done.fake.createCalls).toEqual([]);
   });
 
+  it('never reuses a subscription that is not this user’s own to this price, and makes a new one', async () => {
+    const cases: [string, (held: ReturnType<typeof setup>['fake']['held'][number]) => void][] = [
+      ['another user', (h) => (h.subscription = { ...h.subscription, firebaseUid: 'uid-other' })],
+      ['no user id', (h) => (h.subscription = { ...h.subscription, firebaseUid: null })],
+      [
+        'another customer',
+        (h) => (h.subscription = { ...h.subscription, customerId: 'cus_other' }),
+      ],
+      ['another price', (h) => (h.subscription = { ...h.subscription, priceIds: ['price_other'] })],
+    ];
+    for (const [name, change] of cases) {
+      const { fake, sheet } = setup();
+      fake.seed('cus_fake1', PRICE, 'incomplete', 'sub_theirs');
+      const theirs = fake.held[0];
+      if (theirs === undefined) throw new Error('seed failed');
+      change(theirs);
+      const result = await sheet({ uid: UID, priceId: PRICE });
+      expect(result, name).toMatchObject({ ok: true });
+      expect(result.ok && result.clientSecret, name).not.toContain('sub_theirs');
+      expect(fake.createCalls, name).toHaveLength(1);
+    }
+  });
+
+  it('refuses to answer with a created subscription that is not this user’s own to this price', async () => {
+    for (const created of [
+      { firebaseUid: 'uid-other' },
+      { customerId: 'cus_other' },
+      { priceIds: ['price_other'] },
+    ]) {
+      const { sheet } = setup({ created });
+      expect(await sheet({ uid: UID, priceId: PRICE })).toEqual({
+        ok: false,
+        code: 'upstream_error',
+      });
+    }
+  });
+
   it('does not count a canceled or expired subscription, or one of another price or another customer', async () => {
     const { fake, sheet } = setup();
     fake.seed('cus_fake1', PRICE, 'canceled', 'sub_old1');

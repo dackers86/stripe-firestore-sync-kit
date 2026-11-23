@@ -104,6 +104,9 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
           id,
           status: trial ? 'trialing' : 'incomplete', // as Stripe answers: a trial starts trialing, with a setup intent to confirm
           livemode: false,
+          customerId: params.customer,
+          priceIds: params.items.map((item) => item.price),
+          firebaseUid: params.metadata['firebaseUid'] ?? null,
           invoiceClientSecret: trial ? null : `pi_fake_${id}_secret_fake`,
           setupClientSecret: trial ? `seti_fake_${id}_secret_fake` : null,
           ...options.created,
@@ -131,6 +134,7 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
     status: string,
     id = 'sub_seed1',
     secrets: 'invoice' | 'setup' | 'none' = 'invoice',
+    owner: string | null = 'uid-fake-001',
   ): void => {
     held.unshift({
       customer,
@@ -139,6 +143,9 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
         id,
         status,
         livemode: false,
+        customerId: customer,
+        priceIds: [price],
+        firebaseUid: owner,
         invoiceClientSecret: secrets === 'invoice' ? `pi_fake_${id}_secret_fake` : null,
         setupClientSecret: secrets === 'setup' ? `seti_fake_${id}_secret_fake` : null,
       },

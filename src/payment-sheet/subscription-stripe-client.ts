@@ -20,6 +20,10 @@ function copyOut(subscription: Stripe.Subscription): SubscriptionSheetSubscripti
     id: subscription.id,
     status: subscription.status,
     livemode: subscription.livemode,
+    customerId:
+      typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id,
+    priceIds: subscription.items.data.map((item) => item.price.id),
+    firebaseUid: subscription.metadata['firebaseUid'] ?? null,
     invoiceClientSecret:
       typeof invoice === 'object' && invoice !== null
         ? (invoice.confirmation_secret?.client_secret ?? null)

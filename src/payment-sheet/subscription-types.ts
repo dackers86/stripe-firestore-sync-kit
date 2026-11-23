@@ -15,6 +15,11 @@ export interface SubscriptionSheetSubscription {
   readonly id: string;
   readonly status: string;
   readonly livemode: boolean;
+  /** Who and what the subscription is for, so the function reuses only its own user's subscription to the price it was asked for. */
+  readonly customerId: string | null;
+  readonly priceIds: readonly string[];
+  /** The user id in the subscription's metadata, which the function and Checkout write. */
+  readonly firebaseUid: string | null;
   readonly invoiceClientSecret: string | null;
   readonly setupClientSecret: string | null;
 }

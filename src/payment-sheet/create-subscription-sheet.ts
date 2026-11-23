@@ -213,6 +213,8 @@ export function createSubscriptionSheet(
       }
 
       const { customerId } = await ensureCustomer(config, uid);
+      const isOwn = (s: SubscriptionSheetSubscription): boolean =>
+        s.customerId === customerId && s.priceIds.includes(priceId) && s.firebaseUid === uid;
       const existing = await config.stripe.subscriptions.list({
         customer: customerId,
         price: priceId,
@@ -225,7 +227,7 @@ export function createSubscriptionSheet(
       for (const candidate of existing) {
         if (candidate.status !== 'incomplete' && candidate.status !== 'trialing') continue;
         const read = await config.stripe.subscriptions.retrieve(candidate.id);
-        if (read === null) continue;
+        if (read === null || !isOwn(read)) continue; // not this user's subscription to this price: never reused
         if (candidate.status === 'trialing' && secretOf(read)?.type !== 'setup') {
           return refuse('already_subscribed');
         }
@@ -259,6 +261,7 @@ export function createSubscriptionSheet(
       }
       const subLive: unknown = subscription.livemode;
       if (subLive !== false) return refuse('live_mode_refused');
+      if (!isOwn(subscription)) return refuse('upstream_error');
       const found = secretOf(subscription);
       if (found === undefined) return refuse('upstream_error');
 

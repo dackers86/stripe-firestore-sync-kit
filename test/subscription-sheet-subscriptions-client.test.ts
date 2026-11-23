@@ -19,6 +19,7 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
     status: 'incomplete',
     livemode: false,
     customer: 'cus_fake1',
+    items: { data: [{ price: { id: 'price_fake1' } }, { price: { id: 'price_fake2' } }] },
     metadata: { firebaseUid: 'uid-1' },
     latest_invoice: {
       id: 'in_fake1',
@@ -60,10 +61,25 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
       id: 'sub_fake1',
       status: 'incomplete',
       livemode: false,
+      customerId: 'cus_fake1',
+      priceIds: ['price_fake1', 'price_fake2'],
+      firebaseUid: 'uid-1',
       invoiceClientSecret: 'pi_fake1_secret_fake1',
       setupClientSecret: null,
     });
     expect(retrieve).toHaveBeenCalledWith('sub_fake1', { expand: EXPAND });
+  });
+
+  it('reads the customer id from an expanded customer, and null for a subscription with no user id in its metadata', async () => {
+    const retrieve = vi
+      .fn()
+      .mockResolvedValueOnce(subscription({ customer: { id: 'cus_obj1' }, metadata: {} }));
+    sdk.resources['subscriptions'] = { retrieve };
+    const client = createSubscriptionSheetStripeClient(TEST_KEY);
+    expect(await client.subscriptions.retrieve('sub_fake1')).toMatchObject({
+      customerId: 'cus_obj1',
+      firebaseUid: null,
+    });
   });
 
   it('reads the setup intent secret of a trial, and null for an invoice or intent that was not expanded or has no secret', async () => {
