@@ -1,7 +1,16 @@
 {
   "schemaVersion": 1,
   "enabled": false,
-  "harness_path": "evals/agent-tasks",
+  "harness_path": [
+    "evals/agent-tasks",
+    "evals/standards",
+    "scripts/evals-gate-compare.mjs",
+    "scripts/evals-gate-reasons.mjs",
+    "scripts/evals-gate-records.mjs",
+    "scripts/git-env.mjs",
+    "scripts/is-main.mjs",
+    "scripts/standards-check.mjs"
+  ],
   "guidance_paths": [
     "AGENTS.md",
     "CONTRIBUTING.md",

@@ -106,10 +106,8 @@ function changedSetup(a, b) {
 const codeOf = (reason) => (REASON_CODES.includes(reason) ? reason : 'other');
 
 function reproduce(facts, context) {
-  const sha =
-    typeof context?.guidanceSha === 'string' && SHA.test(context.guidanceSha)
-      ? ` --guidance-from ${context.guidanceSha}`
-      : '';
+  const head = context?.headSha ?? context?.guidanceSha;
+  const sha = typeof head === 'string' && SHA.test(head) ? ` --guidance-from ${head}` : '';
   return `node evals/agent-tasks/run.mjs --agent local --model ${facts.model}${sha} --temperature ${String(facts.temperature)} --repeats ${String(facts.repeats)}`;
 }
 
@@ -157,7 +155,7 @@ const ownerOf = (outcome, lines, fails = []) => ({
 
 /**
  * Compares a gate run with the baseline. `first` is the records of an earlier run of the same guidance that regressed (the confirming run is this
- * one); `context.guidanceSha` is the commit under test, for the command to reproduce. Answers
+ * one); `context.headSha` (or `guidanceSha`) is the commit under test, and `context.pr` its pull request number, for the owner's text; the rest of the context is not used. Answers
  * { verdict: pass | fail | error, outcome, retry, public, owner: { text, failures }, heldout? }.
  */
 export function compare(records, baselineFile, { first, context } = {}) {
@@ -224,7 +222,10 @@ export function compare(records, baselineFile, { first, context } = {}) {
       ownerOf('invalid', [`the gate input is not valid: ${error.message}`]),
     );
   }
+  const prLine =
+    Number.isInteger(context?.pr) && context.pr > 0 ? [`pull request ${String(context.pr)}`] : [];
   const detail = (fails) => [
+    ...prLine,
     ...fails.map(
       (f) =>
         `${f.metric}${f.task === undefined ? '' : ` (${f.task})`}: baseline ${f.baseline}, now ${f.current}`,

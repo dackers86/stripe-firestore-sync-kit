@@ -41,6 +41,44 @@ describe('the public line', () => {
   });
 });
 
+describe('the commit under test, as the poller names it', () => {
+  it('is the head commit of the pull request, whether it is given as headSha or as guidanceSha, and nothing else of the context is used', () => {
+    const rs = records({ std: 10 });
+    const head = 'e'.repeat(40);
+    const context = {
+      pr: 12,
+      headSha: head,
+      baseSha: 'f'.repeat(40),
+      harnessSha: 'a'.repeat(40),
+      baselineSha: 'b'.repeat(40),
+    };
+    const viaHead = compare(rs, baselineFile(), { context });
+    expect(viaHead.owner.text).toContain(`--guidance-from ${head}`);
+    expect(viaHead.owner.text).toContain('pull request 12');
+    for (const other of ['f'.repeat(40), 'a'.repeat(40), 'b'.repeat(40)])
+      expect(viaHead.owner.text).not.toContain(other);
+    expect(
+      compare(rs, baselineFile(), { context: { guidanceSha: 'd'.repeat(40) } }).owner.text,
+    ).toContain(`--guidance-from ${'d'.repeat(40)}`);
+  });
+
+  it('shows nothing from a context that is not valid: a head that is not a full hash, a pull request that is not a whole number', () => {
+    const rs = records({ std: 10 });
+    for (const context of [
+      { headSha: 'main', pr: 'x; rm' },
+      { headSha: 5, pr: -1 },
+      { pr: 1.5 },
+      'text',
+      null,
+    ]) {
+      const text = compare(rs, baselineFile(), { context }).owner.text;
+      expect(text, JSON.stringify(context)).not.toContain('--guidance-from');
+      expect(text).not.toContain('pull request');
+      expect(text).not.toContain('x; rm');
+    }
+  });
+});
+
 describe('the detail for the owner', () => {
   it('names the failing metrics with the baseline and current counts, the task ids, the reason codes and the command to reproduce', () => {
     const rs = records({
