@@ -12,6 +12,7 @@ import {
   LOCK_NAME,
   portedConfig,
   processAlive,
+  processStart,
   writePortedConfig,
 } from '../scripts/emulator-lock.mjs';
 
@@ -102,7 +103,7 @@ describe('the lock', () => {
         polls += 1;
       },
     });
-    expect(polls).toBe(1); // it waited once while the folder was young
+    expect(polls).toBeGreaterThanOrEqual(1); // it waited while the folder was young
     release();
   });
 
@@ -119,6 +120,110 @@ describe('the lock', () => {
       }),
     ).toBe(false);
   });
+
+  it('is taken over from a live process that started after the lock was made (its id was reused), and not from one that started before it', async () => {
+    const dir = join(scratch(), LOCK_NAME);
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'pid'), '555');
+    const release = await acquireLock({
+      dir,
+      pid: 6,
+      alive: () => true,
+      startOf: () => Date.now() + 60_000, // the process with that id started a minute after the lock was made
+    });
+    expect(readFileSync(join(dir, 'pid'), 'utf8')).toBe('6');
+    release();
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'pid'), '555');
+    let clock = 0;
+    await expect(
+      acquireLock({
+        dir,
+        pid: 7,
+        alive: () => true,
+        startOf: () => Date.now() - 60_000, // it started before the lock: a real owner
+        waitMs: 100,
+        now: () => (clock += 60),
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow(/still held/);
+    // an owner whose start time cannot be read counts as a real owner
+    await expect(
+      acquireLock({
+        dir,
+        pid: 8,
+        alive: () => true,
+        startOf: () => undefined,
+        waitMs: 100,
+        now: () => (clock += 60),
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow(/still held/);
+  });
+
+  it('removes a takeover guard that a crashed run left behind once it is old, and then takes the stale lock', async () => {
+    const folder = scratch();
+    const dir = join(folder, LOCK_NAME);
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'pid'), '777');
+    mkdirSync(`${dir}.takeover`); // left by a run that crashed in the middle of a takeover
+    let polls = 0;
+    const release = await acquireLock({
+      dir,
+      pid: 9,
+      pollMs: 1,
+      alive: (pid) => pid !== 777,
+      now: () => Date.now() + (polls > 0 ? 60_000 : 0),
+      sleep: async () => {
+        polls += 1;
+      },
+    });
+    expect(readFileSync(join(dir, 'pid'), 'utf8')).toBe('9');
+    expect(existsSync(`${dir}.takeover`)).toBe(false);
+    release();
+  });
+
+  it('reads the start time of a process, and answers undefined when it cannot', () => {
+    const own = processStart(process.pid);
+    expect(own).toBeLessThanOrEqual(Date.now());
+    expect(own).toBeGreaterThan(Date.now() - 365 * 86_400_000);
+    expect(processStart(process.pid, () => 'not a date')).toBeUndefined();
+    expect(
+      processStart(process.pid, () => {
+        throw new Error('no ps');
+      }),
+    ).toBeUndefined();
+  });
+
+  it('gives exactly one holder at a time when two runs take over ONE stale lock together, in each of 20 rounds', async () => {
+    const script = `import { appendFileSync } from 'node:fs';
+      import { acquireLock } from ${JSON.stringify(new URL('../scripts/emulator-lock.mjs', import.meta.url).href)};
+      const release = await acquireLock({ dir: process.argv[1], pollMs: 5 });
+      appendFileSync(process.argv[2], 'start\\n');
+      await new Promise((done) => setTimeout(done, 120));
+      appendFileSync(process.argv[2], 'end\\n');
+      release();`;
+    const exited = await new Promise((done) => {
+      const child = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' });
+      child.on('exit', () => done(child.pid));
+    });
+    for (let round = 0; round < 20; round += 1) {
+      const folder = scratch();
+      const dir = join(folder, LOCK_NAME);
+      const log = join(folder, 'log.txt');
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'pid'), String(exited)); // a stale lock: its owner is gone
+      const run = () =>
+        new Promise((done) =>
+          spawn(process.execPath, ['--input-type=module', '-e', script, dir, log], {
+            stdio: 'ignore',
+          }).on('exit', done),
+        );
+      expect(await Promise.all([run(), run()]), `round ${String(round)}`).toEqual([0, 0]);
+      const lines = readFileSync(log, 'utf8').trim().split('\n');
+      expect(lines, `round ${String(round)}`).toEqual(['start', 'end', 'start', 'end']);
+    }
+  }, 120_000);
 
   it('is released when its process crashes with an error, and the next run starts at once', async () => {
     const dir = join(scratch(), LOCK_NAME);

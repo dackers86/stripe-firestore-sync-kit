@@ -4,6 +4,7 @@
 // the process id of its owner), chooses free ports, writes a copy of firebase.json that uses them and runs the emulators with that copy. A run that
 // crashes leaves its lock behind, but the next run sees that the owner is gone and takes it over. The lock and the ports hold no secret and the
 // code never reads or writes a Stripe key.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,8 @@ import { join, relative, resolve } from 'node:path';
 export const LOCK_NAME = 'kit-emulator.lock.d';
 /** A lock folder with no process id file is given this long to get one before it counts as abandoned. */
 const PID_GRACE_MS = 10_000;
+/** The start time of a process is read to the second, so a process counts as started after the lock only when it started this much later. */
+const START_SLACK_MS = 2_000;
 
 export const lockPath = (tmp = tmpdir()) => join(tmp, LOCK_NAME);
 
@@ -23,6 +26,21 @@ export function processAlive(pid, kill = process.kill) {
     return true;
   } catch (error) {
     return error?.code === 'EPERM'; // it exists but belongs to someone else
+  }
+}
+
+/** When the process started, in milliseconds since the epoch, or undefined when it cannot be read (`ps` missing or its answer not a date). */
+export function processStart(pid, run = execFileSync) {
+  try {
+    const out = run('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const time = Date.parse(String(out).trim());
+    return Number.isNaN(time) ? undefined : time;
+  } catch {
+    return undefined;
   }
 }
 
@@ -37,14 +55,53 @@ function ownerOf(dir) {
   }
 }
 
-/** True when the lock folder belongs to a process that is gone, or never got a process id file and is old. */
-function abandoned(dir, alive, now) {
+/**
+ * True when the lock folder belongs to a process that is gone, or whose id now belongs to a process that started after the lock was made (the id was
+ * reused), or never got a process id file and is old. An owner whose start time cannot be read counts as a real owner.
+ */
+function abandoned(dir, alive, startOf, now) {
   const pid = ownerOf(dir);
-  if (pid !== undefined) return !alive(pid);
+  if (pid !== undefined) {
+    if (!alive(pid)) return true;
+    try {
+      const stats = statSync(dir);
+      const made = stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs;
+      const began = startOf(pid);
+      return began !== undefined && began > made + START_SLACK_MS;
+    } catch {
+      return true; // the folder vanished
+    }
+  }
   try {
     return now() - statSync(dir).mtimeMs > PID_GRACE_MS;
   } catch {
     return true; // the folder vanished: nothing holds it
+  }
+}
+
+/**
+ * Removes an abandoned lock, and only that. Every run that wants to remove one first takes a second, short-lived guard folder, and checks again inside
+ * it that the lock is still abandoned: so a run can never remove a lock that another run made after the first check. A guard left by a crashed run is
+ * removed once it is old.
+ */
+function takeOver(dir, alive, startOf, now) {
+  const guard = `${dir}.takeover`;
+  try {
+    mkdirSync(guard);
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+    try {
+      if (now() - statSync(guard).mtimeMs > PID_GRACE_MS)
+        rmSync(guard, { recursive: true, force: true });
+    } catch {
+      // gone already
+    }
+    return; // another run is taking over: look again
+  }
+  try {
+    if (abandoned(dir, alive, startOf, now)) rmSync(dir, { recursive: true, force: true });
+  } finally {
+    rmSync(guard, { recursive: true, force: true });
   }
 }
 
@@ -57,6 +114,7 @@ export async function acquireLock({
   dir = lockPath(),
   pid = process.pid,
   alive = processAlive,
+  startOf = processStart,
   now = Date.now,
   sleep = sleepMs,
   pollMs = 500,
@@ -72,8 +130,9 @@ export async function acquireLock({
       break;
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
-      if (abandoned(dir, alive, now)) {
-        rmSync(dir, { recursive: true, force: true });
+      if (abandoned(dir, alive, startOf, now)) {
+        takeOver(dir, alive, startOf, now);
+        await sleep(Math.min(pollMs, 10)); // a short pause, so that runs that lost the takeover do not spin
         continue;
       }
       if (!said) {
