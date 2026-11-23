@@ -77,7 +77,7 @@ describe('createPortalSession: success paths', () => {
 describe('createPortalSession: authentication', () => {
   it('refuses a call with no user, an empty user id, a long one and a non-string, before anything is touched', async () => {
     const s = await setup();
-    for (const uid of [undefined, '', 'a b', 'x'.repeat(129), 'bad\u0000id', 42, null, {}]) {
+    for (const uid of [undefined, '', 'a/b', 'x'.repeat(129), 'bad\u0000id', 42, null, {}]) {
       const result = await s.portal({ uid: uid as string | undefined });
       expect(result, label(uid)).toEqual({
         ok: false,
