@@ -1,4 +1,4 @@
-// Tests of the three changes this repository makes to the vendored checker (see docs/vendored-checker-patch.md).
+// Tests of the changes this repository makes to the vendored checker (see docs/vendored-checker-patch.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync, realpathSync } from 'node:fs';
