@@ -1,12 +1,15 @@
 // A short, factual weekly digest, printed to standard output. It writes nothing into the repository: redirect it to a log if you want to keep it.
-//   node scripts/weekly-digest.mjs [--github]
+//   node scripts/weekly-digest.mjs [--github] [--previous <file>]
 // It joins four readings:
 //   1. the scorecard in offline mode (scripts/scorecard.mjs, not copied here): each dimension's result, and every `unknown` with its reason;
 //   2. the latest run of the upstream-watch workflow (id, conclusion, date) and how many open issues carry the label upstream-change: counts and ids only;
 //   3. the saved mutation report (reports/mutation/mutation.json): killed, survived and not covered counts and the date of the report;
 //   4. the retro issues: the open ones by number and title, and how many are closed.
+// Then the review log: for each of the three inputs (scorecard, upstream watch, mutation survivor count) the date it last produced output, and
+// `review: unused` for an input that has not produced output for more than four weeks. The digest only flags: it never archives or deletes.
 // A reading that cannot be had is shown as not read or unknown, never as zero. GitHub is asked only with --github (through `gh`, read calls only);
-// without it nothing touches the network. Exit codes: 0 printed, 2 a bad option.
+// without it nothing touches the network. `--previous <file>` is an earlier digest, read only, which supplies the last date of an input that gave
+// nothing this time. Exit codes: 0 printed, 2 a bad option.
 import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { isMain } from './is-main.mjs';
@@ -14,10 +17,19 @@ import { summarise, REPORT_PATH } from './mutation-report.mjs';
 import { formatScorecard, scoreAll } from './scorecard.mjs';
 import { readSensors } from './scorecard-sensors.mjs';
 
+/** An input that produced no output for more than this many days is flagged for review. */
+export const STALE_DAYS = 28;
+const DAY_MS = 86_400_000;
 const LIST_LIMIT = 200;
 const TITLE_MAX = 100;
+const INPUTS = [
+  ['scorecard', 'scorecard'],
+  ['watch', 'upstream watch'],
+  ['mutation', 'mutation survivor count'],
+];
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+const startOfDay = (ms) => Date.parse(`${dayOf(ms)}T00:00:00Z`);
 
 /** Plain public text: control characters become spaces, white space collapses, and the text is cut. */
 function plain(value) {
@@ -124,13 +136,36 @@ function retroSection(retro) {
   return lines;
 }
 
+/** The date an input gave output in an earlier digest, from its review-log line, or undefined. */
+function previousDate(previous, label) {
+  if (typeof previous !== 'string') return undefined;
+  const match = new RegExp(`^${label}: last output (\\d{4}-\\d{2}-\\d{2})`, 'm').exec(previous);
+  return match === null ? undefined : match[1];
+}
+
+function reviewLines(dates, previous, now) {
+  const lines = ['== Review log =='];
+  for (const [id, label] of INPUTS) {
+    const date = dates[id] ?? previousDate(previous, label);
+    if (date === undefined) {
+      lines.push(`${label}: no output seen yet`);
+      continue;
+    }
+    const age = Math.floor((startOfDay(now) - Date.parse(`${date}T00:00:00Z`)) / DAY_MS);
+    lines.push(`${label}: last output ${date}${age > STALE_DAYS ? ', review: unused' : ''}`);
+  }
+  return lines;
+}
+
 /**
  * The digest as lines. `run` and `readText` read the scorecard's local sensors; `statMs(path)` gives the time a file was written; `gh(args)` is the only
- * way to reach GitHub (absent means no network); Nothing here writes.
+ * way to reach GitHub (absent means no network); `previous` is the text of an earlier digest. Nothing here writes.
  */
-export async function buildDigest({ run, readText, statMs, gh, now = Date.now() }) {
+export async function buildDigest({ run, readText, statMs, gh, previous, now = Date.now() }) {
   const readings = await readSensors({ run, readText, now, offline: true });
   const dimensions = scoreAll(readings);
+  const dates = {};
+  if (dimensions.some((d) => d.status !== 'unknown')) dates.scorecard = dayOf(now);
 
   const runs = await readGithub(gh, [
     'run',
@@ -168,6 +203,8 @@ export async function buildDigest({ run, readText, statMs, gh, now = Date.now() 
   ]);
   const watcher = watcherSection(runs, labelled);
   const mutation = mutationSection(readText, statMs);
+  if (watcher.date !== undefined) dates.watch = watcher.date;
+  if (mutation.date !== undefined) dates.mutation = mutation.date;
 
   return [
     `Weekly digest, ${dayOf(now)}`,
@@ -180,6 +217,8 @@ export async function buildDigest({ run, readText, statMs, gh, now = Date.now() 
     ...mutation.lines,
     '',
     ...retroSection(retro),
+    '',
+    ...reviewLines(dates, previous, now),
   ];
 }
 
@@ -188,7 +227,9 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--github') out.github = true;
-    else throw new Error('usage: weekly-digest [--github]');
+    else if (a === '--previous' && argv[i + 1] && !argv[i + 1].startsWith('--'))
+      out.previous = argv[++i];
+    else throw new Error('usage: weekly-digest [--github] [--previous <file>]');
   }
   return out;
 }
@@ -232,11 +273,20 @@ export async function main(
     err(error.message);
     return 2;
   }
+  let previous;
+  if (options.previous !== undefined) {
+    try {
+      previous = readText(options.previous);
+    } catch {
+      previous = undefined;
+    }
+  }
   const lines = await buildDigest({
     run,
     readText,
     statMs,
     gh: options.github ? gh : undefined,
+    previous,
     now,
   });
   for (const line of lines) out(line);
