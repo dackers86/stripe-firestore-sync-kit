@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  LIST_LIMIT,
   oldestAge,
   parseAudit,
   parseLicenceFailures,
@@ -63,8 +64,8 @@ describe('oldestAge', () => {
       { number: 2, createdAt: day(40.5) },
       { number: 9, createdAt: day(0.2) },
     ]);
-    expect(oldestAge(list, NOW)).toEqual({ days: 40, note: '#2' });
-    expect(oldestAge('[]', NOW)).toEqual({ days: 0, note: 'none open' });
+    expect(oldestAge(list, NOW)).toEqual({ days: 40, note: '#2', count: 3 });
+    expect(oldestAge('[]', NOW)).toEqual({ days: 0, note: 'none open', count: 0 });
   });
 
   it('gives undefined for an answer that is not a list of items with a number and a date, and never a negative age', () => {
@@ -217,5 +218,47 @@ describe('readSensors', () => {
   it('never writes: the module has no call that writes a file or a folder', () => {
     const text = readFileSync(new URL('../scripts/scorecard-sensors.mjs', import.meta.url), 'utf8');
     expect(text).not.toMatch(/writeFile|appendFile|mkdir|createWriteStream|rmSync|unlink|rename\(/);
+  });
+});
+
+describe('a full list', () => {
+  const items = (n) =>
+    JSON.stringify(
+      Array.from({ length: n }, (_, i) => ({ number: i + 1, createdAt: day(i % 90) })),
+    );
+
+  it('asks gh for exactly LIST_LIMIT items, and counts what it gets', async () => {
+    expect(LIST_LIMIT).toBe(500);
+    expect(oldestAge(items(LIST_LIMIT), NOW).count).toBe(LIST_LIMIT);
+    const { calls } = await read();
+    expect(calls.filter((c) => c.startsWith('gh'))).toEqual([
+      `gh issue list --state open --limit ${String(LIST_LIMIT)} --json number,createdAt`,
+      `gh pr list --state open --limit ${String(LIST_LIMIT)} --json number,createdAt`,
+    ]);
+  });
+
+  it('is unknown, with the reason, because the oldest open item may be beyond the limit: gh lists the newest first', async () => {
+    const { readings } = await read({
+      'gh issue list': { code: 0, output: items(LIST_LIMIT) },
+      'gh pr list': { code: 0, output: items(LIST_LIMIT + 3) },
+    });
+    expect(readings.issues).toEqual({
+      ok: false,
+      reason: 'the list is full (500 open): the oldest open issue is not known',
+    });
+    expect(readings.prs).toEqual({
+      ok: false,
+      reason: 'the list is full (500 open): the oldest open pr is not known',
+    });
+    expect(readings.issues).not.toHaveProperty('value');
+  });
+
+  it('is read as before one item below the limit', async () => {
+    const { readings } = await read({
+      'gh issue list': { code: 0, output: items(LIST_LIMIT - 1) },
+    });
+    expect(readings.issues.ok).toBe(true);
+    expect(readings.issues.value).toBeGreaterThanOrEqual(0);
+    expect(readings.issues.note).toMatch(/^#\d+$/);
   });
 });
