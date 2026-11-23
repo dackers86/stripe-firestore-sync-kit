@@ -30,7 +30,6 @@ function setup(extra: Partial<CheckoutConfigInput> = {}) {
 }
 
 const KEYS = [
-  'customer_creation',
   'automatic_tax',
   'allow_promotion_codes',
   'billing_address_collection',
@@ -44,20 +43,6 @@ describe('Checkout options per price', () => {
     const t = setup();
     for (const priceId of [PAY, SUB, OTHER]) await t.checkout({ uid: 'user_1', priceId });
     expect(t.sessionCalls.map(sent)).toEqual([{}, {}, {}]);
-  });
-
-  it('sends customer_creation for a payment price that sets it', async () => {
-    const t = setup({ options: { [PAY]: { customerCreation: 'always' } } });
-    await t.checkout({ uid: 'user_1', priceId: PAY });
-    await t.checkout({ uid: 'user_1', priceId: 'price_fakeOther1' });
-    expect(sent(t.sessionCalls[0])).toEqual({ customer_creation: 'always' });
-    expect(sent(t.sessionCalls[1])).toEqual({});
-  });
-
-  it("accepts customer_creation 'if_required'", async () => {
-    const t = setup({ options: { [PAY]: { customerCreation: 'if_required' } } });
-    await t.checkout({ uid: 'user_1', priceId: PAY });
-    expect(sent(t.sessionCalls[0])).toEqual({ customer_creation: 'if_required' });
   });
 
   it('sends automatic_tax alone, with no customer_update, when the price turns it on', async () => {
@@ -103,7 +88,6 @@ describe('Checkout options per price', () => {
           saveAddressToCustomer: true,
           allowPromotionCodes: true,
           billingAddressCollection: 'required',
-          customerCreation: 'always',
         },
         [SUB]: { allowPromotionCodes: true },
       },
@@ -112,7 +96,6 @@ describe('Checkout options per price', () => {
     await t.checkout({ uid: 'user_1', priceId: SUB });
     await t.checkout({ uid: 'user_1', priceId: OTHER });
     expect(sent(t.sessionCalls[0])).toEqual({
-      customer_creation: 'always',
       automatic_tax: { enabled: true },
       allow_promotion_codes: true,
       billing_address_collection: 'required',
@@ -149,45 +132,10 @@ describe('Checkout options per price', () => {
     const t = setup({
       prices: {},
       catalogue,
-      options: { price_fromCatalogue1: { customerCreation: 'always', allowPromotionCodes: true } },
-    });
-    await t.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue1' });
-    expect(sent(t.sessionCalls[0])).toEqual({
-      customer_creation: 'always',
-      allow_promotion_codes: true,
-    });
-  });
-
-  it('refuses customerCreation for a catalogue price sold in subscription mode, with a fixed code and before Stripe or the store is touched', async () => {
-    const catalogue = {
-      lookup: (id: string) =>
-        Promise.resolve(id === 'price_fromCatalogue1' ? ('subscription' as const) : undefined),
-    };
-    const store = createMemoryCustomerStore();
-    const logs: { code: string }[] = [];
-    const t = setup({
-      prices: {},
-      catalogue,
-      store,
-      log: (e) => logs.push(e),
-      options: { price_fromCatalogue1: { customerCreation: 'always', allowPromotionCodes: true } },
-    });
-    expect(await t.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue1' })).toEqual({
-      ok: false,
-      code: 'invalid_price_options',
-    });
-    expect(t.sessionCalls).toEqual([]);
-    expect(t.customerCalls).toEqual([]);
-    expect(await store.get('user_1')).toBeUndefined();
-    expect(logs).toEqual([{ code: 'invalid_price_options' }]);
-    const fine = setup({
-      prices: {},
-      catalogue,
       options: { price_fromCatalogue1: { allowPromotionCodes: true } },
     });
-    expect(await fine.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue1' })).toMatchObject({
-      ok: true,
-    });
+    await t.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue1' });
+    expect(sent(t.sessionCalls[0])).toEqual({ allow_promotion_codes: true });
   });
 
   it('leaves the other session parameters as they were', async () => {
@@ -212,6 +160,7 @@ describe('Checkout options are checked when the config is defined', () => {
     for (const name of [
       'shipping',
       'customer_creation',
+      'customerCreation',
       'automatic_tax',
       'taxIdCollection',
       'mode',
@@ -227,8 +176,6 @@ describe('Checkout options are checked when the config is defined', () => {
 
   it('refuses a value that is not one the option allows', () => {
     for (const options of [
-      { [PAY]: { customerCreation: 'never' } },
-      { [PAY]: { customerCreation: true } },
       { [PAY]: { automaticTax: 'yes' } },
       { [PAY]: { automaticTax: 1 } },
       { [PAY]: { allowPromotionCodes: 'true' } },
@@ -257,8 +204,11 @@ describe('Checkout options are checked when the config is defined', () => {
     }
   });
 
-  it('refuses customerCreation on a price that the allowlist sells in subscription mode', () => {
-    expect(refused({ [SUB]: { customerCreation: 'always' } })).toThrow(TypeError);
+  it('refuses customerCreation on every price: Stripe refuses it together with the customer that every session carries', () => {
+    for (const value of ['always', 'if_required']) {
+      expect(refused({ [PAY]: { customerCreation: value } }), value).toThrow(TypeError);
+      expect(refused({ [SUB]: { customerCreation: value } }), value).toThrow(TypeError);
+    }
     expect(refused({ [SUB]: { allowPromotionCodes: true } })).not.toThrow();
   });
 

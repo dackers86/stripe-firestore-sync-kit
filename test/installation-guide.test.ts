@@ -186,7 +186,11 @@ describe('the installation guide matches the code', () => {
     expect(cells).toContain('`optional`');
     expect(cells).toContain('`if_supported`');
     const base = {
-      stripe: { customers: { create: noop }, checkout: { sessions: { create: noop } } },
+      stripe: {
+        customers: { create: noop },
+        checkout: { sessions: { create: noop } },
+        subscriptions: { list: noop },
+      },
       store: kit.createMemoryCustomerStore(),
       prices: { price_fake1: 'payment' as const },
       successUrls: ['https://app.example.test/done'],
@@ -205,7 +209,11 @@ describe('the installation guide matches the code', () => {
 
   it('documents every Checkout option per price, with the values the code allows', () => {
     const base = {
-      stripe: { customers: { create: noop }, checkout: { sessions: { create: noop } } },
+      stripe: {
+        customers: { create: noop },
+        checkout: { sessions: { create: noop } },
+        subscriptions: { list: noop },
+      },
       store: kit.createMemoryCustomerStore(),
       prices: { price_pay: 'payment' as const, price_sub: 'subscription' as const },
       successUrls: ['https://app.example.test/done'],
@@ -220,7 +228,6 @@ describe('the installation guide matches the code', () => {
       }
     };
     const allowed: Record<string, readonly unknown[]> = {
-      customerCreation: ['always', 'if_required'],
       automaticTax: [true, false],
       allowPromotionCodes: [true, false],
       billingAddressCollection: ['auto', 'required'],
@@ -234,7 +241,7 @@ describe('the installation guide matches the code', () => {
       }
       expect(accepted({ price_pay: { [name]: 'other' } }), name).toBe(false);
     }
-    expect(accepted({ price_sub: { customerCreation: 'always' } })).toBe(false);
+    expect(accepted({ price_pay: { customerCreation: 'always' } })).toBe(false); // Stripe refuses it together with the customer
     expect(row('`options`')).toBeDefined();
     // every refusal code the guide lists is a code the type allows, and the sale-time refusal is listed
     expect(guide).toContain('`invalid_price_options`');

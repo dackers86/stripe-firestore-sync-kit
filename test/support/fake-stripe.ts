@@ -5,6 +5,10 @@ export interface FakeStripeOptions {
   readonly failCustomer?: Error;
   /** Make `checkout.sessions.create` reject with this error. */
   readonly failSession?: Error;
+  /** The subscriptions the fake customer holds, by status; `subscriptions.list` answers them. */
+  readonly subscriptions?: readonly { readonly status: string }[];
+  /** Make `subscriptions.list` reject with this error. */
+  readonly failSubscriptions?: Error;
   /** What the fake session answers (defaults to a test-mode hosted page). */
   readonly session?: { readonly url: string | null; readonly livemode: boolean };
 }
@@ -21,9 +25,17 @@ export interface CustomerCall {
 export function createFakeStripe(options: FakeStripeOptions = {}) {
   const customerCalls: CustomerCall[] = [];
   const sessionCalls: CheckoutSessionParams[] = [];
+  const subscriptionCalls: { customer: string; price: string }[] = [];
   const byKey = new Map<string, string>();
   let next = 1;
   const client: StripeClient = {
+    subscriptions: {
+      list(params) {
+        subscriptionCalls.push({ customer: params.customer, price: params.price });
+        if (options.failSubscriptions) return Promise.reject(options.failSubscriptions);
+        return Promise.resolve(options.subscriptions ?? []);
+      },
+    },
     customers: {
       create(params, requestOptions) {
         customerCalls.push({ params, idempotencyKey: requestOptions.idempotencyKey });
@@ -51,5 +63,5 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
       },
     },
   };
-  return { client, customerCalls, sessionCalls };
+  return { client, customerCalls, sessionCalls, subscriptionCalls };
 }
