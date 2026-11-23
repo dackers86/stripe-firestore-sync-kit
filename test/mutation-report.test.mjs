@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { formatSummary, parseArgs, selectFiles, summarise } from '../scripts/mutation-report.mjs';
+import {
+  formatMarkdown,
+  formatSummary,
+  parseArgs,
+  selectFiles,
+  summarise,
+} from '../scripts/mutation-report.mjs';
 
 const REPORT_FILE = new URL('./fixtures/mutation/mutants.json', import.meta.url);
 const report = JSON.parse(readFileSync(REPORT_FILE, 'utf8'));
@@ -145,5 +151,87 @@ describe('formatSummary', () => {
     );
     expect(none.join('\n')).toContain('No survivors: every mutant that could run was caught.');
     expect(none.at(-1)).toBe('Caught 1 of 1 mutants that could run.');
+  });
+});
+
+describe('summarise of only some files', () => {
+  it('counts the mutants of the files it is given and no others, because an earlier run can leave results of other files in the report', () => {
+    const all = summarise(report);
+    const one = summarise(report, ['src/webhook/signature.ts']);
+    expect(one.counts.total).toBeLessThan(all.counts.total);
+    expect(new Set(one.survivors.map((s) => s.file))).toEqual(
+      new Set(['src/webhook/signature.ts']),
+    );
+    const sum = [
+      'src/webhook/signature.ts',
+      'src/subscriptions/order.ts',
+      'src/checkout/memory-store.ts',
+    ]
+      .map((f) => summarise(report, [f]).counts.total)
+      .reduce((a, b) => a + b, 0);
+    expect(sum).toBe(all.counts.total);
+    expect(summarise(report, ['src/none.ts']).counts.total).toBe(0);
+    expect(summarise(report, undefined).counts.total).toBe(all.counts.total);
+    expect(summarise(report, []).counts.total).toBe(all.counts.total); // no list means everything, as for a report that is only read
+  });
+});
+
+describe('--markdown', () => {
+  it('is read with a file name, and refused without one or with an option in its place', () => {
+    expect(parseArgs(['--markdown', 'summary.md'])).toEqual({
+      base: 'origin/main',
+      markdown: 'summary.md',
+    });
+    expect(() => parseArgs(['--markdown'])).toThrow(/usage/);
+    expect(() => parseArgs(['--markdown', '--base'])).toThrow(/usage/);
+  });
+});
+
+describe('formatMarkdown', () => {
+  const summary = summarise(report);
+
+  it('gives the counts in a table, the files that were mutated, the survivors by file with their lines, and never a percentage', () => {
+    const text = formatMarkdown(summary, ['src/webhook/handler.ts']);
+    expect(text).toContain('### Mutation report');
+    expect(text).toContain('report only');
+    expect(text).toMatch(
+      /\| Mutants \| Killed \| Timed out \| Survived \| Not covered \| Could not run \| Ignored \|/,
+    );
+    expect(text).toContain(
+      `| ${String(summary.counts.total)} | ${String(summary.counts.killed)} |`,
+    );
+    expect(text).toContain('`src/webhook/handler.ts`');
+    expect(text).toMatch(/Caught \d+ of \d+ mutants that could run/);
+    expect(text).not.toMatch(/\d\s*%|percent/i);
+    for (const s of summary.survivors) expect(text).toContain(`\`${s.file}\``);
+  });
+
+  it('says so when nothing survived, and when there was nothing to mutate', () => {
+    const none = {
+      counts: { ...summary.counts, survived: 0, noCoverage: 0 },
+      survivors: [],
+      detected: 5,
+      valid: 5,
+    };
+    expect(formatMarkdown(none, ['src/a.ts'])).toContain('No survivors');
+    expect(formatMarkdown(undefined, [])).toContain('No changed source files');
+  });
+
+  it('keeps the list of survivors short for a step summary: at most 30 files, then a count of the rest, and no mutated text', () => {
+    const many = {
+      ...summary,
+      survivors: Array.from({ length: 40 }, (_, i) => ({
+        file: `src/f${String(i).padStart(2, '0')}.ts`,
+        line: 1,
+        column: 1,
+        mutator: 'X',
+        replacement: 'SECRET-REPLACEMENT-TEXT',
+        covered: true,
+      })),
+    };
+    const text = formatMarkdown(many, []);
+    expect(text.match(/^- `src\//gm)).toHaveLength(30);
+    expect(text).toContain('and 10 more files');
+    expect(text).not.toContain('SECRET-REPLACEMENT-TEXT');
   });
 });

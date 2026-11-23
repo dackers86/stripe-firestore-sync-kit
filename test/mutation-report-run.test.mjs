@@ -27,10 +27,11 @@ describe('run', () => {
     const stryker = [];
     const cleaned = [];
     const deps = {
-      git: async () => 'src/webhook/handler.ts\ntest/x.test.ts\ndocs/a.md\n',
+      git: async () => 'src/webhook/signature.ts\ntest/x.test.ts\ndocs/a.md\n',
       runStryker: async (args, env) => stryker.push({ args, env }),
       readReport: async () => JSON.stringify(report),
       cleanTemp: async () => cleaned.push(true),
+      writeText: async () => undefined,
       log: (line) => log.push(line),
       ...over,
     };
@@ -41,10 +42,10 @@ describe('run', () => {
     const h = harness();
     expect(await run({ base: 'origin/main' }, h.deps)).toBe(0);
     expect(h.stryker).toEqual([
-      { args: ['run', '--mutate', 'src/webhook/handler.ts'], env: { KIT_MUTATION_RUN: '1' } },
+      { args: ['run', '--mutate', 'src/webhook/signature.ts'], env: { KIT_MUTATION_RUN: '1' } },
     ]);
-    expect(h.log[0]).toBe('Mutating 1 file(s): src/webhook/handler.ts');
-    expect(h.log.join('\n')).toContain('Survivors (4):');
+    expect(h.log[0]).toBe('Mutating 1 file(s): src/webhook/signature.ts');
+    expect(h.log.join('\n')).toContain('Survivors (2):');
   });
 
   it('removes the temporary copy of the project after a run, also after a failed run, and not when nothing was run', async () => {
@@ -67,6 +68,51 @@ describe('run', () => {
       },
     });
     expect(await run({ base: 'origin/main' }, broken.deps)).toBe(0); // a failed clean-up changes nothing
+  });
+
+  it('writes the summary as markdown to the file it is given, after the run, and writes nothing when it is not asked to', async () => {
+    const written = [];
+    const h = harness({ writeText: async (path, text) => written.push([path, text]) });
+    expect(await run({ base: 'origin/main', markdown: 'out.md' }, h.deps)).toBe(0);
+    expect(written).toHaveLength(1);
+    expect(written[0][0]).toBe('out.md');
+    expect(written[0][1]).toContain('### Mutation report');
+    expect(written[0][1]).toContain('`src/webhook/signature.ts`');
+    const quiet = harness({ writeText: async (path, text) => written.push([path, text]) });
+    await run({ base: 'origin/main' }, quiet.deps);
+    expect(written).toHaveLength(1);
+  });
+
+  it('writes the markdown also when there was nothing to mutate, and a failed run still exits 1 with nothing written', async () => {
+    const written = [];
+    const none = harness({
+      git: async () => 'docs/a.md\n',
+      writeText: async (p, t) => written.push([p, t]),
+    });
+    expect(await run({ base: 'origin/main', markdown: 'out.md' }, none.deps)).toBe(0);
+    expect(written[0][1]).toContain('No changed source files');
+    const failed = harness({
+      runStryker: async () => {
+        throw new Error('boom');
+      },
+      writeText: async (p, t) => written.push([p, t]),
+    });
+    expect(await run({ base: 'origin/main', markdown: 'out.md' }, failed.deps)).toBe(1);
+    expect(written).toHaveLength(1);
+  });
+
+  it('reports only the files that it mutated, even when the report also holds results of other files', async () => {
+    const h = harness();
+    expect(
+      await run(
+        { base: 'origin/main', files: ['src/webhook/signature.ts'], markdown: 'o.md' },
+        h.deps,
+      ),
+    ).toBe(0);
+    const text = h.log.join('\n');
+    expect(text).toContain('src/webhook/signature.ts');
+    expect(text).not.toContain('src/checkout/memory-store.ts');
+    expect(text).not.toContain('src/subscriptions/order.ts');
   });
 
   it('succeeds with survivors: it only reports', async () => {

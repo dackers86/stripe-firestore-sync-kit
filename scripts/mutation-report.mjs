@@ -5,9 +5,10 @@
 //   --base <ref>         changed files are those that differ from this ref (default origin/main), plus uncommitted changes
 //   --files <list>       mutate exactly these files, comma separated (they must be under src/)
 //   --from-report <file> print the summary of an existing report and run nothing
+//   --markdown <file>    also append the summary as markdown to this file (a CI step summary); counts only, never a percentage
 // The summary gives counts of killed, survived and not covered mutants, and each surviving mutant by file and line.
 import { execFile } from 'node:child_process';
-import { readFile, rm } from 'node:fs/promises';
+import { appendFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isMain } from './is-main.mjs';
 
@@ -38,16 +39,18 @@ export function parseArgs(argv) {
         .map((f) => f.trim())
         .filter(Boolean);
     else if (a === '--from-report' && argv[i + 1]) out.fromReport = argv[++i];
+    else if (a === '--markdown' && argv[i + 1] && !argv[i + 1].startsWith('-'))
+      out.markdown = argv[++i];
     else
       throw new Error(
-        'usage: mutation-report [--base <ref>] [--files a.ts,b.ts] [--from-report <file>]',
+        'usage: mutation-report [--base <ref>] [--files a.ts,b.ts] [--from-report <file>] [--markdown <file>]',
       );
   }
   return out;
 }
 
-/** Counts and survivors from a mutation report (the format of the mutation-testing-report-schema). */
-export function summarise(report) {
+/** Counts and survivors from a mutation report (the format of the mutation-testing-report-schema), of the files in `only` when it is given. */
+export function summarise(report, only) {
   const counts = {
     killed: 0,
     timeout: 0,
@@ -70,7 +73,9 @@ export function summarise(report) {
     Ignored: 'ignored',
     Pending: 'pending',
   };
+  const wanted = Array.isArray(only) && only.length > 0 ? new Set(only) : undefined;
   for (const [file, result] of Object.entries(report?.files ?? {})) {
+    if (wanted !== undefined && !wanted.has(file)) continue;
     for (const mutant of result?.mutants ?? []) {
       const key = names[mutant.status];
       if (key === undefined) continue;
@@ -136,6 +141,42 @@ export function formatSummary({ counts, survivors, detected, valid }) {
   return lines;
 }
 
+const MARKDOWN_FILES = 30;
+
+/**
+ * The summary as markdown for a CI step summary: the counts in a table, the files that were mutated, and the survivors by file with their lines (at most
+ * 30 files). Counts only, never a percentage, and never the text a mutation put in the code. `summary` is the result of `summarise`; without one, nothing was mutated.
+ */
+export function formatMarkdown(summary, files) {
+  const lines = ['### Mutation report (report only)', ''];
+  if (summary === undefined) {
+    lines.push('No changed source files under `src/`: nothing to mutate.');
+    return `${lines.join('\n')}\n`;
+  }
+  const { counts, survivors, detected, valid } = summary;
+  lines.push(
+    '| Mutants | Killed | Timed out | Survived | Not covered | Could not run | Ignored |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
+    `| ${String(counts.total)} | ${String(counts.killed)} | ${String(counts.timeout)} | ${String(counts.survived)} | ${String(counts.noCoverage)} | ${String(counts.compileError + counts.runtimeError)} | ${String(counts.ignored)} |`,
+    '',
+  );
+  if (files.length > 0) lines.push(`Mutated: ${files.map((f) => `\`${f}\``).join(', ')}`, '');
+  lines.push(`Caught ${String(detected)} of ${String(valid)} mutants that could run.`, '');
+  if (survivors.length === 0) {
+    lines.push('No survivors: every mutant that could run was caught.');
+  } else {
+    const byFile = new Map();
+    for (const s of survivors) byFile.set(s.file, [...(byFile.get(s.file) ?? []), s.line]);
+    lines.push(`Survivors (${String(survivors.length)}) by file and line:`, '');
+    for (const [file, at] of [...byFile].slice(0, MARKDOWN_FILES)) {
+      lines.push(`- \`${file}\`: ${String(at.length)} (lines ${[...new Set(at)].join(', ')})`);
+    }
+    if (byFile.size > MARKDOWN_FILES)
+      lines.push('', `and ${String(byFile.size - MARKDOWN_FILES)} more files`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 function defaultGit(args) {
   return new Promise((resolve, reject) => {
     execFile('git', args, { maxBuffer: 20_000_000 }, (error, stdout) =>
@@ -175,6 +216,7 @@ export async function run(
     runStryker = defaultRunStryker,
     readReport = (p) => readFile(p, 'utf8'),
     cleanTemp = () => rm('.stryker-tmp', { recursive: true, force: true }),
+    writeText = (path, text) => appendFile(path, text),
     log = console.log,
   } = {},
 ) {
@@ -182,6 +224,7 @@ export async function run(
     try {
       const summary = summarise(JSON.parse(await readReport(options.fromReport)));
       for (const line of formatSummary(summary)) log(line);
+      if (options.markdown) await writeText(options.markdown, formatMarkdown(summary, []));
       return 0;
     } catch {
       log('mutation-report: could not read the report');
@@ -194,6 +237,7 @@ export async function run(
     log(
       `No changed source files under src/ (against ${options.files ? 'the list' : options.base}): nothing to mutate.`,
     );
+    if (options.markdown) await writeText(options.markdown, formatMarkdown(undefined, []));
     return 0;
   }
   log(`Mutating ${files.length} file(s): ${files.join(', ')}`);
@@ -212,7 +256,9 @@ export async function run(
     log(`mutation-report: the tool left no report at ${REPORT_PATH}`);
     return 1;
   }
-  for (const line of formatSummary(summarise(report))) log(line);
+  const summary = summarise(report, files);
+  for (const line of formatSummary(summary)) log(line);
+  if (options.markdown) await writeText(options.markdown, formatMarkdown(summary, files));
   return 0;
 }
 
