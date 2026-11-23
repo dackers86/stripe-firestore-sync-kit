@@ -32,14 +32,13 @@ export interface CheckoutLogEntry {
 
 /**
  * Options for the sessions of one price. Each is off unless it is set, and none can come from the request.
- * `customerCreation` (payment mode only), `automaticTax`, `allowPromotionCodes` and `billingAddressCollection` map to the Checkout Session
- * parameters of the same names. `saveAddressToCustomer` sends `customer_update` with `address` set to `auto`: Checkout then decides whether to update
+ * `automaticTax`, `allowPromotionCodes` and `billingAddressCollection` map to the Checkout Session parameters of the same names. There is no
+ * `customerCreation`: the kit always sends the customer, and Stripe refuses `customer_creation` together with `customer`. `saveAddressToCustomer` sends `customer_update` with `address` set to `auto`: Checkout then decides whether to update
  * the customer with details from the session. `automaticTax` alone never changes the customer.
  * `trialDays` (subscription mode only) is a whole number of days from 1 to 730 that goes to Checkout as `subscription_data.trial_period_days`. It needs a
  * `trials` store in the config, and each user gets the trial of a price once: a later session for the same user and price has no trial.
  */
 export interface CheckoutPriceOptions {
-  readonly customerCreation?: 'always' | 'if_required';
   readonly automaticTax?: boolean;
   readonly allowPromotionCodes?: boolean;
   readonly billingAddressCollection?: 'auto' | 'required';
@@ -73,8 +72,8 @@ export interface CheckoutConfigInput {
   readonly taxIdCollection?: 'optional' | 'if_supported';
   /**
    * Optional. Options for the sessions of individual prices, keyed by price id (a price from the allowlist or from the catalogue). A price without an
-   * entry gets none. An option name the kit does not know, a value an option does not allow, or `customerCreation` on an allowlisted price sold in
-   * subscription mode is refused when the config is defined.
+   * entry gets none. An option name the kit does not know (`customerCreation` included) or a value an option does not allow is refused when the
+   * config is defined.
    */
   readonly options?: Readonly<Record<string, CheckoutPriceOptions>>;
   /** Required when any price sets `trialDays`: remembers which user has had the trial of which price. */
@@ -154,7 +153,6 @@ export function checkedQuantities(value: unknown): Readonly<Record<string, numbe
 }
 
 const OPTION_NAMES = new Set([
-  'customerCreation',
   'automaticTax',
   'allowPromotionCodes',
   'billingAddressCollection',
@@ -181,11 +179,6 @@ function checkedOptions(
     for (const [name, option] of Object.entries(entry)) {
       if (!OPTION_NAMES.has(name)) return fail();
       switch (name) {
-        case 'customerCreation':
-          if (option !== 'always' && option !== 'if_required') return fail();
-          if (Object.hasOwn(prices, priceId) && prices[priceId] === 'subscription') return fail();
-          copy.customerCreation = option;
-          break;
         case 'billingAddressCollection':
           if (option !== 'auto' && option !== 'required') return fail();
           copy.billingAddressCollection = option;
@@ -332,19 +325,15 @@ export async function ensureCustomer(
   }
 }
 
-/** The session parameters that a price's options add; nothing when it has none. `customer_creation` is sent in payment mode only. */
+/** The session parameters that a price's options add; nothing when it has none. */
 function optionParams(
   options: CheckoutConfig['options'],
   priceId: string,
-  mode: CheckoutMode,
 ): Partial<CheckoutSessionParams> {
   const own =
     options !== undefined && Object.hasOwn(options, priceId) ? options[priceId] : undefined;
   if (own === undefined) return {};
   return {
-    ...(own.customerCreation !== undefined && mode === 'payment'
-      ? { customer_creation: own.customerCreation }
-      : {}),
     ...(own.automaticTax === true ? { automatic_tax: { enabled: true as const } } : {}),
     ...(own.saveAddressToCustomer === true
       ? { customer_update: { address: 'auto' as const } }
@@ -412,11 +401,8 @@ export function createCheckoutSession(
       config.options !== undefined && Object.hasOwn(config.options, priceId)
         ? config.options[priceId]
         : undefined;
-    if (
-      (mode === 'subscription' && priceOptions?.customerCreation !== undefined) ||
-      (mode === 'payment' && priceOptions?.trialDays !== undefined)
-    )
-      return refuse('invalid_price_options'); // customer_creation is for payment mode and trial days for subscription mode only; a catalogue price's mode is known only here
+    if (mode === 'payment' && priceOptions?.trialDays !== undefined)
+      return refuse('invalid_price_options'); // trial days are for subscription mode only; a catalogue price's mode is known only here
     const success = successUrl ?? config.successUrls[0];
     const cancel = cancelUrl ?? config.cancelUrls[0];
     if (success === undefined || cancel === undefined) return refuse('invalid_request');
@@ -464,7 +450,7 @@ export function createCheckoutSession(
                     : ('never' as const),
               },
             }),
-        ...optionParams(config.options, priceId, mode),
+        ...optionParams(config.options, priceId),
       });
       if (session.livemode) return refuse('live_mode_refused');
       if (!isHostedPage(session.url)) return refuse('upstream_error');

@@ -220,7 +220,6 @@ describe('the installation guide matches the code', () => {
       }
     };
     const allowed: Record<string, readonly unknown[]> = {
-      customerCreation: ['always', 'if_required'],
       automaticTax: [true, false],
       allowPromotionCodes: [true, false],
       billingAddressCollection: ['auto', 'required'],
@@ -234,7 +233,7 @@ describe('the installation guide matches the code', () => {
       }
       expect(accepted({ price_pay: { [name]: 'other' } }), name).toBe(false);
     }
-    expect(accepted({ price_sub: { customerCreation: 'always' } })).toBe(false);
+    expect(accepted({ price_pay: { customerCreation: 'always' } })).toBe(false); // Stripe refuses it together with the customer
     expect(row('`options`')).toBeDefined();
     // every refusal code the guide lists is a code the type allows, and the sale-time refusal is listed
     expect(guide).toContain('`invalid_price_options`');
