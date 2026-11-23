@@ -49,6 +49,13 @@ export const SOURCES = [
     affects: 'the pinned Stripe API version',
   },
   {
+    id: 'cloud-functions-runtime',
+    kind: 'page',
+    label: 'Cloud Functions runtime support',
+    url: 'https://docs.cloud.google.com/functions/docs/concepts/exec',
+    affects: 'the Node engine range and the Node versions the checks run on',
+  },
+  {
     id: 'stripe-upgrades',
     kind: 'page',
     label: 'Stripe upgrade notes',
