@@ -106,6 +106,7 @@ export function ollamaAsk({
         think: false,
         options: { temperature, num_ctx: 16_384, num_predict: 2_048 },
       }),
+      redirect: 'error',
       signal: globalThis.AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) throw new Error('the model did not answer');

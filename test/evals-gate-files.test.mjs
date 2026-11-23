@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GUIDANCE_PATHS } from '../evals/agent-tasks/lib/workdir.mjs';
+import { GUIDANCE_PATHS, TRUSTED_CHECKER_PATHS } from '../evals/agent-tasks/lib/workdir.mjs';
 import { compare } from '../scripts/evals-gate-compare.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
@@ -28,9 +28,29 @@ describe('evals/gate/config.json', () => {
       expect(path).toMatch(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/);
   });
 
-  it('names a harness folder that exists, and a daily cap of 1 to 6 whole jobs', () => {
-    expect(statSync(`${root}${config.harness_path}`).isDirectory()).toBe(true);
-    expect(config.harness_path).toBe('evals/agent-tasks');
+  it('lists every path of the harness, and each exists: the evaluations, the comparison with the files it imports, and the checker that grades', () => {
+    expect(Array.isArray(config.harness_path)).toBe(true);
+    expect(config.harness_path).toEqual([
+      'evals/agent-tasks',
+      'evals/standards',
+      'scripts/evals-gate-compare.mjs',
+      'scripts/evals-gate-reasons.mjs',
+      'scripts/evals-gate-records.mjs',
+      'scripts/git-env.mjs',
+      'scripts/is-main.mjs',
+      'scripts/standards-check.mjs',
+    ]);
+    for (const path of config.harness_path) expect(existsSync(`${root}${path}`), path).toBe(true);
+    for (const file of TRUSTED_CHECKER_PATHS) expect(config.harness_path).toContain(file);
+    const imports = [
+      ...read('scripts/evals-gate-compare.mjs').matchAll(/from '\.\/([a-z-]+\.mjs)'/g),
+    ].map((m) => `scripts/${m[1]}`);
+    expect(imports.length).toBeGreaterThan(0);
+    for (const file of imports) expect(config.harness_path).toContain(file);
+    expect(config.harness_path).toEqual([...config.harness_path].sort());
+  });
+
+  it('keeps the daily cap to 1 to 6 whole jobs', () => {
     expect(Number.isInteger(config.max_per_day)).toBe(true);
     expect(config.max_per_day).toBeGreaterThanOrEqual(1);
     expect(config.max_per_day).toBeLessThanOrEqual(6);
