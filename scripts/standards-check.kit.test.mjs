@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { withoutGitEnv } from './git-env.mjs';
-import { checkPr, readRange } from './standards-check.mjs';
+import { checkAtomic, checkPr, readRange } from './standards-check.mjs';
 
 const has = (r, rule) => r.some((x) => x.rule === rule);
 const PR = (testing) =>
@@ -97,5 +97,44 @@ test('readRange and the commits command read the repository at cwd, not the one 
     }
     rmSync(own, { recursive: true, force: true });
     rmSync(foreign, { recursive: true, force: true });
+  }
+});
+
+// The line cap counts the lines a commit changes, but not the lockfile: a dependency and its resolved lockfile stay in one commit.
+test('the line cap skips package-lock.json only, by its exact file name', () => {
+  const lock = {
+    message: 'build(deps): add firebase-functions as an exact dev dependency',
+    files: [
+      { path: 'package.json', added: 1, deleted: 0 },
+      { path: 'package-lock.json', added: 426, deleted: 0 },
+    ],
+  };
+  assert.equal(
+    checkAtomic(lock).some((x) => x.rule === 'commit-too-many-lines'),
+    false,
+    'a lockfile is not counted',
+  );
+  const source = {
+    message: 'feat(examples): add two examples',
+    files: [
+      { path: 'examples/a/index.ts', added: 427, deleted: 0 },
+      { path: 'test/examples.test.ts', added: 1, deleted: 0 },
+    ],
+  };
+  assert.equal(
+    checkAtomic(source).some((x) => x.rule === 'commit-too-many-lines'),
+    true,
+    'source lines are counted',
+  );
+  for (const name of ['old-package-lock.json', 'package-lock.json.bak', 'yarn.lock']) {
+    const near = {
+      message: 'build(deps): add a dependency',
+      files: [{ path: name, added: 427, deleted: 0 }],
+    };
+    assert.equal(
+      checkAtomic(near).some((x) => x.rule === 'commit-too-many-lines'),
+      true,
+      `${name} is counted`,
+    );
   }
 });

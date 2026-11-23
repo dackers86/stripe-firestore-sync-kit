@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Vendored copy of the standards checker. Source: the engineering-standards repository, branch add-hygiene-rule, commit ccf5633.
-// Three changes for this repository (see docs/vendored-checker-patch.md): the shared main guard from ./is-main.mjs, readRange(range, cwd) that
-// drops the GIT_* variables through ./git-env.mjs, and a wider command check in the pull request Testing section.
+// Four changes for this repository (see docs/vendored-checker-patch.md): the shared main guard from ./is-main.mjs, readRange(range, cwd) that
+// drops the GIT_* variables through ./git-env.mjs, a wider command check in the pull request Testing section, and a line cap that skips package-lock.json.
 // The file is replaced by the merged upstream version once it exists; the changes are re-applied only if they are still needed.
 // standards-check: deterministic checks for the engineering standards (standard library only, no network, no model, writes nothing).
 //   node scripts/standards-check.mjs commit  "<message>" | @file     semantic commit message
@@ -230,11 +230,13 @@ const isDocs = (p) => /\.(?:md|mdx|txt|rst)$/i.test(p) || /(?:^|\/)docs?\//i.tes
 const isCi = (p) => /^\.github\//.test(p) || /(?:^|\/)(?:Dockerfile|Makefile)$/.test(p) || /\.ya?ml$/.test(p) && /ci|workflow|pipeline/i.test(p);
 const isConfig = (p) => /(?:^|\/)(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|\.[a-z]*rc[^/]*|[^/]*\.config\.[a-z]+|\.editorconfig|\.gitignore|dependabot\.ya?ml)$/i.test(p);
 export const fileKind = (p) => isTest(p) ? "test" : isDocs(p) ? "docs" : isCi(p) ? "ci" : isConfig(p) ? "config" : "code";
+// A lockfile is generated, so its lines are not counted in the line cap: a dependency and its lockfile stay in one commit. Only the exact file name counts.
+const isLockfile = (p) => p.split("/").pop() === "package-lock.json";
 export function checkAtomic(commit, { maxFiles = 12, maxLines = 400 } = {}) {
   const out = []; const subject = String(commit.message).split("\n")[0]; const m = SUBJECT.exec(subject); const type = m ? m[1] : null; const files = commit.files ?? [];
   if (WIP.test(subject)) out.push(v("commit-wip", "a wip, fixup or placeholder commit does not belong in the history"));
   if (/;|\s\+\s|\s&\s/.test(m ? m[5] : subject) || (m && SUBJECT.test((m[5].split(/\s(?:and|then)\s/)[1] ?? "") ) ) ) out.push(v("commit-multiple-changes", "the subject describes more than one change; make one commit per logical change"));
-  const kinds = new Set(files.map((f) => fileKind(f.path))); const lines = files.reduce((n, f) => n + (f.added ?? 0) + (f.deleted ?? 0), 0);
+  const kinds = new Set(files.map((f) => fileKind(f.path))); const lines = files.filter((f) => !isLockfile(f.path)).reduce((n, f) => n + (f.added ?? 0) + (f.deleted ?? 0), 0);
   if (files.length > maxFiles) out.push(v("commit-too-many-files", `${files.length} files changed (cap ${maxFiles}); split it`));
   if (lines > maxLines) out.push(v("commit-too-many-lines", `${lines} lines changed (cap ${maxLines}); split it`));
   if (type === "docs" && files.some((f) => ["code", "test", "ci"].includes(fileKind(f.path)))) out.push(v("commit-type-mismatch", "a docs commit changes code, tests or CI"));
