@@ -35,6 +35,10 @@ export function createFakePaymentSheetStripe(options: FakePaymentSheetOptions = 
   const priceCalls: string[] = [];
   const keyCalls: { params: unknown; apiVersion: string }[] = [];
   const intentCalls: PaymentSheetIntentParams[] = [];
+  /** The idempotency key of each payment intent call, in order. */
+  const intentKeys: string[] = [];
+  /** Like Stripe: a key that was used before answers the intent it made, and creates nothing new. */
+  const intentsByKey = new Map<string, string>();
   const byKey = new Map<string, string>();
   let next = 1;
   const prices = options.prices ?? { price_oneoff1: PRICE_ONE_OFF };
@@ -71,20 +75,35 @@ export function createFakePaymentSheetStripe(options: FakePaymentSheetOptions = 
       },
     },
     paymentIntents: {
-      create(params) {
+      create(params, requestOptions) {
         intentCalls.push(params);
+        intentKeys.push(requestOptions.idempotencyKey);
         if (options.failIntent) return Promise.reject(options.failIntent);
+        let id = intentsByKey.get(requestOptions.idempotencyKey);
+        if (id === undefined) {
+          id = `pi_fake${String(intentsByKey.size + 1)}`;
+          intentsByKey.set(requestOptions.idempotencyKey, id);
+        }
         const intent = options.intent ?? {
           client_secret: 'pi_fake1_secret_fake1',
           livemode: false,
         };
         return Promise.resolve({
-          id: 'pi_fake1',
+          id,
           client_secret: intent.client_secret ?? null,
           livemode: intent.livemode as boolean,
         });
       },
     },
   };
-  return { client, customerCalls, priceCalls, keyCalls, intentCalls };
+  return {
+    client,
+    customerCalls,
+    priceCalls,
+    keyCalls,
+    intentCalls,
+    intentKeys,
+    /** How many different payment intents were made: calls with a key that was used before make none. */
+    createdIntents: () => intentsByKey.size,
+  };
 }

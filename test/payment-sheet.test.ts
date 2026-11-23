@@ -36,6 +36,52 @@ function setup(
   return { ...fake, store, logs, sheet: createPaymentSheet(config) };
 }
 
+describe('createPaymentSheet: a second call', () => {
+  const NOW = Date.parse('2026-11-23T12:00:00Z');
+  const MINUTE = 60 * 1000;
+
+  it('makes one payment intent when the same user calls twice in a row', async () => {
+    const s = setup({}, { now: () => NOW });
+    expect((await s.sheet({ uid: UID, priceId: PRICE })).ok).toBe(true);
+    expect((await s.sheet({ uid: UID, priceId: PRICE })).ok).toBe(true);
+    expect(s.intentKeys).toHaveLength(2);
+    expect(s.intentKeys[0]).toBe(s.intentKeys[1]);
+    expect(s.createdIntents()).toBe(1);
+  });
+
+  it('makes one payment intent when the same user calls twice at the same time', async () => {
+    const s = setup({}, { now: () => NOW });
+    const answers = await Promise.all([
+      s.sheet({ uid: UID, priceId: PRICE }),
+      s.sheet({ uid: UID, priceId: PRICE }),
+    ]);
+    expect(answers.every((a) => a.ok)).toBe(true);
+    expect(s.createdIntents()).toBe(1);
+  });
+
+  it('makes a new payment intent for another user, another price, or a later window', async () => {
+    let now = NOW;
+    const s = setup(
+      { prices: { [PRICE]: PRICE_ONE_OFF, price_oneoff2: PRICE_ONE_OFF } },
+      { now: () => now, prices: { [PRICE]: 'payment', price_oneoff2: 'payment' } },
+    );
+    await s.sheet({ uid: UID, priceId: PRICE });
+    await s.sheet({ uid: OTHER_UID, priceId: PRICE });
+    await s.sheet({ uid: UID, priceId: 'price_oneoff2' });
+    now = NOW + 11 * MINUTE;
+    await s.sheet({ uid: UID, priceId: PRICE });
+    expect(new Set(s.intentKeys).size).toBe(4);
+  });
+
+  it('sends a key that hides the user id and the price id', async () => {
+    const s = setup({}, { now: () => NOW });
+    await s.sheet({ uid: UID, priceId: PRICE });
+    expect(s.intentKeys[0]).toMatch(/^kit-pay-[a-f0-9]{64}$/);
+    expect(s.intentKeys[0]).not.toContain(UID);
+    expect(s.intentKeys[0]).not.toContain(PRICE);
+  });
+});
+
 describe('createPaymentSheet: success', () => {
   it('returns the client secret, the ephemeral key secret and the customer id, and nothing else', async () => {
     const s = setup();

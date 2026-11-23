@@ -1,6 +1,7 @@
 import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore } from '../checkout/types.js';
+import { paymentIntentIdempotencyKey } from './payment-key.js';
 import type { PaymentSheetPrice, PaymentSheetStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
 
@@ -41,6 +42,8 @@ export interface PaymentSheetConfigInput {
   readonly prices: Readonly<Record<string, CheckoutMode>>;
   /** Optional. The quantity of each price, chosen by the server: a whole number from 1 to 10000. A price without an entry is sold with a quantity of one. The request cannot set it. */
   readonly quantities?: Readonly<Record<string, number>>;
+  /** The clock in milliseconds, for the idempotency window. Tests replace it. */
+  readonly now?: () => number;
   readonly log?: (entry: PaymentSheetLogEntry) => void;
 }
 
@@ -112,6 +115,7 @@ export function createPaymentSheet(
   input: PaymentSheetConfigInput,
 ): (request: PaymentSheetRequest) => Promise<PaymentSheetResult> {
   const config = definePaymentSheetConfig(input);
+  const now = config.now ?? Date.now;
 
   const say = (entry: PaymentSheetLogEntry): void => {
     try {
@@ -156,13 +160,25 @@ export function createPaymentSheet(
       const keySecret: unknown = key.secret;
       if (typeof keySecret !== 'string' || keySecret === '') return refuse('upstream_error');
 
-      const intent = await config.stripe.paymentIntents.create({
-        amount,
-        currency: price.currency,
-        customer: customerId,
-        automatic_payment_methods: { enabled: true },
-        metadata: { firebaseUid: uid },
-      });
+      const intent = await config.stripe.paymentIntents.create(
+        {
+          amount,
+          currency: price.currency,
+          customer: customerId,
+          automatic_payment_methods: { enabled: true },
+          metadata: { firebaseUid: uid },
+        },
+        {
+          idempotencyKey: paymentIntentIdempotencyKey({
+            uid,
+            priceId,
+            customerId,
+            amount,
+            currency: price.currency,
+            nowMs: now(),
+          }),
+        },
+      );
       const intentLive: unknown = intent.livemode;
       if (intentLive !== false) return refuse('live_mode_refused');
       const clientSecret: unknown = intent.client_secret;

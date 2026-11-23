@@ -74,6 +74,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Fixed
 
+- The payment sheet creates its payment intent with an idempotency key (a hash of the user, price, customer, amount, currency and a ten-minute window), so a double tap makes one payment intent instead of two. A custom payment sheet client now receives the key as a second argument of `paymentIntents.create`.
 - Checkout and the portal now treat a session as test mode only when Stripe says `livemode: false`. Checkout used to accept a session with no `livemode` as test mode; both now refuse it with `live_mode_refused`, through one shared check.
 - Erasure finds every customer record and subscription of the user, not only the first 100, so every customer is deleted in Stripe and every unlinked subscription is removed. A user with more than 5,000 of either now fails the erasure with the step `discovery`, keeps the mapping and removes nothing, instead of leaving some behind silently.
 - The Auth user-deleted handler's identity import path is corrected and its delete check is tightened.
