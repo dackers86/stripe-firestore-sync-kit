@@ -26,6 +26,7 @@ With any of these missing the command prints one line per missing item and exits
 | Checkout sessions                 | an expired session is stored with its mode, user and times and creates no payment; the payment of a completed session is stored (completion is driven through the Stripe CLI, because the hosted Checkout page cannot be driven here)                                                                                           |
 | Queued function                   | the endpoint answers at once and records only a queued event; the worker, run by the test as a queue would, writes the payment and applies the record; a failing worker leaves the record queued and the retry finishes it with one record; a repeat of a finished event is a duplicate and enqueues nothing                    |
 | Uninstall                         | a test webhook endpoint is deleted through the API and is gone from the account while a customer stays at Stripe; the subscription claim is taken off users with their other claims kept, and the stored documents stay until a collection is deleted by hand                                                                   |
+| Functions wiring                  | a created Auth user gets a customer mapping from the user-created trigger (a fake Stripe in the fixture); a signed webhook body posted twice to the webhook function is recorded once, the payment is written once and the second answer is a duplicate                                                                         |
 
 ## Clean-up
 
