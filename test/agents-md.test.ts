@@ -65,6 +65,13 @@ const KEPT: readonly string[] = [
   '`.hygiene-allow`',
   '`hygiene-allow: RULE reason`',
   'changelog',
+  'first-person pronouns',
+  'internal wording',
+  'to-do markers',
+  'status label longer than 40 characters',
+  'first status line only',
+  'names of individual people are not detected',
+  'private list',
   // before a pull request
   'node scripts/standards-check.mjs commits origin/main..HEAD',
   'node scripts/standards-check.mjs branch "$(git branch --show-current)"',
@@ -92,8 +99,8 @@ describe('AGENTS.md', () => {
       expect(block, `rule ${String(n)}`).toMatch(new RegExp(`^${String(n)}\\. `, 'm'));
   });
 
-  it('is short: at most 4.4 KB (it was 5.7 KB) and 20 lines that carry text', () => {
-    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4400);
+  it('is short: at most 4.8 KB (it was 5.7 KB) and 20 lines that carry text', () => {
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4800);
     const lines = text.split('\n').filter((l) => l.trim() !== '' && !l.startsWith('<!--'));
     expect(lines.length).toBeLessThanOrEqual(20);
   });
