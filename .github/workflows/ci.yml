@@ -2,6 +2,7 @@ name: ci
 
 on:
   push:
+    branches: [main] # a pull request runs once, through pull_request; a push to a branch would run the same checks a second time
   pull_request:
   schedule:
     - cron: '17 5 * * 1' # weekly on the default branch: catches upstream drift
