@@ -600,3 +600,54 @@ describe('createUserErasure: the config', () => {
     }
   });
 });
+
+describe('createUserErasure: a user with many customers', () => {
+  async function many(count: number) {
+    const s = await setup();
+    for (let i = 0; i < count; i += 1) {
+      const id = `cus_many${String(i)}`;
+      s.db.put(`stripeCustomerRecords/${id}`, { firebaseUid: UID, deleted: false });
+      s.db.put(`stripeUnlinkedSubscriptions/sub_manyu${String(i)}`, {
+        customerId: id,
+        status: 'active',
+      });
+      s.db.put(`stripeSubscriptions/sub_many${String(i)}`, {
+        uid: UID,
+        customerId: id,
+        status: 'active',
+      });
+    }
+    return s;
+  }
+  it('finds and erases 250 customer records and 250 subscriptions, not only the first 100', async () => {
+    const deleted: string[] = [];
+    const stripe: ErasureStripeClient = {
+      customers: {
+        del: (id) => {
+          deleted.push(id);
+          return Promise.resolve({ id, deleted: true });
+        },
+      },
+    };
+    const s = await many(250);
+    const erase = createUserErasure({
+      db: s.db,
+      store: s.store,
+      stripe,
+      deleteStripeCustomer: true,
+    });
+    const summary = await erase(event(UID));
+    expect(new Set(deleted).size).toBe(251);
+    expect(summary).toMatchObject({
+      removed: { unlinkedSubscriptions: 251, customerRecords: 251, subscriptions: 251 },
+    });
+    expect([...s.db.docs.keys()].filter((k) => k.includes('many'))).toEqual([]);
+    expect(mine(s.db)).toEqual([]);
+  });
+  it('fails loudly and keeps the mapping when a user has more than the maximum', async () => {
+    const s = await many(5_001);
+    await expect(s.erase(event(UID))).rejects.toBeInstanceOf(ErasureIncompleteError);
+    expect(await s.store.get(UID)).toBe(CUSTOMER);
+    expect([...s.db.docs.keys()].filter((k) => k.includes('many'))).toHaveLength(15_003);
+  });
+});

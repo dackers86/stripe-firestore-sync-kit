@@ -92,6 +92,8 @@ const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
 const CLAIM_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 const PAGE = 100;
 const MAX_ROUNDS = 10_000;
+/** Most customer records, or subscriptions, that one user may have for discovery to read; more fails the erasure instead of leaving some behind. */
+const MAX_DISCOVERED = 5_000;
 
 const DEFAULTS: Readonly<Record<keyof ErasureCollections, string>> = {
   payments: 'stripePayments',
@@ -240,15 +242,17 @@ export function createUserErasure(
       const records = await database
         .collection(names.customerRecords)
         .where('firebaseUid', '==', uid)
-        .limit(PAGE)
+        .limit(MAX_DISCOVERED + 1)
         .get();
+      if (records.docs.length > MAX_DISCOVERED) throw new Error('too many customer records');
       for (const doc of records.docs) if (isCustomerId(doc.id)) customers.add(doc.id);
       const claimed = new Set<string>();
       const subscriptions = await database
         .collection(names.subscriptions)
         .where('uid', '==', uid)
-        .limit(PAGE)
+        .limit(MAX_DISCOVERED + 1)
         .get();
+      if (subscriptions.docs.length > MAX_DISCOVERED) throw new Error('too many subscriptions');
       for (const doc of subscriptions.docs) {
         const id = doc.data()['customerId'];
         if (isCustomerId(id)) claimed.add(id);
