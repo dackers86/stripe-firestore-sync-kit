@@ -1,11 +1,30 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createCheckoutSession } from '../src/checkout/create-session.js';
+import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createFirestoreCustomerStore } from '../src/checkout/firestore-customer-store.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { createFakeStripe } from './support/fake-stripe.js';
 
 const hashOf = (uid: string): string => createHash('sha256').update(uid).digest('hex');
+
+describe('customer stores: removing one user leaves the other', () => {
+  it.each([
+    ['memory', () => createMemoryCustomerStore()],
+    ['Firestore', () => createFirestoreCustomerStore(createFakePaymentDb())],
+  ])(
+    '%s store: removing the mapping of user B keeps the mapping of user A',
+    async (_name, make) => {
+      const store = make();
+      await store.putIfAbsent('user_a', 'cus_test_a');
+      await store.putIfAbsent('user_b', 'cus_test_b');
+      expect(await store.remove('user_b')).toBe(true);
+      expect(await store.get('user_a')).toBe('cus_test_a');
+      expect(await store.get('user_b')).toBeUndefined();
+      expect(await store.remove('user_b')).toBe(false);
+    },
+  );
+});
 
 describe('createFirestoreCustomerStore', () => {
   it('records a customer for a user, reads it back, and answers undefined for a user with none', async () => {

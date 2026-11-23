@@ -19,6 +19,20 @@ describe('createMemoryTrialStore', () => {
   });
 });
 
+describe("trial stores: one user cannot release another user's claim", () => {
+  it.each([
+    ['memory', () => createMemoryTrialStore()],
+    ['Firestore', () => createFirestoreTrialStore(createFakePaymentDb())],
+  ])('%s store: releasing user B leaves the claim of user A', async (_name, make) => {
+    const store = make();
+    expect(await store.claim('user_a', SUB)).toBe(true);
+    expect(await store.claim('user_b', SUB)).toBe(true);
+    await store.release('user_b', SUB);
+    expect(await store.claim('user_a', SUB)).toBe(false); // still claimed by A
+    expect(await store.claim('user_b', SUB)).toBe(true); // B's own claim was released
+  });
+});
+
 describe('createFirestoreTrialStore', () => {
   const hashOf = (uid: string, priceId: string): string =>
     createHash('sha256').update(`${uid}\n${priceId}`).digest('hex');
