@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   parseArgs,
+  recordRun,
   requireSandbox,
   resolveTasksDir,
   runEvaluation,
@@ -51,6 +52,7 @@ describe('parseArgs', () => {
       repeats: 3,
       limitMin: 45,
       out: 'x/y',
+      temperature: 0,
     });
     expect(parseArgs(['--summarise', 'r.json'])).toMatchObject({ summarise: 'r.json' });
   });
@@ -151,6 +153,120 @@ describe('a held-out set of tasks', () => {
     expect(() => resolveTasksDir(join(base, 'nowhere'), { repo, fallback })).toThrow(
       /does not exist/,
     );
+  });
+});
+
+describe('the options of a gate run', () => {
+  const SHA = 'c'.repeat(40);
+  it('reads --guidance-from, --temperature and --results-line, with defaults that change nothing', () => {
+    expect(parseArgs(['--check'])).not.toHaveProperty('guidanceFrom');
+    expect(parseArgs(['--check'])).not.toHaveProperty('resultsLine');
+    expect(parseArgs(['--check']).temperature).toBe(0);
+    expect(
+      parseArgs([
+        '--agent',
+        'local',
+        '--model',
+        'm',
+        '--guidance-from',
+        SHA,
+        '--temperature',
+        '0.7',
+        '--results-line',
+        '/x/runs.jsonl',
+      ]),
+    ).toMatchObject({ guidanceFrom: SHA, temperature: 0.7, resultsLine: '/x/runs.jsonl' });
+    expect(parseArgs(['--check', '--guidance-from', SHA])).toMatchObject({ guidanceFrom: SHA });
+  });
+
+  it('refuses a guidance commit that is not a full hash and a temperature outside 0 to 2', () => {
+    for (const argv of [
+      ['--check', '--guidance-from', 'main'],
+      ['--check', '--guidance-from', 'abc123'],
+      ['--check', '--guidance-from'],
+      ['--check', '--temperature', '2.5'],
+      ['--check', '--temperature', '-1'],
+      ['--check', '--temperature', 'hot'],
+      ['--check', '--results-line'],
+    ]) {
+      expect(() => parseArgs(argv), JSON.stringify(argv)).toThrow(/usage/);
+    }
+  });
+});
+
+describe('recordRun', () => {
+  const rows = [
+    {
+      task: 't01-a-task',
+      arm: 'guided',
+      rep: 1,
+      steps: 3,
+      finished: true,
+      commitMessage: 'SECRET',
+      replies: ['SECRET'],
+      hidden: true,
+      suite: true,
+      standards: true,
+      scope: true,
+      standardsReasons: [],
+    },
+  ];
+  const options = {
+    model: 'qwen3.5:9b',
+    repeats: 1,
+    temperature: 0.5,
+    guidanceFrom: 'd'.repeat(40),
+  };
+
+  it('writes one line with the facts of the run when a file is asked for, and nothing otherwise', async () => {
+    const written = [];
+    const deps = {
+      digest: async (o) => (written.push(['digest', o.model]), 'abc123def456'),
+      harness: () => 'e'.repeat(40),
+      append: (path, line) => written.push([path, line]),
+      now: () => new Date('2026-11-23T10:00:00Z'),
+    };
+    await recordRun({ results: rows, options: { ...options, resultsLine: '/x/runs.jsonl' }, deps });
+    expect(written[0]).toEqual(['digest', 'qwen3.5:9b']);
+    const [path, line] = written[1];
+    expect(path).toBe('/x/runs.jsonl');
+    expect(line).toMatchObject({
+      model: 'qwen3.5:9b',
+      modelDigest: 'abc123def456',
+      harnessSha: 'e'.repeat(40),
+      guidanceSha: 'd'.repeat(40),
+      temperature: 0.5,
+      repeats: 1,
+      date: '2026-11-23T10:00:00.000Z',
+    });
+    expect(JSON.stringify(line)).not.toContain('SECRET');
+    written.length = 0;
+    await recordRun({ results: rows, options, deps });
+    expect(written).toEqual([]);
+  });
+});
+
+describe('the working copy and the grader of a gate run', () => {
+  const files = [{ path: 'scripts/standards-check.mjs', data: Buffer.from('trusted') }];
+  it('are given the guidance commit and the trusted checker by runOne, and nothing extra by default', async () => {
+    const seen = {};
+    const common = {
+      agent: async () => ({ steps: 1, finished: true, commitMessage: 'm' }),
+      make: async (o) => ((seen.make = o), { dir: '/w', base: 'b', cleanup: async () => {} }),
+      gradeRun: async (o) => (
+        (seen.grade = o),
+        { hidden: true, suite: true, standards: true, scope: true, files: [], committed: true }
+      ),
+    };
+    await runOne(
+      { task: task('t01-a-task'), arm: 'guided', rep: 1 },
+      { ...common, guidanceFrom: 'd'.repeat(40), trustedFiles: files },
+    );
+    expect(seen.make.guidanceFrom).toBe('d'.repeat(40));
+    expect(seen.grade.trustedFiles).toBe(files);
+    await runOne({ task: task('t01-a-task'), arm: 'guided', rep: 1 }, common);
+    expect(seen.make.guidanceFrom).toBeUndefined();
+    expect(seen.grade.trustedFiles).toBeUndefined();
   });
 });
 

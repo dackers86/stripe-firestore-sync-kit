@@ -67,6 +67,31 @@ describe('check', () => {
   });
 });
 
+describe('check with the guidance of a candidate commit', () => {
+  it('builds each working copy from that commit and grades with the trusted checker', async () => {
+    const made = [];
+    const graded = [];
+    const files = [{ path: 'scripts/standards-check.mjs', data: Buffer.from('trusted') }];
+    const problems = await check({
+      tasks: [task('t01-a-task')],
+      guidanceFrom: 'd'.repeat(40),
+      trustedFiles: files,
+      make: async (o) => (
+        made.push(o.guidanceFrom),
+        { dir: '/w', base: 'b', cleanup: async () => {} }
+      ),
+      agents: [['reference', async () => ({ commitMessage: 'fix: x' })]],
+      gradeRun: async (o) => (
+        graded.push(o.trustedFiles),
+        { hidden: true, suite: true, standards: true, scope: true }
+      ),
+    });
+    expect(problems).toEqual([]);
+    expect(made).toEqual(['d'.repeat(40)]);
+    expect(graded).toEqual([files]);
+  });
+});
+
 describe('check in the plain arm', () => {
   const ok = { hidden: true, suite: true, standards: true, scope: true };
   const seen = [];
