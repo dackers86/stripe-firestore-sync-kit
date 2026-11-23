@@ -48,12 +48,17 @@ export async function run({
   const existing = await gh.listIssues();
   const seen = new Set();
   const withSource = new Set();
+  const baselines = new Map();
   const openFailures = new Set();
   for (const issue of existing) {
     for (const m of String(issue.body ?? '').matchAll(/<!-- upstream:([0-9a-f]{12}) -->/g))
       seen.add(m[1]);
     for (const m of String(issue.body ?? '').matchAll(/<!-- upstream-source:([a-z-]{1,40}) -->/g))
       withSource.add(m[1]);
+    const body = String(issue.body ?? '');
+    const sourceId = /<!-- upstream-source:([a-z-]{1,40}) -->/.exec(body)?.[1];
+    const recorded = sourceId ? headingsText(body) : '';
+    if (recorded) baselines.set(sourceId, [...(baselines.get(sourceId) ?? []), recorded]);
     if (issue.state === 'open')
       for (const m of String(issue.body ?? '').matchAll(
         /<!-- upstream-failure:([a-z-]{1,40}) -->/g,
@@ -72,6 +77,7 @@ export async function run({
     leftForNextRun: 0,
     failed: [],
     failureIssues: 0,
+    languageChanged: [],
   };
   const candidates = [];
 
@@ -102,6 +108,17 @@ export async function run({
       }
       if (seen.has(keyOf(source.id, entry.id))) {
         result.alreadySeen += 1;
+        continue;
+      }
+      if (
+        source.kind === 'page' &&
+        entry.date === null &&
+        (baselines.get(source.id) ?? []).some((text) => languageChanged(text, entry.text))
+      ) {
+        result.languageChanged.push(source.id);
+        log(
+          `not opened: ${source.id} is in another language than its recorded headings, so the two are not compared`,
+        );
         continue;
       }
       candidates.push({ source, entry, order, first: !withSource.has(source.id) });
@@ -154,6 +171,26 @@ export async function run({
   return result;
 }
 
+/** The headings a recorded issue holds: the text under the first line of its code block, or an empty string. */
+function headingsText(body) {
+  const block = /```\n([\s\S]*?)\n```/.exec(body)?.[1] ?? '';
+  return block.split('\n').slice(1).join(' ').trim();
+}
+
+/** `latin` when most letters of the text are Latin letters, `other` when most are not, `none` without letters. A cheap guess at the script, not a language detector. */
+export function languageOf(text) {
+  const letters = [...String(text)].filter((c) => /\p{L}/u.test(c));
+  if (letters.length === 0) return 'none';
+  const latin = letters.filter((c) => /\p{Script=Latin}/u.test(c)).length;
+  return latin * 2 >= letters.length ? 'latin' : 'other';
+}
+
+/** True when both texts have letters and one is mostly Latin and the other is not. */
+function languageChanged(before, now) {
+  const [a, b] = [languageOf(before), languageOf(now)];
+  return a !== 'none' && b !== 'none' && a !== b;
+}
+
 const MAX_BYTES = 8_000_000;
 
 /** A fetch of one https address as text: a time limit, a size limit, and nothing but a successful response. */
@@ -161,7 +198,11 @@ export function makeFetchText(fetchImpl = globalThis.fetch, { timeoutMs = 20_000
   return async (url) => {
     if (!String(url).startsWith('https://')) throw new Error('only https addresses are read');
     const response = await fetchImpl(url, {
-      headers: { 'user-agent': 'upstream-watch/1', accept: '*/*' },
+      headers: {
+        'user-agent': 'upstream-watch/1',
+        accept: '*/*',
+        'accept-language': 'en-US,en;q=0.9',
+      },
       signal: globalThis.AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);

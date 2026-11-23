@@ -12,6 +12,7 @@ import {
   INSTALL_DATE,
   MAX_NEW,
   makeFetchText,
+  languageOf,
   makeGh,
   parseArgs,
   run,
@@ -193,6 +194,112 @@ describe('a run', () => {
   });
 });
 
+describe('a page whose language changed', () => {
+  const EXT = 'https://firebase.google.com/docs/extensions';
+  const page = (...h) => `<html><body>${h.map((t) => `<h2>${t}</h2>`).join('')}</body></html>`;
+  const FA = [
+    '\u0642\u0627\u0628\u0644\u06cc\u062a',
+    '\u0645\u0631\u0627\u062d\u0644 \u0628\u0639\u062f\u06cc',
+  ];
+  const baselineBody = (lines) =>
+    [
+      'The headings of Firebase Extensions docs as of this reading, recorded as the starting point.',
+      '',
+      '```',
+      'headings',
+      lines.join('; '),
+      '```',
+      '',
+      '<!-- upstream:06135f22a2d1 -->',
+      '<!-- upstream-source:firebase-extensions -->',
+    ].join('\n');
+  const seeded = (lines) => [
+    {
+      number: 201,
+      title: 'Firebase Extensions docs: headings recorded',
+      body: baselineBody(lines),
+      state: 'open',
+    },
+  ];
+  const extensions = (gh) => gh.issues.filter((i) => i.title.startsWith('Firebase Extensions'));
+
+  it('does not open an issue for English headings when the recorded headings are in another script, and says so', async () => {
+    const gh = fakeGh(seeded(FA));
+    const lines = [];
+    const result = await go(gh, {
+      cap: 100,
+      log: (l) => lines.push(l),
+      fetchText: fixtureFetch({ [EXT]: page('Key features', 'How it works', 'Next steps') }),
+    });
+    expect(extensions(gh)).toHaveLength(1);
+    expect(result.languageChanged).toEqual(['firebase-extensions']);
+    expect(lines.join('\n')).toMatch(/firebase-extensions.*another language.*not compared/);
+  });
+
+  it('still opens an issue when the headings really change inside the same language', async () => {
+    const english = seeded(['Key features', 'How it works']);
+    const gh = fakeGh(english);
+    const result = await go(gh, {
+      cap: 100,
+      fetchText: fixtureFetch({ [EXT]: page('Key features', 'How it works', 'Migration') }),
+    });
+    expect(extensions(gh).map((i) => i.title)).toEqual([
+      'Firebase Extensions docs: headings recorded',
+      'Firebase Extensions docs: headings changed',
+    ]);
+    expect(result.languageChanged).toEqual([]);
+    const persian = fakeGh(seeded(FA));
+    await go(persian, {
+      cap: 100,
+      fetchText: fixtureFetch({ [EXT]: page(FA[0], FA[1], '\u062c\u062f\u06cc\u062f') }),
+    });
+    expect(extensions(persian)).toHaveLength(2);
+  });
+
+  it('records a first baseline in any language, and compares only headings pages', async () => {
+    const gh = fakeGh();
+    await go(gh, { cap: 100, fetchText: fixtureFetch({ [EXT]: page(...FA) }) });
+    expect(extensions(gh).map((i) => i.title)).toEqual([
+      'Firebase Extensions docs: headings recorded',
+    ]);
+  });
+
+  it('compares scripts only when both texts have letters, and reads a mostly Latin text as Latin', () => {
+    expect(languageOf('Key features; How it works')).toBe('latin');
+    expect(languageOf(FA.join('; '))).toBe('other');
+    expect(languageOf('2026; 11; 19')).toBe('none');
+    expect(languageOf('')).toBe('none');
+    expect(languageOf('Fi \u0641\u0627\u0631\u0633\u06cc')).toBe('other');
+  });
+
+  it('a recorded text with no letters in it is not a language flip either', async () => {
+    const gh = fakeGh(seeded(['2026', '11']));
+    const result = await go(gh, {
+      cap: 100,
+      fetchText: fixtureFetch({ [EXT]: page('Key features', 'How it works') }),
+    });
+    expect(result.languageChanged).toEqual([]);
+    expect(gh.issues.filter((i) => i.title.endsWith('headings changed'))).toHaveLength(1);
+  });
+
+  it('a recorded issue with no headings text is not a language flip', async () => {
+    const gh = fakeGh([
+      {
+        number: 201,
+        title: 'x',
+        body: '<!-- upstream-source:firebase-extensions -->',
+        state: 'closed',
+      },
+    ]);
+    const result = await go(gh, {
+      cap: 100,
+      fetchText: fixtureFetch({ [EXT]: page('Key features', 'How it works') }),
+    });
+    expect(result.languageChanged).toEqual([]);
+    expect(gh.issues.filter((i) => i.title.endsWith('headings changed'))).toHaveLength(1);
+  });
+});
+
 describe('failure counter', () => {
   const failing = { 'https://firebase.blog/rss.xml': new Error('HTTP 500') };
   const failIssues = (gh) =>
@@ -261,6 +368,16 @@ describe('the fetch layer', () => {
     expect(await fetchText('https://example.test/x')).toBe('hello');
     expect(seen.options.headers['user-agent']).toMatch(/^[a-z-]+\/\d/);
     expect(seen.options.signal).toBeDefined();
+  });
+  it('asks for English on every read, so a page is not served in the language of the runner', async () => {
+    const headers = [];
+    const fetchText = makeFetchText(async (url, options) => {
+      headers.push(options.headers);
+      return response('x');
+    });
+    for (const url of ['https://example.test/a', 'https://example.test/b']) await fetchText(url);
+    expect(headers).toHaveLength(2);
+    for (const h of headers) expect(h['accept-language']).toMatch(/^en(-[A-Z]{2})?\b/);
   });
   it('refuses a non-https address, a failing status and a body over the size limit', async () => {
     await expect(makeFetchText(async () => response('x'))('http://example.test/x')).rejects.toThrow(
