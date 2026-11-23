@@ -56,6 +56,7 @@
     "audit": "npm audit --audit-level=high",
     "licence:check": "node scripts/check-licences.mjs",
     "scan:secrets": "node scripts/scan-secrets.mjs",
+    "scan:history": "node scripts/scan-secrets.mjs --history",
     "check:empty-files": "node scripts/check-empty-files.mjs",
     "health": "node scripts/health-report.mjs",
     "scorecard": "node scripts/scorecard.mjs",

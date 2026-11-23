@@ -101,6 +101,80 @@ export function run({ root, out = console.log, err = console.error }) {
   return hits.length ? 1 : 0;
 }
 
+/**
+ * -> [{ commit, file, line, id }] for every pattern match on a line that a commit ADDED, in the output of `git log -p -U0` with the format
+ * `@@commit <short sha>`. A secret that a later commit removed is still found, in the commit that introduced it. The line is the line number in the new file.
+ */
+export function scanHistoryText(log, allow = new Set()) {
+  const out = [];
+  let commit = '';
+  let file = '';
+  let line = 0;
+  let inHunk = false;
+  for (const text of log.split('\n')) {
+    if (text.startsWith('@@commit ')) {
+      commit = text.slice('@@commit '.length).trim();
+      inHunk = false;
+    } else if (text.startsWith('diff --git ')) {
+      inHunk = false;
+      file = '';
+    } else if (!inHunk && text.startsWith('+++ ')) {
+      file = text.slice(4).replace(/^b\//, '').replace(/\t$/, '');
+    } else if (text.startsWith('@@ ')) {
+      const m = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text);
+      line = m ? Number(m[1]) : 0;
+      inHunk = true;
+    } else if (inHunk && text.startsWith('+')) {
+      for (const { id } of scanText(text.slice(1), allow)) out.push({ commit, file, line, id });
+      line += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * The same patterns over the history: every commit reachable from any branch or tag. -> exit code: 0 nothing found, 1 a finding or no commit at all, 2 not a
+ * git repository. Prints the short commit, the file, the line and the pattern name, never the value.
+ */
+export function runHistory({ root, out = console.log, err = console.error }) {
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'core.quotepath=off', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      env: withoutGitEnv(),
+      maxBuffer: 1 << 30,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  let commits;
+  let log;
+  try {
+    commits = Number(git('rev-list', '--all', '--count').trim());
+    log =
+      commits === 0
+        ? ''
+        : git('log', '--all', '-p', '-U0', '--no-color', '--no-ext-diff', '--format=@@commit %h');
+  } catch {
+    err('scan:history: not a git repository or git is missing');
+    return 2;
+  }
+  if (commits === 0) {
+    err('scan:history: 0 commits: nothing was scanned');
+    out('scan:history: 0 commits, 0 finding(s)');
+    return 1;
+  }
+  let allow = new Set();
+  try {
+    allow = parseAllowlist(readFileSync(join(root, 'scripts', 'secret-allowlist.txt'), 'utf8'));
+  } catch {
+    /* no allowlist file: nothing is allowed */
+  }
+  const hits = scanHistoryText(log, allow);
+  for (const h of hits) err(`${h.commit} ${h.file}:${String(h.line)} ${h.id}`);
+  out(`scan:history: ${String(commits)} commits, ${String(hits.length)} finding(s)`);
+  return hits.length ? 1 : 0;
+}
+
 if (isMain(import.meta.url)) {
-  process.exitCode = run({ root: join(fileURLToPath(new URL('.', import.meta.url)), '..') });
+  const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+  process.exitCode = process.argv.includes('--history') ? runHistory({ root }) : run({ root });
 }
