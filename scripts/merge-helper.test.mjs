@@ -74,8 +74,24 @@ function fakeGh(pr, { checkRuns = [RUN()], headTime = HEAD_TIME, message = 'feat
   gh.merges = () => calls.filter((c) => c[0] === 'pr' && c[1] === 'merge');
   return gh;
 }
-// The trust inputs the helper reads: the guidance config from main through git, and the expected harness and baseline.
-const mainFile = (path) => (path === GUIDANCE_CONFIG ? CONFIG : null);
+// A fake git runner: records every call; a fetch succeeds unless told otherwise, and the config is read from origin/main.
+function fakeGit({ config = CONFIG, fetchFails = false } = {}) {
+  const calls = [];
+  const git = async (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'fetch') {
+      if (fetchFails) throw new Error('fetch refused');
+      return '';
+    }
+    if (argv[0] === 'show' && argv[1] === `origin/main:${GUIDANCE_CONFIG}`) {
+      if (config === null) throw new Error('no such path on origin/main');
+      return config;
+    }
+    throw new Error(`unexpected git call ${argv.join(' ')}`);
+  };
+  git.calls = calls;
+  return git;
+}
 
 async function attempt(over = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'merge-helper-'));
@@ -86,6 +102,7 @@ async function attempt(over = {}) {
     const rest = { ...over };
     delete rest.pr;
     delete rest.ghOpts;
+    delete rest.git;
     const result = await mergeIfCleared({
       number: 7,
       repo: 'owner/repo',
@@ -93,7 +110,7 @@ async function attempt(over = {}) {
       appId: APP_ID,
       clearancesText: CLEAR,
       expected: { harness: HARNESS, baseline: BASELINE },
-      mainFile,
+      git: over.git ?? fakeGit(),
       override: null,
       log,
       now: () => NOW,
@@ -259,18 +276,14 @@ test('a guidance pull request with a passing evals-gate check run from the pinne
 });
 
 test('the guidance list comes from main, so a file named there is guidance', async () => {
-  const seen = [];
-  const reader = (path) => {
-    seen.push(path);
-    return path === GUIDANCE_CONFIG ? JSON.stringify({ guidance_paths: ['NOTES.md'] }) : null;
-  };
+  const git = fakeGit({ config: JSON.stringify({ guidance_paths: ['NOTES.md'] }) });
   const r = await attempt({
     pr: PR({ files: [{ path: 'NOTES.md' }] }),
-    mainFile: reader,
+    git,
     ghOpts: { checkRuns: [] },
   });
   assert.equal(r.merged, false);
-  assert.ok(seen.includes(GUIDANCE_CONFIG));
+  assert.ok(git.calls.some((c) => c[0] === 'show' && c[1] === `origin/main:${GUIDANCE_CONFIG}`));
   assert.ok(
     r.reasons.some((x) => /evals-gate/.test(x)),
     r.reasons.join('; '),
@@ -278,7 +291,7 @@ test('the guidance list comes from main, so a file named there is guidance', asy
 });
 
 test('an unreadable guidance list on main refuses, so nothing is waved through', async () => {
-  const r = await attempt({ mainFile: () => null });
+  const r = await attempt({ git: fakeGit({ config: null }) });
   assert.equal(r.merged, false);
   assert.ok(
     r.reasons.some((x) => /guidance list/.test(x)),
@@ -344,4 +357,30 @@ test('a merge commit with a co-author trailer is reported after the merge', asyn
 test('the clearance and verdict files must sit outside the repository', () => {
   assert.equal(outsideRepo('/repo/ops/x.md', '/repo'), false);
   assert.equal(outsideRepo('/elsewhere/x.md', '/repo'), true);
+});
+
+test('the helper fetches origin/main before it reads the guidance list, and refuses when the fetch fails', async () => {
+  const git = fakeGit();
+  const r = await attempt({ pr: guidancePr(), git, ghOpts: { checkRuns: [RUN()] } });
+  assert.deepEqual(git.calls[0], ['fetch', '--quiet', 'origin', 'main'], 'the fetch comes first');
+  assert.equal(git.calls[1][0], 'show', 'the read comes after the fetch');
+  assert.equal(r.merged, true, r.reasons.join('; '));
+});
+
+test('a failed fetch of origin/main refuses the merge, and the guidance list is not read', async () => {
+  const git = fakeGit({ fetchFails: true });
+  const r = await attempt({ pr: guidancePr(), git, ghOpts: { checkRuns: [RUN()] } });
+  assert.equal(r.merged, false);
+  assert.ok(
+    r.reasons.some((x) => /cannot fetch origin\/main/.test(x)),
+    r.reasons.join('; '),
+  );
+  assert.equal(git.calls.filter((c) => c[0] === 'show').length, 0);
+  assert.equal(r.gh.merges().length, 0);
+});
+
+test('a failed fetch refuses even a pull request that does not touch the guidance', async () => {
+  const git = fakeGit({ fetchFails: true });
+  const r = await attempt({ git });
+  assert.equal(r.merged, false);
 });

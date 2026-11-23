@@ -49,9 +49,14 @@ function acceptanceBoxes(body) {
   return { unticked, total };
 }
 
-function guidanceList(mainFile) {
-  const raw = mainFile(GUIDANCE_CONFIG);
-  if (raw === null || raw === undefined) return null;
+/** The guidance list as origin/main holds it, read through the git runner; null when it cannot be read. */
+async function guidanceList(git) {
+  let raw;
+  try {
+    raw = await git(['show', `origin/main:${GUIDANCE_CONFIG}`]);
+  } catch {
+    return null;
+  }
   try {
     const list = JSON.parse(raw).guidance_paths;
     return Array.isArray(list) && list.every((p) => typeof p === 'string') ? list : null;
@@ -131,7 +136,7 @@ export async function mergeIfCleared({
   appId,
   clearancesText,
   expected,
-  mainFile,
+  git,
   override = null,
   log,
   now = () => new Date(),
@@ -168,12 +173,22 @@ export async function mergeIfCleared({
   )
     hard.push('a commit of this pull request carries a co-author trailer');
 
+  // origin/main is fetched before every read of it. A failed fetch refuses the merge: a stale list could hide a guidance pull request.
+  let fetched = true;
+  try {
+    await git(['fetch', '--quiet', 'origin', 'main']);
+  } catch (error) {
+    fetched = false;
+    hard.push(`cannot fetch origin/main, so the guidance list cannot be checked: ${error.message}`);
+  }
   const soft = [];
-  const list = guidanceList(mainFile);
-  if (list === null)
-    soft.push('the guidance list on main cannot be read, so guidance cannot be ruled out');
-  else if (touchesGuidance(pr.files, list))
-    soft.push(...(await checkRunProblems({ gh, repo, number, pr, appId, expected })));
+  if (fetched) {
+    const list = await guidanceList(git);
+    if (list === null)
+      soft.push('the guidance list on main cannot be read, so guidance cannot be ruled out');
+    else if (touchesGuidance(pr.files, list))
+      soft.push(...(await checkRunProblems({ gh, repo, number, pr, appId, expected })));
+  }
 
   const reasons = [...hard, ...soft];
   if (hard.length > 0) return { merged: false, reasons };
@@ -212,7 +227,10 @@ export async function mergeIfCleared({
   return { merged: true, reasons, overridden: overriding, trailerFound };
 }
 
-/** Command line. The clearance file and the log must sit outside the repository; the pinned app id comes from --app-id or the environment. */
+/**
+ * Command line. The clearance file and the log must sit outside the repository. The pinned App id is taken from --app-id first and from the
+ * KIT_EVALS_APP_ID environment variable only when the argument is absent. origin/main is fetched before the guidance list is read from it.
+ */
 export async function main(argv = process.argv.slice(2), env = process.env) {
   const opt = (name) => {
     const i = argv.indexOf(name);
@@ -246,17 +264,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       return 2;
     }
   const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', env: withoutGitEnv() });
-  const mainFile = (path) => {
-    try {
-      return execFileSync('git', ['show', `origin/main:${path}`], {
-        cwd: root,
-        encoding: 'utf8',
-        env: withoutGitEnv(),
-      });
-    } catch {
-      return null;
-    }
-  };
+  const git = async (argv) =>
+    execFileSync('git', argv, { cwd: root, encoding: 'utf8', env: withoutGitEnv() });
   const result = await mergeIfCleared({
     number,
     repo,
@@ -264,7 +273,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     appId,
     clearancesText: readFileSync(clearances, 'utf8'),
     expected: { harness, baseline },
-    mainFile,
+    git,
     log: logPath,
     override: opt('--override-reason') ? { reason: opt('--override-reason') } : null,
   });
