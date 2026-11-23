@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ttlCommand, ttlStatus, run } from '../scripts/ttl-policy.mjs';
 
@@ -177,5 +178,34 @@ describe('when gcloud is missing', () => {
       await run({ args: ['check', '--project', 'demo-project'], exec, out: (l) => lines.push(l) }),
     ).toBe(1);
     expect(lines).toEqual(['ttl: gcloud is not installed or not on PATH']);
+  });
+});
+
+// The output of `gcloud firestore fields ttls list --format=json` as a real project answered it, recorded on 23 Nov 2026 in a project with the policy on
+// `stripeEvents` and a second policy on `stripeQueuedEvents` that was created, left to finish and then disabled (project id replaced by `demo-project`).
+describe('ttlStatus on recorded gcloud output', () => {
+  const recorded = (name) =>
+    JSON.parse(readFileSync(new URL(`./fixtures/gcloud-ttl/${name}`, import.meta.url), 'utf8'));
+  it('reads the state of a policy that is being created, active, or gone again', () => {
+    const creating = recorded('list-one-active-one-creating.json');
+    expect(ttlStatus(creating, 'stripeEvents')).toBe('active');
+    expect(ttlStatus(creating, 'stripeQueuedEvents')).toBe('creating');
+    const active = recorded('list-two-active.json');
+    expect(ttlStatus(active, 'stripeQueuedEvents')).toBe('active');
+    expect(ttlStatus(recorded('list-after-disable.json'), 'stripeQueuedEvents')).toBe('missing');
+  });
+  it('reports missing for a collection that has no policy while another has one', () => {
+    const only = recorded('list-active-for-events-nothing-for-queued.json');
+    expect(ttlStatus(only, 'stripeEvents')).toBe('active');
+    expect(ttlStatus(only, 'stripeQueuedEvents')).toBe('missing');
+  });
+  it('never reports active for a recorded listing whose state word was changed', () => {
+    const text = readFileSync(
+      new URL('./fixtures/gcloud-ttl/list-two-active.json', import.meta.url),
+      'utf8',
+    );
+    expect(ttlStatus(JSON.parse(text.replace('"ACTIVE"', '"ACTIVE_SOON"')), 'stripeEvents')).toBe(
+      'active_soon',
+    );
   });
 });

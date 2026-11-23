@@ -82,6 +82,20 @@ The kit creates customers (with `firebaseUid` in their metadata), Checkout sessi
 
 If you delete the `stripeCustomers` mapping but keep the Stripe customer, the next checkout or user-created event for that user may create a new customer (see below). The kit reads the mapping first and, when there is none, asks Stripe to create a customer under an idempotency key that is a hash of the user id. Stripe may remove a key once it is at least 24 hours old.[^stripe-idempotency] Within that time a repeated request with the same key returns the original customer, so none is created; once the key has been removed, Stripe creates a new customer. In that case the old customer stays in Stripe with no mapping. Delete the mapping and the customer together, or neither.
 
+## What a deployed run showed
+
+A run on a real test project (see `docs/deployed-run.md`) listed what the deploy had created, and the list was longer than steps 1 to 6:
+
+- A **Cloud Tasks queue** with the name of the worker function, when the queued flow is used. Whether `firebase functions:delete` removes it was not checked (unverified); look for it under Cloud Tasks afterwards.
+- **Cloud Run services**, one for each second-generation function, and the container images in the Artifact Registry repository `gcf-artifacts`. Images stay after the functions are deleted unless a cleanup policy removes them; delete them in the console or with `gcloud artifacts` (unverified, the functions were not deleted in this run).
+- **Storage buckets** that hold the uploaded function sources (`gcf-sources-...` and `gcf-v2-sources-...`).
+- **Service identities** for Pub/Sub and Eventarc that the deploy created, which cost nothing.
+- No Cloud Scheduler job, because none of the functions in the run was scheduled. If you run the backfill from a scheduled function, its job stays until you delete it.
+- A **second time-to-live policy** when a ledger collection with another name is used (the queued flow): `gcloud firestore fields ttls update expiresAt --collection-group=<collection> --disable-ttl --database='(default)' --project=<project id>`. This step was run for a second policy and removed it (the listing no longer shows the field); the policy on `stripeEvents` was left in place.
+- A user-deleted function removes only the mapping (checked): the Stripe customer that the user-created function made stays and is yours to delete.
+
+Not verified on this run: deleting the functions, the secrets, the endpoints and the project (the project is kept for further runs), and what happens to the event trigger of a deleted second-generation function.
+
 ## What was checked
 
 The collection names, document ids and fields were read from the code (`createFirestore*Store` functions, `firestore.rules`, `createSubscriptionClaims`), and a search of the source found two deletes in the stores, the mapping removal in the Firestore customer store and the record removal in the Firestore unlinked-subscription store, the removal of a display document in the optional client-readable catalogue (`createFirestoreDisplayCatalogue`), and the deletes of the optional erasure function (`createUserErasure`), which removes one named user's records and is documented in `docs/user-erasure.md`. The commands come from the pages in the source list. Not run: the steps on a test project, and no live Stripe account was used.

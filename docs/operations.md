@@ -48,4 +48,6 @@ The kit deploys nothing and has no uninstall hook: removing the package deletes 
 - the collections the kit wrote, if you want the data gone: `stripeEvents`, `stripeCustomers`, `stripeTrials`, `stripeCustomerRecords`, `stripeSubscriptions`, `stripeUnlinkedSubscriptions`, `stripePayments`, `stripeCheckoutSessions`, `stripeInvoices`, `stripeEntitlements`, `stripeProducts` and `stripePrices` (default names). All of it is kept until you delete it;
 - the `subscription` custom claim (or your `claimName`) on users, if you used the claims hook.
 
+If you used the queued flow, also remove its Cloud Tasks queue (named like the worker function) and, for a ledger collection with a name other than `stripeEvents`, its own time-to-live policy. After deleting functions, check for left-over Cloud Run services, container images in Artifact Registry and the function source buckets (what a deployed run found is in `okf/playbooks/uninstall-and-clean-up.md`).
+
 The customers, subscriptions and payments in Stripe also stay until you delete them there. The order, the details and what each collection holds are in `okf/playbooks/uninstall-and-clean-up.md`.
