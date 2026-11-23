@@ -1,5 +1,16 @@
 import type { UnlinkedDatabase } from '../subscriptions/unlinked-firestore-store.js';
 
+/** A Firestore database that can also list one collection in document id order, as `orderBy('__name__')` does. */
+export interface DisplayDatabase extends UnlinkedDatabase {
+  collection(path: string): ReturnType<UnlinkedDatabase['collection']> & {
+    orderBy(field: '__name__'): DisplayOrdered;
+  };
+}
+interface DisplayOrdered {
+  startAfter(id: string): DisplayOrdered;
+  limit(count: number): { get(): Promise<{ readonly docs: readonly { readonly id: string }[] }> };
+}
+
 /** One price as a client sees it. */
 export interface DisplayPrice {
   readonly id: string;
@@ -26,6 +37,47 @@ export interface DisplayProduct {
 export interface DisplayCatalogue {
   /** Rebuilds the display document of a product from the private catalogue. Resolves `written` or `removed`. */
   refresh(productId: string): Promise<'written' | 'removed'>;
+}
+
+/** What a bounded refresh of the whole display collection needs from the store. */
+export interface DisplayStore {
+  /** The ids of up to `limit` display documents (1 to 500) in id order, after the id `after` when given. Reads only the display collection. */
+  listIds(after: string | undefined, limit: number): Promise<string[]>;
+  /**
+   * Makes the display document of a product equal `document`, or removes it when `document` is null. Resolves `unchanged`, with no write, when the
+   * stored document already equals it. Reads and writes only the display collection.
+   */
+  replace(
+    productId: string,
+    document: DisplayProduct | null,
+  ): Promise<'written' | 'removed' | 'unchanged'>;
+}
+
+type Tx = Parameters<Parameters<UnlinkedDatabase['runTransaction']>[0]>[0];
+type Ref = Parameters<Tx['set']>[0];
+
+/** Removes the display document when there is none to show, else replaces the whole document: no field survives that the projection did not write. */
+function put(transaction: Tx, ref: Ref, document: DisplayProduct | null): 'written' | 'removed' {
+  if (document === null) {
+    transaction.delete(ref);
+    return 'removed';
+  }
+  transaction.set(ref, { ...document });
+  return 'written';
+}
+
+/** Whether two plain JSON values are equal, whatever the order of the keys in an object. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
+  );
 }
 
 /**
@@ -101,10 +153,10 @@ const MAX_PRICES = 100;
  * collection to clients: the `firestore.catalogue-display.rules` file does that, and you add it yourself.
  */
 export function createFirestoreDisplayCatalogue(
-  db: UnlinkedDatabase,
+  db: DisplayDatabase,
   options: FirestoreDisplayCatalogueOptions = {},
-): DisplayCatalogue {
-  if (typeof (db as Partial<UnlinkedDatabase> | undefined)?.runTransaction !== 'function') {
+): DisplayCatalogue & DisplayStore {
+  if (typeof (db as Partial<DisplayDatabase> | undefined)?.runTransaction !== 'function') {
     throw new TypeError('db must be a Firestore database');
   }
   const display = options.collection ?? 'stripeCatalogueDisplay';
@@ -132,13 +184,28 @@ export function createFirestoreDisplayCatalogue(
         snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
       );
       const ref = db.collection(display).doc(productId);
-      return db.runTransaction((transaction) => {
-        if (document === null) {
-          transaction.delete(ref);
-          return Promise.resolve('removed' as const);
+      return db.runTransaction((transaction) => Promise.resolve(put(transaction, ref, document)));
+    },
+    async listIds(after, limit) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        throw new TypeError('limit must be a whole number from 1 to 500');
+      }
+      if (after !== undefined && !PRODUCT_ID.test(after)) throw new TypeError('not a product id');
+      const ordered = db.collection(display).orderBy('__name__');
+      const snapshot = await (after === undefined ? ordered : ordered.startAfter(after))
+        .limit(limit)
+        .get();
+      return snapshot.docs.map((doc) => doc.id);
+    },
+    async replace(productId, document) {
+      if (!PRODUCT_ID.test(productId)) throw new TypeError('not a product id');
+      const ref = db.collection(display).doc(productId);
+      return db.runTransaction(async (transaction) => {
+        const stored = (await transaction.get(ref)).data();
+        if (document === null ? stored === undefined : sameJson(stored, document)) {
+          return 'unchanged' as const;
         }
-        transaction.set(ref, { ...document }); // replaces the whole document: no field survives that the projection did not write
-        return Promise.resolve('written' as const);
+        return put(transaction, ref, document);
       });
     },
   };

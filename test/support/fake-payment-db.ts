@@ -1,11 +1,11 @@
-import type { UnlinkedDatabase } from '../../src/subscriptions/unlinked-firestore-store.js';
+import type { DisplayDatabase } from '../../src/catalogue/display.js';
 import type {
   PaymentDocumentRef,
   PaymentSnapshot,
   PaymentTransaction,
 } from '../../src/payments/firestore-payment-store.js';
 
-export interface FakePaymentDb extends UnlinkedDatabase {
+export interface FakePaymentDb extends DisplayDatabase {
   /** Every stored document as `collection/id` to its data. */
   readonly docs: Map<string, Record<string, unknown>>;
   transactions: number;
@@ -39,6 +39,22 @@ export function createFakePaymentDb(): FakePaymentDb {
         limit: (count: number) => ({
           get: () => Promise.resolve({ docs: rows().slice(0, count) }),
         }),
+        /** Orders by document id, as `orderBy('__name__')` does in Firestore; `startAfter` skips the ids up to and including the given one. */
+        orderBy: () => {
+          const query = (after?: string) => ({
+            startAfter: (id: string) => query(id),
+            limit: (count: number) => ({
+              get: () =>
+                Promise.resolve({
+                  docs: rows()
+                    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+                    .filter((d) => after === undefined || d.id > after)
+                    .slice(0, count),
+                }),
+            }),
+          });
+          return query();
+        },
       };
     },
     runTransaction<T>(update: (transaction: PaymentTransaction) => Promise<T>): Promise<T> {
