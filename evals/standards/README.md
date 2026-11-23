@@ -19,6 +19,16 @@ node evals/standards/run.mjs --agent real --model-cmd '<command and arguments>' 
 
 The guided arm adds the standards block from `AGENTS.md` to the prompt; the plain arm gives the task only. `--check` needs no model and costs nothing. The real arm is optional, off by default and not part of `npm run ci`. It runs whatever command line you supply with `--model-cmd` or `EVAL_MODEL_CMD` (the prompt on stdin, the reply on stdout); the repository holds no key, credential or billing setup. A real run writes its results file under the system temporary directory and prints the path.
 
+## A model on this machine, an explicit temperature, and a results line
+
+```
+node evals/standards/run.mjs --agent real --ollama <model> --temperature 0.7 --arm both --repeats 3 --results-line <file outside the repository>
+```
+
+`--ollama <model>` asks a model server on this machine (Ollama, address fixed to this machine) for prose through its API, so the run states its temperature: `--temperature` (0 to 2) has no default, and a run without one is refused. A command line given with `--model-cmd` cannot set a temperature, so with `--results-line` the temperature that it used must be stated with `--temperature`. `--arm both` runs the guided and the plain arm one after the other. The text output and the saved result file stay as they were.
+
+`--results-line <file>` appends one line of JSON for the run to a file that must be outside the repository (links are followed before the check): the record of kind `standards` that the evaluation gate reads, with the date, the model and its digest, the temperature, the repeats, for each arm the passes out of the runs (for example 12 cases and 3 repeats are 36 runs), the passes of each repeat, and the counts of the rule names that were broken. It never holds a model output, a case id or any text. At temperature 0 the repeats of a case are identical, so use a temperature above 0 whenever the repeats are meant to show a spread.
+
 ## Method and honest limits
 
 - 12 cases and one or two models is a small sample: a one case difference is noise, and three repeats show the spread, not a confidence interval.

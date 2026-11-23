@@ -100,13 +100,19 @@ function realPath(path) {
   }
 }
 
-/** Appends the line to a file that must be outside the repository, so a run can never be committed by accident. Links are followed before the check. */
-export function appendResultsLine(path, line, { repo = repoRoot } = {}) {
+/** Throws unless `path` is a file name outside the repository. Links are followed before the check. */
+export function assertOutsideRepository(path, { repo = repoRoot } = {}) {
   if (typeof path !== 'string' || path === '') throw new Error('results line: a path is needed');
   const file = realPath(path);
   const root = realpathSync(resolve(repo));
   if (file === root || file.startsWith(root + sep))
     throw new Error('results line: the file must be outside the repository');
+}
+
+/** Appends the line to a file that must be outside the repository, so a run can never be committed by accident. Links are followed before the check. */
+export function appendResultsLine(path, line, { repo = repoRoot } = {}) {
+  assertOutsideRepository(path, { repo });
+  const file = realPath(path);
   const text = JSON.stringify(line);
   for (const piece of text.match(/"[^"]*"/g) ?? [])
     if (piece.length > MAX_TEXT) throw new Error('results line: a text in the line is too long');

@@ -75,6 +75,46 @@ export function modelCommand(cmdline) {
       p.stdin.end(prompt);
     });
 }
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/**
+ * The model of a model server on this machine (Ollama), asked for prose with an explicit temperature, as a function from a prompt to { text }. Only this
+ * machine is contacted, and the temperature has no default, so a run always states the one it used.
+ */
+export function ollamaAsk({
+  model,
+  temperature,
+  host = '127.0.0.1',
+  port = 11434,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 240_000,
+}) {
+  if (!LOCAL_HOSTS.has(host)) throw new Error('the model server must be on this machine');
+  if (typeof model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(model))
+    throw new Error('not a model name');
+  if (typeof temperature !== 'number' || !(temperature >= 0 && temperature <= 2))
+    throw new Error('the temperature must be a number from 0 to 2');
+  const base = host.includes(':') ? `[${host}]` : host;
+  return async (prompt) => {
+    const response = await fetchImpl(`http://${base}:${String(port)}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: prompt }],
+        stream: false,
+        think: false,
+        options: { temperature, num_ctx: 16_384, num_predict: 2_048 },
+      }),
+      signal: globalThis.AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) throw new Error('the model did not answer');
+    const content = (await response.json())?.message?.content;
+    if (typeof content !== 'string') throw new Error('the model did not answer');
+    return { text: content };
+  };
+}
+
 // The guided arm gets exactly the standards block that AGENTS.md carries between its markers: one source of truth.
 export function readGuidance() {
   const a = join(here, '..', '..', 'AGENTS.md');
