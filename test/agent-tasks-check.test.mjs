@@ -66,3 +66,28 @@ describe('check', () => {
     expect(events).toEqual(['cleanup']);
   });
 });
+
+describe('check in the plain arm', () => {
+  const ok = { hidden: true, suite: true, standards: true, scope: true };
+  const seen = [];
+  const make = async ({ arm }) => ({
+    dir: '/w',
+    base: 'b',
+    cleanup: async () => seen.push(`cleanup ${arm}`),
+  });
+
+  it('makes each working copy and grades each run in the arm of its agent, and names the plain arm in a problem', async () => {
+    seen.length = 0;
+    const agents = [['reference-plain', async () => ({ commitMessage: 'fix: x' }), 'plain']];
+    const problems = await check({
+      tasks: [task('t01-a-task')],
+      make,
+      agents,
+      gradeRun: async (o) => (seen.push(`grade ${o.arm}`), { ...ok, suite: false }),
+    });
+    expect(seen).toEqual(['grade plain', 'cleanup plain']);
+    expect(problems).toEqual([
+      't01-a-task: the reference fix fails the suite check in the plain arm',
+    ]);
+  });
+});

@@ -139,18 +139,15 @@ describe('createWorkdir', () => {
   });
 
   it('refuses another arm, a patch that does not apply and a commit that does not exist, and leaves no folder behind', async () => {
-    const before = readdirSync(tmpdir()).filter((n) => n.startsWith('agent-eval-')).length;
-    await expect(
-      createWorkdir({ repoRoot: f.root, start: f.start, patchPath: f.patch, arm: 'other' }),
-    ).rejects.toThrow('arm');
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'wd-root-')); // a folder of its own, so the count does not depend on the rest of the temporary folder
+    const base = { repoRoot: f.root, start: f.start, patchPath: f.patch, tmpRoot };
+    await expect(createWorkdir({ ...base, arm: 'other' })).rejects.toThrow('arm');
     const bad = join(f.root, '..', 'bad.patch');
     writeFileSync(bad, 'not a patch');
-    await expect(
-      createWorkdir({ repoRoot: f.root, start: f.start, patchPath: bad, arm: 'guided' }),
-    ).rejects.toThrow();
-    await expect(
-      createWorkdir({ repoRoot: f.root, start: 'f'.repeat(40), patchPath: f.patch, arm: 'guided' }),
-    ).rejects.toThrow('starting commit');
-    expect(readdirSync(tmpdir()).filter((n) => n.startsWith('agent-eval-')).length).toBe(before);
+    await expect(createWorkdir({ ...base, patchPath: bad, arm: 'guided' })).rejects.toThrow();
+    await expect(createWorkdir({ ...base, start: 'f'.repeat(40), arm: 'guided' })).rejects.toThrow(
+      'starting commit',
+    );
+    expect(readdirSync(tmpRoot)).toEqual([]);
   });
 });
