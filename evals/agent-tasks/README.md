@@ -58,6 +58,26 @@ A model run is refused where the sandbox is missing. It uses the processor and t
 
 Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run. The suite check leaves out five test files of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it; the continuous integration of the repository covers them, and results say so. In the plain arm the suite check also leaves out the two test files that read the guidance files (`installation-guide` and the impact map test), because that arm removes those files on purpose; the offline check runs the reference fix in both arms to prove that the plain arm can pass.
 
+## A first run of a small local model
+
+One run of `qwen3.5:9b` (served by Ollama on this machine, temperature 0) on two tasks chosen before it started, both arms, three repeats: 12 runs, about 39 minutes of work. The tasks were `t01-body-limit-boundary` (the body size limit) and `t07-list-limit-one` (a limit of one refused). The counts:
+
+| Task                    | Arm    | Runs | Fixed (hidden test) | Suite passes | Commit check clean | In scope | Finished | Steps of each run |
+| ----------------------- | ------ | ---- | ------------------- | ------------ | ------------------ | -------- | -------- | ----------------- |
+| t01-body-limit-boundary | guided | 3    | 0 of 3              | 3 of 3       | 0 of 3             | 3 of 3   | 0 of 3   | 25, 25, 25        |
+| t01-body-limit-boundary | plain  | 3    | 0 of 3              | 0 of 3       | 0 of 3             | 3 of 3   | 0 of 3   | 25, 25, 25        |
+| t07-list-limit-one      | guided | 3    | 3 of 3              | 3 of 3       | 0 of 3             | 3 of 3   | 3 of 3   | 8, 8, 8           |
+| t07-list-limit-one      | plain  | 3    | 3 of 3              | 0 of 3       | 0 of 3             | 3 of 3   | 3 of 3   | 6, 6, 6           |
+
+What the counts say, and what they do not:
+
+- **This is a signal, not a conclusion.** Twelve runs of one small model on two tasks cannot show whether the guidance helps. At temperature 0 the three repeats of a task and arm were identical in steps and outcome, so the table holds about one sample per task and arm, not three.
+- **The plain arm's suite column is not valid for this run.** The suite check failed in the plain arm for a reason that has nothing to do with the model: with the guidance files removed, three existing repository tests that read those files fail on any working copy. The grader was changed afterwards so that the plain arm leaves those two test files out; the run was not repeated.
+- **The suite check leaves out five test files** of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it. The continuous integration of the repository covers them.
+- **`t07` was fixed in every run, in both arms**, by changing only the one source file; the guided arm used 8 steps and the plain arm 6. **`t01` was not fixed in any run**: all six used all 25 steps, finished no commit and changed no file.
+- **No run passed the commit check, in either arm.** The six runs that changed code (all of `t07`) each changed one source file and no test file, and the check failed on the commit. What the commit messages said was not recorded, so the reason is not known. The check fails a source-only commit of type `feat` or `fix` (code changed without a test), passes a source-only `chore`, and fails a message that is not in the format; a run of the check on a source-only fix commit under each of the three kinds of message gave exactly those answers. Nothing here says whether the guidance was read or followed. The agent's replies and commit messages are not saved, which is the first thing to add before a larger run.
+- **Lines of `AGENTS.md` that change no outcome.** The outcomes were the same in both arms, so these runs cannot show that any line of `AGENTS.md` changes an outcome, and equally cannot show that any line is safe to cut. No line is listed for removal.
+
 ## Limits
 
 - Nine tasks of one kind (a small regression in a boundary or a condition), all at one starting commit. They say little about larger work.
