@@ -15,6 +15,7 @@ It mutates the files under `src/` that differ from `origin/main` (committed or n
 - `--base <ref>` compares with another ref.
 - `--files src/a.ts,src/b.ts` mutates exactly these files.
 - `--from-report <file>` prints the summary of an existing report and runs nothing; the last run writes `reports/mutation/mutation.json`.
+- `--markdown <file>` also appends the summary as markdown to a file, for a CI step summary: the counts in a table, the files that were mutated and the survivors by file and line (at most 30 files). It holds counts only, never a percentage and never the text a mutation put in the code.
 
 A run is heavy: run one at a time, and not together with the emulator tests. Results are kept in `reports/stryker-incremental.json`, which is git-ignored with the rest of `reports/` and `.stryker-tmp/`; nothing from a run is committed. After adding a test, delete that file before the next run, because it can keep the earlier result for a file whose test changed.
 
