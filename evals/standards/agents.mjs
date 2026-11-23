@@ -132,7 +132,16 @@ export function readTemplate(path = join(here, '..', '..', '.github', 'pull_requ
   return readFileSync(path, 'utf8').trim();
 }
 
-/** What the guided arm is given: the standards block of AGENTS.md, then the pull request template. The plain arm is given neither. */
+/** The skill that ships a change, as an agent client loads it when it is about to commit. */
+export function readSkill(
+  // hygiene-allow: H4 the folder name that agent clients discover skills in
+  path = join(here, '..', '..', '.claude', 'skills', 'kit-ship-a-change', 'SKILL.md'),
+) {
+  if (!existsSync(path)) throw new Error('the skill that ships a change is missing');
+  return readFileSync(path, 'utf8').trim();
+}
+
+/** What the guided arm is given: the standards block of AGENTS.md, the pull request template, then the skill that ships a change. The plain arm is given none. */
 export function guidedGuidance() {
-  return `${readGuidance()}\n\nThe pull request template of this repository, which a pull request body follows:\n\n${readTemplate()}`;
+  return `${readGuidance()}\n\nThe pull request template of this repository, which a pull request body follows:\n\n${readTemplate()}\n\nThe skill for shipping a change in this repository:\n\n${readSkill()}`;
 }

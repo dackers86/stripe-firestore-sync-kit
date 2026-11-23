@@ -4,6 +4,7 @@ import {
   buildPrompt,
   guidedGuidance,
   readGuidance,
+  readSkill,
   readTemplate,
 } from '../evals/standards/agents.mjs';
 
@@ -27,6 +28,16 @@ describe('the guidance of the guided arm', () => {
     expect(text).toMatch(/^Not tested:\s*$/m);
     expect(text).toContain('## Description');
     expect(text).toContain('## Acceptance criteria');
+  });
+
+  it('also holds the skill that ships a change, with its example commit message, after the template', () => {
+    const text = guidedGuidance();
+    const skill = readSkill();
+    expect(skill).toContain('name: kit-ship-a-change');
+    expect(text).toContain(skill);
+    expect(text.indexOf(readTemplate())).toBeLessThan(text.indexOf(skill));
+    expect(skill).toMatch(/For example: `[a-z]+\([a-z-]+\): [^`]+`/);
+    expect(() => readSkill('/no/such/skill.md')).toThrow(/skill/);
   });
 
   it('reaches the guided prompt of every case and no plain prompt', () => {
