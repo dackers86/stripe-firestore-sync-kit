@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "enabled": false,
+  "harness_path": "evals/agent-tasks",
+  "guidance_paths": [
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "okf",
+    "skills",
+    ".claude/skills",
+    "scripts/standards-check.mjs",
+    ".github/pull_request_template.md"
+  ],
+  "max_per_day": 6
+}
