@@ -30,12 +30,6 @@ const ALLOWED: Readonly<Record<string, string>> = {
   '.github/pull_request_template.md': 'the pull request template is a source',
   'docs/vendored-checker-patch.md': 'describes the code of the checker itself',
   'evals/standards/README.md': 'says what the standards evaluation grades',
-  'skills/kit-commit-changes/SKILL.md':
-    'pending the move of the skills, which drops the restated rules',
-  'skills/kit-okf-update/SKILL.md':
-    'pending the move of the skills, which drops the restated rules',
-  'skills/kit-pr-checklist/SKILL.md':
-    'pending the move of the skills, which drops the restated rules',
 };
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'coverage', 'reports', '.stryker-tmp']);
