@@ -1,0 +1,43 @@
+name: upstream-watch
+
+on:
+  schedule:
+    - cron: '43 6 * * 1' # Mondays at 06:43 UTC, after the weekly run of ci at 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print what would be opened and write nothing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Watch upstream changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          MANUAL_DRY_RUN: ${{ inputs.dry_run }}
+          LIVE: ${{ vars.UPSTREAM_WATCH_LIVE }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY")
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            [ "$MANUAL_DRY_RUN" = "true" ] && args+=(--dry-run)
+          else
+            [ "$LIVE" = "true" ] || args+=(--dry-run)
+          fi
+          node scripts/upstream-watch.mjs "${args[@]}"
