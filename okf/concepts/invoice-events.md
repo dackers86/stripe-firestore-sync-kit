@@ -70,7 +70,7 @@ An event is recorded as skipped, and nothing is written, when the invoice has no
 
 ## Not handled
 
-Every other event type is recorded as skipped by the webhook handler. Nothing here handles `invoice.created` (a draft; it must still be answered successfully, because Stripe delays finalizing invoices for up to 72 hours when it is not), `invoice.sent` (an email was sent; nothing about the invoice changes) or `invoice.deleted` (drafts only, and a draft is never stored), or changes subscription state, refunds or disputes. The reasons for each decision are in `docs/features.md`, under Event types without a handler.
+Every other event type is recorded as skipped by the webhook handler. Nothing here handles `invoice.created` (a draft; it must still be answered successfully, because Stripe delays finalizing invoices for up to 72 hours when it is not), `invoice.sent` (an email was sent; nothing about the invoice changes) or `invoice.deleted` (drafts only, and the kit stores no draft from the events it handles), or changes subscription state, refunds or disputes. The reasons for each decision are in `docs/features.md`, under Event types without a handler.
 
 ## What the tests cover
 
