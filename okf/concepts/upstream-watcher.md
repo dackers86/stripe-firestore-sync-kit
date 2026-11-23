@@ -58,17 +58,29 @@ A title in plain words (for example "stripe-node v23.2.0 released"), the change 
 
 Everything fetched is treated as untrusted. It is parsed with plain string rules and never run. Before it reaches an issue it is stripped of markup, links, backticks, brackets, mentions and issue references, hidden and direction characters are replaced by spaces, and it is cut to a fixed length. A title is built from fixed words and a checked version or date. Only the configured source address appears as a link.
 
+## Impact notes
+
+A change is only a sentence in an issue. To say which part of the kit it may touch, `scripts/upstream-impact.mjs` writes a draft impact note for a change: the areas it may affect, the `src/` files and the concept or document pages to look at, the tests to run, a suggested test and a severity. It is deterministic (no model, no network) and it only writes the file: nothing is filed, no code is edited, and no command is started.
+
+- **The table.** `scripts/upstream-impact-map.mjs` holds one row per area of the kit: the watcher sources whose every change may touch it, the whole words in a change that point to it, and the files and tests to look at. A test checks that every path in the table exists, so the table cannot rot. Add a row when a change touches something that has none.
+- **Matching.** The rows of the change's own source come first, then the rows whose words the title or the text of the change contains, at most four. A word counts only as a whole word, in any case.
+- **Severity.** `high` when the text speaks of something breaking, removed, deprecated, at end of life or no longer supported, or the release is a new major version (`x.0.0`). `medium` for any other change that maps to the kit. `low` when nothing maps.
+- **No mapping.** A change that matches no row gets a draft that says so, with `low` severity, and asks a person to close it as not relevant or add a row.
+- **Safety.** Only fixed sentences, the same safe title as the issue and a cleaned excerpt in a code fence reach a draft. Markup, links, mentions, references and backticks from fetched text are removed first.
+
+Use it in two ways. `node scripts/upstream-watch.mjs --dry-run --drafts <folder>` saves a draft for each change the run chose (it still writes nothing to GitHub in a dry run). Or `node scripts/upstream-impact.mjs --items <file.json> --out <folder>` writes drafts for a saved list of `{ "source", "entry" }` items, which is how the last five items are tested.
+
 ## When a source cannot be read
 
 One source failing does not stop the others. A page whose layout changed so that no entries are found counts as not read. After three runs in a row where a source cannot be read, one issue is opened for it. The counts are kept in one issue titled "Upstream watcher status", which holds source ids and numbers only.
 
 ## Running it
 
-`node scripts/upstream-watch.mjs --dry-run` prints what it would open and writes nothing. `--repo owner/name` and `--since YYYY-MM-DD` are the other options. A real run needs `gh` signed in with permission to write issues.
+`node scripts/upstream-watch.mjs --dry-run` prints what it would open and writes nothing. `--repo owner/name`, `--since YYYY-MM-DD` and `--drafts <folder>` (see Impact notes) are the other options. A real run needs `gh` signed in with permission to write issues.
 
 ## What the tests cover
 
-Every part is tested with saved copies of the sources and a fake `gh`: each parser, hostile text, a repeat, the cap of five, the install date, the failure count and the dry run. No test uses the network. A dry run against the live pages was read through by hand once; no issue was opened by the watcher.
+Every part is tested with saved copies of the sources and a fake `gh`: each parser, the impact table, the drafts, hostile text, a repeat, the cap of five, the install date, the failure count and the dry run. No test uses the network. A dry run against the live pages was read through by hand once; no issue was opened by the watcher.
 
 [^stripe-node-feed]: Release notes from stripe-node (feed, read 19 Nov 2026).
 [^firebase-blog-feed]: Firebase Blog (feed, read 19 Nov 2026).
