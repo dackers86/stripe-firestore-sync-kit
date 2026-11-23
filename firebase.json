@@ -7,9 +7,20 @@
     "ui": {
       "enabled": false
     },
-    "singleProjectMode": true
+    "singleProjectMode": true,
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9199
+    },
+    "functions": {
+      "host": "127.0.0.1",
+      "port": 5199
+    }
   },
   "firestore": {
     "rules": "firestore.rules"
+  },
+  "functions": {
+    "source": "test/functions-fixture"
   }
 }
