@@ -125,3 +125,14 @@ export function readGuidance() {
   if (!m) throw new Error('AGENTS.md has no standards block between its markers');
   return m[1].trim();
 }
+
+/** The pull request template of the repository, as an author sees it: the part of the guidance that shows what a body looks like. */
+export function readTemplate(path = join(here, '..', '..', '.github', 'pull_request_template.md')) {
+  if (!existsSync(path)) throw new Error('the pull request template is missing');
+  return readFileSync(path, 'utf8').trim();
+}
+
+/** What the guided arm is given: the standards block of AGENTS.md, then the pull request template. The plain arm is given neither. */
+export function guidedGuidance() {
+  return `${readGuidance()}\n\nThe pull request template of this repository, which a pull request body follows:\n\n${readTemplate()}`;
+}
