@@ -1,24 +1,26 @@
 # Mutation testing
 
-Coverage shows which lines the tests run, not whether they would notice a bug. Mutation testing changes the source in small ways (a `>` becomes `>=`, a condition becomes `true`) and runs the tests against each change, called a mutant. A mutant that makes a test fail is killed. One that no test notices survives, and each survivor is a place where a bug could go unseen. This repository uses [Stryker](https://stryker-mutator.io/) with its Vitest runner, as a development tool only: it is not part of the package, it does not run in CI and it is not a gate.
+Coverage shows which lines the tests run, not whether they would notice a bug. Mutation testing changes the source in small ways (a `>` becomes `>=`, a condition becomes `true`) and runs the tests against each change, called a mutant. A mutant that makes a test fail is killed. One that no test notices survives, and each survivor is a place where a bug could go unseen. This repository uses [Stryker](https://stryker-mutator.io/) with its Vitest runner, as a development tool only: it is not part of the package (the package still supports Node 20 or later), it does not run in CI and it is not a gate. There is no target score yet; a target is set when there is a run to base it on.
 
 ## Run it
 
-You need Node 22 or later and `npm ci`. No key, network or emulator: only the unit tests run.
+You need Node 22 or later and `npm ci`. No key, network or emulator is needed. A mutant is judged by the unit tests alone: tests on the Firestore emulator or against Stripe are not run by it.
 
 ```sh
 npm run test:mutation
 ```
 
-It mutates the files under `src/` that differ from `origin/main` and prints a summary. Options, after `--`:
+It mutates the files under `src/` that differ from `origin/main` (committed or not) and prints a summary. It does not mutate `src/index.ts` (it only re-exports) or declaration files. A run takes a few minutes for a few files. Options, after `--`:
 
 - `--base <ref>` compares with another ref.
 - `--files src/a.ts,src/b.ts` mutates exactly these files.
 - `--from-report <file>` prints the summary of an existing report and runs nothing; the last run writes `reports/mutation/mutation.json`.
 
-A run is heavy: run one at a time, and not together with the emulator tests. Results are kept in `reports/stryker-incremental.json`, which is git-ignored with the rest of `reports/`. After adding a test, delete that file before the next run, because it can keep the earlier result for a file whose test changed.
+A run is heavy: run one at a time, and not together with the emulator tests. Results are kept in `reports/stryker-incremental.json`, which is git-ignored with the rest of `reports/` and `.stryker-tmp/`; nothing from a run is committed. After adding a test, delete that file before the next run, because it can keep the earlier result for a file whose test changed.
 
 ## Read the summary
+
+This is the real output of a run on one file, `src/webhook/compose.ts`, with its survivors cut to the first:
 
 ```
 Mutants: 42 in total
