@@ -1,0 +1,148 @@
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { GUIDANCE, createWorkdir } from '../evals/agent-tasks/lib/workdir.mjs';
+
+const git = (cwd, ...args) =>
+  execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+  }).trim();
+
+/** A small repository with the guidance files, an evals folder, a later commit and a node_modules folder, plus a patch that makes the regression. */
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'wd-fixture-'));
+  git(root, 'init', '-q');
+  git(root, 'config', 'user.name', 't');
+  git(root, 'config', 'user.email', 't@example.invalid');
+  for (const [path, text] of Object.entries({
+    'src/a.txt': 'one\ntwo\nthree\n',
+    'AGENTS.md': 'agents guidance',
+    'CONTRIBUTING.md': 'contributing guidance',
+    'okf/index.md': 'guide',
+    'skills/run/SKILL.md': 'skill',
+    'evals/agent-tasks/tasks/t01/hidden.test.mjs': 'the hidden test',
+    'package.json': '{}',
+  })) {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'start');
+  const start = git(root, 'rev-parse', 'HEAD');
+  writeFileSync(join(root, 'src/a.txt'), 'changed later\n');
+  git(root, 'commit', '-q', '-am', 'later');
+  mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
+  writeFileSync(join(root, 'node_modules/pkg/index.js'), 'module.exports = 1;\n');
+  const patch = join(root, '..', `${root.split('/').pop()}.patch`);
+  writeFileSync(
+    patch,
+    [
+      'diff --git a/src/a.txt b/src/a.txt',
+      'index 0000000..0000000 100644',
+      '--- a/src/a.txt',
+      '+++ b/src/a.txt',
+      '@@ -1,3 +1,3 @@',
+      ' one',
+      '-two',
+      '+TWO',
+      ' three',
+      '',
+    ].join('\n'),
+  );
+  return { root, start, patch };
+}
+const made = [];
+afterAll(async () => {
+  for (const w of made) await w.cleanup();
+});
+
+describe('createWorkdir', () => {
+  const f = fixture();
+
+  it('holds the starting commit with the regression applied and committed as the base, and nothing of what came later', async () => {
+    const w = await createWorkdir({
+      repoRoot: f.root,
+      start: f.start,
+      patchPath: f.patch,
+      arm: 'guided',
+    });
+    made.push(w);
+    expect(readFileSync(join(w.dir, 'src/a.txt'), 'utf8')).toBe('one\nTWO\nthree\n'); // not "changed later"
+    expect(git(w.dir, 'rev-parse', 'HEAD')).toBe(w.base);
+    expect(git(w.dir, 'log', '--format=%s')).toBe('base'); // no history of the repository
+    expect(git(w.dir, 'status', '--porcelain')).toBe('');
+  });
+
+  it('keeps the guidance in the guided arm and removes all of it in the plain arm', async () => {
+    const guided = await createWorkdir({
+      repoRoot: f.root,
+      start: f.start,
+      patchPath: f.patch,
+      arm: 'guided',
+    });
+    const plain = await createWorkdir({
+      repoRoot: f.root,
+      start: f.start,
+      patchPath: f.patch,
+      arm: 'plain',
+    });
+    made.push(guided, plain);
+    for (const name of GUIDANCE) {
+      expect(existsSync(join(guided.dir, name)), `guided ${name}`).toBe(true);
+      expect(existsSync(join(plain.dir, name)), `plain ${name}`).toBe(false);
+    }
+    expect(existsSync(join(plain.dir, 'src/a.txt'))).toBe(true);
+    expect(GUIDANCE).toEqual(['AGENTS.md', 'CONTRIBUTING.md', 'okf', 'skills']);
+  });
+
+  it('never holds the evals folder or a hidden test, in either arm', async () => {
+    for (const arm of ['guided', 'plain']) {
+      const w = await createWorkdir({ repoRoot: f.root, start: f.start, patchPath: f.patch, arm });
+      made.push(w);
+      expect(existsSync(join(w.dir, 'evals'))).toBe(false);
+      const files = execFileSync('git', ['ls-files'], { cwd: w.dir, encoding: 'utf8' });
+      expect(files).not.toMatch(/hidden|evals/);
+    }
+  });
+
+  it('links node_modules from the repository without committing it', async () => {
+    const w = await createWorkdir({
+      repoRoot: f.root,
+      start: f.start,
+      patchPath: f.patch,
+      arm: 'guided',
+    });
+    made.push(w);
+    expect(lstatSync(join(w.dir, 'node_modules')).isSymbolicLink()).toBe(true);
+    expect(readdirSync(join(w.dir, 'node_modules'))).toEqual(['pkg']);
+    expect(git(w.dir, 'ls-files')).not.toContain('node_modules');
+  });
+
+  it('refuses another arm, a patch that does not apply and a commit that does not exist, and leaves no folder behind', async () => {
+    const before = readdirSync(tmpdir()).filter((n) => n.startsWith('agent-eval-')).length;
+    await expect(
+      createWorkdir({ repoRoot: f.root, start: f.start, patchPath: f.patch, arm: 'other' }),
+    ).rejects.toThrow('arm');
+    const bad = join(f.root, '..', 'bad.patch');
+    writeFileSync(bad, 'not a patch');
+    await expect(
+      createWorkdir({ repoRoot: f.root, start: f.start, patchPath: bad, arm: 'guided' }),
+    ).rejects.toThrow();
+    await expect(
+      createWorkdir({ repoRoot: f.root, start: 'f'.repeat(40), patchPath: f.patch, arm: 'guided' }),
+    ).rejects.toThrow('starting commit');
+    expect(readdirSync(tmpdir()).filter((n) => n.startsWith('agent-eval-')).length).toBe(before);
+  });
+});
