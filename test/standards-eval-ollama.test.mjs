@@ -25,6 +25,7 @@ describe('ollamaAsk', () => {
     expect(body.options.temperature).toBe(0.7);
     expect(body).not.toHaveProperty('format');
     expect(f.calls[0].init.signal).toBeDefined();
+    expect(f.calls[0].init.redirect).toBe('error'); // a local server cannot send the prompt on to another address
   });
 
   it('needs an explicit temperature from 0 to 2, a model name, and a server on this machine', () => {
