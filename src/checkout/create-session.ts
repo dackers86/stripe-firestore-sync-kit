@@ -7,6 +7,7 @@ import type {
   StripeClient,
   TrialStore,
 } from './types.js';
+import { isTestModeObject } from '../test-key.js';
 import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
@@ -465,7 +466,8 @@ export function createCheckoutSession(
             }),
         ...optionParams(config.options, priceId),
       });
-      if (session.livemode) return refuse('live_mode_refused');
+      if (!isTestModeObject((session as { livemode?: unknown }).livemode))
+        return refuse('live_mode_refused'); // fail closed: only an explicit false is test mode
       if (!isHostedPage(session.url)) return refuse('upstream_error');
       say({ code: 'session_created', mode });
       return { ok: true, url: session.url };

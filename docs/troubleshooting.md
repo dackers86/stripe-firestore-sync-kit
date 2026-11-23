@@ -66,7 +66,7 @@ Both functions return an `ok: false` result with one of these codes. Nothing is 
 | `already_subscribed`    | checkout | The user already holds a subscription to this price (active, trialing, past due, unpaid or paused). | Show the existing subscription or the billing portal instead of a second checkout. |
 | `url_not_allowed`       | both     | The success, cancel or return url is not an exact entry of its allowlist.                           | Add the exact url. Prefixes and patterns are not matched.                          |
 | `no_customer`           | portal   | The user has no Stripe customer, and the portal never creates one.                                  | Have the user complete a checkout first.                                           |
-| `live_mode_refused`     | both     | Stripe returned a live-mode session.                                                                | Check that the key is a test-mode key.                                             |
+| `live_mode_refused`     | both     | Stripe returned a live-mode session, or one without `livemode: false`.                              | Check that the key is a test-mode key.                                             |
 | `upstream_error`        | both     | Stripe failed, or returned a session url that is not `https`.                                       | Retry. If it repeats, check the Stripe status and the test-mode key.               |
 
 ## Payment sheet answers
