@@ -3,6 +3,7 @@ import type { SubscriptionSource, SubscriptionStore, SubscriptionWritten } from 
 import type { UnlinkedStore } from './unlinked-types.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
+import { subscriptionRefOfInvoice } from '../invoices/subscription-ref.js';
 
 /** The event types that keep subscription state right: the subscription's own events and the invoice events that change its status. */
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -71,24 +72,14 @@ function idOf(value: unknown): string | undefined {
 
 /**
  * Finds which subscription an event is about. This is the only thing taken from the event: a subscription event names it as its
- * object, an invoice event names it under `parent.subscription_details.subscription`. No state is read from the event body.
+ * object, an invoice event names it under `parent.subscription_details.subscription` or, in the older shape, at the top level (see `subscriptionRefOfInvoice`). No state is read from the event body.
  */
 export function subscriptionIdOf(event: WebhookEvent): string | undefined {
   const object = objectOf(event);
   if (object === undefined) return undefined;
   let candidate: string | undefined;
   if (event.type.startsWith('customer.subscription.')) candidate = idOf(object);
-  else {
-    const parent = object['parent'];
-    const details =
-      typeof parent === 'object' && parent !== null
-        ? (parent as { subscription_details?: unknown }).subscription_details
-        : undefined;
-    candidate =
-      typeof details === 'object' && details !== null
-        ? idOf((details as { subscription?: unknown }).subscription)
-        : undefined;
-  }
+  else candidate = idOf(subscriptionRefOfInvoice(object)); // current shape, else the older top-level field
   return candidate !== undefined && SUBSCRIPTION_ID.test(candidate) ? candidate : undefined;
 }
 

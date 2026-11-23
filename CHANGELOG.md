@@ -56,6 +56,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Tests run against the Firestore emulator for the stores, the sync, the rules and the ledger.
 - Changelog check: fails when the changelog does not have exactly one Unreleased heading.
 - A customer that Stripe has already deleted no longer leaves a queued event stuck: when a Stripe call for the customer answers `resource_missing`, the customer, tax ID and entitlement handlers skip the event with the reason `customer_gone` (record finished, no retry), in the inline and the queued flow. A `processing_failed` log line now carries `errorClass`, the error class name, never its message or any id.
+- Refunds and disputes on a subscription invoice can be recorded: with the new `invoiceFlags` option (and the invoice lookup that `createFlagStripeClient` now provides), the flags go on the invoice document of the user named by the subscription metadata, instead of the event being skipped as `no_user_id`. Without the option nothing changes. A live-mode invoice and an erased user are skipped, and an invoice that has no document yet answers 500 so Stripe delivers the event again.
 
 ### Changed
 
@@ -71,3 +72,4 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - The Auth user-deleted handler's identity import path is corrected and its delete check is tightened.
 - The scripts also run when started through a symbolic link.
 - The health report writes the README safely and keeps its line endings.
+- The subscription sync now reads the subscription of an invoice in the older shape (the top-level `invoice.subscription` field) too, through one helper that the invoice handlers share.

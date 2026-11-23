@@ -3,6 +3,7 @@ import type { InvoiceState, InvoiceStore, InvoiceStripeClient } from './types.js
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
+import { subscriptionRefOfInvoice } from './subscription-ref.js';
 
 export interface InvoiceHandlersInput {
   readonly stripe: InvoiceStripeClient;
@@ -33,17 +34,7 @@ function subscriptionId(event: WebhookEvent): unknown {
   if (typeof data !== 'object' || data === null) return undefined;
   const object = (data as { object?: unknown }).object;
   if (typeof object !== 'object' || object === null) return undefined;
-  const fields = object as { subscription?: unknown; parent?: unknown };
-  const parent = fields.parent;
-  const details =
-    typeof parent === 'object' && parent !== null
-      ? (parent as { subscription_details?: unknown }).subscription_details
-      : undefined;
-  const nested =
-    typeof details === 'object' && details !== null
-      ? (details as { subscription?: unknown }).subscription
-      : undefined;
-  return nested ?? fields.subscription;
+  return subscriptionRefOfInvoice(object as Record<string, unknown>);
 }
 
 /**

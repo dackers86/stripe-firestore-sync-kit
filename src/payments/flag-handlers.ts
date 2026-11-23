@@ -14,6 +14,12 @@ export interface FlagHandlersInput {
    * event cannot bring back the records of an erased user. Without it every event is handled as before.
    */
   readonly erased?: ErasedUserStore;
+  /**
+   * Optional. Where flags go for a payment of a subscription invoice, which has no payment document (only payment mode writes the user id onto the
+   * payment). Pass `createFirestorePaymentFlagStore(db, { collection: 'stripeInvoices' })` to flag the invoice documents of the invoice handlers.
+   * Needs `stripe.invoices.forPayment` too. Without both, such an event is skipped as `no_user_id`.
+   */
+  readonly invoiceFlags?: PaymentFlagStore;
 }
 
 const CHARGE_ID = /^(ch|py)_[A-Za-z0-9_]{1,200}$/;
@@ -50,7 +56,8 @@ function objectId(event: WebhookEvent): unknown {
  * Flags only go up, so late or repeated events cannot undo them.
  *
  * When the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment
- * handler has written it. The exception is a payment that has no user id, which never gets a document: that event is skipped.
+ * handler has written it. The exception is a payment that has no user id, which never gets a document: that event is skipped, unless it paid a
+ * subscription invoice and `invoiceFlags` is given: then the flags go on the invoice document of the user named by the subscription metadata.
  */
 export function createFlagHandlers(input: FlagHandlersInput): Record<string, EventHandler> {
   const client = input.stripe as Partial<FlagStripeClient> | undefined;
@@ -70,9 +77,28 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const intent = await input.stripe.paymentIntents.retrieve(paymentId);
     if (intent.livemode) return { skipped: 'live_object' };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
-    if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (!isUserId(uid)) return flagInvoice(paymentId, flags);
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
+  }
+
+  /** A payment with no user id may have paid a subscription invoice: the user is then the one on the invoice's subscription metadata. */
+  async function flagInvoice(
+    paymentId: string,
+    flags: PaymentFlags,
+  ): Promise<HandlerSkip | undefined> {
+    const lookup = input.stripe.invoices?.forPayment.bind(input.stripe.invoices);
+    if (lookup === undefined || input.invoiceFlags === undefined) return { skipped: 'no_user_id' };
+    const invoice = await lookup(paymentId);
+    if (invoice === null) return { skipped: 'no_user_id' };
+    if (invoice.livemode) return { skipped: 'live_object' };
+    const uid = (invoice.subscription_metadata as Partial<Record<string, string>> | null)?.[
+      'firebaseUid'
+    ];
+    if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
+    if ((await input.invoiceFlags.applyFlags(invoice.id, flags)) === 'written') return undefined;
+    throw new Error('the invoice has no document yet'); // not recorded: Stripe delivers the event again
   }
 
   const now = input.now ?? Date.now;
