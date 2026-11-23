@@ -28,6 +28,9 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run okf:check
+      - name: Pages past their date (weekly run only)
+        if: ${{ github.event_name == 'schedule' }}
+        run: npm run okf:check:stale
       - run: npm run test:okf
       - run: npm run test:coverage
       - name: Health summary
