@@ -17,7 +17,7 @@ import { withoutGitEnv } from '../../../scripts/git-env.mjs';
 
 const execFileAsync = promisify(execFile);
 /** What counts as guidance for an agent: removed in the plain arm, kept in the guided arm. */
-export const GUIDANCE = ['AGENTS.md', 'CONTRIBUTING.md', 'okf', 'skills'];
+export const GUIDANCE = ['AGENTS.md', 'CONTRIBUTING.md', 'okf'];
 
 async function git(cwd, args) {
   const { stdout } = await execFileAsync('git', args, {

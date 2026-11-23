@@ -56,4 +56,3 @@ BEFORE YOU OPEN A PULL REQUEST run these and fix every violation (each prints `0
 ## Where to look
 
 - `okf/`: how to set up, run tests, change code, commit, open a pull request and update the guide.
-- `skills/`: short task skills for agents (run the tests, commit changes, check a pull request, update the guide).

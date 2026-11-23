@@ -1,6 +1,6 @@
 # Agent task evaluation
 
-Does the guidance in this repository (`AGENTS.md`, `okf/`, `skills/`, `CONTRIBUTING.md`) change what an agent does with a real task? This is a small set of tasks and a runner that attempts each one with the guidance present and with it removed, and counts what happened, so that lines that change nothing can be cut.
+Does the guidance in this repository (`AGENTS.md`, `okf/`, `CONTRIBUTING.md`) change what an agent does with a real task? This is a small set of tasks and a runner that attempts each one with the guidance present and with it removed, and counts what happened, so that lines that change nothing can be cut.
 
 ## A task
 
