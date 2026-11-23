@@ -40,6 +40,8 @@ export const onUserDeleted = functions.auth
   .onDelete((user) => erase({ data: { uid: user.uid } }));
 ```
 
+Erasure checks the user id less strictly than the rest of the kit: any id of 1 to 128 characters without control characters is accepted, so records that were stored under an older, looser rule (for example an id with `+` or `/`) can still be erased. Those records are found by the `firebaseUid` or `uid` field they carry; the entitlement document, which is named by the id, is read only when the id can be a Firestore document id (no `/`, not `.`, `..` or `__name__`), because no such document can exist under another id.
+
 The function reads only the user id from the event. It is never something a client may call: wire it to the Auth user-deleted trigger, or call it from your own trusted server code. Deleting many users at once with the Admin SDK does not fire the trigger, so call the function for those users yourself.
 
 ## Failures and retries

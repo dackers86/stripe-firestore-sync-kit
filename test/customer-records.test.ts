@@ -201,7 +201,7 @@ describe('customer events', () => {
     const cases: [CustomerRecordObject, string, Record<string, unknown> | undefined][] = [
       [customer({ metadata: {} }), 'no_user_id', undefined],
       [customer({ metadata: null }), 'no_user_id', undefined],
-      [customer({ metadata: { firebaseUid: 'has space' } }), 'no_user_id', undefined],
+      [customer({ metadata: { firebaseUid: 'has/slash' } }), 'no_user_id', undefined],
       [customer({ livemode: true }), 'live_object', undefined],
       [customer({ id: 'cus_other' }), 'object_mismatch', undefined],
       [customer(), 'no_customer_id', { id: 'x' }],

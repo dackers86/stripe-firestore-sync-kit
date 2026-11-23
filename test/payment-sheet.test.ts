@@ -171,7 +171,7 @@ describe('createPaymentSheet: what the caller cannot set', () => {
 describe('createPaymentSheet: refusals carry a fixed code and nothing else', () => {
   it('refuses a caller who is not signed in', async () => {
     const s = setup();
-    for (const uid of [undefined, '', ' ', 'a b', 'x'.repeat(129), 'bad\u0000id', 42, null, {}]) {
+    for (const uid of [undefined, '', 'a/b', 'x'.repeat(129), 'bad\u0000id', 42, null, {}]) {
       expect(await s.sheet({ uid: uid as never, priceId: PRICE })).toEqual({
         ok: false,
         code: 'unauthenticated',

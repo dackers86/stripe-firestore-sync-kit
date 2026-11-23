@@ -1,5 +1,6 @@
 import { checkedUrls } from '../checkout/create-session.js';
 import type { PortalCustomerStore, PortalStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type PortalErrorCode =
@@ -44,7 +45,6 @@ export interface PortalRequest {
   readonly returnUrl?: unknown;
 }
 
-const UID = /^[^\p{C}\s]{1,128}$/u;
 const CONFIGURATION = /^bpc_[A-Za-z0-9_]{1,200}$/;
 
 /** Checks the config and copies the allowlist, so editing the list passed in later cannot widen it. */
@@ -101,7 +101,7 @@ export function createPortalSession(
 
   return async (request) => {
     const uid: unknown = request.uid;
-    if (typeof uid !== 'string' || !UID.test(uid)) return refuse('unauthenticated');
+    if (!isUserId(uid)) return refuse('unauthenticated');
 
     const { returnUrl } = request;
     if (returnUrl !== undefined && typeof returnUrl !== 'string') return refuse('invalid_request');

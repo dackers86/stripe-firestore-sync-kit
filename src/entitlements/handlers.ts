@@ -1,6 +1,7 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import { orGone } from '../webhook/gone.js';
 import type { EntitlementState, EntitlementStore, EntitlementsStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 export interface EntitlementHandlersInput {
   readonly stripe: EntitlementsStripeClient;
@@ -13,7 +14,6 @@ export interface EntitlementHandlersInput {
 export const ENTITLEMENT_EVENT_TYPE = 'entitlements.active_entitlement_summary.updated';
 
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
-const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 /** Stripe allows a lookup key of up to 80 characters; the kit keeps only plain ones. */
 const LOOKUP_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
 
@@ -65,7 +65,7 @@ export function createEntitlementHandlers(
     const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
       'firebaseUid'
     ];
-    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+    if (!isUserId(uid)) return { skipped: 'no_user_id' };
     const active = await orGone(() => input.stripe.entitlements.listActive(id));
     if (active === undefined) return { skipped: 'customer_gone' };
     const state: EntitlementState = {

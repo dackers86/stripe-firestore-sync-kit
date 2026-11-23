@@ -1,5 +1,6 @@
 import type { RemovableCustomerStore } from '../checkout/types.js';
 import type { AuthCustomerLogEntry } from './customer-on-user-created.js';
+import { isUserId } from '../user-id.js';
 
 export interface UserDeletedOptions {
   /** The user-to-customer mapping the checkout function and the user-created handler use. */
@@ -13,8 +14,6 @@ export interface UserDeletedEvent {
   readonly id?: string;
   readonly data?: { readonly uid?: unknown };
 }
-
-const UID = /^[^\p{C}\s]{1,128}$/u;
 
 /**
  * The handler for a Firebase Auth user-deleted trigger: it removes the deleted user's customer mapping and nothing else. Payment, invoice,
@@ -41,7 +40,7 @@ export function createCustomerOnUserDeleted(
   };
   return async (event) => {
     const uid: unknown = (event as UserDeletedEvent | null | undefined)?.data?.uid;
-    if (typeof uid !== 'string' || !UID.test(uid)) {
+    if (!isUserId(uid)) {
       say({ code: 'invalid_user' });
       return;
     }

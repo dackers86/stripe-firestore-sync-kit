@@ -147,7 +147,7 @@ describe('createCheckoutSession: refusals (fixed codes, nothing created)', () =>
     for (const uid of [
       undefined,
       '',
-      '   ',
+      'a/b',
       'a'.repeat(129),
       'bad\nuid',
       'bad\u0000uid',

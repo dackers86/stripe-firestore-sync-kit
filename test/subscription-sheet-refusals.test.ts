@@ -13,7 +13,7 @@ const touched = (fake: ReturnType<typeof createFakeSubscriptionSheetStripe>): nu
 describe('createSubscriptionSheet: refusals before Stripe is touched', () => {
   it('refuses a missing or malformed user id with unauthenticated', async () => {
     const { fake, sheet } = setup();
-    for (const uid of [undefined, '', ' ', 'a b', 'a\nb', 'x'.repeat(129), 5, null]) {
+    for (const uid of [undefined, '', 'a/b', 'a\nb', 'x'.repeat(129), 5, null]) {
       expect(await sheet({ uid: uid as never, priceId: PRICE })).toEqual({
         ok: false,
         code: 'unauthenticated',

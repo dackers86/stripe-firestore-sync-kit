@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { assertTestModeKey } from '../test-key.js';
 import type { SubscriptionSnapshot, SubscriptionSource } from './types.js';
+import { isUserId } from '../user-id.js';
 
 /** The parts of a Stripe subscription (with its customer expanded) that the kit reads. A `Stripe.Subscription` fits this shape. */
 export interface RetrievedSubscription {
@@ -36,8 +37,6 @@ export interface SubscriptionsApi {
   };
 }
 
-const UID = /^[^\p{C}\s]{1,128}$/u;
-
 function isMissing(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const fields = error as { code?: unknown; statusCode?: unknown };
@@ -57,7 +56,7 @@ export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSna
   return {
     id: subscription.id,
     customerId,
-    uid: typeof candidate === 'string' && UID.test(candidate) ? candidate : undefined,
+    uid: isUserId(candidate) ? candidate : undefined,
     status: subscription.status,
     priceIds: subscription.items.data.flatMap((item) =>
       item.price === null ? [] : [item.price.id],

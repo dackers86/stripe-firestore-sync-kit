@@ -2,6 +2,7 @@ import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore } from '../checkout/types.js';
 import type { PaymentSheetPrice, PaymentSheetStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type PaymentSheetErrorCode =
@@ -55,7 +56,6 @@ export interface PaymentSheetRequest {
 }
 
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
-const UID = /^[^\p{C}\s]{1,128}$/u;
 /** The largest amount Stripe accepts for one payment, in the smallest currency unit (eight digits). */
 const MAX_AMOUNT = 99_999_999;
 
@@ -127,7 +127,7 @@ export function createPaymentSheet(
 
   return async (request) => {
     const uid: unknown = request.uid;
-    if (typeof uid !== 'string' || !UID.test(uid)) return refuse('unauthenticated');
+    if (!isUserId(uid)) return refuse('unauthenticated');
 
     const priceId: unknown = request.priceId;
     if (typeof priceId !== 'string' || priceId === '') return refuse('invalid_request');

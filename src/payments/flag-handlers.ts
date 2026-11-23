@@ -1,5 +1,6 @@
 import type { EventHandler, HandlerSkip, WebhookEvent } from '../webhook/handler.js';
 import type { PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 export interface FlagHandlersInput {
   readonly stripe: FlagStripeClient;
@@ -23,7 +24,6 @@ const DISPUTE_STATUS = new Set([
   'lost',
   'prevented',
 ]);
-const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 function objectId(event: WebhookEvent): unknown {
   const data = event.data;
@@ -63,7 +63,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const intent = await input.stripe.paymentIntents.retrieve(paymentId);
     if (intent.livemode) return { skipped: 'live_object' };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
-    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+    if (!isUserId(uid)) return { skipped: 'no_user_id' };
     throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
   }
 
