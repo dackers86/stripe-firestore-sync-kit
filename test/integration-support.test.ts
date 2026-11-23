@@ -5,6 +5,7 @@ import type Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
 import {
   createCleanup,
+  findSession,
   isLeftover,
   isOfRun,
   RUN_ID_ENV,
@@ -312,5 +313,50 @@ describe('withRedelivery', () => {
     wrapped.cancel();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(wrapped.deliveries()).toBe(1);
+  });
+});
+
+describe('findSession', () => {
+  const sessions = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `cs_${String(i)}`,
+      metadata: { n: String(i) },
+    }));
+  const fakeStripe = (items: unknown[]) =>
+    ({
+      checkout: {
+        sessions: {
+          list: () =>
+            (async function* () {
+              await Promise.resolve();
+              for (const item of items) yield item;
+            })(),
+        },
+      },
+    }) as unknown as Stripe;
+
+  it('finds a session far beyond the first page of 20', async () => {
+    const found = await findSession(fakeStripe(sessions(300)), (s) => s.metadata?.['n'] === '230');
+    expect(found?.id).toBe('cs_230');
+  });
+
+  it('throws when the maximum is reached with no match (and stops reading there); answers undefined only when the whole list had no match', async () => {
+    let read = 0;
+    const counting = (async function* () {
+      await Promise.resolve();
+      for (const item of sessions(500)) {
+        read += 1;
+        yield item;
+      }
+    })();
+    const stripe = { checkout: { sessions: { list: () => counting } } } as unknown as Stripe;
+    await expect(findSession(stripe, () => false, 120)).rejects.toThrow(
+      /no matching Checkout session among the newest 120/,
+    );
+    expect(read).toBeLessThanOrEqual(121);
+    expect(
+      await findSession(fakeStripe(sessions(10)), () => false),
+      'a whole list with no match is undefined, not an error',
+    ).toBeUndefined();
   });
 });
