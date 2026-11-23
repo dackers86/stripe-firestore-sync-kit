@@ -126,17 +126,19 @@ function extract(repoRoot, start, dir) {
     });
     const tar = spawn('tar', ['-x', '-C', dir], { stdio: ['pipe', 'ignore', 'ignore'] });
     archive.stdout.pipe(tar.stdin);
-    let failed = false;
-    const fail = () => {
-      if (!failed) {
-        failed = true;
-        reject(new Error('could not extract the starting commit'));
-      }
+    // Both processes must have ended, and both well: tar ends as soon as the archive closes its output, which can be before the archive reports that it failed.
+    const codes = {};
+    const fail = () => reject(new Error('could not extract the starting commit'));
+    const finish = (name, code) => {
+      codes[name] = code;
+      if (codes.archive === undefined || codes.tar === undefined) return;
+      if (codes.archive === 0 && codes.tar === 0) resolve();
+      else fail();
     };
     archive.on('error', fail);
     tar.on('error', fail);
-    archive.on('close', (code) => code !== 0 && fail());
-    tar.on('close', (code) => (code === 0 ? !failed && resolve() : fail()));
+    archive.on('close', (code) => finish('archive', code));
+    tar.on('close', (code) => finish('tar', code));
   });
 }
 
