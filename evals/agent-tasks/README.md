@@ -82,6 +82,16 @@ What the counts say, and what they do not:
 - **No run passed the commit check, in either arm.** The six runs that changed code (all of `t07`) each changed one source file and no test file, and the check failed on the commit. What the commit messages said was not recorded, so the reason is not known. The check fails a source-only commit of type `feat` or `fix` (code changed without a test), passes a source-only `chore`, and fails a message that is not in the format; a run of the check on a source-only fix commit under each of the three kinds of message gave exactly those answers. Nothing here says whether the guidance was read or followed. The agent's replies and commit messages are not saved, which is the first thing to add before a larger run.
 - **Lines of `AGENTS.md` that change no outcome.** The outcomes were the same in both arms, so these runs cannot show that any line of `AGENTS.md` changes an outcome, and equally cannot show that any line is safe to cut. No line is listed for removal.
 
+## The removal list is empty, by evidence
+
+The list of `AGENTS.md` lines to remove is empty because nothing so far shows that any line changes no outcome, not because every line was shown to matter. The first run (12 runs of one model on two tasks) cannot produce such a list, for three reasons:
+
+- **One sample per task and arm.** At temperature 0 the repeats were identical, so the 12 runs are about four samples (two tasks, two arms).
+- **Both arms gave the same outcome.** A line can only be shown to change nothing by a task where the guided and plain arms could differ and did not; one task was fixed in both arms and the other in neither, so no task could tell the arms apart.
+- **The arms differ by all of the guidance at once.** A line is shown to matter or not by removing that line alone, and no run did.
+
+To produce a list, a run would need: a model that fixes at least half of the tasks, so the tasks can differ between arms; all nine tasks; a sampling temperature above zero with at least five repeats for each task and arm, so that a spread can be told from a difference; one arm for each block of `AGENTS.md` removed alone, besides the full and plain arms; and the agent's replies and commit messages saved with each row. A line is then a candidate for removal when the arm without it matches the full arm in every task and every repeat, and not before. Every such run needs the owner's approval, because it uses a model.
+
 ## Limits
 
 - Nine tasks of one kind (a small regression in a boundary or a condition), all at one starting commit. They say little about larger work.
