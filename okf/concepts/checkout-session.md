@@ -71,6 +71,10 @@ A user has the trial of a price once. A config that sets `trialDays` on any pric
 
 Once a trial has started, the subscription sync stores the trial end (`trialEnd`) from the subscription fetched from Stripe, and the claims hook treats `trialing` as entitled by default.
 
+## One subscription per price
+
+Before it claims a trial or creates a session for a subscription price, the function lists the user's subscriptions to that price (`subscriptions.list`, every status) and refuses with `already_subscribed` when one is active, trialing, past due, unpaid or paused: the same refusal as the payment sheet, so a user cannot pay twice by starting a second Checkout. An incomplete, expired or cancelled subscription does not count, and a customer created in the same call holds nothing, so no list is made. A refusal uses up no trial. If Stripe cannot list the subscriptions the answer is `upstream_error` and no session is created. An app that sells several subscriptions to the same price to one user (for example by seat) uses `quantities` instead. The check reads Stripe at the moment of the call: two Checkout sessions started at the same moment, before either has paid, are both allowed.
+
 ## Answers
 
 | Situation | Code |
@@ -82,6 +86,7 @@ Once a trial has started, the subscription sync stores the trial end (`trialEnd`
 | Success or cancel url not on the allowlist | `url_not_allowed` |
 | Stripe, the customer store or the trial store failed, or the url is missing or not https | `upstream_error` |
 | `trialDays` on a catalogue price sold in payment mode | `invalid_price_options` |
+| The user already holds a subscription to a subscription price (active, trialing, past due, unpaid or paused) | `already_subscribed` |
 | Stripe answers a live-mode session | `live_mode_refused` |
 
 A refusal carries the code and nothing else. Log lines carry a fixed code (and the mode on success), never a user id, price, customer, url or error message.

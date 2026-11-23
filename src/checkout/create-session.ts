@@ -15,6 +15,7 @@ export type CheckoutErrorCode =
   | 'invalid_request'
   | 'price_not_allowed'
   | 'price_not_supported'
+  | 'already_subscribed'
   | 'url_not_allowed'
   | 'invalid_price_options'
   | 'upstream_error'
@@ -95,6 +96,8 @@ export interface CheckoutRequest {
 }
 
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
+/** A subscription in one of these states is one the user already has. An incomplete, expired or cancelled one is not. */
+const HELD = new Set(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function checkedUrls(value: unknown, name: string): readonly string[] {
@@ -217,9 +220,12 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   const stripe = input.stripe as Partial<StripeClient> | undefined;
   if (
     typeof stripe?.customers?.create !== 'function' ||
-    typeof stripe.checkout?.sessions.create !== 'function'
+    typeof stripe.checkout?.sessions.create !== 'function' ||
+    typeof stripe.subscriptions?.list !== 'function'
   ) {
-    throw new TypeError('stripe must provide customers.create and checkout.sessions.create');
+    throw new TypeError(
+      'stripe must provide customers.create, checkout.sessions.create and subscriptions.list',
+    );
   }
   const store = input.store as Partial<CustomerStore> | undefined;
   if (typeof store?.get !== 'function' || typeof store.putIfAbsent !== 'function') {
@@ -410,7 +416,13 @@ export function createCheckoutSession(
 
     let claimed = false;
     try {
-      const { customerId: customer } = await ensureCustomer(config, uid);
+      const { customerId: customer, created } = await ensureCustomer(config, uid);
+      if (mode === 'subscription' && !created) {
+        // The same refusal as the payment sheet: a user who already holds a subscription to this price is not sold a second one. This runs before the trial
+        // is claimed, so a refusal never uses up a trial. A customer created a moment ago holds nothing.
+        const existing = await config.stripe.subscriptions.list({ customer, price: priceId });
+        if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
+      }
       const metadata = { firebaseUid: uid };
       if (priceOptions?.trialDays !== undefined && config.trials !== undefined) {
         claimed = await config.trials.claim(uid, priceId);

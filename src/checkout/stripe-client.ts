@@ -17,6 +17,12 @@ export function createStripeClient(secretKey: unknown): StripeClient {
   assertTestModeKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
   return {
+    subscriptions: {
+      list: async (params) =>
+        (await stripe.subscriptions.list({ ...params, status: 'all', limit: 100 })).data.map(
+          (s) => ({ status: s.status }),
+        ),
+    },
     customers: { create: (params, options) => stripe.customers.create(params, options) },
     checkout: {
       sessions: {

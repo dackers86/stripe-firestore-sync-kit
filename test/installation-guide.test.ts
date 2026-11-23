@@ -186,7 +186,11 @@ describe('the installation guide matches the code', () => {
     expect(cells).toContain('`optional`');
     expect(cells).toContain('`if_supported`');
     const base = {
-      stripe: { customers: { create: noop }, checkout: { sessions: { create: noop } } },
+      stripe: {
+        customers: { create: noop },
+        checkout: { sessions: { create: noop } },
+        subscriptions: { list: noop },
+      },
       store: kit.createMemoryCustomerStore(),
       prices: { price_fake1: 'payment' as const },
       successUrls: ['https://app.example.test/done'],
@@ -205,7 +209,11 @@ describe('the installation guide matches the code', () => {
 
   it('documents every Checkout option per price, with the values the code allows', () => {
     const base = {
-      stripe: { customers: { create: noop }, checkout: { sessions: { create: noop } } },
+      stripe: {
+        customers: { create: noop },
+        checkout: { sessions: { create: noop } },
+        subscriptions: { list: noop },
+      },
       store: kit.createMemoryCustomerStore(),
       prices: { price_pay: 'payment' as const, price_sub: 'subscription' as const },
       successUrls: ['https://app.example.test/done'],

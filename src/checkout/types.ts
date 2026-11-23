@@ -34,10 +34,17 @@ export interface CheckoutSessionParams {
 }
 
 /**
- * The two Stripe calls the kit makes, as a small interface. The real client (see `createStripeClient`) and the fakes in
+ * The three Stripe calls the kit makes, as a small interface. The real client (see `createStripeClient`) and the fakes in
  * the tests both fit it, so no test needs a key or a network.
  */
 export interface StripeClient {
+  /** The subscriptions of a customer to one price, in any status. Checkout reads them to refuse a second subscription to the same price. */
+  readonly subscriptions: {
+    list(params: {
+      readonly customer: string;
+      readonly price: string;
+    }): Promise<readonly { readonly status: string }[]>;
+  };
   readonly customers: {
     create(
       params: { readonly metadata: Readonly<Record<string, string>> },
