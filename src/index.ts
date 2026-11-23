@@ -80,6 +80,14 @@ export {
   definePaymentSheetConfig,
 } from './payment-sheet/create-payment-sheet.js';
 export { createPaymentSheetStripeClient } from './payment-sheet/stripe-client.js';
+export { subscriptionIdempotencyKey } from './payment-sheet/subscription-key.js';
+export { createSubscriptionSheetStripeClient } from './payment-sheet/subscription-stripe-client.js';
+export type {
+  SubscriptionSheetCreateParams,
+  SubscriptionSheetPrice,
+  SubscriptionSheetStripeClient,
+  SubscriptionSheetSubscription,
+} from './payment-sheet/subscription-types.js';
 export type {
   PaymentSheetConfig,
   PaymentSheetConfigInput,

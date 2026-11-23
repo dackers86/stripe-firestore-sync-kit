@@ -1,0 +1,109 @@
+import Stripe from 'stripe';
+import { isMissing } from '../catalogue/stripe-client.js';
+import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { assertTestModeKey } from '../test-key.js';
+import type {
+  SubscriptionSheetStripeClient,
+  SubscriptionSheetSubscription,
+} from './subscription-types.js';
+
+/** The setup intent statuses in which the user still has something to do. */
+const WAITING = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action']);
+
+/** What is expanded on a subscription so that the two client secrets can be read from one answer. */
+const EXPAND = ['latest_invoice.confirmation_secret', 'pending_setup_intent'];
+
+function copyOut(subscription: Stripe.Subscription): SubscriptionSheetSubscription {
+  const invoice = subscription.latest_invoice;
+  const setup = subscription.pending_setup_intent;
+  return {
+    id: subscription.id,
+    status: subscription.status,
+    livemode: subscription.livemode,
+    invoiceClientSecret:
+      typeof invoice === 'object' && invoice !== null
+        ? (invoice.confirmation_secret?.client_secret ?? null)
+        : null,
+    // Stripe keeps the pending setup intent on the subscription after the payment method is set, so the secret counts only while the intent waits for the user.
+    setupClientSecret:
+      typeof setup === 'object' && setup !== null && WAITING.has(setup.status)
+        ? (setup.client_secret ?? null)
+        : null,
+  };
+}
+
+/**
+ * The Stripe client for the subscription sheet function. A live key, a restricted key or anything that is not a test-mode secret key throws before a client
+ * exists, and the message never contains the value. No request is made here: the client only talks to Stripe when one of its calls is used. Only the fields the
+ * function reads are copied out of each answer.
+ */
+export function createSubscriptionSheetStripeClient(
+  secretKey: unknown,
+): SubscriptionSheetStripeClient {
+  assertTestModeKey(secretKey);
+  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  return {
+    customers: { create: (params, options) => stripe.customers.create(params, options) },
+    prices: {
+      async retrieve(id) {
+        try {
+          const price = await stripe.prices.retrieve(id);
+          return {
+            id: price.id,
+            active: price.active,
+            livemode: price.livemode,
+            recurring: price.recurring === null ? null : { usage_type: price.recurring.usage_type },
+          };
+        } catch (error) {
+          if (isMissing(error)) return null;
+          throw error;
+        }
+      },
+    },
+    ephemeralKeys: {
+      async create(params, options) {
+        const key = await stripe.ephemeralKeys.create(
+          { customer: params.customer },
+          { apiVersion: options.apiVersion },
+        );
+        return { secret: key.secret, livemode: key.livemode };
+      },
+    },
+    subscriptions: {
+      async list(params) {
+        const page = await stripe.subscriptions.list({
+          customer: params.customer,
+          price: params.price,
+          status: 'all',
+          limit: 100,
+        });
+        return page.data.map((s) => ({ id: s.id, status: s.status }));
+      },
+      async retrieve(id) {
+        try {
+          return copyOut(await stripe.subscriptions.retrieve(id, { expand: EXPAND }));
+        } catch (error) {
+          if (isMissing(error)) return null;
+          throw error;
+        }
+      },
+      async create(params, options) {
+        const created = await stripe.subscriptions.create(
+          {
+            customer: params.customer,
+            items: params.items.map((item) => ({ price: item.price, quantity: item.quantity })),
+            payment_behavior: params.payment_behavior,
+            payment_settings: params.payment_settings,
+            metadata: { ...params.metadata },
+            ...(params.trial_period_days === undefined
+              ? {}
+              : { trial_period_days: params.trial_period_days }),
+            expand: EXPAND,
+          },
+          { idempotencyKey: options.idempotencyKey },
+        );
+        return copyOut(created);
+      },
+    },
+  };
+}
