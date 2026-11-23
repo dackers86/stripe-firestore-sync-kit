@@ -6,6 +6,11 @@
 //   --files <list>       mutate exactly these files, comma separated (they must be under src/)
 //   --from-report <file> print the summary of an existing report and run nothing
 // The summary gives counts of killed, survived and not covered mutants, and each surviving mutant by file and line.
+import { execFile } from 'node:child_process';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isMain } from './is-main.mjs';
+
 export const REPORT_PATH = 'reports/mutation/mutation.json';
 const DEFAULT_BASE = 'origin/main';
 const MAX_REPLACEMENT = 60;
@@ -129,4 +134,95 @@ export function formatSummary({ counts, survivors, detected, valid }) {
   }
   lines.push('', `Caught ${detected} of ${valid} mutants that could run.`);
   return lines;
+}
+
+function defaultGit(args) {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { maxBuffer: 20_000_000 }, (error, stdout) =>
+      error ? reject(new Error('git failed')) : resolve(stdout),
+    );
+  });
+}
+
+/** The files that differ from `base` (committed since the common ancestor, staged or not) as a list of paths. */
+export async function changedFiles(base, git = defaultGit) {
+  const committed = await git(['diff', '--name-only', '--diff-filter=d', `${base}...HEAD`]);
+  const working = await git(['diff', '--name-only', '--diff-filter=d', 'HEAD']);
+  return `${committed}\n${working}`.split('\n').filter(Boolean);
+}
+
+function defaultRunStryker(args, env) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      join('node_modules', '.bin', 'stryker'),
+      args,
+      { env: { ...process.env, ...env }, maxBuffer: 50_000_000 },
+      (error) => (error ? reject(new Error('the mutation tool failed')) : resolve()),
+    );
+    child.stdout?.pipe(process.stdout);
+    child.stderr?.pipe(process.stderr);
+  });
+}
+
+/**
+ * One run. `git`, `runStryker(args, env)` and `readReport(path)` are injected so that tests need no tool and no repository. Returns the exit code:
+ * 0 after a summary (also with survivors: this only reports), 1 when the tool failed or left no report.
+ */
+export async function run(
+  options,
+  {
+    git = defaultGit,
+    runStryker = defaultRunStryker,
+    readReport = (p) => readFile(p, 'utf8'),
+    cleanTemp = () => rm('.stryker-tmp', { recursive: true, force: true }),
+    log = console.log,
+  } = {},
+) {
+  if (options.fromReport) {
+    try {
+      const summary = summarise(JSON.parse(await readReport(options.fromReport)));
+      for (const line of formatSummary(summary)) log(line);
+      return 0;
+    } catch {
+      log('mutation-report: could not read the report');
+      return 1;
+    }
+  }
+  const paths = options.files ?? (await changedFiles(options.base, git));
+  const files = selectFiles(paths);
+  if (files.length === 0) {
+    log(
+      `No changed source files under src/ (against ${options.files ? 'the list' : options.base}): nothing to mutate.`,
+    );
+    return 0;
+  }
+  log(`Mutating ${files.length} file(s): ${files.join(', ')}`);
+  try {
+    await runStryker(['run', '--mutate', files.join(',')], { KIT_MUTATION_RUN: '1' });
+  } catch {
+    log('mutation-report: the mutation tool failed; see its output above');
+    return 1;
+  } finally {
+    await cleanTemp().catch(() => undefined); // the tool leaves its copy of the project behind when a run fails
+  }
+  let report;
+  try {
+    report = JSON.parse(await readReport(REPORT_PATH));
+  } catch {
+    log(`mutation-report: the tool left no report at ${REPORT_PATH}`);
+    return 1;
+  }
+  for (const line of formatSummary(summarise(report))) log(line);
+  return 0;
+}
+
+if (isMain(import.meta.url)) {
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 2;
+  }
+  if (options) process.exitCode = await run(options);
 }
