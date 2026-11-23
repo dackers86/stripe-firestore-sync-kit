@@ -59,3 +59,35 @@ Stryker rewrites the source files it tests, so a test that checks the text of a 
 ## What it does not do
 
 It does not run in CI and it is not a gate. There is no target score yet; a target is set when there is a run to base it on. It does not mutate `src/index.ts` (it only re-exports) or declaration files. Tests on the Firestore emulator or against Stripe are not run by it: a mutant is judged by the unit tests alone.
+
+## A run on the webhook and subscription folders
+
+Two runs on the same 23 files of `src/webhook` and `src/subscriptions` (19 of them have code that can be mutated), the first with the tests of main at `ea2c19b` and the second after new tests for three survivors in `src/webhook/signature.ts` and ten in `src/subscriptions/unlinked-firestore-store.ts`:
+
+| Run                  | Mutants | Killed | Survived | No test covers them | Time                 |
+| -------------------- | ------- | ------ | -------- | ------------------- | -------------------- |
+| before the new tests | 1527    | 1298   | 225      | 4                   | 4 minutes 8 seconds  |
+| after the new tests  | 1527    | 1311   | 212      | 4                   | 3 minutes 59 seconds |
+
+Both runs started from an empty incremental file, so each tested every mutant; the new tests kill 13 more (1311 minus 1298). Each run took under five minutes with two workers, which is what the issue asked to stay below. Survivors after the new tests, by file (survived, and no test covers them in brackets):
+
+| File                                            | Survivors | Mutants |
+| ----------------------------------------------- | --------- | ------- |
+| `src/webhook/handler.ts`                        | 46        | 322     |
+| `src/webhook/worker.ts`                         | 24        | 101     |
+| `src/subscriptions/unlinked.ts`                 | 24        | 86      |
+| `src/subscriptions/unlinked-firestore-store.ts` | 19 (1)    | 134     |
+| `src/subscriptions/stripe-source.ts`            | 18 (2)    | 90      |
+| `src/subscriptions/sync.ts`                     | 17        | 145     |
+| `src/subscriptions/firestore-store.ts`          | 14 (1)    | 130     |
+| `src/webhook/queued.ts`                         | 11        | 78      |
+| `src/webhook/signature.ts`                      | 10        | 109     |
+| `src/webhook/firestore-ledger.ts`               | 9         | 62      |
+| `src/webhook/firestore-store.ts`                | 9         | 61      |
+| `src/webhook/compose.ts`                        | 6         | 42      |
+| `src/webhook/function.ts`                       | 4         | 27      |
+| `src/subscriptions/unlinked-memory-store.ts`    | 1         | 33      |
+
+`src/webhook/memory-ledger.ts`, `memory-store.ts`, `queue.ts`, `src/subscriptions/memory-store.ts` and `order.ts` have none. The killed survivors were of two kinds: a pattern that checks an id or a header value without anchoring the end (so `sub_1/other` or a signature with trailing text passed the pattern), and the two ends of an allowed range (a time-to-live of 1 and of 3650 days). Most of what is left is the wording of error messages, optional chaining on a database that the next line would reject anyway, and conditions that the next check makes the same; none of these has been judged one by one, so the table is a list of places to look, not a list of faults. In `signature.ts` the ten that remain either change only how text is encoded (UTF-8 is the default) or cannot be reached (a timestamp of at most 15 digits is always a safe integer).
+
+After adding a test, delete `reports/stryker-incremental.json` before the next run: in one run here the incremental file kept the earlier result for a file whose test had changed.
