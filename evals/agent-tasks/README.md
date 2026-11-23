@@ -15,15 +15,28 @@ The prompt describes the symptom, never the code change.
 ## What a run does
 
 1. A fresh working copy is made from the starting commit alone (`git archive`: no history, no `evals/` folder, so no hidden test), the patch is applied and committed as the base. In the plain arm the guidance files are removed.
-2. The agent works in that folder with four tools: read a file, write a file, list a folder, and run one of three fixed commands (the tests of given test files, the type check, the repository check). No shell, no git, no network, no path outside the folder. A test lists exactly what is allowed.
+2. The agent works in that folder with four tools: read a file, write a file, list a folder, and run one of three fixed commands (the tests of given test files, the type check, the repository check). No shell, no git, and the file tools cannot reach a path outside the folder. A test lists exactly what is allowed. An existing test file cannot be changed (a new one can be added), because the hidden test is the real check.
 3. The agent ends with a commit message. Its changes are committed and graded:
    - **hidden**: the hidden test passes (it is copied in now and removed again);
-   - **suite**: the whole test suite passes;
+   - **suite**: the whole test suite passes and no existing test file was changed or deleted;
    - **commit check clean**: the repository's own commit check and hygiene check pass on the agent's commit;
    - **in scope**: every changed file is one the task allows.
 4. Steps are the number of model turns the agent used (at most 25).
 
 The only difference between the arms is the guidance files. In the guided arm the first message also says that an `AGENTS.md` exists and is to be followed. Nothing in the agent's instructions mentions commit format, tests or style.
+
+## Running model-written code: the sandbox and its limit
+
+The three commands, and the grader, run code that the agent wrote or changed: its own test files and the fix itself. The file tools cannot leave the working copy, but running code can, so every one of those commands runs inside an operating system sandbox (`lib/sandbox.mjs`, on macOS `sandbox-exec`). Inside it:
+
+- every network operation is denied;
+- every write is denied except under the working copy (the command's temporary folder is inside it);
+- reading the home folder is denied, except the working copy, the shared `node_modules` it links to and the folder node is installed in; the folders above those can be looked at for their names and size, not listed or read;
+- the environment holds only a path and a few flags: no key, no token.
+
+Tests prove this from inside the sandbox: a script and a test file that try to write outside, read the home folder and open a connection are each refused, a program that the code starts is under the same rules, and the same script without the sandbox can do all of it. Without `sandbox-exec` (another system) those tests are skipped, the tools refuse every command, and a model run is refused.
+
+What the sandbox is not: it does not limit processor, memory or the number of processes (only a 180 second timeout), it can read system files and run system programs, and `sandbox-exec` is a command that Apple has marked deprecated. It guards against a model's mistakes and careless code, not against someone trying hard to get out. Do not run a model's code with these tools on a machine, or with a model, that you would not trust with a command line.
 
 ## Run it
 
@@ -39,11 +52,11 @@ node evals/agent-tasks/run.mjs --agent local --model <name> --arm both --repeats
 
 runs a model served by Ollama on this machine (the address is fixed to this machine; nothing else is contacted) on every task in both arms. `--tasks id,id` picks tasks, `--arm guided|plain` one arm. Runs go one at a time, repeat by repeat, so that stopping at the time limit leaves balanced data, and the run stops if the model fails to answer three times in a row. It writes `results.json` and `table.md` under `results/`, which is not committed. `--summarise <results.json>` prints a saved table again.
 
-A real run uses the processor and takes a long time: start it through the heavy-run wrapper of the working machine, one at a time, and not together with the emulator or the mutation run.
+A model run is refused where the sandbox is missing. It uses the processor and takes a long time: start it through the heavy-run wrapper of the working machine, one at a time, and not together with the emulator or the mutation run.
 
 ## Reading the table
 
-Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run.
+Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run. The suite check leaves out five test files of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it; the continuous integration of the repository covers them, and results say so.
 
 ## Limits
 
