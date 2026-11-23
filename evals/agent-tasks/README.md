@@ -54,6 +54,10 @@ runs a model served by Ollama on this machine (the address is fixed to this mach
 
 A model run is refused where the sandbox is missing. It uses the processor and takes a long time: start it through the heavy-run wrapper of the working machine, one at a time, and not together with the emulator or the mutation run.
 
+## What a run records
+
+`results.json` holds one row for each run: the checks, the steps, the files changed, the agent's commit message, what the model said in each turn (each reply cut to 2000 characters), and, when the commit check failed, the violation lines of the checks (for example `commits: [commit-tests-with-code] ...`), so that a later run can say why. The replies are the model's own text, which can include code from the working copy: read a file before you share it. It is written under `results/`, which is not committed.
+
 ## Reading the table
 
 Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run. The suite check leaves out five test files of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it; the continuous integration of the repository covers them, and results say so. In the plain arm the suite check also leaves out the two test files that read the guidance files (`installation-guide` and the impact map test), because that arm removes those files on purpose; the offline check runs the reference fix in both arms to prove that the plain arm can pass.

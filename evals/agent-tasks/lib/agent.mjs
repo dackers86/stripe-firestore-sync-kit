@@ -1,6 +1,8 @@
 // A small agent loop for a local model: the model answers with one JSON object per turn, a tool runs, the result goes back, until it calls `finish` or
 // runs out of turns. A "step" is one model turn. The only network address it may use is the model server on this machine.
 export const MAX_STEPS = 25;
+/** Each reply is kept for the record up to this many characters. */
+export const MAX_REPLY_CHARS = 2000;
 const MAX_CONTEXT_CHARS = 40_000;
 const TOOLS = ['read_file', 'write_file', 'list_dir', 'run'];
 
@@ -50,8 +52,8 @@ export function trimMessages(messages, max = MAX_CONTEXT_CHARS) {
 }
 
 /**
- * Runs the loop. `chat(messages)` answers the next reply as text; `tools` are the tools of one working copy. Returns { steps, finished, commitMessage }:
- * `finished` is false when the turns ran out. A reply that is not one JSON object, and a tool that does not exist, cost a step and get an error back.
+ * Runs the loop. `chat(messages)` answers the next reply as text; `tools` are the tools of one working copy. Returns { steps, finished, commitMessage, replies }:
+ * `finished` is false when the turns ran out. `replies` is what the model said in each turn, each cut to `MAX_REPLY_CHARS`. A reply that is not one JSON object, and a tool that does not exist, cost a step and get an error back.
  */
 export async function runAgent({ task, arm, tools, chat, maxSteps = MAX_STEPS }) {
   const messages = [
@@ -59,9 +61,11 @@ export async function runAgent({ task, arm, tools, chat, maxSteps = MAX_STEPS })
     { role: 'user', content: userPrompt(task, arm) },
   ];
   let steps = 0;
+  const replies = []; // what the model said each turn, for the record of the run
   while (steps < maxSteps) {
     const reply = await chat(trimMessages(messages));
     steps += 1;
+    replies.push(String(reply).slice(0, MAX_REPLY_CHARS));
     messages.push({ role: 'assistant', content: String(reply) });
     const call = parseReply(reply);
     if (call === undefined) {
@@ -73,7 +77,7 @@ export async function runAgent({ task, arm, tools, chat, maxSteps = MAX_STEPS })
     }
     if (call['tool'] === 'finish') {
       const message = typeof call['commit'] === 'string' ? call['commit'].trim().slice(0, 500) : '';
-      return { steps, finished: true, commitMessage: message };
+      return { steps, finished: true, commitMessage: message, replies };
     }
     const name = call['tool'];
     const result =
@@ -82,7 +86,7 @@ export async function runAgent({ task, arm, tools, chat, maxSteps = MAX_STEPS })
         : { ok: false, error: `unknown tool; use one of ${TOOLS.join(', ')}, finish` };
     messages.push({ role: 'user', content: `Result: ${JSON.stringify(result)}` });
   }
-  return { steps, finished: false, commitMessage: '' };
+  return { steps, finished: false, commitMessage: '', replies };
 }
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
