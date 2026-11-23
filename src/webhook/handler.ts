@@ -1,6 +1,7 @@
 import { verifySignature } from './signature.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { EventRecord, EventStore } from './store.js';
+import { errorClassOf } from './gone.js';
 
 /** The part of a verified Stripe event that handlers receive. Only test-mode events ever reach a handler. */
 export interface WebhookEvent {
@@ -29,6 +30,8 @@ export interface LogEntry {
   readonly type?: string;
   /** For a skipped event: why the handler skipped it, as a fixed lower case code. */
   readonly reason?: string;
+  /** For `processing_failed`: the class name of the error (for example `StripeAPIError`), never its message or any id. */
+  readonly errorClass?: string;
   /** For `api_version_mismatch`: the version the event carries, when it has the shape of a Stripe version. */
   readonly apiVersion?: string;
   /** For `api_version_mismatch`: the version the kit expects. */
@@ -238,8 +241,14 @@ function makeProcessor(
         log({ code: 'duplicate', eventId: event.id, type: event.type });
         return { status: 'duplicate' };
       }
-    } catch {
-      log({ code: 'processing_failed', eventId: event.id, type: event.type });
+    } catch (error) {
+      log({
+        code: 'processing_failed',
+        errorClass: errorClassOf(error),
+        eventId: event.id,
+        type: event.type,
+      });
+      // eslint-disable-next-line preserve-caught-error -- the cause is left off on purpose: its message may carry ids
       throw new Error('processing_failed'); // nothing was recorded: Stripe's retry (or the next replay) runs the work again
     }
     log({

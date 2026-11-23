@@ -4,6 +4,7 @@ import {
   type LogEntry,
   type WebhookEvent,
 } from './handler.js';
+import { errorClassOf } from './gone.js';
 import type { EventLedger, LedgerOutcome } from './ledger.js';
 import type { QueuedEvent } from './queue.js';
 
@@ -81,8 +82,14 @@ export function createEventWorker(
         type: event.type,
       });
       return { status: 'done', outcome, ...(reason === undefined ? {} : { reason }) };
-    } catch {
-      log({ code: 'processing_failed', eventId: event.id, type: event.type });
+    } catch (error) {
+      log({
+        code: 'processing_failed',
+        errorClass: errorClassOf(error),
+        eventId: event.id,
+        type: event.type,
+      });
+      // eslint-disable-next-line preserve-caught-error -- the cause is left off on purpose: its message may carry ids
       throw new Error('processing_failed'); // the record stays queued: the queue's retry runs the job again
     }
   };

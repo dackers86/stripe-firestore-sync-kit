@@ -53,6 +53,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Health report: `npm run health` reads the coverage summary and the JUnit results of a coverage run and prints a Markdown table of the test counts and the four coverage measures, for a job summary. It writes no file and prints no date or run time.
 - Tests run against the Firestore emulator for the stores, the sync, the rules and the ledger.
 - Changelog check: fails when the changelog does not have exactly one Unreleased heading.
+- A customer that Stripe has already deleted no longer leaves a queued event stuck: when a Stripe call for the customer answers `resource_missing`, the customer, tax ID and entitlement handlers skip the event with the reason `customer_gone` (record finished, no retry), in the inline and the queued flow. A `processing_failed` log line now carries `errorClass`, the error class name, never its message or any id.
 
 ### Changed
 
