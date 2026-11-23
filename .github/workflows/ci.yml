@@ -44,12 +44,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - run: npm run build
+      - name: Doctor
+        run: SMOKE_WEBHOOK_SECRET="whsec_$(openssl rand -hex 16)" npm run doctor -- --no-integration
       - run: npm run pack:check
       - run: npm run pack:install
       - run: npm run audit
       - run: npm run licence:check
       - run: npm run scan:secrets
       - run: npm run check:empty-files
+      - run: npm run check:changelog
+      - run: npm run test:changelog
       - run: npm run hygiene
       - run: npm run test:standards
       - run: npm run test:evals
