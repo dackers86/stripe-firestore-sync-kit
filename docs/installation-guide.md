@@ -193,7 +193,7 @@ Each takes the database and an options object. The collection name must start wi
 | `taxIdCollection`           | Tax ID collection | Asks Checkout to collect a tax ID for every session: `optional` does not require one, `if_supported` requires one when collection is supported for the billing country. Never read from the request. | `optional` or `if_supported`; anything else is a `TypeError`                                                                                     | off (nothing is sent) |
 | `options`                   | Options per price | Checkout options for the sessions of individual prices, keyed by price id (from the allowlist or the catalogue). Each is off unless set and none can come from the request. See the next table.      | an object of price ids to option objects; an unknown option name or a value an option does not allow is a `TypeError`                            | none                  |
 
-The request carries `uid` (from the verified auth context; 1 to 128 of letters, digits and `_ . : @ -`, never `.` or `..`), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `url_not_allowed`, `invalid_price_options`, `upstream_error` and `live_mode_refused`.
+The request carries `uid` (from the verified auth context; 1 to 128 characters, no control characters, no `/`, not `.`, `..` or `__name__`), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `url_not_allowed`, `invalid_price_options`, `upstream_error` and `live_mode_refused`.
 
 ### Checkout options per price (`options[priceId]`)
 
