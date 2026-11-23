@@ -50,17 +50,27 @@ Every step runs even if another failed. If any step failed, the function rejects
 
 ## Late events: the erased-user marker
 
-A webhook event that arrives after the erasure can write a payment, invoice, subscription, customer record or Checkout session record again. To stop that, give the erasure and the handlers the same erased-user store (`createFirestoreErasedStore(db)`, or `createMemoryErasedStore()` for tests):
+A webhook event that arrives after the erasure can write a payment, invoice, subscription, customer record or Checkout session record again. To stop that, give the erasure and the handlers the same erased-user store, `createFirestoreErasedStore(db, { key })` (or `createMemoryErasedStore()` for tests):
 
 ```ts
-const erased = createFirestoreErasedStore(db);
+const erased = createFirestoreErasedStore(db, { key: process.env.ERASED_MARK_KEY }); // a secret of at least 16 characters
 const erase = createUserErasure({ db, store, erased });
-createPaymentHandlers({ stripe, payments, erased }); // and the invoice, session, customer record, entitlement and refund and dispute handlers, and createSubscriptionHandlers
+createPaymentHandlers({ stripe, payments, erased });
 ```
 
-The erasure writes the mark first, before it removes anything, and keeps it. A handler that was given the store checks it before it writes: an event for a marked user writes nothing and is skipped with the reason `user_erased` in the event record. The mark is one document in `stripeErasedUsers`, named by a hash of the user id and holding a flag and a time, never the id; clients cannot read or write it. If the mark cannot be written the records are still removed and the run fails with the step `marker`, so a retry writes it.
+Pass it as `erased` to every part that writes a record for a user from Stripe data: `createPaymentHandlers`, `createInvoiceHandlers`, `createSessionHandlers`, `createCustomerRecordHandlers`, `createEntitlementHandlers`, `createFlagHandlers` and `createSubscriptionHandlers`. A test keeps this list equal to the parts of the kit that skip an event for lack of a user id, so a part added later cannot silently lack the check. A part wired without the store behaves as before: a late event can still write a record, and running the function again after the user's last events have arrived remains the way to catch those.
 
-Limits: a handler without the store behaves as before, so a late event can still write a record, and running the function again after the user's last events have arrived remains the way to catch those. A mark is kept for ever; if you create a new user with the id of an erased one, call `clear(uid)` on the store (or pass the store to the user-created trigger) before that user's first payment, or their events are skipped. A subscription event for a customer that has no user id yet is kept as an unlinked record, and is attached later only if its customer is linked to a user who is not marked.
+The erasure writes the mark first, before it removes anything, and keeps it. A handler that was given the store checks it before it writes: an event for a marked user writes nothing and is skipped with the reason `user_erased` in the event record. If the mark cannot be written the records are still removed and the run fails with the step `marker`, so a retry writes it.
+
+**Why a mark is kept after erasure.** Erasure removes the person's records; the mark is what stops a late event from bringing them back. It must not become a way to find the person again, so it is not stored under the user id: the document is named by an HMAC-SHA256 of the user id under your `key`, and holds only a flag and a time. A plain hash of a guessable id could be reversed by trying ids; without the key the mark cannot be tied to a user, and clients cannot read or write the collection at all (`stripeErasedUsers`). Keep the key in a secret, never in Firestore or in code. Whoever holds the key and a candidate id can test whether that user was erased, so treat the key like any other secret.
+
+**Rotating the key.** A different key finds none of the marks written under another. To rotate, pass the new key as `key` and the old one in `previousKeys`: a mark under an old key still counts and is written again under the new key the first time it is seen, and `clear` removes the marks under every key. Drop an old key only after the marks that matter have been seen once, or have been written again with `mark(uid)` from your own deletion log (the store keeps no list of ids, by design).
+
+**Clearing a mark.** A mark is kept until it is cleared. If you create a new user with the id of an erased one, call `clear(uid)` on the store before that user's first payment, or pass the store to `createCustomerOnUserCreated` as `erased`: it clears the mark of a new user's id before it makes the customer, so their events are not skipped. Clearing sets the flag to false and deletes nothing.
+
+Other limits: a subscription event for a customer that has no user id yet is kept as an unlinked record, and is attached later only if its customer is linked to a user who is not marked.
+
+A Checkout session that claimed a trial and expires unused gives the claim back when `createSessionHandlers` is given the trial store (`trials`), so the user is offered the trial again; an expired session of an erased user releases nothing.
 
 ## Deleting the Stripe customer (off by default)
 

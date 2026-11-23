@@ -60,7 +60,7 @@ Nothing is deleted by uninstalling. Every collection below is at the top level o
 | Collection (default name) | Document id | Holds | After uninstall |
 |---|---|---|---|
 | `stripeEvents` | the Stripe event id | type, time received, outcome, skip code, `expiresAt`; never the event body | kept; expired records are deleted only while the time-to-live policy is on |
-| `stripeErasedUsers` | a hash of the user id | flag erased or not, time of the last change; no user id | kept; it is what makes the handlers skip a late event of an erased user, so remove it only when you remove the rest |
+| `stripeErasedUsers` | an HMAC of the user id under the key you pass in | flag erased or not, time of the last change; no user id | kept; it is what makes the handlers skip a late event of an erased user, so remove it only when you remove the rest |
 | `stripeTrials` | a hash of the user id and the price id | user id, price id, whether the trial is claimed, time of the last change | kept; deleting a record lets that user have that trial again |
 | `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept, except that the user-deleted handler removes the mapping of a deleted user |
 | `stripeCustomerRecords` | the Stripe customer id | user id, tax-exempt setting, deleted flag, created time, time observed, and the tax ID list (id, type and verification status of each, with the time it was observed); no email, name, address, phone, tax ID value or verified name | kept |

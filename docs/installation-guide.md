@@ -167,20 +167,20 @@ The queued endpoint takes the same `endpointSecret`, `toleranceSeconds`, `ttlDay
 
 Each takes the database and an options object. The collection name must start with a letter, then up to 99 letters, digits, `_` or `-`.
 
-| Store                                                                             | Option                                    | Default                           |
-| --------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------- |
-| `createFirestoreEventStore(db, …)`                                                | `collection`                              | `stripeEvents`                    |
-| `createFirestoreCustomerStore(db, …)`                                             | `collection`                              | `stripeCustomers`                 |
-| `createFirestoreErasedStore(db, …)`                                               | `collection`                              | `stripeErasedUsers`               |
-| `createFirestoreTrialStore(db, …)`                                                | `collection`                              | `stripeTrials`                    |
-| `createFirestoreSubscriptionStore(db, …)`                                         | `collection`                              | `stripeSubscriptions`             |
-| `createFirestoreUnlinkedStore(db, …)`                                             | `collection`, `ttlDays`                   | `stripeUnlinkedSubscriptions`, 90 |
-| `createFirestorePaymentStore(db, …)` and `createFirestorePaymentFlagStore(db, …)` | `collection` (use the same name for both) | `stripePayments`                  |
-| `createFirestoreSessionStore(db, …)`                                              | `collection`                              | `stripeCheckoutSessions`          |
-| `createFirestoreInvoiceStore(db, …)`                                              | `collection`                              | `stripeInvoices`                  |
-| `createFirestoreEntitlementStore(db, …)`                                          | `collection`                              | `stripeEntitlements`              |
-| `createFirestoreCatalogueStore(db, …)`                                            | `productsCollection`, `pricesCollection`  | `stripeProducts`, `stripePrices`  |
-| `createFirestoreCustomerRecordStore(db, …)`                                       | `collection`                              | `stripeCustomerRecords`           |
+| Store                                                                             | Option                                         | Default                           |
+| --------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------- |
+| `createFirestoreEventStore(db, …)`                                                | `collection`                                   | `stripeEvents`                    |
+| `createFirestoreCustomerStore(db, …)`                                             | `collection`                                   | `stripeCustomers`                 |
+| `createFirestoreErasedStore(db, …)`                                               | `key` (required), `previousKeys`, `collection` | `stripeErasedUsers`               |
+| `createFirestoreTrialStore(db, …)`                                                | `collection`                                   | `stripeTrials`                    |
+| `createFirestoreSubscriptionStore(db, …)`                                         | `collection`                                   | `stripeSubscriptions`             |
+| `createFirestoreUnlinkedStore(db, …)`                                             | `collection`, `ttlDays`                        | `stripeUnlinkedSubscriptions`, 90 |
+| `createFirestorePaymentStore(db, …)` and `createFirestorePaymentFlagStore(db, …)` | `collection` (use the same name for both)      | `stripePayments`                  |
+| `createFirestoreSessionStore(db, …)`                                              | `collection`                                   | `stripeCheckoutSessions`          |
+| `createFirestoreInvoiceStore(db, …)`                                              | `collection`                                   | `stripeInvoices`                  |
+| `createFirestoreEntitlementStore(db, …)`                                          | `collection`                                   | `stripeEntitlements`              |
+| `createFirestoreCatalogueStore(db, …)`                                            | `productsCollection`, `pricesCollection`       | `stripeProducts`, `stripePrices`  |
+| `createFirestoreCustomerRecordStore(db, …)`                                       | `collection`                                   | `stripeCustomerRecords`           |
 
 ### Checkout (`createCheckoutSession`)
 
