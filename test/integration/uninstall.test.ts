@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
 import { createSubscriptionClaims } from '../../src/claims/subscription-claims.js';
 import { createFirestoreSubscriptionStore } from '../../src/subscriptions/firestore-store.js';
+import { uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
 
 const key = integrationKey();
@@ -89,7 +90,9 @@ describe.skipIf(!emulators)(
     it('takes the subscription claim off a user, keeps the other claims, and keeps the stored data until it is deleted by hand', async () => {
       const auth = getAuth(app);
       const db = getFirestore(app);
-      const subscriptions = createFirestoreSubscriptionStore(db);
+      const subsName = uniqueCollection('subscriptions');
+      const paymentsName = uniqueCollection('payments');
+      const subscriptions = createFirestoreSubscriptionStore(db, { collection: subsName });
       const sync = createSubscriptionClaims({ auth, subscriptions });
 
       const withOther = await auth.createUser({ uid: `claims_${tag}` });
@@ -125,20 +128,20 @@ describe.skipIf(!emulators)(
       expect((await auth.getUser(onlyKit.uid)).customClaims ?? {}).toEqual({});
 
       // Removing the package or the claim deletes no data: the subscription documents are still there, and so is a document of the kit's other collections.
-      await db.collection('stripePayments').doc(`pi_${tag}`).set({ status: 'succeeded' });
+      await db.collection(paymentsName).doc(`pi_${tag}`).set({ status: 'succeeded' });
       for (const id of [`sub_${tag}_a`, `sub_${tag}_b`]) {
-        expect((await db.collection('stripeSubscriptions').doc(id).get()).exists).toBe(true);
+        expect((await db.collection(subsName).doc(id).get()).exists).toBe(true);
       }
-      expect((await db.collection('stripePayments').doc(`pi_${tag}`).get()).exists).toBe(true);
+      expect((await db.collection(paymentsName).doc(`pi_${tag}`).get()).exists).toBe(true);
 
       // The documented hand deletion of a collection removes its documents, and only those of the collection that was named.
-      await db.recursiveDelete(db.collection('stripeSubscriptions'));
+      await db.recursiveDelete(db.collection(subsName));
       for (const id of [`sub_${tag}_a`, `sub_${tag}_b`]) {
-        expect((await db.collection('stripeSubscriptions').doc(id).get()).exists).toBe(false);
+        expect((await db.collection(subsName).doc(id).get()).exists).toBe(false);
       }
-      expect((await db.collection('stripePayments').doc(`pi_${tag}`).get()).exists).toBe(true);
+      expect((await db.collection(paymentsName).doc(`pi_${tag}`).get()).exists).toBe(true);
 
-      await db.collection('stripePayments').doc(`pi_${tag}`).delete();
+      await db.collection(paymentsName).doc(`pi_${tag}`).delete();
       await auth.deleteUsers([withOther.uid, onlyKit.uid]);
     }, 60_000);
   },
