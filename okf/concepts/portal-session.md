@@ -29,7 +29,7 @@ The session url is short-lived.[^stripe-portal-object] Stripe's pages give no ex
 
 ## What one call does
 
-1. The user id must be present (a visible string of 1 to 128 characters). In a callable function it comes from the platform's verified auth context, never from the request data.
+1. The user id must be present (1 to 128 of letters, digits and `_ . : @ -`, never `.` or `..`: the one rule of `src/user-id.ts`). In a callable function it comes from the platform's verified auth context, never from the request data.
 2. The return url, when the caller sends one, must be a string and an exact entry of the `returnUrls` allowlist in the config (the first entry is the default). There is no prefix or pattern matching, so a lookalike host, a trailing slash or a query string is refused. This check comes before the store or Stripe is touched.
 3. The function reads the Stripe customer mapped to that user id from the customer store. It only reads: it never creates a customer. A user with no mapped customer is refused with `no_customer`.
 4. It creates a billing portal session for that customer with the return url (and the configuration id when one is set) and returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session that is not in test mode is refused.
