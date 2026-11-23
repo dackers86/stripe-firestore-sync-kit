@@ -8,7 +8,7 @@ The rules are in `AGENTS.md` and enforced by `scripts/standards-check.mjs`; this
 
 1. Name the branch and check it: `node scripts/standards-check.mjs branch "$(git branch --show-current)"`.
 2. Write the failing test first, then the code. Stage one change (the commit rules are in `AGENTS.md`); read `git diff --cached --stat`; if it holds two concerns, unstage and split.
-3. Choose the scope and the type: the scope is the folder or area that the change touches (for example `webhook` for `src/webhook`); the type follows the files: only documentation files is `docs`, only workflow files is `ci`, only tests is `test`. For example: `fix(webhook): accept a body of exactly the size limit`. Then check the message before you commit: `node scripts/standards-check.mjs commit "<message>"`.
+3. Choose the scope and the type: the scope is the folder or area that the change touches (for example `webhook` for `src/webhook`), or `*` for a change generic across all modules, never `*` for a change to one module; the type follows the files: only documentation files is `docs`, only workflow files is `ci`, only tests is `test`. For example: `fix(webhook): accept a body of exactly the size limit`. Then check the message before you commit: `node scripts/standards-check.mjs commit "<message>"`.
 4. Run `npm run ci`. If something fails, show the first failing output, fix the smallest cause, run the whole set again.
 5. If the change touches a store or the subscription sync, also run `npm run test:emulator` by hand (a Java runtime is needed; run one emulator command at a time).
 6. Write the pull request body into a file from `.github/pull_request_template.md`, then run:
