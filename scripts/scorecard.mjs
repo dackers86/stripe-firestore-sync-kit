@@ -3,6 +3,11 @@
 // is `unknown`: it is never scored as zero and never ranked as if it were good or bad. The script reads and prints; it never writes a file.
 //   node scripts/scorecard.mjs [--offline]
 // Exit codes: 0 printed, 2 a bad option.
+// With --offline the audit and the GitHub sensors are not started and show as unknown.
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { isMain } from './is-main.mjs';
+import { readSensors } from './scorecard-sensors.mjs';
 
 /**
  * The dimensions, in the order used to break ties. `kind` says how the distance from the target is measured, as a gap from 0 (at the target) to 1:
@@ -117,9 +122,20 @@ export function rank(dimensions) {
     .sort((a, b) => b.gap - a.gap || order.get(a.id) - order.get(b.id));
 }
 
+const SINGULAR = {
+  violations: 'violation',
+  failures: 'failure',
+  vulnerabilities: 'vulnerability',
+  'failing tests': 'failing test',
+  days: 'day',
+};
+/** `5 violations`, `1 violation`: the unit in the singular for exactly one. */
+const counted = (value, unit) =>
+  `${String(value)} ${value === 1 ? (SINGULAR[unit] ?? unit) : unit}`;
+
 const shown = (d) => {
   if (d.status === 'unknown') return 'unknown';
-  const value = d.unit === '%' ? `${d.value.toFixed(2)}%` : `${String(d.value)} ${d.unit}`;
+  const value = d.unit === '%' ? `${d.value.toFixed(2)}%` : counted(d.value, d.unit);
   return d.note ? `${value} (${d.note})` : value;
 };
 const goal = (d) =>
@@ -151,3 +167,45 @@ export function formatScorecard(dimensions) {
   }
   return lines;
 }
+
+function defaultRun(file, args) {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { maxBuffer: 20_000_000, timeout: 120_000 }, (error, stdout, stderr) => {
+      if (error !== null && typeof error.code !== 'number') reject(new Error('could not start'));
+      else resolve({ code: error === null ? 0 : error.code, output: `${stdout}${stderr}` });
+    });
+  });
+}
+
+export function parseArgs(argv) {
+  const out = { offline: false };
+  for (const a of argv) {
+    if (a === '--offline') out.offline = true;
+    else throw new Error('usage: scorecard [--offline]');
+  }
+  return out;
+}
+
+/** -> exit code. `run`, `readText` and `out` are replaceable for tests. */
+export async function main(
+  argv,
+  {
+    run = defaultRun,
+    readText = (path) => readFileSync(path, 'utf8'),
+    out = console.log,
+    err = console.error,
+  } = {},
+) {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    err(error.message);
+    return 2;
+  }
+  const readings = await readSensors({ run, readText, offline: options.offline });
+  for (const line of formatScorecard(scoreAll(readings))) out(line);
+  return 0;
+}
+
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

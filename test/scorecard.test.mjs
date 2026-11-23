@@ -182,6 +182,17 @@ describe('formatScorecard', () => {
     expect(lines.filter((l) => l.startsWith('| ')).length).toBe(2 + DIMENSIONS.length);
   });
 
+  it('uses the singular for exactly one', () => {
+    const one = formatScorecard(scoreAll({ commits: ok(1), tests: ok(2), issues: ok(1) })).join(
+      '\n',
+    );
+    expect(one).toContain(
+      '| Commit standards (changes since origin/main) | 1 violation | 0 violations | 90 of 100 |',
+    );
+    expect(one).toContain('| Tests | 2 failing tests |');
+    expect(one).toContain('| Oldest open issue | 1 day |');
+  });
+
   it('prints the ranked list, then what could not be read with the reason', () => {
     expect(text).toContain(
       'Improvement list, furthest from the target first:\n  1. Licence check: 5 failures, target 0 failures',
