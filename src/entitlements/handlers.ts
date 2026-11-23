@@ -1,4 +1,5 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
+import { orGone } from '../webhook/gone.js';
 import type { EntitlementState, EntitlementStore, EntitlementsStripeClient } from './types.js';
 
 export interface EntitlementHandlersInput {
@@ -56,7 +57,8 @@ export function createEntitlementHandlers(
     const id = customerIdOf(event);
     if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-    const customer = await input.stripe.customers.retrieve(id);
+    const customer = await orGone(() => input.stripe.customers.retrieve(id));
+    if (customer === undefined) return { skipped: 'customer_gone' };
     if (customer.livemode) return { skipped: 'live_object' };
     if (customer.id !== id) return { skipped: 'object_mismatch' };
     if (customer.deleted === true) return { skipped: 'customer_deleted' };
@@ -64,7 +66,8 @@ export function createEntitlementHandlers(
       'firebaseUid'
     ];
     if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
-    const active = await input.stripe.entitlements.listActive(id);
+    const active = await orGone(() => input.stripe.entitlements.listActive(id));
+    if (active === undefined) return { skipped: 'customer_gone' };
     const state: EntitlementState = {
       customerId: id,
       features: [...new Set(active.lookupKeys.filter((key) => LOOKUP_KEY.test(key)))].sort(),

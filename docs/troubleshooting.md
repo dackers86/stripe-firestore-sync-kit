@@ -41,7 +41,7 @@ The webhook answers Stripe with a status and an `error` code. The handler record
 | `400 live_event_refused`                | The event is a live-mode event. The kit refuses it.                                                               | Send test-mode events only. A live event is never processed.                                                                                                                        |
 | `500 processing_failed`                 | The handler failed. Nothing was recorded, so Stripe's retry runs the work again.                                  | Read the function log for the event, fix the cause, and let the retry run. A crash after the work and before the record can run the work twice, so the work must tolerate a repeat. |
 
-A skipped event type is recorded as skipped and answered `200`. The handler also logs `api_version_mismatch` for an event that carries another API version. The event is still processed, so the log line is a warning, not a failure.
+A skipped event type is recorded as skipped and answered `200`. An event for a customer that Stripe has already deleted (a `resource_missing` answer) is recorded as skipped with the reason `customer_gone`, in both flows, and is not retried. The `processing_failed` log line carries `errorClass`, the class name of the error (for example `StripeAPIError`), never its message or any id. The handler also logs `api_version_mismatch` for an event that carries another API version. The event is still processed, so the log line is a warning, not a failure.
 
 ## Queued webhook flow
 

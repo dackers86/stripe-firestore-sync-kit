@@ -1,4 +1,5 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
+import { orGone } from '../webhook/gone.js';
 import type {
   TaxIdObject,
   CustomerRecordState,
@@ -106,7 +107,8 @@ export function createCustomerRecordHandlers(
     const id = objectId(event);
     if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-    const customer = await input.stripe.customers.retrieve(id);
+    const customer = await orGone(() => input.stripe.customers.retrieve(id));
+    if (customer === undefined) return { skipped: 'customer_gone' }; // Stripe no longer has it: nothing to retry
     if (customer.livemode === true) return { skipped: 'live_object' };
     if (customer.id !== id) return { skipped: 'object_mismatch' };
     if (customer.deleted === true) {
@@ -128,7 +130,8 @@ export function createCustomerRecordHandlers(
       created: customer.created ?? 0,
       observedAt,
     };
-    const listed = listTaxIds === undefined ? undefined : await listTaxIds(id); // a failed list answers 500 before anything is written
+    const listed = listTaxIds === undefined ? undefined : await orGone(() => listTaxIds(id)); // a failed list answers 500 before anything is written
+    if (listTaxIds !== undefined && listed === undefined) return { skipped: 'customer_gone' }; // deleted since the fetch
     await input.customers.apply(
       id,
       state,
@@ -146,7 +149,8 @@ export function createCustomerRecordHandlers(
       const id = customerIdOfTaxId(event);
       if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
       const observedAt = now();
-      const customer = await input.stripe.customers.retrieve(id);
+      const customer = await orGone(() => input.stripe.customers.retrieve(id));
+      if (customer === undefined) return { skipped: 'customer_gone' };
       if (customer.livemode === true) return { skipped: 'live_object' };
       if (customer.id !== id) return { skipped: 'object_mismatch' };
       if (customer.deleted === true) return { skipped: 'customer_deleted' };
@@ -154,7 +158,8 @@ export function createCustomerRecordHandlers(
         'firebaseUid'
       ];
       if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
-      const listed = await listTaxIds(id);
+      const listed = await orGone(() => listTaxIds(id));
+      if (listed === undefined) return { skipped: 'customer_gone' };
       const state = taxIdsStateOf(uid, listed, observedAt);
       const result = await input.customers.applyTaxIds(id, state);
       return result === 'absent' ? { skipped: 'unknown_customer' } : undefined;
