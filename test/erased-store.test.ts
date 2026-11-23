@@ -48,7 +48,7 @@ describe('createFirestoreErasedStore', () => {
     expect([...db.docs.keys()]).toEqual([`stripeErasedUsers/${hash}`]);
     expect([...db.docs.values()][0]).toEqual({ erased: true, changedAt: 4_000 });
     await store.clear('user/odd id');
-    expect([...db.docs.values()][0]).toEqual({ erased: false, changedAt: 4_000 }); // cleared by a flag: nothing is deleted
+    expect([...db.docs.values()][0]).toEqual({ erased: false, changedAt: 4_000 }); // the flag is set to false: nothing is deleted
   });
 
   it('refuses an empty or too long id, a bad collection and a bad database', async () => {
