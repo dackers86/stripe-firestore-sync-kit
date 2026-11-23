@@ -74,6 +74,8 @@ test("the real bundle in this repository passes with the scripts package.json de
   const here = dirname(fileURLToPath(import.meta.url));
   const r = check(join(here, "..", "okf"), { now: NOW, pkg: join(here, "..", "package.json") });
   assert.deepEqual(r.errors, []);
+  // every footnote of a page names a source entry, so the repository bundle carries no footnote warning
+  assert.deepEqual(r.warnings.filter((w) => w.includes("has no sources[].id")), []);
 });
 
 const ROOT_LINKING = (...links) => `---\nokf_version: "0.3"\n---\n# Pages\n\n${links.map((l) => `* [${l}](/${l})`).join("\n")}\n`;
