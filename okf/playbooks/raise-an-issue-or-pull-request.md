@@ -17,6 +17,8 @@ Also: list every public document you relied on (address and date read) in `docs/
 
 BEFORE YOU OPEN IT: `npm run ci`, then `node scripts/standards-check.mjs commits origin/main..HEAD` and `node scripts/standards-check.mjs pr <body-file>`.
 
+REVIEWING: read the three-dot diff, `git diff origin/main...HEAD`, for what the author changed. A two-dot diff, `git diff origin/main HEAD`, also shows every file that main gained since the branch started as deleted, and files the branch never touched look changed. Then check that the branch is based on current main (`git rebase origin/main`): a change that main already holds is still in the three-dot diff, but the merge applies nothing for it. To see what the merge itself produces, run `git diff origin/main $(git merge-tree --write-tree origin/main HEAD)`. In a test on a throwaway repository this matched exactly what a squash merge applied, while the two-dot diff did not.
+
 MERGING: check the squash text with `node scripts/standards-check.mjs squash <title-file> <body-file>`.
 
 Expected result: every command prints `0 violation(s)` or exits 0.
