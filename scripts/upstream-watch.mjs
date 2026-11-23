@@ -1,6 +1,7 @@
 // Watches upstream Stripe and Firebase changes and opens one issue per change.
 //
-// Usage: node scripts/upstream-watch.mjs [--dry-run] [--repo owner/name] [--since YYYY-MM-DD]
+// Usage: node scripts/upstream-watch.mjs [--dry-run] [--repo owner/name] [--since YYYY-MM-DD] [--drafts <dir>]
+// With --drafts, a draft impact note (scripts/upstream-impact.mjs) is saved as a file in <dir> for each change the run chose; nothing else is written.
 //
 // It reads ten public sources (four GitHub release feeds, the Firebase blog feed and five pages without a feed), builds a key per change,
 // skips every change that an issue already carries (open or closed), and opens one issue per new change with the label `upstream-change`.
@@ -17,6 +18,7 @@ import {
   sortedJson,
   statusBody,
 } from './upstream-issue.mjs';
+import { buildDraft, writeDrafts } from './upstream-impact.mjs';
 import { isMain } from './is-main.mjs';
 
 /** Changes dated before this day are history, not news: they are not reported. */
@@ -28,6 +30,7 @@ const STATUS_TITLE = 'Upstream watcher status';
 
 /**
  * One run. `fetchText(url)` and `gh` (listIssues, createIssue, ensureLabel, findStatus, saveStatus) are injected so tests need no network.
+ * `onItem({ source, entry, issue })`, when given, is called for each change the run chose, in a dry run too, so a caller can save a draft impact note.
  * @returns {Promise<object>} counts: opened, wouldOpen, alreadySeen, beforeInstall, prereleasesSkipped, leftForNextRun, failed, failureIssues
  */
 export async function run({
@@ -39,6 +42,7 @@ export async function run({
   dryRun = false,
   log = console.log,
   sources = SOURCES,
+  onItem,
 }) {
   const today = new Date(now).toISOString().slice(0, 10);
   const existing = await gh.listIssues();
@@ -112,6 +116,7 @@ export async function run({
   if (!dryRun && chosen.length > 0) await gh.ensureLabel();
   for (const { source, entry, first } of chosen) {
     const issue = buildIssue(source, entry, { today, first });
+    await onItem?.({ source, entry, issue });
     if (dryRun) {
       result.wouldOpen += 1;
       log(`would open: ${issue.title}`);
@@ -227,7 +232,8 @@ export function makeGh({ repo, runGh = defaultRunGh } = {}) {
   };
 }
 
-const USAGE = 'usage: upstream-watch [--dry-run] [--repo owner/name] [--since YYYY-MM-DD]';
+const USAGE =
+  'usage: upstream-watch [--dry-run] [--repo owner/name] [--since YYYY-MM-DD] [--drafts <dir>]';
 
 export function parseArgs(argv) {
   const out = { dryRun: false };
@@ -237,6 +243,8 @@ export function parseArgs(argv) {
     else if (a === '--repo' && /^[\w.-]+\/[\w.-]+$/.test(argv[i + 1] ?? '')) out.repo = argv[++i];
     else if (a === '--since' && /^\d{4}-\d{2}-\d{2}$/.test(argv[i + 1] ?? ''))
       out.installDate = argv[++i];
+    else if (a === '--drafts' && argv[i + 1] && !argv[i + 1].startsWith('--'))
+      out.drafts = argv[++i];
     else throw new Error(USAGE);
   }
   return out;
@@ -251,12 +259,26 @@ async function main(argv) {
     return 2;
   }
   try {
+    const drafts = [];
+    const today = new Date().toISOString().slice(0, 10);
     await run({
       fetchText: makeFetchText(),
       gh: makeGh({ repo: options.repo }),
       dryRun: options.dryRun,
       ...(options.installDate ? { installDate: options.installDate } : {}),
+      ...(options.drafts
+        ? { onItem: ({ source, entry }) => drafts.push(buildDraft(source, entry, { today })) }
+        : {}),
     });
+    if (options.drafts) {
+      try {
+        const names = await writeDrafts(options.drafts, drafts);
+        console.log(`${names.length} draft impact note(s) saved in ${options.drafts}`);
+      } catch {
+        console.error('upstream-watch: could not save the drafts');
+        return 1;
+      }
+    }
     return 0;
   } catch {
     console.error('upstream-watch: could not talk to GitHub');
