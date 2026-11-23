@@ -1,0 +1,40 @@
+{
+  "id": "evt_test_golden_invoice_voided",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790101,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "invoice.voided",
+  "data": {
+    "object": {
+      "id": "in_test_0001",
+      "object": "invoice",
+      "customer": "cus_test_0001",
+      "status": "void",
+      "currency": "gbp",
+      "amount_due": 1000,
+      "amount_paid": 0,
+      "livemode": false,
+      "created": 1798790000,
+      "parent": {
+        "type": "subscription_details",
+        "subscription_details": {
+          "subscription": "sub_test_0001",
+          "metadata": {
+            "uid": "user_test_1"
+          }
+        }
+      },
+      "lines": {
+        "object": "list",
+        "data": [],
+        "has_more": false
+      }
+    }
+  }
+}

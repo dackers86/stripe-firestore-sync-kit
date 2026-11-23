@@ -3,6 +3,7 @@ import { STRIPE_API_VERSION } from '../src/checkout/stripe-client.js';
 import { createCatalogueHandlers } from '../src/catalogue/handlers.js';
 import { createCustomerRecordHandlers } from '../src/customers/handlers.js';
 import { createEntitlementHandlers } from '../src/entitlements/handlers.js';
+import { createInvoiceHandlers } from '../src/invoices/handlers.js';
 import { createFlagHandlers } from '../src/payments/flag-handlers.js';
 import { createPaymentHandlers } from '../src/payments/handlers.js';
 import { createSessionHandlers } from '../src/payments/session-handlers.js';
@@ -31,7 +32,7 @@ const PAYMENT_EVENT_TYPES = Object.keys({
     flags: { applyFlags: unused },
   }),
 }).sort();
-/** The customer record, tax ID, catalogue and entitlement types, read from their registries too. */
+/** The customer record, tax ID, catalogue, entitlement and invoice types, read from their registries too. */
 const RECORD_EVENT_TYPES = Object.keys({
   ...createCustomerRecordHandlers({
     stripe: { customers: { retrieve: unused }, taxIds: { list: unused } },
@@ -40,6 +41,10 @@ const RECORD_EVENT_TYPES = Object.keys({
   ...createCatalogueHandlers({
     stripe: { products: { retrieve: unused }, prices: { retrieve: unused } },
     catalogue: { applyProduct: unused, applyPrice: unused, getProduct: unused, getPrice: unused },
+  }),
+  ...createInvoiceHandlers({
+    stripe: { invoices: { retrieve: unused, createPreview: unused } },
+    invoices: { apply: unused },
   }),
   ...createEntitlementHandlers({
     stripe: { customers: { retrieve: unused }, entitlements: { listActive: unused } },
@@ -51,7 +56,7 @@ const ALL_EVENT_TYPES = [
 ];
 
 describe('golden webhook-event fixtures', () => {
-  it('holds one fixture for every subscription, payment, customer, catalogue and entitlement event type the handlers register, and nothing else', () => {
+  it('holds one fixture for every subscription, payment, customer, catalogue, entitlement and invoice event type the handlers register, and nothing else', () => {
     expect(goldenFiles()).toEqual(ALL_EVENT_TYPES.map((t) => `${t}.json`).sort());
   });
 
@@ -120,8 +125,9 @@ describe('golden webhook-event fixtures', () => {
     },
   );
 
-  it('covers the customer, tax ID, catalogue and entitlement types', () => {
-    expect(RECORD_EVENT_TYPES).toHaveLength(13);
+  it('covers the customer, tax ID, catalogue, entitlement and invoice types', () => {
+    expect(RECORD_EVENT_TYPES).toHaveLength(20);
+    expect(RECORD_EVENT_TYPES).toContain('invoice.upcoming');
     expect(RECORD_EVENT_TYPES).toContain('customer.tax_id.deleted');
     expect(RECORD_EVENT_TYPES).toContain('entitlements.active_entitlement_summary.updated');
   });
@@ -140,6 +146,15 @@ describe('golden webhook-event fixtures', () => {
       } else if (type.startsWith('price.')) {
         expect(object['id']).toMatch(/^price_[A-Za-z0-9_]{1,200}$/);
         expect(object['product']).toBe('prod_test_0001');
+      } else if (type.startsWith('invoice.')) {
+        expect(object['id'] ?? 'in_test_0001').toMatch(/^in_[A-Za-z0-9_]{1,200}$/);
+        expect(
+          (
+            object['parent'] as {
+              subscription_details: { subscription: string; metadata: { uid: string } };
+            }
+          ).subscription_details,
+        ).toMatchObject({ subscription: 'sub_test_0001', metadata: { uid: 'user_test_1' } });
       } else {
         expect(object['customer']).toBe('cus_test_0001');
       }
