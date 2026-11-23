@@ -84,4 +84,14 @@ describe('agent skills', () => {
       "'.claude/skills'", // hygiene-allow: H4 the folder name that agent clients discover skills in
     );
   });
+
+  it('tells the shipping skill how to choose a scope and a type, in the skill and not in AGENTS.md', () => {
+    const ship = read('kit-ship-a-change').replace(/\s+/g, ' ');
+    expect(ship).toContain('the scope is the folder or area that the change touches');
+    expect(ship).toContain('the type follows the files');
+    expect(ship).toContain('only documentation files is `docs`');
+    expect(ship).toContain('only workflow files is `ci`');
+    const agents = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8');
+    expect(agents).not.toContain('the scope is the folder');
+  });
 });
