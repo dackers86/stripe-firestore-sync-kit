@@ -23,6 +23,7 @@ With any of these missing the command prints one line per missing item and exits
 | Customer deletion (user erasure)  | with the option on, the user's customer is deleted at Stripe, whether found through the mapping or its customer record; with it off, Stripe is untouched; a customer that only a subscription claims is left alone; a customer Stripe already deleted counts as deleted and a repeat succeeds. Firestore is a fake in this file |
 | Backfill                          | payments that no webhook delivered are recovered from the Events API with their stored state, and a second run handles nothing again                                                                                                                                                                                            |
 | Auth and Functions emulators      | deleting an emulated Auth user runs the user-deleted trigger: the user's customer mapping is removed, another user's mapping and the payment records stay                                                                                                                                                                       |
+| Checkout sessions                 | an expired session is stored with its mode, user and times and creates no payment; the payment of a completed session is stored (completion is driven through the Stripe CLI, because the hosted Checkout page cannot be driven here)                                                                                           |
 
 ## Clean-up
 

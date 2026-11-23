@@ -309,3 +309,21 @@ export async function runLeftovers(stripe: Stripe, id: string): Promise<RunLefto
     foreign: customers.length - own.length + (clocks.length - ownClocks.length),
   };
 }
+
+/**
+ * Runs `stripe trigger <event>` against the test account with the key in the child environment only; `adds` are `--add` parameters
+ * (for example `checkout_session:metadata[firebaseUid]=...`). Nothing the CLI prints is returned or shown; a failure carries a fixed message.
+ */
+export async function triggerEvent(
+  key: string,
+  event: string,
+  adds: readonly string[],
+): Promise<void> {
+  const args = ['trigger', event, ...adds.flatMap((add) => ['--add', add])];
+  await run('stripe', args, { env: cliEnv(key) }).then(
+    () => undefined,
+    () => {
+      throw new Error(`stripe trigger ${event} failed`);
+    },
+  );
+}
