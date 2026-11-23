@@ -97,6 +97,15 @@ function rig(world: Partial<World> = {}, pause?: (n: number) => Promise<void>) {
         return Promise.resolve(state.charge);
       },
     },
+    refunds: {
+      retrieve: () =>
+        Promise.resolve({
+          id: 're_test_0001',
+          charge: 'ch_test_0001',
+          payment_intent: 'pi_test_0001',
+          status: 'failed',
+        }),
+    },
     disputes: {
       retrieve: () => {
         calls.dispute += 1;
@@ -365,17 +374,48 @@ describe('payment golden events replayed on the Firestore emulator', () => {
       expect(await r.recorded()).toBe(2);
     });
 
-    it('flags only go up: a later read that shows a smaller refund does not lower them', async () => {
+    it('the refund flags follow the latest read: a later read that shows a smaller refund (a failed refund) lowers them', async () => {
       const r = rig({ charge: charge(1900, true) });
       await r.deliver(golden('payment_intent.succeeded'));
       await r.deliver(golden('charge.refunded'));
+      expect(await r.payment()).toMatchObject({
+        refunded: true,
+        amountRefunded: 1900,
+        fullyRefunded: true,
+      });
       r.state.charge = charge(500);
+      await r.deliver(withId(golden('charge.refunded'), 'evt_test_later'));
+      expect(await r.payment()).toMatchObject({
+        refunded: true,
+        amountRefunded: 500,
+        fullyRefunded: false,
+      });
+    });
+
+    it('a partial refund followed by a later read of the full refund ends fully refunded', async () => {
+      const r = rig({ charge: charge(500) });
+      await r.deliver(golden('payment_intent.succeeded'));
+      await r.deliver(golden('charge.refunded'));
+      r.state.charge = charge(1900, true);
       await r.deliver(withId(golden('charge.refunded'), 'evt_test_later'));
       expect(await r.payment()).toMatchObject({
         refunded: true,
         amountRefunded: 1900,
         fullyRefunded: true,
       });
+    });
+
+    it('a failed refund event brings the flags back down, and a repeat delivery changes nothing', async () => {
+      const r = rig({ charge: charge(1900, true) });
+      await r.deliver(golden('payment_intent.succeeded'));
+      await r.deliver(golden('charge.refunded'));
+      r.state.charge = charge(0);
+      const failed = golden('refund.failed');
+      expect((await r.deliver(failed)).status).toBe(200);
+      const once = await r.payment();
+      expect(once).toMatchObject({ refunded: false, amountRefunded: 0, fullyRefunded: false });
+      await r.deliver(failed);
+      expect(await r.payment()).toEqual(once);
     });
   });
 

@@ -95,7 +95,7 @@ describe.skipIf(key === undefined)(
       await cleanup.run();
     }, 120_000);
 
-    it('flags a partial refund with its amount, then a full refund as fully refunded, and never lowers the amount', async () => {
+    it('flags a partial refund with its amount, then a full refund as fully refunded', async () => {
       const id = await pay('pm_card_visa');
       await stripe.refunds.create({ payment_intent: id, amount: 500 });
       expect(
