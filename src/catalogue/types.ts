@@ -126,6 +126,8 @@ export interface CatalogueListParams {
   readonly active: true;
   readonly limit: number;
   readonly starting_after?: string;
+  /** Only the prices of this product. The display refresh uses it; the one-off sync does not. */
+  readonly product?: string;
 }
 
 /** The two list calls the one-off sync makes: active products and active prices, a page at a time. */

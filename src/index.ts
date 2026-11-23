@@ -290,10 +290,18 @@ export type { CatalogueListApi, CatalogueListParams, ListPage } from './catalogu
 export { createCatalogueStripeClient } from './catalogue/stripe-client.js';
 export { createCatalogueLookup } from './catalogue/lookup.js';
 export { createFirestoreDisplayCatalogue, displayProduct } from './catalogue/display.js';
+export { refreshDisplayCatalogue } from './catalogue/refresh-display.js';
+export type {
+  DisplayRefreshStripe,
+  RefreshDisplayCatalogueInput,
+  RefreshDisplayCatalogueResult,
+} from './catalogue/refresh-display.js';
 export type {
   DisplayCatalogue,
   DisplayPrice,
+  DisplayDatabase,
   DisplayProduct,
+  DisplayStore,
   FirestoreDisplayCatalogueOptions,
 } from './catalogue/display.js';
 export type { PriceCatalogue } from './checkout/types.js';

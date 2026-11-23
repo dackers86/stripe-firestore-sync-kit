@@ -48,7 +48,7 @@ Public documentation the code and configuration rely on, with what each page was
 | Stripe: the Product object | https://docs.stripe.com/api/products/object | the name, active, description, default price, created and livemode fields, and what `active` means | 2026-11-20 |
 | Stripe: list all products | https://docs.stripe.com/api/products/list | the `active` filter, a `limit` of 1 to 100, `starting_after` and `has_more` | 2026-11-20 |
 | Stripe: the Price object | https://docs.stripe.com/api/prices/object | the product, active, currency, unit amount, type, recurring, lookup key and livemode fields | 2026-11-20 |
-| Stripe: list all prices | https://docs.stripe.com/api/prices/list | the `active` filter, a `limit` of 1 to 100, `starting_after` and `has_more` | 2026-11-20 |
+| Stripe: list all prices | https://docs.stripe.com/api/prices/list | the `active` filter, a `limit` of 1 to 100, `starting_after` and `has_more`; the `product` filter that the display refresh uses to list the prices of one product | 2026-11-20 |
 | Firestore: time to live overview | https://firebase.google.com/docs/firestore/ttl | the `expiresAt` field as a date that a time-to-live policy can use; deletion typically within 24 hours of the time | 2026-11-19 |
 | Firestore: transactions and batched writes | https://firebase.google.com/docs/firestore/manage-data/transactions | the transaction function may run more than once; reads come before writes | 2026-11-19 |
 | Contributor Covenant, version 2.1 | https://www.contributor-covenant.org/version/2/1/code_of_conduct/ | `CODE_OF_CONDUCT.md` (the text is adapted under its Creative Commons Attribution 4.0 licence; the contact method is this repository's private reporting channel) | 2026-11-19 |
