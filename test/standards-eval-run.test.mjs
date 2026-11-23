@@ -54,6 +54,20 @@ describe('run.mjs with --results-line', () => {
     });
   });
 
+  it('names the exact guidance of a guided run in the line, and none for a plain run', () => {
+    const guided = join(dir, 'guided.jsonl');
+    expect(run('--arm', 'guided', '--temperature', '0.5', '--results-line', guided).status).toBe(0);
+    const line = JSON.parse(readFileSync(guided, 'utf8').trim());
+    expect(Object.keys(line.guidance).sort()).toEqual(['skill', 'standardsBlock', 'template']);
+    for (const sha of Object.values(line.guidance)) expect(sha).toMatch(/^[0-9a-f]{40}$/);
+    const plain = join(dir, 'plain.jsonl');
+    expect(run('--arm', 'plain', '--temperature', '0.5', '--results-line', plain).status).toBe(0);
+    expect(JSON.parse(readFileSync(plain, 'utf8').trim())).not.toHaveProperty('guidance');
+    const both = join(dir, 'both.jsonl');
+    expect(run('--arm', 'both', '--temperature', '0.5', '--results-line', both).status).toBe(0);
+    expect(JSON.parse(readFileSync(both, 'utf8').trim()).guidance).toEqual(line.guidance);
+  });
+
   it('needs the temperature that the run used to be stated, and refuses a file inside the repository', () => {
     const noTemperature = run('--arm', 'plain', '--results-line', join(dir, 'x.jsonl'));
     expect(noTemperature.status).toBe(2);

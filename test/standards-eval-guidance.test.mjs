@@ -1,9 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildPrompt,
   guidedGuidance,
   readGuidance,
+  blobSha,
+  guidanceShas,
   readSkill,
   readTemplate,
 } from '../evals/standards/agents.mjs';
@@ -55,5 +60,35 @@ describe('the guidance of the guided arm', () => {
 
   it('refuses to run when the template is missing, instead of quietly giving less guidance', () => {
     expect(() => readTemplate('/no/such/template.md')).toThrow(/pull request template/);
+  });
+});
+
+describe('the fingerprints of the guidance', () => {
+  const gitBlob = (path) =>
+    execFileSync('git', ['hash-object', path], { cwd: root, encoding: 'utf8' }).trim();
+
+  it('are the git blob ids of the template and the skill, so a result names the exact files it measured', () => {
+    const shas = guidanceShas();
+    expect(shas.template).toBe(gitBlob('.github/pull_request_template.md'));
+    // hygiene-allow: H4 the folder name that agent clients discover skills in
+    expect(shas.skill).toBe(gitBlob('.claude/skills/kit-ship-a-change/SKILL.md'));
+    expect(Object.keys(shas).sort()).toEqual(['skill', 'standardsBlock', 'template']);
+    for (const sha of Object.values(shas)) expect(sha).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it('give the standards block the id of its own text, and change when the text changes by one character', () => {
+    expect(guidanceShas().standardsBlock).toBe(blobSha(readGuidance()));
+    expect(blobSha('abc')).toBe('f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f'); // what git hash-object gives for abc without a newline
+    expect(blobSha('abc ')).not.toBe(blobSha('abc'));
+  });
+
+  it('follow the files that they are given: another template gives another id', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gs-'));
+    const other = join(dir, 'template.md');
+    writeFileSync(other, '## Description\n\nsomething else\n');
+    const shas = guidanceShas({ templatePath: other });
+    expect(shas.template).not.toBe(guidanceShas().template);
+    expect(shas.skill).toBe(guidanceShas().skill);
+    expect(() => guidanceShas({ templatePath: join(dir, 'missing.md') })).toThrow(/template/);
   });
 });
