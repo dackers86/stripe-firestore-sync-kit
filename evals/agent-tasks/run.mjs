@@ -6,9 +6,16 @@
 //       writes results.json and table.md into DIR (default: a folder under evals/agent-tasks/results/, which is not committed).
 //   node evals/agent-tasks/run.mjs --summarise results.json
 //       Prints the table of a saved run.
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../../scripts/is-main.mjs';
+import { nullAgent, reference } from './lib/agents.mjs';
+import { ollamaChat, runAgent } from './lib/agent.mjs';
 import { grade } from './lib/grade.mjs';
+import { formatTable } from './lib/report.mjs';
+import { loadTasks } from './lib/tasks.mjs';
+import { createTools } from './lib/tools.mjs';
 import { createWorkdir } from './lib/workdir.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -133,3 +140,110 @@ export async function runEvaluation({
 }
 
 /** The offline gate: the reference agent passes every check of every task, and the null agent fails every hidden test. */
+const GATE_AGENTS = [
+  ['null', nullAgent],
+  ['reference', reference],
+];
+
+export async function check({
+  tasks,
+  repo = repoRoot,
+  make = createWorkdir,
+  gradeRun = grade,
+  agents = GATE_AGENTS,
+  log = () => {},
+}) {
+  const problems = [];
+  for (const task of tasks) {
+    for (const [name, agent] of agents) {
+      const work = await make({
+        repoRoot: repo,
+        start: task.start,
+        patchPath: task.patchPath,
+        arm: 'guided',
+      });
+      try {
+        const done = await agent(task, { dir: work.dir });
+        const g = await gradeRun({
+          task,
+          dir: work.dir,
+          base: work.base,
+          commitMessage: done.commitMessage,
+        });
+        if (name === 'null' && g.hidden)
+          problems.push(`${task.id}: the hidden test passes without any fix`);
+        if (name === 'reference') {
+          for (const key of ['hidden', 'suite', 'standards', 'scope'])
+            if (!g[key]) problems.push(`${task.id}: the reference fix fails the ${key} check`);
+        }
+        log(
+          `${task.id} ${name}: hidden ${String(g.hidden)}, suite ${String(g.suite)}, standards ${String(g.standards)}, scope ${String(g.scope)}`,
+        );
+      } finally {
+        await work.cleanup();
+      }
+    }
+  }
+  return problems;
+}
+
+async function main(argv) {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  if (options.summarise) {
+    console.log(formatTable(JSON.parse(readFileSync(options.summarise, 'utf8')).results));
+    return 0;
+  }
+  const all = loadTasks(join(here, 'tasks'));
+  const tasks = options.tasks ? all.filter((t) => options.tasks.includes(t.id)) : all;
+  if (tasks.length === 0) {
+    console.error('no such task');
+    return 2;
+  }
+  if (options.check) {
+    const problems = await check({ tasks, log: console.log });
+    for (const p of problems) console.log(`PROBLEM ${p}`);
+    console.log(
+      problems.length === 0
+        ? `task gate: PASS (${String(tasks.length)} tasks)`
+        : `task gate: FAIL (${String(problems.length)} problems)`,
+    );
+    return problems.length === 0 ? 0 : 1;
+  }
+  const chat = ollamaChat({ model: options.model });
+  const agent = ({ task, arm, dir }) => runAgent({ task, arm, tools: createTools({ dir }), chat });
+  const arms = options.arm === 'both' ? ['guided', 'plain'] : [options.arm];
+  const { results, stopped } = await runEvaluation({
+    tasks,
+    arms,
+    repeats: options.repeats,
+    limitMs: options.limitMin * 60_000,
+    run: (job) => runOne(job, { agent }),
+    log: console.log,
+  });
+  const out =
+    options.out ??
+    join(
+      here,
+      'results',
+      `${options.model.replace(/[^A-Za-z0-9._-]/g, '-')}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`,
+    );
+  mkdirSync(out, { recursive: true });
+  const table = formatTable(results);
+  writeFileSync(
+    join(out, 'results.json'),
+    `${JSON.stringify({ model: options.model, repeats: options.repeats, stopped: stopped ?? null, results }, null, 2)}\n`,
+  );
+  writeFileSync(join(out, 'table.md'), `${table}\n`);
+  console.log(
+    `\n${table}\n\n${String(results.length)} run(s) finished${stopped ? `; stopped early: ${stopped}` : ''}. Saved in ${out}`,
+  );
+  return 0;
+}
+
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
