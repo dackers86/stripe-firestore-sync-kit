@@ -4,6 +4,10 @@
 // the process id of its owner), chooses free ports, writes a copy of firebase.json that uses them and runs the emulators with that copy. A run that
 // crashes leaves its lock behind, but the next run sees that the owner is gone and takes it over. The lock and the ports hold no secret and the
 // code never reads or writes a Stripe key.
+// Known limit: a takeover is guarded by a short folder (`<lock>.takeover`) that expires after 10 seconds. If a run crashes exactly while it holds that
+// guard, and a second run removes the expired guard at the very moment a third run takes it, two runs can pass the check together. The emulators then
+// fail loudly on their ports. The free ports are chosen before the emulators bind them, so another program could take one in between; the emulators
+// fail loudly then too.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
