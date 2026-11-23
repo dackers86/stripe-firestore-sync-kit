@@ -1,0 +1,19 @@
+{
+  "rule": "The most survivors (mutants that survived or that no test covers) that the tests of a folder of src may leave, counted over a full run of the whole folder. Each limit is the count of the first measured run plus 3, rounded up to the next 10: a ratchet, so that growth is noticed and old code does not have to be fixed first. It is for a report only and never fails anything; an enforcing check is the owner's later choice.",
+  "limits": {
+    "src/webhook": 130,
+    "src/subscriptions": 100,
+    "src/payments": 150,
+    "src/catalogue": 120,
+    "src/checkout": 100,
+    "src/customers": 80,
+    "src/payment-sheet": 80,
+    "src/claims": 50,
+    "src/erasure": 50,
+    "src/entitlements": 40,
+    "src/invoices": 40,
+    "src/backfill": 30,
+    "src/auth": 20,
+    "src/portal": 20
+  }
+}

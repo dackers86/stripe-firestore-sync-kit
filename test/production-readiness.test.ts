@@ -92,13 +92,22 @@ describe('docs/production-readiness.md points only at things that exist', () => 
     for (const link of links) expect(existsSync(resolve(root, 'docs', link)), link).toBe(true);
   });
 
-  it('writes the 1.0 criteria: every item passes, the coverage and the mutation targets hold, no upstream drift is open, and the owner decides', () => {
+  it('writes the 1.0 criteria: every item passes, the coverage thresholds and the mutation limits hold, no upstream drift is open, and the owner decides', () => {
     const criteria = doc.slice(doc.indexOf('## Criteria for 1.0'));
     expect(criteria).toContain('Items 1 to 18 pass');
     expect(criteria).toContain('Items L1 to L7 pass');
     expect(criteria).toMatch(/coverage thresholds of item 17/);
-    expect(criteria).toMatch(/mutation target of item 9/);
+    expect(criteria).toMatch(/mutation limits of item 9/);
     expect(criteria).toMatch(/`upstream-change` is open/);
     expect(criteria).toMatch(/the owner decides to publish/);
+  });
+
+  it('points item 9 at the limits file and the script that reports against it, and neither is an invented target', () => {
+    const row = doc.split('\n').find((l) => l.startsWith('| 9 ')) ?? '';
+    expect(row).toContain('`mutation-limits.json`');
+    expect(row).toContain('`npm run mutation:limits`');
+    expect(row).not.toMatch(/numeric target|percent|%/);
+    expect(existsSync(resolve(root, 'mutation-limits.json'))).toBe(true);
+    expect(pkg.scripts).toHaveProperty('mutation:limits');
   });
 });
