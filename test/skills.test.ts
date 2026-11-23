@@ -91,6 +91,8 @@ describe('agent skills', () => {
     expect(ship).toContain('the type follows the files');
     expect(ship).toContain('only documentation files is `docs`');
     expect(ship).toContain('only workflow files is `ci`');
+    expect(ship).toContain('or `*` for a change generic across all modules');
+    expect(ship).toContain('never `*` for a change to one module');
     const agents = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8');
     expect(agents).not.toContain('the scope is the folder');
   });
