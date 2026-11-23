@@ -11,13 +11,89 @@ import {
 } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { withoutGitEnv } from '../../../scripts/git-env.mjs';
 
 const execFileAsync = promisify(execFile);
 /** What counts as guidance for an agent: removed in the plain arm, kept in the guided arm. */
-export const GUIDANCE = ['AGENTS.md', 'CONTRIBUTING.md', 'okf', 'skills'];
+export const GUIDANCE = ['AGENTS.md', 'CONTRIBUTING.md', 'okf', 'skills', '.claude/skills'];
+
+/**
+ * The paths that a candidate commit may supply as guidance: the guidance files and skill folders, and the checker and pull request template that the
+ * guidance names. Only files at these paths are ever taken from a candidate; the harness, the tasks and the grader are never among them.
+ */
+export const GUIDANCE_PATHS = [
+  ...GUIDANCE,
+  'scripts/standards-check.mjs',
+  '.github/pull_request_template.md',
+];
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+const PLAIN_PATH = /^(?!\.git(?:\/|$))(?:(?!\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/|$))+$/;
+const MAX_FILE_BYTES = 1_000_000;
+const MAX_TOTAL_BYTES = 8_000_000;
+
+function gitBuffer(cwd, args) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      args,
+      { cwd, env: withoutGitEnv(process.env), maxBuffer: 20_000_000, encoding: 'buffer' },
+      (error, stdout) => (error ? reject(new Error('git failed')) : resolve(stdout)),
+    );
+  });
+}
+
+/** Throws unless `sha` is a full commit hash of a commit in the repository. */
+export async function assertCommit(repoRoot, sha) {
+  if (typeof sha !== 'string' || !FULL_SHA.test(sha)) {
+    throw new Error('the guidance commit must be a full commit hash of 40 hex characters');
+  }
+  try {
+    await gitBuffer(repoRoot, ['cat-file', '-e', `${sha}^{commit}`]);
+  } catch {
+    throw new Error('the guidance commit is not a commit of this repository');
+  }
+}
+
+/**
+ * The files at the guidance paths of a commit, as data: `git ls-tree` and `git cat-file`, so nothing is checked out and no hook, filter or submodule
+ * runs. A symbolic link or a submodule entry under a guidance path is refused, a path must be a plain relative path, and a file or the total has a size
+ * limit. Answers [{ path, data }] sorted by path; a path that the commit does not have is skipped.
+ */
+export async function readGuidance({
+  repoRoot,
+  sha,
+  paths = GUIDANCE_PATHS,
+  maxFileBytes = MAX_FILE_BYTES,
+  maxTotalBytes = MAX_TOTAL_BYTES,
+}) {
+  await assertCommit(repoRoot, sha);
+  for (const path of paths) {
+    if (!PLAIN_PATH.test(path)) throw new Error('a guidance path must be a plain relative path');
+  }
+  const listing = (
+    await gitBuffer(repoRoot, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', ...paths])
+  ).toString('utf8');
+  const found = [];
+  let total = 0;
+  for (const entry of listing.split('\0').filter(Boolean)) {
+    const match = /^(\d{6}) (\w+) ([0-9a-f]{40})\t(.+)$/s.exec(entry);
+    if (!match) throw new Error('unexpected tree entry');
+    const [, mode, type, object, path] = match;
+    if (mode === '120000' || mode === '160000' || type !== 'blob') {
+      throw new Error(`a symbolic link or submodule entry under a guidance path: ${path}`);
+    }
+    if (!PLAIN_PATH.test(path)) throw new Error('a guidance file has a path that is not plain');
+    const size = Number((await gitBuffer(repoRoot, ['cat-file', '-s', object])).toString());
+    if (size > maxFileBytes) throw new Error(`a guidance file is too large: ${path}`);
+    total += size;
+    if (total > maxTotalBytes) throw new Error('the guidance files are too large together');
+    found.push({ path, data: await gitBuffer(repoRoot, ['cat-file', 'blob', object]) });
+  }
+  return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
 
 async function git(cwd, args) {
   const { stdout } = await execFileAsync('git', args, {
@@ -67,8 +143,20 @@ export function linkModules(from, to) {
  * Builds the working copy. `arm` is `guided` or `plain`. Returns { dir, base, cleanup }: `base` is the commit that holds the regression, so the
  * agent's own work is `base..HEAD`.
  */
-export async function createWorkdir({ repoRoot, start, patchPath, arm, tmpRoot = tmpdir() }) {
+export async function createWorkdir({
+  repoRoot,
+  start,
+  patchPath,
+  arm,
+  tmpRoot = tmpdir(),
+  guidanceFrom,
+}) {
   if (arm !== 'guided' && arm !== 'plain') throw new Error('arm must be guided or plain');
+  const candidate =
+    guidanceFrom === undefined || arm === 'plain'
+      ? undefined
+      : await readGuidance({ repoRoot, sha: guidanceFrom });
+  if (guidanceFrom !== undefined) await assertCommit(repoRoot, guidanceFrom);
   const dir = mkdtempSync(join(tmpRoot, 'agent-eval-'));
   const cleanup = () => rm(dir, { recursive: true, force: true });
   try {
@@ -76,6 +164,15 @@ export async function createWorkdir({ repoRoot, start, patchPath, arm, tmpRoot =
     await rm(join(dir, 'evals'), { recursive: true, force: true });
     if (arm === 'plain') {
       for (const name of GUIDANCE) await rm(join(dir, name), { recursive: true, force: true });
+    }
+    if (candidate !== undefined) {
+      // the guidance of the candidate replaces the guidance of the start, file for file: what the candidate removed is gone here too
+      for (const path of GUIDANCE_PATHS)
+        await rm(join(dir, path), { recursive: true, force: true });
+      for (const file of candidate) {
+        mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+        writeFileSync(join(dir, file.path), file.data, { mode: 0o644 });
+      }
     }
     await git(dir, ['init', '-q']);
     await git(dir, ['config', 'user.name', 'eval agent']);
