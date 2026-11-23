@@ -77,8 +77,39 @@ What is not known: the Stripe pages this was written from do not say how the ver
 
 Stripe's current payment sheet guide uses a customer session instead of an ephemeral key for the customer. This function follows the ephemeral key flow that was asked for, and does not create customer sessions.
 
+## Subscriptions
+
+For a recurring price, use the subscription sheet function (`createSubscriptionSheet`) instead. It follows Stripe's guide for subscriptions with the payment sheet: the server creates the subscription with `payment_behavior` set to `default_incomplete`, so it stays `incomplete` until the first payment succeeds, and returns the client secret of the first invoice's payment intent, read from the invoice's `confirmation_secret`. The payment method is saved on the subscription (`save_default_payment_method` `on_subscription`).
+
+```ts
+import {
+  createFirestoreTrialStore,
+  createSubscriptionSheet,
+  createSubscriptionSheetStripeClient,
+} from 'stripe-firestore-sync-kit';
+
+const subscriptionSheet = createSubscriptionSheet({
+  stripe: createSubscriptionSheetStripeClient(process.env.STRIPE_TEST_SECRET_KEY),
+  store: customerStore, // the same customer store as Checkout and the payment sheet
+  prices: { price_456: 'subscription' }, // the same allowlist; only subscription-mode entries are used here
+  quantities: { price_456: 1 }, // optional
+  trialDays: { price_456: 14 }, // optional: a trial from 1 to 730 days, given once per user and price
+  trials: createFirestoreTrialStore(db), // required with trialDays: the same store and rule as Checkout
+});
+```
+
+Call it from your own server function exactly as shown above for the payment sheet. It answers `clientSecret`, `intentType`, `ephemeralKeySecret` and `customerId`, and nothing else.
+
+- **`intentType`.** `payment` when the first invoice has an amount to pay: the client secret is a payment intent secret, used as in the example above. `setup` when the user gets a trial: the first invoice is free, Stripe starts the subscription as `trialing` and gives a setup intent, and the client secret is that setup intent's secret. The app passes it to the platform's setup intent entry point of the payment sheet (the call differs from the payment intent one; check the SDK reference, which was not checked here).
+- **No access is granted here.** The function writes no entitlement, claim or subscription document. The subscription sync does that when Stripe reports the subscription active (or trialing), as it does for a Checkout subscription.
+- **The same user and price twice.** The function does not make a second subscription while one is waiting. A subscription of that user and price that is `incomplete`, or `trialing` with its setup intent still waiting for the user (Stripe keeps the intent on the subscription after the payment method is set, with status `succeeded`, so only its status tells), is reused, and the call returns a client secret read from it. A user who holds the subscription (`active`, `trialing` with the payment method set, `past_due`, `unpaid` or `paused`) is refused with `already_subscribed`. A canceled or expired subscription does not count. Two calls for the same user and price within ten minutes, before the customer has any subscription to the price, also share an idempotency key, so a double tap makes one subscription (the key changes once a subscription exists, so a new subscription after a cancel is never a replay of the old one); if two calls with different trial answers race, Stripe refuses the second and the app can call again.
+- **Trials.** The trial length comes from `trialDays` in the config, never from the request. The trial is claimed in the trial store before the subscription is created and released if creating it fails, so a user has the trial of a price once; a later subscription of that user to the same price has none. A reused subscription does not claim the trial again.
+- **Refusals.** The codes of the payment sheet and `already_subscribed`: `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported` (a price sold in payment mode, a one-off, archived or metered price), `already_subscribed`, `upstream_error` and `live_mode_refused`. A live key, a live-mode price, subscription or key is refused.
+- **Incomplete subscriptions expire.** Stripe expires an incomplete subscription if its first invoice is not paid in time; the function does not clean them up.
+
 ## Checked
 
 - Unit tests with a fake Stripe client cover the allowlist, the sign-in check, every refusal code, the amount rules and that no secret reaches a log or an answer.
 - An integration test (`test/integration/payment-sheet.test.ts`, run by `npm run test:integration` with a test key in `STRIPE_TEST_SECRET_KEY`) creates the customer, the ephemeral key and the payment intent against the Stripe test API, checks the shape of the answer and what Stripe holds for the intent (never a secret value), then cancels the intent and deletes the customer. It archives the product and price it made.
+- Unit tests, tests of the Stripe client wrapper and tests on the Firestore emulator (customer mapping and trial record in Firestore, no entitlement written) cover the subscription sheet. An integration test (`test/integration/subscription-sheet.test.ts`) runs it against the Stripe test API: an incomplete subscription for the user's own customer with the first payment's amount, the same subscription on a second call, `already_subscribed` after a test card pays, and a trial that is trialing with a setup intent, reused until the card is set and given once.
 - Not checked: a real mobile client.
