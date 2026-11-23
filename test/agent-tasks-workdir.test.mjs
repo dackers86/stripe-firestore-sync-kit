@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  chmodSync,
   readdirSync,
   writeFileSync,
 } from 'node:fs';
@@ -149,6 +150,34 @@ describe('createWorkdir', () => {
     await expect(createWorkdir({ ...base, start: 'f'.repeat(40), arm: 'guided' })).rejects.toThrow(
       'starting commit',
     );
+    expect(readdirSync(tmpRoot)).toEqual([]);
+  });
+
+  it('reports a failed archive as a failed extraction even when the archive ends after the extraction has finished', async () => {
+    // A stand-in git whose archive command fails after a delay: the extraction (tar) sees an empty input and ends first, as it can under load.
+    const bin = mkdtempSync(join(tmpdir(), 'wd-bin-'));
+    const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh\ncase "$*" in *" archive "*) exec 1>&-; sleep 0.3; exit 1;; esac\nexec ${real} "$@"\n`,
+    );
+    chmodSync(join(bin, 'git'), 0o755);
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'wd-root-'));
+    const saved = process.env.PATH;
+    process.env.PATH = `${bin}:${saved ?? ''}`;
+    try {
+      await expect(
+        createWorkdir({
+          repoRoot: f.root,
+          start: f.start,
+          patchPath: f.patch,
+          arm: 'guided',
+          tmpRoot,
+        }),
+      ).rejects.toThrow('starting commit');
+    } finally {
+      process.env.PATH = saved;
+    }
     expect(readdirSync(tmpRoot)).toEqual([]);
   });
 });
