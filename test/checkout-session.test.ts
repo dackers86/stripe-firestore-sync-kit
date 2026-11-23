@@ -283,6 +283,32 @@ describe('createCheckoutSession: upstream trouble never leaks', () => {
     expect(s.logs).toEqual([{ code: 'live_mode_refused' }]);
   });
 
+  it('treats a session whose livemode is missing or not exactly false as live, and refuses it', async () => {
+    for (const livemode of [undefined, null, 'false', 0, 'true', {}]) {
+      const s = setup({
+        session: {
+          url: 'https://checkout.stripe.com/c/pay/cs_test_x',
+          livemode: livemode as never,
+        },
+      });
+      expect(await s.checkout({ uid: UID, priceId: PAY })).toEqual({
+        ok: false,
+        code: 'live_mode_refused',
+      });
+      expect(s.logs).toEqual([{ code: 'live_mode_refused' }]);
+    }
+  });
+
+  it('accepts a session whose livemode is exactly false', async () => {
+    const s = setup({
+      session: { url: 'https://checkout.stripe.com/c/pay/cs_test_x', livemode: false },
+    });
+    expect(await s.checkout({ uid: UID, priceId: PAY })).toEqual({
+      ok: true,
+      url: 'https://checkout.stripe.com/c/pay/cs_test_x',
+    });
+  });
+
   it('treats a missing or non-https session url as an upstream error', async () => {
     for (const url of [
       null,

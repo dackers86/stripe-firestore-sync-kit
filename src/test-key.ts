@@ -11,3 +11,8 @@ export function assertTestModeKey(key: unknown): asserts key is string {
     );
   }
 }
+
+/** True only when a Stripe object says `livemode: false`. A missing, malformed or true value is not test mode: the check fails closed. */
+export function isTestModeObject(livemode: unknown): boolean {
+  return livemode === false;
+}
