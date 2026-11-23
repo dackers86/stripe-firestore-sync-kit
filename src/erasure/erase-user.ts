@@ -1,5 +1,6 @@
 import type { RemovableCustomerStore } from '../checkout/types.js';
 import type { ClaimsAuth } from '../claims/types.js';
+import type { ErasedUserStore } from './erased-types.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
 
@@ -38,6 +39,12 @@ export interface UserErasureOptions {
   readonly collections?: ErasureCollections;
   /** Optional. Clears the claim the claims hook owns (default `subscription`) and leaves the user's other claims alone. */
   readonly claims?: { readonly auth: ClaimsAuth; readonly claimName?: string };
+  /**
+   * Optional. Marks the user as erased before anything is removed, so that a late webhook event for the user is skipped (`user_erased`) by the handlers that
+   * were given the same store, and does not write the records again. The mark is kept. If it cannot be written the records are still removed, and the run ends
+   * with the step `marker` failed.
+   */
+  readonly erased?: ErasedUserStore;
   /** Only used when `deleteStripeCustomer` is true. */
   readonly stripe?: ErasureStripeClient;
   /**
@@ -128,6 +135,10 @@ export function createUserErasure(
     }
     names[key as keyof ErasureCollections] = value;
   }
+  const marker = options.erased as Partial<ErasedUserStore> | undefined;
+  if (marker !== undefined && typeof marker.mark !== 'function') {
+    throw new TypeError('erased must provide mark');
+  }
   let claimName: string | undefined;
   if (options.claims !== undefined) {
     const auth = options.claims.auth as Partial<ClaimsAuth> | undefined;
@@ -188,6 +199,16 @@ export function createUserErasure(
     }
     const documentId = isUserId(uid);
     const failed: string[] = [];
+    // The mark comes first, so that an event that arrives while the records are being removed is skipped too. A failure to write it does not stop the
+    // erasure: it is reported at the end (and not before the records are gone), so that a retry writes it.
+    let markerFailed = false;
+    if (marker?.mark !== undefined) {
+      try {
+        await marker.mark(uid);
+      } catch {
+        markerFailed = true;
+      }
+    }
     const removed: Record<keyof ErasureCollections, number> = {
       payments: 0,
       invoices: 0,
@@ -247,6 +268,7 @@ export function createUserErasure(
       say({ code: 'erasure_incomplete', skippedCustomers: skipped.size });
       throw new ErasureIncompleteError(failed, skipped.size);
     }
+    if (markerFailed) failed.push('marker');
 
     let stripeDeleted = 0;
     if (deleteCustomer) {
