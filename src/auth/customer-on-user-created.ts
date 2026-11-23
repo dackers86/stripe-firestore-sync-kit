@@ -1,5 +1,6 @@
 import { ensureCustomer } from '../checkout/create-session.js';
 import type { CustomerStore, StripeClient } from '../checkout/types.js';
+import { isUserId } from '../user-id.js';
 
 /** A log line: a fixed code and nothing else, never a user id, email, customer id or error message. */
 export interface AuthCustomerLogEntry {
@@ -20,8 +21,6 @@ export interface UserCreatedEvent {
   readonly id?: string;
   readonly data?: { readonly uid?: unknown };
 }
-
-const UID = /^[^\p{C}\s]{1,128}$/u;
 
 /**
  * The handler for a Firebase Auth user-created trigger: it makes sure the new user has a Stripe customer and a stored mapping, so the first
@@ -53,7 +52,7 @@ export function createCustomerOnUserCreated(
   };
   return async (event) => {
     const uid: unknown = (event as UserCreatedEvent | null | undefined)?.data?.uid;
-    if (typeof uid !== 'string' || !UID.test(uid)) {
+    if (!isUserId(uid)) {
       say({ code: 'invalid_user' });
       return;
     }

@@ -7,6 +7,7 @@ import type {
   StripeClient,
   TrialStore,
 } from './types.js';
+import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type CheckoutErrorCode =
@@ -95,7 +96,6 @@ export interface CheckoutRequest {
 }
 
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
-const UID = /^[^\p{C}\s]{1,128}$/u;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function checkedUrls(value: unknown, name: string): readonly string[] {
@@ -383,7 +383,7 @@ export function createCheckoutSession(
 
   return async (request) => {
     const uid: unknown = request.uid;
-    if (typeof uid !== 'string' || !UID.test(uid)) return refuse('unauthenticated');
+    if (!isUserId(uid)) return refuse('unauthenticated');
 
     const { priceId, successUrl, cancelUrl } = request;
     if (

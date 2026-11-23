@@ -1,6 +1,7 @@
 import type { RemovableCustomerStore } from '../checkout/types.js';
 import type { ClaimsAuth } from '../claims/types.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 /** The collections the erasure removes records from. Each name is a default that the app may have changed when it created the store. */
 export interface ErasureCollections {
@@ -79,7 +80,6 @@ export class ErasureIncompleteError extends Error {
   }
 }
 
-const UID = /^[^\p{C}\s]{1,128}$/u;
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
 const CLAIM_NAME = /^[a-z][a-z0-9_]{0,31}$/;
@@ -180,7 +180,7 @@ export function createUserErasure(
 
   return async (event) => {
     const uid: unknown = (event as UserErasureEvent | null | undefined)?.data?.uid;
-    if (typeof uid !== 'string' || !UID.test(uid)) {
+    if (!isUserId(uid)) {
       say({ code: 'invalid_user' });
       return { skipped: 'invalid_user' };
     }

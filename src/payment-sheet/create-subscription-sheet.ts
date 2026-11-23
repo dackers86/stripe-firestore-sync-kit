@@ -6,6 +6,7 @@ import type {
   SubscriptionSheetStripeClient,
   SubscriptionSheetSubscription,
 } from './subscription-types.js';
+import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type SubscriptionSheetErrorCode =
@@ -73,7 +74,6 @@ export interface SubscriptionSheetRequest {
 }
 
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
-const UID = /^[^\p{C}\s]{1,128}$/u;
 const MAX_TRIAL_DAYS = 730;
 /** When the trial claim is refused and the user has no subscription yet, the call looks again this many times, this far apart, for the one a first call is creating. */
 const POLLS = 4;
@@ -192,7 +192,7 @@ export function createSubscriptionSheet(
 
   return async (request) => {
     const uid: unknown = request.uid;
-    if (typeof uid !== 'string' || !UID.test(uid)) return refuse('unauthenticated');
+    if (!isUserId(uid)) return refuse('unauthenticated');
 
     const priceId: unknown = request.priceId;
     if (typeof priceId !== 'string' || priceId === '') return refuse('invalid_request');
