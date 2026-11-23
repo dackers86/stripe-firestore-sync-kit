@@ -27,6 +27,7 @@ With any of these missing the command prints one line per missing item and exits
 | Queued function                   | the endpoint answers at once and records only a queued event; the worker, run by the test as a queue would, writes the payment and applies the record; a failing worker leaves the record queued and the retry finishes it with one record; a repeat of a finished event is a duplicate and enqueues nothing                    |
 | Uninstall                         | a test webhook endpoint is deleted through the API and is gone from the account while a customer stays at Stripe; the subscription claim is taken off users with their other claims kept, and the stored documents stay until a collection is deleted by hand                                                                   |
 | Functions wiring                  | a created Auth user gets a customer mapping from the user-created trigger (a fake Stripe in the fixture); a signed webhook body posted twice to the webhook function is recorded once, the payment is written once and the second answer is a duplicate                                                                         |
+| Invoices and claims               | invoice.paid and invoice.payment_failed through the signed webhook, the subscription sync and the claims hook: the stored subscription and the custom claim of an emulated Auth user follow Stripe, other claims stay, a duplicate delivery changes nothing                                                                     |
 
 ## Clean-up
 
