@@ -1,7 +1,14 @@
 // A working copy for one run: the repository as it was at the starting commit (no history, no evals folder), with the task's regression applied and
 // committed as the base. In the plain arm the guidance files are removed too. The agent only ever sees this folder.
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +52,18 @@ function extract(repoRoot, start, dir) {
 }
 
 /**
+ * A `node_modules` folder of its own whose entries are links to the packages of the repository: the tools that run in the working copy write their
+ * caches next to the packages (vite compiles its config into `node_modules/.vite-temp`), and that must land in the working copy, not in the shared install.
+ */
+export function linkModules(from, to) {
+  mkdirSync(to);
+  for (const name of readdirSync(from)) {
+    if (name.startsWith('.') && name !== '.bin') continue; // caches and bookkeeping of the repository stay out; the working copy makes its own
+    symlinkSync(join(from, name), join(to, name));
+  }
+}
+
+/**
  * Builds the working copy. `arm` is `guided` or `plain`. Returns { dir, base, cleanup }: `base` is the commit that holds the regression, so the
  * agent's own work is `base..HEAD`.
  */
@@ -63,7 +82,7 @@ export async function createWorkdir({ repoRoot, start, patchPath, arm, tmpRoot =
     await git(dir, ['config', 'user.email', 'eval@example.invalid']);
     await git(dir, ['apply', patchPath]);
     const modules = join(repoRoot, 'node_modules');
-    if (existsSync(modules)) symlinkSync(modules, join(dir, 'node_modules'));
+    if (existsSync(modules)) linkModules(modules, join(dir, 'node_modules'));
     writeFileSync(join(dir, '.git', 'info', 'exclude'), 'node_modules\n');
     await git(dir, ['add', '-A']);
     await git(dir, ['commit', '-q', '-m', 'base', '--no-verify']);

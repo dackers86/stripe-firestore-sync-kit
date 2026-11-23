@@ -45,6 +45,8 @@ function fixture() {
   git(root, 'commit', '-q', '-am', 'later');
   mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
   writeFileSync(join(root, 'node_modules/pkg/index.js'), 'module.exports = 1;\n');
+  mkdirSync(join(root, 'node_modules/.bin'));
+  mkdirSync(join(root, 'node_modules/.vite-temp'));
   const patch = join(root, '..', `${root.split('/').pop()}.patch`);
   writeFileSync(
     patch,
@@ -117,7 +119,7 @@ describe('createWorkdir', () => {
     }
   });
 
-  it('links node_modules from the repository without committing it', async () => {
+  it('gives node_modules its own folder of links to the packages of the repository, without committing it', async () => {
     const w = await createWorkdir({
       repoRoot: f.root,
       start: f.start,
@@ -125,8 +127,14 @@ describe('createWorkdir', () => {
       arm: 'guided',
     });
     made.push(w);
-    expect(lstatSync(join(w.dir, 'node_modules')).isSymbolicLink()).toBe(true);
-    expect(readdirSync(join(w.dir, 'node_modules'))).toEqual(['pkg']);
+    expect(lstatSync(join(w.dir, 'node_modules')).isDirectory()).toBe(true); // a folder of its own, so caches are written inside the working copy
+    expect(lstatSync(join(w.dir, 'node_modules/pkg')).isSymbolicLink()).toBe(true);
+    expect(readdirSync(join(w.dir, 'node_modules')).sort()).toEqual(['.bin', 'pkg']); // not the caches of the repository (names starting with a dot)
+    expect(readFileSync(join(w.dir, 'node_modules/pkg/index.js'), 'utf8')).toBe(
+      'module.exports = 1;\n',
+    );
+    writeFileSync(join(w.dir, 'node_modules/.cache-test'), 'x'); // writing here does not touch the repository
+    expect(existsSync(join(f.root, 'node_modules/.cache-test'))).toBe(false);
     expect(git(w.dir, 'ls-files')).not.toContain('node_modules');
   });
 
