@@ -47,7 +47,7 @@ A change is keyed by its source and its entry (a release tag, a feed item id, a 
 
 - Prereleases of the release feeds (alpha, beta, rc, preview, canary) are not reported.
 - Entries dated before 19 November 2026 are history and are not reported.
-- A page without dates has no date to compare. The first run opens one issue that records its headings; later runs open another only when the headings change. Text outside the headings is not part of the hash.
+- A page without dates has no date to compare. The first run opens one issue that records its headings; later runs open another only when the headings change. Text outside the headings is not part of the hash. Every read asks for English (`Accept-Language`), and when the headings now read are mostly Latin letters and the recorded ones are not (or the other way round), the run opens nothing for that page, logs `not opened: ... another language`, and counts it in `languageChanged`: a page served in another language is not a change. This is a guess from the letters, so two Latin-script languages are not told apart.
 - At most five issues are opened per run, oldest first. The rest wait for the next run, and one line says how many.
 
 ## What an issue says
