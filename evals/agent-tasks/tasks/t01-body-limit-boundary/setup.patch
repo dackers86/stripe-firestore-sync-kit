@@ -1,0 +1,13 @@
+diff --git a/src/webhook/handler.ts b/src/webhook/handler.ts
+index e6a0393..8ad1f61 100644
+--- a/src/webhook/handler.ts
++++ b/src/webhook/handler.ts
+@@ -291,7 +291,7 @@ export function verifyDelivery(
+     typeof request.rawBody === 'string'
+       ? Buffer.byteLength(request.rawBody, 'utf8')
+       : request.rawBody.byteLength;
+-  if (size > config.maxBodyBytes) {
++  if (size >= config.maxBodyBytes) {
+     log({ code: 'body_too_large' });
+     return refuse(413, 'body_too_large');
+   }
