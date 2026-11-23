@@ -63,7 +63,9 @@ The webhook verifies the signature on the raw body, records each event once and 
 
 ## Configuration
 
-Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does, and its limits, is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` in the repository).
+Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does, and its limits, is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` in the repository). What a deployment on a real test project showed is in `docs/deployed-run.md`.
+
+**What the kit creates, and what it does not.** The kit is a package that your own functions call. It creates no function, secret, queue, endpoint, time-to-live policy or security rule; you deploy those (the installation guide shows how, and `node scripts/ttl-policy.mjs command` prints the time-to-live command). At run time the functions you wire write documents to Firestore collections you name and, only through the checkout and Auth functions you wire, create Stripe customers and Checkout sessions in test mode. Removing it deletes nothing: see the uninstall notes in `docs/operations.md`.
 
 ## Quality gates
 
