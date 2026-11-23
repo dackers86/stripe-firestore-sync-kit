@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -193,7 +193,7 @@ describe('free ports', () => {
 });
 
 describe('the ported copy of firebase.json', () => {
-  it('uses the given ports and absolute paths and changes nothing else', () => {
+  it('uses the given ports, an absolute rules path and a relative functions source, and changes nothing else', () => {
     const config = {
       emulators: {
         firestore: { host: '127.0.0.1', port: 8187 },
@@ -203,13 +203,18 @@ describe('the ported copy of firebase.json', () => {
       firestore: { rules: 'firestore.rules' },
       functions: { source: 'test/functions-fixture' },
     };
-    const out = portedConfig(config, { firestore: 1111, auth: 2222, functions: 3333 }, '/repo');
+    const out = portedConfig(
+      config,
+      { firestore: 1111, auth: 2222, functions: 3333 },
+      '/repo',
+      '/tmp/copy',
+    );
     expect(out.emulators.firestore).toEqual({ host: '127.0.0.1', port: 1111 });
     expect(out.emulators.auth).toEqual({ port: 2222 });
     expect(out.emulators.functions).toBeUndefined();
     expect(out.emulators.ui).toEqual({ enabled: false });
     expect(out.firestore.rules).toBe('/repo/firestore.rules');
-    expect(out.functions.source).toBe('/repo/test/functions-fixture');
+    expect(out.functions.source).toBe('../../repo/test/functions-fixture'); // relative to the folder of the copy
     expect(config.emulators.firestore.port).toBe(8187);
   });
 
@@ -226,6 +231,9 @@ describe('the ported copy of firebase.json', () => {
       copy.emulators.functions.port,
     ]).toEqual([1111, 2222, 3333]);
     expect(copy.firestore.rules).toBe(join(root, 'firestore.rules'));
+    expect(resolve(dirname(file), copy.functions.source)).toBe(
+      join(root, 'test/functions-fixture'),
+    );
     remove();
     expect(existsSync(file)).toBe(false);
   });

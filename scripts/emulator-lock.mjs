@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { setTimeout } from 'node:timers';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 
 export const LOCK_NAME = 'kit-emulator.lock.d';
 /** A lock folder with no process id file is given this long to get one before it counts as abandoned. */
@@ -124,10 +124,11 @@ export async function freePorts(count, host = '127.0.0.1') {
 }
 
 /**
- * A copy of the firebase.json object that uses the given ports (`{ firestore, auth, functions }`, each optional) and absolute paths for the rules file
- * and the functions source, so that the copy can live anywhere. Nothing else changes.
+ * A copy of the firebase.json object that uses the given ports (`{ firestore, auth, functions }`, each optional), for a copy that lives in `folder`.
+ * The rules file is an absolute path, and the functions source is a path relative to `folder` (the Firebase CLI reads a source path as relative to the
+ * folder of the configuration file). Nothing else changes.
  */
-export function portedConfig(config, ports, root) {
+export function portedConfig(config, ports, root, folder = root) {
   const emulators = { ...config.emulators };
   for (const [name, port] of Object.entries(ports)) {
     if (emulators[name] !== undefined) emulators[name] = { ...emulators[name], port };
@@ -137,7 +138,10 @@ export function portedConfig(config, ports, root) {
     out.firestore = { ...config.firestore, rules: resolve(root, config.firestore.rules) };
   }
   if (config.functions?.source !== undefined) {
-    out.functions = { ...config.functions, source: resolve(root, config.functions.source) };
+    out.functions = {
+      ...config.functions,
+      source: relative(folder, resolve(root, config.functions.source)),
+    };
   }
   return out;
 }
@@ -147,6 +151,6 @@ export function writePortedConfig(root, ports) {
   const config = JSON.parse(readFileSync(join(root, 'firebase.json'), 'utf8'));
   const folder = mkdtempSync(join(tmpdir(), 'kit-emulator-'));
   const file = join(folder, 'firebase.json');
-  writeFileSync(file, JSON.stringify(portedConfig(config, ports, root)));
+  writeFileSync(file, JSON.stringify(portedConfig(config, ports, root, folder)));
   return { file, remove: () => rmSync(folder, { recursive: true, force: true }) };
 }
