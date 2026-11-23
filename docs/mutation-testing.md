@@ -47,6 +47,16 @@ The counts come first. The score counts the mutants that could run: killed and t
 
 A survivor that only changes a log wording, or code that cannot be reached, needs no test; say why in the pull request. Stryker rewrites the source, so a test that reads source text is skipped when `KIT_MUTATION_RUN=1` is set, as the webhook handler source check is.
 
+## Limits per folder
+
+The score alone says little, so the limit is a count: the most survivors (mutants that survived or that no test covers) that the tests of a folder of `src` may leave, written in `mutation-limits.json` with the rule. Each limit is the count of the first measured run plus 3, rounded up to the next 10, so it is a ratchet: it catches growth and does not ask anyone to fix old code first.
+
+```sh
+npm run mutation:limits
+```
+
+reads the report of the last run (`reports/mutation/mutation.json`, or `--report <file>`) and prints each folder's survivors against its limit, with `over limit` where it is, and `not in this report` (never zero) for a folder that the report has no file of. It only reports: it writes nothing and exits 0. There is no `--enforce`: whether a check ever fails on it is the owner's later choice. A limit means something only for a run of the whole folder, so it is read from the full weekly run of the folders, not from a pull request run, which mutates the changed files only.
+
 ## A before and after
 
 Two runs on the 19 files of `src/webhook` and `src/subscriptions` that have mutable code, the second after new tests for survivors in two files. Both started from an empty incremental file and took under five minutes with two workers.
