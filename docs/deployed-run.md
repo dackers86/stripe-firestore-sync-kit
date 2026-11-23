@@ -35,6 +35,19 @@ The Stripe test key and each endpoint's signing secret are function secrets (`ST
 
 Claims, checkout, the mobile payment sheets, the backfill and catalogue sync functions, the erasure function, the Auth user-created trigger under load, a dispute for a payment with a user id, and every flow with a real card that needs authentication. Redelivery after a failing handler was not forced on the deployed function. The numbers above are from one run.
 
+## Keeping the test environment
+
+The project and the two Stripe test endpoints are not taken down: they stay as a test environment for further deployed runs. What keeps that safe:
+
+1. The budget alert on the project stays (5 GBP a month, scoped to the project). It only notifies. When it fires, investigate the cost and pause further runs until the cause is known.
+2. The key of the deploying account is rotated every 30 days and deleted, with the account, if the environment is retired. It is used only through `GOOGLE_APPLICATION_CREDENTIALS` in the environment of a single command, never stored in a repository, a fixture or a shell profile, and the broad Firebase login is not used.
+3. Container images pile up in Artifact Registry because the deploying account cannot set a cleanup policy. Check their number and size once a month (it costs cents a month at this size) and delete old ones, or ask an owner to set the policy once.
+4. Objects on the shared Stripe test account follow the rule in [integration-tests.md](integration-tests.md): tag your own, never delete or archive an untagged one.
+5. Stop conditions: a live-mode key or object stops the work at once. Test mode only.
+6. A retirement checklist stays ready: the functions (including the queue), the secrets, the time-to-live policies, the rules, the data collections, the Stripe endpoints, the buckets and images, the Auth users, then the key and the account.
+
+No continuous integration job is connected to the project.
+
 ## Uninstall
 
 The steps of `okf/playbooks/uninstall-and-clean-up.md` were checked against what the deploy created, without tearing the project down. The notes were incomplete: see the section "What a deployed run showed" there.

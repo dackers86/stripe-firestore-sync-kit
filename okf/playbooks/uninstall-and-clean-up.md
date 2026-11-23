@@ -94,7 +94,7 @@ A run on a real test project (see `docs/deployed-run.md`) listed what the deploy
 - A **second time-to-live policy** when a ledger collection with another name is used (the queued flow): `gcloud firestore fields ttls update expiresAt --collection-group=<collection> --disable-ttl --database='(default)' --project=<project id>`. This step was run for a second policy and removed it (the listing no longer shows the field); the policy on `stripeEvents` was left in place.
 - A user-deleted function removes only the mapping (checked): the Stripe customer that the user-created function made stays and is yours to delete.
 
-Not verified on this run: deleting the functions, the secrets, the endpoints and the project (the project is kept for further runs), and what happens to the event trigger of a deleted second-generation function.
+Not verified on this run: deleting the functions, the secrets, the endpoints and the project (the project stays up as an ongoing test environment), and what happens to the event trigger of a deleted second-generation function.
 
 ## What was checked
 
