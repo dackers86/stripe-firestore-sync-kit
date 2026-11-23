@@ -29,4 +29,4 @@ A sensor that cannot read its source gives the dimension `unknown`, with the rea
 
 ## Limits
 
-The targets and the caps are choices written in `scripts/scorecard.mjs`, not facts about the repository; change them there. The gap of a count is capped, so ten or more failing tests are as bad as one hundred. The pull request ages and the commit check depend on `gh` and on `origin/main`, so a run without them shows those as unknown.
+The targets and the caps are choices written in `scripts/scorecard.mjs`, not facts about the repository; change them there. The gap of a count is capped, so ten or more failing tests are as bad as one hundred. `gh` is asked for the 500 newest open issues and pull requests. If the list comes back full, the oldest open item may be beyond it, so that dimension is shown as unknown with that reason instead of the age of the oldest item that was listed. The pull request ages and the commit check depend on `gh` and on `origin/main`, so a run without them shows those as unknown.

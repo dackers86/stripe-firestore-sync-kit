@@ -5,6 +5,8 @@
 import { parseCoverage, parseJunit } from './health-report.mjs';
 
 const DAY_MS = 86_400_000;
+/** How many open items `gh` is asked for. It lists the newest first, so a list that is full may leave the oldest item out. */
+export const LIST_LIMIT = 500;
 const unknown = (reason) => ({ ok: false, reason });
 
 /** The number in the last `N violation(s)` line of a standards check, or undefined when the output has none. */
@@ -31,7 +33,7 @@ export function parseAudit(text) {
   return data?.error === undefined && Number.isInteger(total) && total >= 0 ? total : undefined;
 }
 
-/** The age in whole days of the oldest item of a `gh ... list --json number,createdAt` answer, with its number; none open is 0 days. Undefined when the answer is not that. */
+/** The age in whole days of the oldest item of a `gh ... list --json number,createdAt` answer, with its number and the count of items; none open is 0 days. Undefined when the answer is not that. */
 export function oldestAge(text, nowMs) {
   let items;
   try {
@@ -46,10 +48,11 @@ export function oldestAge(text, nowMs) {
     if (!Number.isFinite(created) || !Number.isInteger(item?.number)) return undefined;
     if (oldest === undefined || created < oldest.created) oldest = { created, number: item.number };
   }
-  if (oldest === undefined) return { days: 0, note: 'none open' };
+  if (oldest === undefined) return { days: 0, note: 'none open', count: 0 };
   return {
     days: Math.max(0, Math.floor((nowMs - oldest.created) / DAY_MS)),
     note: `#${String(oldest.number)}`,
+    count: items.length,
   };
 }
 
@@ -157,7 +160,7 @@ export async function readSensors({ run, readText, now = Date.now(), offline = f
       '--state',
       'open',
       '--limit',
-      '500',
+      String(LIST_LIMIT),
       '--json',
       'number,createdAt',
     ]);
@@ -166,7 +169,11 @@ export async function readSensors({ run, readText, now = Date.now(), offline = f
     readings[id] =
       age === undefined
         ? unknown(listed === undefined ? 'gh could not be started' : 'gh gave no list (signed in?)')
-        : { ok: true, value: age.days, note: age.note };
+        : age.count >= LIST_LIMIT
+          ? unknown(
+              `the list is full (${String(LIST_LIMIT)} open): the oldest open ${noun} is not known`,
+            )
+          : { ok: true, value: age.days, note: age.note };
   }
   return readings;
 }
