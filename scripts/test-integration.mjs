@@ -28,11 +28,9 @@ export function emulatorEnv(env, id) {
   return withRunId(withoutKey(env), id);
 }
 
-/** A copy of the environment without the Stripe key. */
+/** A copy of the environment without the Stripe key and without any other name that starts with `STRIPE_` (an API key can sit under another name). */
 export function withoutKey(env) {
-  const copy = { ...env };
-  delete copy['STRIPE_TEST_SECRET_KEY'];
-  return copy;
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('STRIPE_')));
 }
 
 function waitForPort(host, port, timeoutMs) {

@@ -6,7 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFirestoreCustomerStore } from '../../src/checkout/firestore-customer-store.js';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
 import { header } from '../support/sign.js';
-import { fixtureCustomerCollection, runTag, waitFor } from './support.js';
+import {
+  fixtureCustomerCollection,
+  fixtureWebhookEvents,
+  fixtureWebhookPayments,
+  runTag,
+  waitFor,
+} from './support.js';
 
 const emulators = process.env['FIREBASE_AUTH_EMULATOR_HOST'] !== undefined;
 const PROJECT = 'demo-stripe-kit-integration';
@@ -35,8 +41,8 @@ describe.skipIf(!emulators)(
       const db = getFirestore(app);
       const auth = getAuth(app);
       await auth.deleteUsers(users).catch(() => undefined); // the user-deleted trigger removes their mappings too
-      await db.collection('fixtureWebhookEvents').doc(`evt_${id}`).delete();
-      await db.collection('fixtureWebhookPayments').doc(`pi_${id}`).delete();
+      await db.collection(fixtureWebhookEvents()).doc(`evt_${id}`).delete();
+      await db.collection(fixtureWebhookPayments()).doc(`pi_${id}`).delete();
       await deleteApp(app);
     });
 
@@ -109,28 +115,28 @@ describe.skipIf(!emulators)(
         'the webhook function to answer',
         60_000,
       );
-      expect((await db.collection('fixtureWebhookEvents').doc(`evt_${id}`).get()).exists).toBe(
+      expect((await db.collection(fixtureWebhookEvents()).doc(`evt_${id}`).get()).exists).toBe(
         false,
       );
 
       const signature = header(SECRET, now, raw);
       const first = await post(raw, signature);
       expect(first).toEqual({ status: 200, json: { received: true, outcome: 'applied' } });
-      const event = (await db.collection('fixtureWebhookEvents').doc(`evt_${id}`).get()).data();
+      const event = (await db.collection(fixtureWebhookEvents()).doc(`evt_${id}`).get()).data();
       expect(event).toMatchObject({ type: 'payment_intent.succeeded', outcome: 'applied' });
-      const payment = (await db.collection('fixtureWebhookPayments').doc(`pi_${id}`).get()).data();
+      const payment = (await db.collection(fixtureWebhookPayments()).doc(`pi_${id}`).get()).data();
       expect(payment).toMatchObject({ status: 'succeeded', amount: 1900, currency: 'gbp' });
 
       // Change the stored payment, then deliver the same body again: a recorded event is answered as a duplicate and its work is not run again.
-      await db.collection('fixtureWebhookPayments').doc(`pi_${id}`).update({ amount: 1 });
+      await db.collection(fixtureWebhookPayments()).doc(`pi_${id}`).update({ amount: 1 });
       const second = await post(raw, header(SECRET, now + 1, raw));
       expect(second).toEqual({ status: 200, json: { received: true, duplicate: true } });
       expect(
-        (await db.collection('fixtureWebhookPayments').doc(`pi_${id}`).get()).data(),
+        (await db.collection(fixtureWebhookPayments()).doc(`pi_${id}`).get()).data(),
         'the duplicate did not run the handler again',
       ).toMatchObject({ amount: 1 });
       const records = await db
-        .collection('fixtureWebhookEvents')
+        .collection(fixtureWebhookEvents())
         .where('type', '==', 'payment_intent.succeeded')
         .get();
       expect(records.docs.filter((d) => d.id === `evt_${id}`)).toHaveLength(1);

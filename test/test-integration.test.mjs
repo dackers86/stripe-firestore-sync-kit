@@ -59,6 +59,8 @@ describe('withoutKey', () => {
   it('drops the Stripe key and keeps everything else, without changing the original', () => {
     const env = { STRIPE_TEST_SECRET_KEY: GOOD_KEY, PATH: '/usr/bin', JAVA_HOME: '/jdk' };
     expect(withoutKey(env)).toEqual({ PATH: '/usr/bin', JAVA_HOME: '/jdk' });
+    const other = { STRIPE_API_KEY: GOOD_KEY, STRIPE_CLI_TELEMETRY_OPTOUT: '1', PATH: '/usr/bin' };
+    expect(withoutKey(other)).toEqual({ PATH: '/usr/bin' }); // any name that starts with STRIPE_ goes
     expect(env.STRIPE_TEST_SECRET_KEY).toBe(GOOD_KEY);
   });
 });
@@ -67,6 +69,13 @@ describe('emulatorEnv', () => {
   it('gives the emulators the run id, so the functions fixture can scope what it writes, and never the Stripe key', () => {
     const env = { STRIPE_TEST_SECRET_KEY: GOOD_KEY, PATH: '/usr/bin' };
     expect(emulatorEnv(env, 'abc123')).toEqual({ PATH: '/usr/bin', KIT_IT_RUN_ID: 'abc123' });
+    const more = {
+      ...env,
+      STRIPE_API_KEY: GOOD_KEY,
+      STRIPE_WEBHOOK_SECRET: 'x',
+      KIT_IT_RUN_ID: 'ffffff',
+    };
+    expect(emulatorEnv(more, 'a1b2c3')).toEqual({ PATH: '/usr/bin', KIT_IT_RUN_ID: 'a1b2c3' });
     expect(env.STRIPE_TEST_SECRET_KEY).toBe(GOOD_KEY);
   });
 });

@@ -38,6 +38,9 @@ export function runId(): string {
  * emulators too), so the fixture never touches the default `stripeCustomers` collection or another run's. `test/functions-fixture/index.cjs` builds the same name.
  */
 export const fixtureCustomerCollection = (): string => `fixtureCustomers_${runId()}`;
+/** The collections of the fixture's webhook function: the event records and the payments it writes. */
+export const fixtureWebhookEvents = (): string => `fixtureWebhookEvents_${runId()}`;
+export const fixtureWebhookPayments = (): string => `fixtureWebhookPayments_${runId()}`;
 
 /** A tag that is different on every call. Its first six hex characters are the id of the run, so every object of one run can be told from another run's. */
 export const runTag = (): string => `kit-it-${runId()}${randomBytes(3).toString('hex')}`;
