@@ -137,4 +137,20 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
     expect(page.data.map((p) => p.id)).toEqual(['price_fake1', 'price_fake2']);
     expect(page.has_more).toBe(false);
   });
+
+  it('lists the prices of one product when asked, and passes the product id on unchanged', async () => {
+    const list = vi.fn().mockResolvedValue({ data: [price()], has_more: false });
+    sdk.resources['prices'] = { list };
+    await createCatalogueStripeClient(TEST_KEY).prices.list({
+      product: 'prod_fake1',
+      limit: 100,
+      active: true,
+    });
+    expect(list).toHaveBeenCalledWith({
+      product: 'prod_fake1',
+      limit: 100,
+      active: true,
+      expand: ['data.tiers'],
+    });
+  });
 });
