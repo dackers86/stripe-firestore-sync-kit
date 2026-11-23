@@ -1,3 +1,4 @@
+import type { InvoiceObject } from '../invoices/types.js';
 /** The PaymentIntent fields the kit reads from Stripe. A real `stripe.paymentIntents.retrieve` result has all of them. */
 export interface PaymentIntentObject {
   readonly id: string;
@@ -94,6 +95,11 @@ export interface FlagStripeClient {
   readonly charges: { retrieve(id: string): Promise<ChargeObject> };
   readonly disputes: { retrieve(id: string): Promise<DisputeObject> };
   readonly paymentIntents: PaymentStripeClient['paymentIntents'];
+  /**
+   * Optional. Finds the invoice that a payment intent paid, or null when there is none. With it (and `invoiceFlags`) a refund or dispute on a
+   * subscription invoice is recorded on the invoice document; without it such an event is skipped as `no_user_id`.
+   */
+  readonly invoices?: { forPayment(paymentIntentId: string): Promise<InvoiceObject | null> };
 }
 
 /** The Checkout Session fields the session handlers read. */

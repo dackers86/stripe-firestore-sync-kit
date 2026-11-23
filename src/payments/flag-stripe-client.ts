@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { assertTestModeKey } from '../test-key.js';
 import { createPaymentStripeClient } from './stripe-client.js';
+import { createInvoiceStripeClient } from '../invoices/stripe-client.js';
 import type { FlagStripeClient } from './types.js';
 
 const idOf = (value: string | { readonly id: string } | null): string | null =>
@@ -15,6 +16,7 @@ const idOf = (value: string | { readonly id: string } | null): string | null =>
 export function createFlagStripeClient(secretKey: unknown): FlagStripeClient {
   assertTestModeKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const invoiceClient = createInvoiceStripeClient(secretKey);
   return {
     charges: {
       async retrieve(id) {
@@ -42,5 +44,15 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient {
       },
     },
     paymentIntents: createPaymentStripeClient(secretKey).paymentIntents,
+    invoices: {
+      async forPayment(paymentIntentId) {
+        const found = await stripe.invoicePayments.list({
+          payment: { type: 'payment_intent', payment_intent: paymentIntentId },
+          limit: 1,
+        });
+        const invoiceId = idOf(found.data[0]?.invoice ?? null);
+        return invoiceId === null ? null : invoiceClient.invoices.retrieve(invoiceId);
+      },
+    },
   };
 }
