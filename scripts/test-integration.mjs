@@ -3,6 +3,7 @@
 // test process only: it is never printed, never put on a command line and never written to a file. A live or restricted key is refused
 // here before any request (exit 2). A missing key, Stripe CLI or Java runtime skips the run with a plain message (exit 0).
 import { spawn, spawnSync } from 'node:child_process';
+import { openSync } from 'node:fs';
 import { connect } from 'node:net';
 import { setTimeout } from 'node:timers';
 import { randomBytes } from 'node:crypto';
@@ -85,7 +86,23 @@ async function main() {
     for (const message of verdict.messages) console.error(`test:integration skipped: ${message}`);
     return verdict.exitCode;
   }
+  // The functions codebase in test/functions-fixture loads the built package (dist), so it is built here: a fresh checkout has none, and an old one would
+  // test old code.
+  const build = spawnSync('npm', ['run', 'build', '--silent'], {
+    cwd: root,
+    env: withoutKey(env),
+    stdio: 'inherit',
+  });
+  if (build.status !== 0) {
+    console.error(
+      'test:integration: the build failed, so the functions fixture cannot load the package.',
+    );
+    return 1;
+  }
   const firebase = join(root, 'node_modules', '.bin', 'firebase');
+  // KIT_IT_EMULATOR_LOG=<file> keeps the emulators' own output there (it is otherwise discarded); the key is not in the emulators' environment.
+  const emulatorLog = process.env['KIT_IT_EMULATOR_LOG'];
+  const emulatorOut = emulatorLog ? openSync(emulatorLog, 'w') : 'ignore';
   // The emulator process never gets the key: it is started with an environment without it, and only the test process has it.
   const emulator = spawn(
     firebase,
@@ -97,7 +114,12 @@ async function main() {
       PROJECT,
       '--non-interactive',
     ],
-    { cwd: root, env: withoutKey(env), stdio: 'ignore', detached: true },
+    {
+      cwd: root,
+      env: withoutKey(env),
+      stdio: ['ignore', emulatorOut, emulatorOut],
+      detached: true,
+    },
   );
   const stop = () => {
     try {
