@@ -23,11 +23,14 @@ export function withRunId(env, id = randomBytes(3).toString('hex')) {
   return { ...env, KIT_IT_RUN_ID: id };
 }
 
-/** A copy of the environment without the Stripe key. */
+/** The environment for the emulators: the run id (the functions fixture names its customer collection with it) and no Stripe key. */
+export function emulatorEnv(env, id) {
+  return withRunId(withoutKey(env), id);
+}
+
+/** A copy of the environment without the Stripe key and without any other name that starts with `STRIPE_` (an API key can sit under another name). */
 export function withoutKey(env) {
-  const copy = { ...env };
-  delete copy['STRIPE_TEST_SECRET_KEY'];
-  return copy;
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('STRIPE_')));
 }
 
 function waitForPort(host, port, timeoutMs) {
@@ -80,6 +83,7 @@ export function checkPrerequisites({ env, stripeCli, java }) {
 async function main() {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
   const env = javaEnv(process.env);
+  const id = randomBytes(3).toString('hex'); // one id for the emulators and every test file of this run
   const stripeCli = spawnSync('stripe', ['--version'], { stdio: 'ignore' }).status === 0;
   const verdict = checkPrerequisites({ env: process.env, stripeCli, java: env !== null });
   if (!verdict.run) {
@@ -116,7 +120,7 @@ async function main() {
     ],
     {
       cwd: root,
-      env: withoutKey(env),
+      env: emulatorEnv(env, id),
       stdio: ['ignore', emulatorOut, emulatorOut],
       detached: true,
     },
@@ -145,7 +149,7 @@ async function main() {
       {
         cwd: root,
         env: {
-          ...withRunId(env),
+          ...withRunId(env, id),
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
           FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
           FIREBASE_AUTH_EMULATOR_HOST: `${EMULATOR_HOST}:${String(AUTH_PORT)}`,

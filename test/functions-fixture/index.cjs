@@ -15,7 +15,11 @@ const {
 } = require('../../dist/index.cjs');
 
 initializeApp();
-const store = createFirestoreCustomerStore(getFirestore());
+// The mapping goes to a collection named with the run id that `npm run test:integration` gives the emulators (the same name as fixtureCustomerCollection() in
+// test/integration/support.ts), so it never touches the default `stripeCustomers` collection or another run's.
+const runId = process.env.KIT_IT_RUN_ID ?? 'local';
+const customerCollection = `fixtureCustomers_${runId}`;
+const store = createFirestoreCustomerStore(getFirestore(), { collection: customerCollection });
 const onUserDeleted = createCustomerOnUserDeleted({ store });
 
 exports.onUserDeleted = functions.auth.user().onDelete(async (user) => {
@@ -37,11 +41,11 @@ exports.onUserCreated = functions.auth.user().onCreate(async (user) => {
 });
 
 // The webhook function: the kit's own handler with the payment handlers, a fake Stripe source that answers a succeeded payment for the id it is asked about,
-// and the real Firestore stores under collections that only this fixture uses. The signing secret is derived the same way in test/integration/functions-wiring.test.ts.
+// and the real Firestore stores under collections that only this fixture uses, all named with the run id like the customer mapping above. The signing secret is derived the same way in test/integration/functions-wiring.test.ts.
 const endpointSecret = `whsec_${createHash('sha256').update('kit-functions-fixture').digest('hex').slice(0, 32)}`;
 const handleWebhook = createWebhookHandler({
   endpointSecret,
-  store: createFirestoreEventStore(getFirestore(), { collection: 'fixtureWebhookEvents' }),
+  store: createFirestoreEventStore(getFirestore(), { collection: `fixtureWebhookEvents_${runId}` }),
   handlers: createPaymentHandlers({
     stripe: {
       paymentIntents: {
@@ -58,7 +62,9 @@ const handleWebhook = createWebhookHandler({
         }),
       },
     },
-    payments: createFirestorePaymentStore(getFirestore(), { collection: 'fixtureWebhookPayments' }),
+    payments: createFirestorePaymentStore(getFirestore(), {
+      collection: `fixtureWebhookPayments_${runId}`,
+    }),
   }),
 });
 
