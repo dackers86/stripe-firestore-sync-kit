@@ -37,6 +37,12 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 - To see which part of the kit a change may touch, add `--drafts <folder>`: a draft impact note (areas, files, tests, a suggested test and a severity) is saved there for each change the run chose. `node scripts/upstream-impact.mjs --items <file.json> --out <folder>` does the same for a saved list. The drafts are local files; nothing is filed and no code is changed.
 - Fetched text is never run. It is stripped of markup, links, mentions and issue references and cut short before it reaches an issue.
 
+## Weekly digest
+
+`npm run digest` prints a short digest to standard output and writes nothing into the repository: redirect it to a log you keep outside the tree. It joins the scorecard in offline mode (every reading that cannot be had stays `unknown`, with its reason, never zero), the saved mutation counts (`no report yet` when `reports/mutation/mutation.json` does not exist), and, with `--github`, the last run of the `upstream-watch` workflow (id, conclusion, date), the number of open issues labelled `upstream-change` (a count, no titles) and the open `retro` issues by number and title with a count of the closed ones. Without `--github` nothing touches the network and those parts say they were not read. `gh` is used with read calls only.
+
+The review log at the end gives, for the scorecard, the upstream watch and the mutation survivor count, the date each last produced output. An input that has produced none for more than four weeks is flagged `review: unused`; the digest only flags and never removes anything. `--previous <file>` reads an earlier digest so that an input that gave nothing this week keeps its last date. Tested with fake `gh` answers and fake files.
+
 ## Uninstall and clean up
 
 The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler, the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it, and the optional erasure function (`createUserErasure`, off unless you wire it), which removes the records of a user you name from the collections listed in [user-erasure.md](user-erasure.md) and, only when `deleteStripeCustomer` is set, that user's Stripe customer; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
