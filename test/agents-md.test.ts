@@ -10,6 +10,7 @@ const block = /<!-- standards:start -->([\s\S]*?)<!-- standards:end -->/.exec(te
 const KEPT: readonly string[] = [
   // 1 commits
   '`type(optional scope): summary`',
+  'scope: the module changed, or `*` if generic across modules',
   'feat, fix, docs, refactor, test, ci, chore, style, perf, build, revert',
   'imperative',
   'lower case',
