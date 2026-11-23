@@ -112,6 +112,7 @@ describe('check-licences', () => {
     );
     const named = list.filter((e) => !e.package.endsWith('*'));
     expect(named.map((e) => `${e.package}@${e.version ?? '?'}`).sort()).toEqual([
+      'caniuse-lite@1.0.30001827',
       'deep-freeze@0.0.1',
       'railroad-diagrams@1.0.0',
       'url-template@2.0.8',

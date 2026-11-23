@@ -7,6 +7,8 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'coverage/**',
+      '.stryker-tmp/**',
+      'reports/**',
       'node_modules/**',
       'scripts/okf-check.mjs',
       'scripts/standards-check.mjs',
