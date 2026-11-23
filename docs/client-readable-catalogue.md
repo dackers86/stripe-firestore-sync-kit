@@ -39,6 +39,23 @@ const handlers = createCatalogueHandlers({
 
 The sync lists only active items, so it does not remove the display document of a product that was archived while no event reached the kit. Events do that. Two refreshes of the same product that run at the same moment can write in either order; the next event or sync for that product repairs it.
 
+## Repairing drift on a schedule
+
+Events and the sync leave one gap: a product archived while no event reached the kit keeps its display document. `refreshDisplayCatalogue` closes it in small steps. Each call checks at most `maxProducts` display documents (1 to 100, default 25), in document id order, starting after the cursor you give it:
+
+```ts
+import { createCatalogueStripeClient, refreshDisplayCatalogue } from 'stripe-firestore-sync-kit';
+
+const stripe = createCatalogueStripeClient(process.env.STRIPE_SECRET_KEY); // test-mode key only
+let after: string | undefined; // keep this between runs, for example in your scheduler's state
+const result = await refreshDisplayCatalogue({ stripe, display, maxProducts: 25, after });
+after = result.nextCursor; // undefined: the end was reached, start again from the beginning next time
+```
+
+For each document it fetches the product and its active prices from Stripe (two calls, so a call makes at most `2 * maxProducts`). An archived or deleted product loses its document, a changed name or price is rewritten, and a document that is already right is not written. The result counts `checked`, `written`, `removed`, `unchanged` and `failed`. A product that Stripe or the database fails on is counted and left as it was; the loop goes on, and the product is looked at again on the next pass. The call reads and writes only the display collection.
+
+Limits: it never adds a product that has no document (events and the sync do that), at most 100 active prices are read per product, and nothing runs it for you. A catalogue of N documents is covered after `ceil(N / maxProducts)` calls: with 25 per call and a run every hour, 600 products take a day. Run it from your own scheduler, such as Cloud Scheduler calling a function; the kit does not deploy one.
+
 ## Open it to clients (opt-in)
 
 `firestore.catalogue-display.rules` is the shipped `firestore.rules` plus one block, and nothing else changes:
@@ -56,4 +73,4 @@ Deploy that file instead of `firestore.rules`, or copy the block into your own r
 
 ## Checked
 
-Unit tests cover the projection (which products and prices are left out) and the store with a fake database. The Firestore emulator tests prove that, with the opt-in rules, a client can read the display collection, cannot create, change or delete in it, and cannot read or write `stripeProducts` or `stripePrices`, and that with the shipped rules the display collection is closed. A deployed project is not tested. The rules follow the structure in [the Firebase guide to security rules](https://firebase.google.com/docs/firestore/security/get-started).
+Unit tests cover the projection (which products and prices are left out), the store with a fake database, and the bounded refresh (removal, rewrite, no write when unchanged, batch size, cursor, a failing product). The Firestore emulator tests prove that, with the opt-in rules, a client can read the display collection, cannot create, change or delete in it, and cannot read or write `stripeProducts` or `stripePrices`, and that with the shipped rules the display collection is closed. A separate emulator test pages through a display collection with the refresh and checks that the private collections are untouched. A deployed project is not tested. The rules follow the structure in [the Firebase guide to security rules](https://firebase.google.com/docs/firestore/security/get-started).
