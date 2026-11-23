@@ -4,10 +4,11 @@
 //   node evals/agent-tasks/run.mjs --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats N] [--time-limit-min N] [--out DIR]
 //       Runs a local model (served by Ollama on this machine) on the tasks, with the guidance in the working copy (guided) and without it (plain), and
 //       writes results.json and table.md into DIR (default: a folder under evals/agent-tasks/results/, which is not committed).
+//   --tasks-dir DIR (with --check or --agent) uses the tasks in DIR, which must be outside the repository (a held-out set), instead of the ones here.
 //   node evals/agent-tasks/run.mjs --summarise results.json
 //       Prints the table of a saved run.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../../scripts/is-main.mjs';
 import { nullAgent, reference } from './lib/agents.mjs';
@@ -22,7 +23,7 @@ import { createWorkdir } from './lib/workdir.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..');
 const USAGE =
-  'usage: run.mjs --check | --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] | --summarise <results.json>';
+  'usage: run.mjs --check | --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] | --summarise <results.json>';
 const MAX_ERRORS_IN_A_ROW = 3;
 
 /** A model run executes code that a model wrote, so it needs the operating system sandbox and is refused without it. */
@@ -32,6 +33,26 @@ export function requireSandbox(available = sandboxAvailable()) {
       'a model run needs the operating system sandbox (macOS sandbox-exec), which is not available here; refusing to run model-written code',
     );
   }
+}
+
+/**
+ * The folder of tasks to use: the ones of this repository by default, or a folder given with `--tasks-dir`. A given folder must be outside the
+ * repository, because it holds a held-out set that is kept out of the tree so that nothing in the repository can have been written to fit it.
+ */
+export function resolveTasksDir(given, { repo = repoRoot, fallback = join(here, 'tasks') } = {}) {
+  if (given === undefined) return fallback;
+  let dir;
+  try {
+    dir = realpathSync(resolve(given));
+  } catch {
+    throw new Error('--tasks-dir: the folder does not exist');
+  }
+  // Both sides are resolved through links first, so a link from outside that leads into the repository is inside, and a link that leads out is outside.
+  const root = realpathSync(resolve(repo));
+  if (dir === root || dir.startsWith(root + sep)) {
+    throw new Error('--tasks-dir must be a folder outside the repository');
+  }
+  return dir;
 }
 
 /** The options that take a value: the name, where the value goes and how it is read (undefined when it is not allowed). */
@@ -46,6 +67,7 @@ const VALUE_OPTIONS = {
     (v) => (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 240 ? Number(v) : undefined),
   ],
   '--out': ['out', (v) => v],
+  '--tasks-dir': ['tasksDir', (v) => v],
   '--summarise': ['summarise', (v) => v],
 };
 
@@ -218,7 +240,13 @@ async function main(argv) {
     console.log(formatTable(JSON.parse(readFileSync(options.summarise, 'utf8')).results));
     return 0;
   }
-  const all = loadTasks(join(here, 'tasks'));
+  let all;
+  try {
+    all = loadTasks(resolveTasksDir(options.tasksDir));
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
   const tasks = options.tasks ? all.filter((t) => options.tasks.includes(t.id)) : all;
   if (tasks.length === 0) {
     console.error('no such task');

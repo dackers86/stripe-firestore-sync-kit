@@ -1,5 +1,14 @@
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseArgs, requireSandbox, runEvaluation, runOne } from '../evals/agent-tasks/run.mjs';
+import {
+  parseArgs,
+  requireSandbox,
+  resolveTasksDir,
+  runEvaluation,
+  runOne,
+} from '../evals/agent-tasks/run.mjs';
 
 const task = (id) => ({
   id,
@@ -63,6 +72,85 @@ describe('parseArgs', () => {
       ['extra'],
     ];
     for (const argv of bad) expect(() => parseArgs(argv), JSON.stringify(argv)).toThrow(/usage/);
+  });
+});
+
+describe('a held-out set of tasks', () => {
+  it('reads --tasks-dir with a folder, and refuses it without one', () => {
+    expect(parseArgs(['--check', '--tasks-dir', '/somewhere/else'])).toMatchObject({
+      check: true,
+      tasksDir: '/somewhere/else',
+    });
+    expect(() => parseArgs(['--check', '--tasks-dir'])).toThrow(/usage/);
+  });
+
+  const area = () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'td-')));
+    const repo = join(base, 'repo');
+    mkdirSync(join(repo, 'evals', 'tasks'), { recursive: true });
+    mkdirSync(join(base, 'held-out', 'tasks'), { recursive: true });
+    return { base, repo, fallback: join(repo, 'evals', 'tasks') };
+  };
+
+  it('uses the tasks of the repository by default, and any folder outside the repository when asked', () => {
+    const { base, repo, fallback } = area();
+    expect(resolveTasksDir(undefined, { repo, fallback })).toBe(fallback);
+    expect(resolveTasksDir(join(base, 'held-out', 'tasks'), { repo, fallback })).toBe(
+      join(base, 'held-out', 'tasks'),
+    );
+  });
+
+  it('refuses a folder inside the repository, where a held-out set would be committed by accident', () => {
+    const { repo, fallback } = area();
+    mkdirSync(join(repo, 'a'));
+    for (const inside of [
+      repo,
+      fallback,
+      join(repo, 'evals'),
+      join(repo, 'a', '..', 'evals'),
+      `${repo}/evals/tasks/`,
+    ]) {
+      expect(() => resolveTasksDir(inside, { repo, fallback }), inside).toThrow(
+        /outside the repository/,
+      );
+    }
+  });
+
+  it('refuses a link from outside that leads into the repository, also through a linked parent, and a link that leads out is fine', () => {
+    const { base, repo, fallback } = area();
+    symlinkSync(fallback, join(base, 'link-to-tasks'));
+    symlinkSync(join(repo, 'evals'), join(base, 'link-to-evals'));
+    symlinkSync(repo, join(base, 'link-to-repo'));
+    for (const via of [
+      join(base, 'link-to-tasks'),
+      join(base, 'link-to-evals', 'tasks'),
+      join(base, 'link-to-repo', 'evals', 'tasks'),
+      join(base, 'link-to-repo'),
+    ]) {
+      expect(() => resolveTasksDir(via, { repo, fallback }), via).toThrow(/outside the repository/);
+    }
+    symlinkSync(join(base, 'held-out', 'tasks'), join(repo, 'link-out'));
+    expect(resolveTasksDir(join(repo, 'link-out'), { repo, fallback: '/x' })).toBe(
+      join(base, 'held-out', 'tasks'),
+    ); // a link inside the repository that leads out is a held-out set, which is where it really is
+  });
+
+  it('works when the repository itself is reached through a link', () => {
+    const { base, repo, fallback } = area();
+    symlinkSync(repo, join(base, 'repo-link'));
+    expect(() => resolveTasksDir(fallback, { repo: join(base, 'repo-link'), fallback })).toThrow(
+      /outside the repository/,
+    );
+    expect(
+      resolveTasksDir(join(base, 'held-out', 'tasks'), { repo: join(base, 'repo-link'), fallback }),
+    ).toBe(join(base, 'held-out', 'tasks'));
+  });
+
+  it('refuses a folder that does not exist, saying so', () => {
+    const { base, repo, fallback } = area();
+    expect(() => resolveTasksDir(join(base, 'nowhere'), { repo, fallback })).toThrow(
+      /does not exist/,
+    );
   });
 });
 

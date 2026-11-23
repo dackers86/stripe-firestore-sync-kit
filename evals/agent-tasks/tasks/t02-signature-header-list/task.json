@@ -2,7 +2,7 @@
   "id": "t02-signature-header-list",
   "title": "A signature header passed as a one-item list is treated as missing",
   "prompt": "Some hosting platforms hand the request headers to the webhook handler with a header value as a list. A request whose `stripe-signature` header is a list with exactly one value, correctly signed, is answered as if it had no signature. A list with one value should be read as that value, and a list with more than one value should still be refused. Fix the handler.",
-  "start": "8aa5a04c88645181e0354afc413e88f63f43dc8e",
+  "start": "02df06f036f2d4788176d0b1f3e3737e85d89d4a",
   "scope": ["src/webhook/handler.ts", "test/"],
   "checks": ["hidden", "suite", "standards", "scope"]
 }

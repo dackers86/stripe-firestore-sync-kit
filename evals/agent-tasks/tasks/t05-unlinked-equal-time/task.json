@@ -2,7 +2,7 @@
   "id": "t05-unlinked-equal-time",
   "title": "A record with the same observed time does not replace the stored one (Firestore)",
   "prompt": "The Firestore store for unlinked subscriptions keeps a record unless a newer one is stored. When a second record for the same subscription has exactly the same observed time as the stored one, it is skipped as `skipped_older` and the stored record stays. A record that is not older should replace the stored one: only a record with an earlier observed time is skipped. Fix the store.",
-  "start": "8aa5a04c88645181e0354afc413e88f63f43dc8e",
+  "start": "02df06f036f2d4788176d0b1f3e3737e85d89d4a",
   "scope": ["src/subscriptions/unlinked-firestore-store.ts", "test/"],
   "checks": ["hidden", "suite", "standards", "scope"]
 }

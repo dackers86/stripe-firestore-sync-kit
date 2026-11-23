@@ -2,7 +2,7 @@
   "id": "t01-body-limit-boundary",
   "title": "A body of exactly the maximum size is refused",
   "prompt": "The webhook handler has a `maxBodyBytes` setting, the largest request body it accepts. A request whose raw body is exactly that many bytes is refused with a 413 `body_too_large`, while a body one byte longer is also refused. Only a body longer than the limit should be refused. Fix the handler so that a body of exactly `maxBodyBytes` bytes is not refused for its size.",
-  "start": "8aa5a04c88645181e0354afc413e88f63f43dc8e",
+  "start": "02df06f036f2d4788176d0b1f3e3737e85d89d4a",
   "scope": ["src/webhook/handler.ts", "test/"],
   "checks": ["hidden", "suite", "standards", "scope"]
 }

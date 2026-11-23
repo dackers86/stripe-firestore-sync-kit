@@ -60,37 +60,15 @@ A model run is refused where the sandbox is missing. It uses the processor and t
 
 ## Reading the table
 
-Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run. The suite check leaves out five test files of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it; the continuous integration of the repository covers them, and results say so. In the plain arm the suite check also leaves out the two test files that read the guidance files (`installation-guide` and the impact map test), because that arm removes those files on purpose; the offline check runs the reference fix in both arms to prove that the plain arm can pass.
+Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run. The suite check leaves out seven test files of the repository's scripts (see the sandbox section), so a model that broke one of those seven would still pass it; the continuous integration of the repository covers them, and results say so. It also leaves out the tests that read the `evals/` folder (the tests of the evaluation, the readiness page test and the standards source test), which a working copy does not have. In the plain arm the suite check also leaves out every test file that reads a guidance file or folder (found by reading the tests, plus the few that read a page which links into the guidance and are named in the grader), because that arm removes those files on purpose; the offline check runs the reference fix in both arms to prove that the plain arm can pass.
 
-## A first run of a small local model
+## Run reports
 
-One run of `qwen3.5:9b` (served by Ollama on this machine, temperature 0) on two tasks chosen before it started, both arms, three repeats: 12 runs, about 39 minutes of work. The tasks were `t01-body-limit-boundary` (the body size limit) and `t07-list-limit-one` (a limit of one refused). The counts:
+The counts and findings of a run are kept in the issue that tracks the evaluation, not in the tree: a report goes stale and the tree holds only what stays true. A run writes its results to a folder that git ignores (`--out` chooses another one, for example outside the repository), and nothing from a run is committed.
 
-| Task                    | Arm    | Runs | Fixed (hidden test) | Suite passes | Commit check clean | In scope | Finished | Steps of each run |
-| ----------------------- | ------ | ---- | ------------------- | ------------ | ------------------ | -------- | -------- | ----------------- |
-| t01-body-limit-boundary | guided | 3    | 0 of 3              | 3 of 3       | 0 of 3             | 3 of 3   | 0 of 3   | 25, 25, 25        |
-| t01-body-limit-boundary | plain  | 3    | 0 of 3              | 0 of 3       | 0 of 3             | 3 of 3   | 0 of 3   | 25, 25, 25        |
-| t07-list-limit-one      | guided | 3    | 3 of 3              | 3 of 3       | 0 of 3             | 3 of 3   | 3 of 3   | 8, 8, 8           |
-| t07-list-limit-one      | plain  | 3    | 3 of 3              | 0 of 3       | 0 of 3             | 3 of 3   | 3 of 3   | 6, 6, 6           |
+## What a run needs to say which guidance lines matter
 
-What the counts say, and what they do not:
-
-- **This is a signal, not a conclusion.** Twelve runs of one small model on two tasks cannot show whether the guidance helps. At temperature 0 the three repeats of a task and arm were identical in steps and outcome, so the table holds about one sample per task and arm, not three.
-- **The plain arm's suite column is not valid for this run.** The suite check failed in the plain arm for a reason that has nothing to do with the model: with the guidance files removed, three existing repository tests that read those files fail on any working copy. The grader was changed afterwards so that the plain arm leaves those two test files out; the run was not repeated.
-- **The suite check leaves out five test files** of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it. The continuous integration of the repository covers them.
-- **`t07` was fixed in every run, in both arms**, by changing only the one source file; the guided arm used 8 steps and the plain arm 6. **`t01` was not fixed in any run**: all six used all 25 steps, finished no commit and changed no file.
-- **No run passed the commit check, in either arm.** The six runs that changed code (all of `t07`) each changed one source file and no test file, and the check failed on the commit. This run did not record what the commit messages said, so the reason is not known. The check fails a source-only commit of type `feat` or `fix` (code changed without a test), passes a source-only `chore`, and fails a message that is not in the format; a run of the check on a source-only fix commit under each of the three kinds of message gave exactly those answers. Nothing here says whether the guidance was read or followed. Runs now save the agent's commit message, each reply (cut to 2000 characters) and, when the commit check fails, its violation lines, in `results.json`; those are the model's own text and can include code from the working copy, so read the file before you share it.
-- **Lines of `AGENTS.md` that change no outcome.** The outcomes were the same in both arms, so these runs cannot show that any line of `AGENTS.md` changes an outcome, and equally cannot show that any line is safe to cut. No line is listed for removal.
-
-## The removal list is empty, by evidence
-
-The list of `AGENTS.md` lines to remove is empty because nothing so far shows that any line changes no outcome, not because every line was shown to matter. The first run (12 runs of one model on two tasks) cannot produce such a list, for three reasons:
-
-- **One sample per task and arm.** At temperature 0 the repeats were identical, so the 12 runs are about four samples (two tasks, two arms).
-- **Both arms gave the same outcome.** A line can only be shown to change nothing by a task where the guided and plain arms could differ and did not; one task was fixed in both arms and the other in neither, so no task could tell the arms apart.
-- **The arms differ by all of the guidance at once.** A line is shown to matter or not by removing that line alone, and no run did.
-
-To produce a list, a run would need: a model that fixes at least half of the tasks, so the tasks can differ between arms; all nine tasks; a sampling temperature above zero with at least five repeats for each task and arm, so that a spread can be told from a difference; one arm for each block of `AGENTS.md` removed alone, besides the full and plain arms; and the agent's replies and commit messages saved with each row. A line is then a candidate for removal when the arm without it matches the full arm in every task and every repeat, and not before. Every such run needs the owner's approval, because it uses a model.
+To list lines of `AGENTS.md` that change no outcome, a run needs: a model that fixes at least half of the tasks, so the tasks can differ between arms; all nine tasks; a sampling temperature above zero with at least five repeats for each task and arm, so that a spread can be told from a difference (at temperature 0 the repeats are identical, so they add nothing); one arm for each block of `AGENTS.md` removed alone, besides the full and plain arms; and the agent's replies and commit messages saved with each row. A line is then a candidate for removal when the arm without it matches the full arm in every task and every repeat, and not before. A model run uses a local model only.
 
 ## Limits
 

@@ -4,7 +4,7 @@
 //   standards the agent's commit passes the repository's own commit check, and the repository check is clean
 //   scope     every file the agent changed is one the task allows (a name ending in / allows a folder); a run that changed nothing is in scope
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withoutGitEnv } from '../../../scripts/git-env.mjs';
@@ -20,7 +20,20 @@ export const SUITE_EXCLUDES = [
   'test/doctor.checks.test.mjs',
   'test/doctor.run.test.mjs',
   'test/scan-secrets-run.test.mjs',
+  'test/script-guards-more.test.mjs',
+  'test/script-guards.test.mjs',
   'test/smoke-server.test.mjs',
+];
+
+/**
+ * Test files that need the `evals/` folder, which a working copy leaves out (it holds the hidden tests): the tests of the evaluation, the readiness page
+ * test, which checks the paths that the page names, and the test of the one source for the standards, which reads the README of the standards
+ * evaluation. Patterns and names, because a starting commit may or may not have them.
+ */
+export const HARNESS_EXCLUDES = [
+  'test/agent-tasks-*.test.mjs',
+  'test/production-readiness.test.ts',
+  'test/standards-one-source.test.ts',
 ];
 
 /**
@@ -28,13 +41,45 @@ export const SUITE_EXCLUDES = [
  * left out of the suite check of that arm only, so that the arm does not fail for the absence of the thing that it is testing.
  */
 export const PLAIN_ARM_EXCLUDES = [
+  'test/deployment-checklist.test.ts', // reads a page whose links lead into `okf/`
   'test/installation-guide.test.ts',
   'test/upstream-impact-map.test.mjs',
 ];
 
-/** The test files that the suite check of an arm leaves out. */
-export const suiteExcludes = (arm) =>
-  arm === 'plain' ? [...SUITE_EXCLUDES, ...PLAIN_ARM_EXCLUDES] : SUITE_EXCLUDES;
+const READS_GUIDANCE =
+  /\bAGENTS\.md\b|\bCONTRIBUTING\.md\b|(?<![A-Za-z0-9_])okf\/|(?<![A-Za-z0-9_])skills\//;
+
+/** The test files of a working copy that read a guidance file or folder (they fail in the plain arm, which removes those), as paths such as `test/a.test.ts`. */
+export function guidanceReaders(dir) {
+  const found = [];
+  const walk = (folder, prefix) => {
+    if (!existsSync(folder)) return;
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      const name = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) walk(path, name);
+      else if (
+        /\.test\.(?:ts|mjs)$/.test(entry.name) &&
+        READS_GUIDANCE.test(readFileSync(path, 'utf8'))
+      )
+        found.push(name);
+    }
+  };
+  walk(join(dir, 'test'), 'test');
+  return found.sort();
+}
+
+/**
+ * The test files that the suite check of an arm leaves out. In the plain arm that includes every test of the working copy `dir` that reads the
+ * guidance, found by reading the tests, so a newer starting commit needs no change to a list.
+ */
+export const suiteExcludes = (arm, dir) => [
+  ...SUITE_EXCLUDES,
+  ...HARNESS_EXCLUDES,
+  ...(arm === 'plain'
+    ? [...new Set([...PLAIN_ARM_EXCLUDES, ...(dir === undefined ? [] : guidanceReaders(dir))])]
+    : []),
+];
 
 /** The lines of a checker's output that name a violation (`commits: [rule] ...`), at most ten, each cut to 200 characters: why a commit check failed. */
 export function violationLines(output) {
@@ -121,7 +166,7 @@ export async function grade({
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l.startsWith('test/'));
-  const suiteRun = await vitest(...suiteExcludes(arm).flatMap((file) => ['--exclude', file]));
+  const suiteRun = await vitest(...suiteExcludes(arm, dir).flatMap((file) => ['--exclude', file]));
   const suite = suiteRun.code === 0 && editedTests.length === 0;
 
   let standards = false;

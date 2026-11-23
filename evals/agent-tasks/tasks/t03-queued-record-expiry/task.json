@@ -2,7 +2,7 @@
   "id": "t03-queued-record-expiry",
   "title": "The record of a queued event expires before it was received",
   "prompt": "The queued webhook endpoint writes a ledger record for each event, with the time it was received and the time the record expires. The expiry time that it writes is earlier than the received time, so a time-to-live policy would delete the record at once. The record should expire the configured number of days after it was received. Fix the endpoint.",
-  "start": "8aa5a04c88645181e0354afc413e88f63f43dc8e",
+  "start": "02df06f036f2d4788176d0b1f3e3737e85d89d4a",
   "scope": ["src/webhook/queued.ts", "test/"],
   "checks": ["hidden", "suite", "standards", "scope"]
 }
