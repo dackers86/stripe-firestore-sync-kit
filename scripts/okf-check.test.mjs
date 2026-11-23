@@ -71,3 +71,28 @@ test("the real bundle in this repository passes with the scripts package.json de
   const r = check(join(here, "..", "okf"), { now: NOW, pkg: join(here, "..", "package.json") });
   assert.deepEqual(r.errors, []);
 });
+
+const ROOT_LINKING = (...links) => `---\nokf_version: "0.3"\n---\n# Pages\n\n${links.map((l) => `* [${l}](/${l})`).join("\n")}\n`;
+test("every page is listed in its folder index, and the root index links every folder index", () => {
+  const good = run({
+    "index.md": ROOT_LINKING("concepts/index.md"),
+    "concepts/index.md": "# Concepts\n\n* [A](/concepts/a.md) - a\n",
+    "concepts/a.md": page(),
+  });
+  assert.deepEqual(good.errors, []);
+  const unlisted = run({
+    "index.md": ROOT_LINKING("concepts/index.md"),
+    "concepts/index.md": "# Concepts\n\n* [A](/concepts/a.md) - a\n",
+    "concepts/a.md": page(),
+    "concepts/b.md": page(),
+  });
+  assert.ok(has(unlisted, "concepts/b.md: not listed in its folder index"), unlisted.errors.join("\n"));
+  const unlinked = run({
+    "index.md": "---\nokf_version: \"0.3\"\n---\n# Pages\n",
+    "concepts/index.md": "# Concepts\n\n* [A](/concepts/a.md) - a\n",
+    "concepts/a.md": page(),
+  });
+  assert.ok(has(unlinked, "the root index does not link concepts/index.md"), unlinked.errors.join("\n"));
+  const noIndex = run({ "index.md": ROOT_LINKING(), "concepts/a.md": page() });
+  assert.ok(has(noIndex, "concepts: has pages but no index.md"), noIndex.errors.join("\n"));
+});
