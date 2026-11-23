@@ -28,6 +28,9 @@ service cloud.firestore {
     match /stripeUnlinkedSubscriptions/{id} {
       allow read, write: if false;
     }
+    match /stripeErasedUsers/{id} {
+      allow read, write: if false;
+    }
     match /stripeTrials/{id} {
       allow read, write: if false;
     }
