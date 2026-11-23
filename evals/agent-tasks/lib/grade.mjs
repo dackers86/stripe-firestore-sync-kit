@@ -23,6 +23,19 @@ export const SUITE_EXCLUDES = [
   'test/smoke-server.test.mjs',
 ];
 
+/**
+ * Test files that also cannot pass in the plain arm: they read the guidance files (`okf/`, `AGENTS.md`), which the plain arm removes on purpose. They are
+ * left out of the suite check of that arm only, so that the arm does not fail for the absence of the thing that it is testing.
+ */
+export const PLAIN_ARM_EXCLUDES = [
+  'test/installation-guide.test.ts',
+  'test/upstream-impact-map.test.mjs',
+];
+
+/** The test files that the suite check of an arm leaves out. */
+export const suiteExcludes = (arm) =>
+  arm === 'plain' ? [...SUITE_EXCLUDES, ...PLAIN_ARM_EXCLUDES] : SUITE_EXCLUDES;
+
 export function withinScope(files, scope) {
   return files.every((file) =>
     scope.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)),
@@ -46,6 +59,7 @@ export async function grade({
   dir,
   base,
   commitMessage,
+  arm = 'guided',
   exec = defaultExec,
   sandbox = defaultSandbox(),
 }) {
@@ -97,7 +111,7 @@ export async function grade({
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l.startsWith('test/'));
-  const suiteRun = await vitest(...SUITE_EXCLUDES.flatMap((file) => ['--exclude', file]));
+  const suiteRun = await vitest(...suiteExcludes(arm).flatMap((file) => ['--exclude', file]));
   const suite = suiteRun.code === 0 && editedTests.length === 0;
 
   let standards = false;

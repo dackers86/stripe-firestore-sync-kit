@@ -56,7 +56,7 @@ A model run is refused where the sandbox is missing. It uses the processor and t
 
 ## Reading the table
 
-Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run. The suite check leaves out five test files of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it; the continuous integration of the repository covers them, and results say so.
+Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a few runs of one small model show a signal, not a conclusion: one run more or less changes a cell, and the spread between repeats can be as large as the gap between the arms. Steps are listed for each run. The suite check leaves out five test files of the repository's scripts (see the sandbox section), so a model that broke one of those five would still pass it; the continuous integration of the repository covers them, and results say so. In the plain arm the suite check also leaves out the two test files that read the guidance files (`installation-guide` and the impact map test), because that arm removes those files on purpose; the offline check runs the reference fix in both arms to prove that the plain arm can pass.
 
 ## Limits
 

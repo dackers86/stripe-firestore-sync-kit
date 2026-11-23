@@ -96,6 +96,7 @@ export async function runOne(
       dir: work.dir,
       base: work.base,
       commitMessage: done.commitMessage,
+      arm,
     });
     return {
       task: task.id,
@@ -151,8 +152,9 @@ export async function runEvaluation({
 
 /** The offline gate: the reference agent passes every check of every task, and the null agent fails every hidden test. */
 const GATE_AGENTS = [
-  ['null', nullAgent],
-  ['reference', reference],
+  ['null', nullAgent, 'guided'],
+  ['reference', reference, 'guided'],
+  ['reference-plain', reference, 'plain'], // the plain arm must be gradable too: the guidance is only gone, nothing else
 ];
 
 export async function check({
@@ -165,12 +167,12 @@ export async function check({
 }) {
   const problems = [];
   for (const task of tasks) {
-    for (const [name, agent] of agents) {
+    for (const [name, agent, arm = 'guided'] of agents) {
       const work = await make({
         repoRoot: repo,
         start: task.start,
         patchPath: task.patchPath,
-        arm: 'guided',
+        arm,
       });
       try {
         const done = await agent(task, { dir: work.dir });
@@ -179,12 +181,17 @@ export async function check({
           dir: work.dir,
           base: work.base,
           commitMessage: done.commitMessage,
+          arm,
         });
         if (name === 'null' && g.hidden)
           problems.push(`${task.id}: the hidden test passes without any fix`);
-        if (name === 'reference') {
+        if (name.startsWith('reference')) {
           for (const key of ['hidden', 'suite', 'standards', 'scope'])
-            if (!g[key]) problems.push(`${task.id}: the reference fix fails the ${key} check`);
+            if (!g[key]) {
+              problems.push(
+                `${task.id}: the reference fix fails the ${key} check${arm === 'plain' ? ' in the plain arm' : ''}`,
+              );
+            }
         }
         log(
           `${task.id} ${name}: hidden ${String(g.hidden)}, suite ${String(g.suite)}, standards ${String(g.standards)}, scope ${String(g.scope)}`,

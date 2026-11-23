@@ -2,7 +2,13 @@ import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SUITE_EXCLUDES, grade, withinScope } from '../evals/agent-tasks/lib/grade.mjs';
+import {
+  PLAIN_ARM_EXCLUDES,
+  SUITE_EXCLUDES,
+  grade,
+  suiteExcludes,
+  withinScope,
+} from '../evals/agent-tasks/lib/grade.mjs';
 import { noSandbox } from '../evals/agent-tasks/lib/sandbox.mjs';
 
 /** A fake `exec`: answers by the command it is given, and records every command in order. */
@@ -243,5 +249,29 @@ describe('the files the suite check leaves out', () => {
     await gradeIt({ task, dir, base: 'b', commitMessage: 'm', exec: f.exec });
     const hidden = f.calls.find((c) => c.includes('hidden-t01-sample-task'));
     expect(hidden).toBe('vitest run test/hidden-t01-sample-task.test.mjs'); // the hidden test runs on its own, with nothing left out
+  });
+});
+
+describe('the suite check of the plain arm', () => {
+  it('also leaves out the two test files that read the guidance files, which that arm removes on purpose, and only in that arm', async () => {
+    expect(PLAIN_ARM_EXCLUDES).toEqual([
+      'test/installation-guide.test.ts',
+      'test/upstream-impact-map.test.mjs',
+    ]);
+    for (const file of PLAIN_ARM_EXCLUDES)
+      expect(existsSync(new URL(`../${file}`, import.meta.url).pathname), file).toBe(true);
+    expect(suiteExcludes('guided')).toEqual(SUITE_EXCLUDES);
+    expect(suiteExcludes('plain')).toEqual([...SUITE_EXCLUDES, ...PLAIN_ARM_EXCLUDES]);
+    expect(suiteExcludes(undefined)).toEqual(SUITE_EXCLUDES);
+    const run = async (arm) => {
+      const { dir, task } = setup();
+      const f = fakeExec();
+      await gradeIt({ task, dir, base: 'b', commitMessage: 'm', arm, exec: f.exec });
+      return f.calls.find((c) => c.startsWith('vitest run --exclude'));
+    };
+    expect(await run('guided')).not.toContain('installation-guide');
+    expect(await run('plain')).toContain('--exclude test/installation-guide.test.ts');
+    expect(await run('plain')).toContain('--exclude test/upstream-impact-map.test.mjs');
+    expect(await run(undefined)).not.toContain('installation-guide');
   });
 });

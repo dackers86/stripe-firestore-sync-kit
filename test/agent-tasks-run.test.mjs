@@ -91,14 +91,14 @@ describe('runOne', () => {
           events.push(`agent ${dir}`),
           { steps: 7, finished: true, commitMessage: 'fix: x' }
         ),
-        gradeRun: async (o) => (events.push(`grade ${o.base} ${o.commitMessage}`), graded),
+        gradeRun: async (o) => (events.push(`grade ${o.base} ${o.commitMessage} ${o.arm}`), graded),
         now: (() => {
           let t = 0;
           return () => (t += 4000);
         })(),
       },
     );
-    expect(events).toEqual(['make guided aaa', 'agent /work', 'grade b1 fix: x', 'cleanup']);
+    expect(events).toEqual(['make guided aaa', 'agent /work', 'grade b1 fix: x guided', 'cleanup']);
     expect(result).toEqual({
       task: 't01-a-task',
       arm: 'guided',
