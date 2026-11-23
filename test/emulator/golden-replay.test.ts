@@ -162,6 +162,43 @@ describe('golden events replayed on the Firestore emulator', () => {
     expect(await r.recorded()).toBe(1);
   });
 
+  it('customer.subscription.trial_will_end stores exactly the trial state Stripe has, not what the event body says', async () => {
+    const trialing = { ...STATE('trialing'), trialEnd: 1_801_000_000, created: 1_798_700_000 };
+    const r = rig(() => Promise.resolve(trialing));
+    expect((await r.deliver(golden('customer.subscription.trial_will_end'))).status).toBe(200);
+    const stored = await r.stored();
+    expect(stored).toMatchObject({
+      uid: 'user_test_1',
+      customerId: 'cus_test_0001',
+      status: 'trialing',
+      priceIds: ['price_test_0001'],
+      cancelAtPeriodEnd: false,
+    });
+    expect((stored?.['trialEnd'] as { toDate(): Date }).toDate()).toEqual(
+      new Date(1_801_000_000 * 1000),
+    );
+    expect((stored?.['currentPeriodEnd'] as { toDate(): Date }).toDate()).toEqual(
+      new Date(1_801_292_000 * 1000),
+    );
+    expect(r.calls()).toBe(1);
+    expect(await r.recorded()).toBe(1);
+
+    // The body of the event says the subscription is trialing; Stripe now says the trial is over and the subscription is active.
+    const later = rig(() => Promise.resolve({ ...trialing, status: 'active' }));
+    await later.deliver(golden('customer.subscription.trial_will_end'));
+    expect((await later.stored())?.['status']).toBe('active');
+  });
+
+  it('customer.subscription.trial_will_end arriving after the cancellation, with a stale read, does not revive the subscription', async () => {
+    let stripe = STATE('canceled');
+    const r = rig(() => Promise.resolve(stripe));
+    await r.deliver(golden('customer.subscription.deleted'));
+    stripe = { ...STATE('trialing'), trialEnd: 1_801_000_000 };
+    expect((await r.deliver(golden('customer.subscription.trial_will_end'))).status).toBe(200);
+    expect((await r.stored())?.['status']).toBe('canceled');
+    expect(await r.recorded()).toBe(2);
+  });
+
   it('invoice events find the subscription under parent and write the fetched state', async () => {
     let stripe = 'past_due';
     const r = rig(() => Promise.resolve(STATE(stripe)));
