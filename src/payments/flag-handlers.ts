@@ -24,6 +24,7 @@ export interface FlagHandlersInput {
 
 const CHARGE_ID = /^(ch|py)_[A-Za-z0-9_]{1,200}$/;
 const DISPUTE_ID = /^(dp|du)_[A-Za-z0-9_]{1,200}$/;
+const REFUND_ID = /^(re|pyr)_[A-Za-z0-9_]{1,200}$/;
 const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
 const DISPUTE_STATUS = new Set([
   'warning_needs_response',
@@ -103,19 +104,39 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
 
   const now = input.now ?? Date.now;
 
-  const onRefund: EventHandler = async (event) => {
-    const id = objectId(event);
-    if (typeof id !== 'string' || !CHARGE_ID.test(id)) return { skipped: 'no_charge_id' };
-    const charge = await input.stripe.charges.retrieve(id);
+  /** Flags the payment from the charge as Stripe says it now: the refund fields follow this state, down as well as up. */
+  async function flagFromCharge(chargeId: string): Promise<HandlerSkip | undefined> {
+    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+    const charge = await input.stripe.charges.retrieve(chargeId);
     if (charge.livemode) return { skipped: 'live_object' };
-    if (charge.id !== id) return { skipped: 'object_mismatch' };
+    if (charge.id !== chargeId) return { skipped: 'object_mismatch' };
     if (typeof charge.payment_intent !== 'string' || !PAYMENT_ID.test(charge.payment_intent))
       return { skipped: 'no_payment_id' };
     return flag(charge.payment_intent, {
       refunded: charge.amount_refunded > 0,
       amountRefunded: charge.amount_refunded,
       fullyRefunded: charge.refunded,
+      refundObservedAt: observedAt,
     });
+  }
+
+  const onRefund: EventHandler = async (event) => {
+    const id = objectId(event);
+    if (typeof id !== 'string' || !CHARGE_ID.test(id)) return { skipped: 'no_charge_id' };
+    return flagFromCharge(id);
+  };
+
+  const retrieveRefund = input.stripe.refunds?.retrieve.bind(input.stripe.refunds);
+  /** A refund event names a refund; the refund names its charge, and the charge says what is refunded now (a failed refund no longer counts). */
+  const onRefundEvent: EventHandler = async (event) => {
+    const id = objectId(event);
+    if (typeof id !== 'string' || !REFUND_ID.test(id) || retrieveRefund === undefined)
+      return { skipped: 'no_refund_id' };
+    const refund = await retrieveRefund(id);
+    if (refund.id !== id) return { skipped: 'object_mismatch' };
+    if (typeof refund.charge !== 'string' || !CHARGE_ID.test(refund.charge))
+      return { skipped: 'no_charge_id' };
+    return flagFromCharge(refund.charge);
   };
 
   const onDispute: EventHandler = async (event) => {
@@ -148,6 +169,9 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   };
 
   return {
+    ...(retrieveRefund === undefined
+      ? {}
+      : { 'refund.failed': onRefundEvent, 'charge.refund.updated': onRefundEvent }),
     'charge.refunded': onRefund,
     'charge.dispute.created': onDispute,
     'charge.dispute.updated': onDispute,

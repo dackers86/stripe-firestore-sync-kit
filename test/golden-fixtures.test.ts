@@ -28,6 +28,7 @@ const PAYMENT_EVENT_TYPES = Object.keys({
       charges: { retrieve: unused },
       disputes: { retrieve: unused },
       paymentIntents: { retrieve: unused },
+      refunds: { retrieve: unused },
     },
     flags: { applyFlags: unused },
   }),
@@ -61,7 +62,7 @@ describe('golden webhook-event fixtures', () => {
   });
 
   it('covers the checkout, payment, refund and dispute types', () => {
-    expect(PAYMENT_EVENT_TYPES).toHaveLength(11);
+    expect(PAYMENT_EVENT_TYPES).toHaveLength(13);
     expect(PAYMENT_EVENT_TYPES).toContain('charge.refunded');
     expect(PAYMENT_EVENT_TYPES).toContain('checkout.session.expired');
   });
@@ -74,13 +75,15 @@ describe('golden webhook-event fixtures', () => {
     expect(json['api_version']).toBe(STRIPE_API_VERSION);
     expect(id).toMatch(/^evt_test_golden_[a-z_]+$/);
     expect(typeof json['created']).toBe('number');
-    expect((json['data'] as { object: { livemode: unknown } }).object.livemode).toBe(false);
+    // A refund object has no livemode field of its own; the event's own flag (checked above) carries it.
+    const own = (json['data'] as { object: { livemode?: unknown } }).object.livemode;
+    if (own !== undefined || !type.includes('refund.')) expect(own).toBe(false);
   });
 
   it.each(ALL_EVENT_TYPES)('%s carries only made-up ids and no personal or card data', (type) => {
     const text = TEXT(type);
     for (const id of text.match(
-      /\b(?:evt|sub|cus|in|si|price|prod|txi|pi|cs|ch|dp)_[A-Za-z0-9_]+/g,
+      /\b(?:evt|sub|cus|in|si|price|prod|txi|pi|cs|ch|dp|re)_[A-Za-z0-9_]+/g,
     ) ?? [])
       expect(id).toMatch(/_test_/);
     expect(text).not.toMatch(/@|sk_(?:live|test)_|whsec_|rk_|pk_|"card"|"email"|"address"|"phone"/);
@@ -114,6 +117,10 @@ describe('golden webhook-event fixtures', () => {
       } else if (type.startsWith('checkout.session.')) {
         expect(object['id']).toMatch(/^cs_[A-Za-z0-9_]{1,200}$/);
         expect(object['mode']).toBe('payment');
+        expect(object['payment_intent']).toBe('pi_test_0001');
+      } else if (type === 'refund.failed' || type === 'charge.refund.updated') {
+        expect(object['id']).toMatch(/^(re|pyr)_[A-Za-z0-9_]{1,200}$/);
+        expect(object['charge']).toBe('ch_test_0001');
         expect(object['payment_intent']).toBe('pi_test_0001');
       } else if (type === 'charge.refunded') {
         expect(object['id']).toMatch(/^(ch|py)_[A-Za-z0-9_]{1,200}$/);
