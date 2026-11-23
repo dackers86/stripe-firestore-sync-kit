@@ -66,20 +66,20 @@ describe('the subscription sheet on the Firestore emulator', () => {
     expect((await db.collection(names.trials).get()).size).toBe(1);
   });
 
-  it('gives only one of several calls that run at the same time a trial, and one subscription', async () => {
+  it('answers several calls that run at the same time with one subscription and one trial, the same for every call', async () => {
     const db = emulatorDb();
     const names = { customers: uniqueCollection('customers'), trials: uniqueCollection('trials') };
     const fake = createFakeSubscriptionSheetStripe();
+    // Each call is its own instance of the function on the same Firestore, as separate function instances would be.
     const answers = await Promise.all(
       Array.from({ length: 4 }, () =>
         build(db, names, fake).sheet({ uid: 'user_1', priceId: PRICE }),
       ),
     );
-    expect(answers.every((a) => a.ok)).toBe(true);
-    expect(
-      fake.createCalls.filter((c) => c.params.trial_period_days === 14).length,
-    ).toBeLessThanOrEqual(1);
-    expect(new Set(fake.createCalls.map((c) => c.idempotencyKey)).size).toBe(1); // one idempotency key: Stripe makes one subscription
+    expect(answers[0]).toMatchObject({ ok: true, intentType: 'setup' });
+    for (const answer of answers) expect(answer).toEqual(answers[0]);
+    expect(fake.createCalls).toHaveLength(1); // one subscription, and no call that lost the trial claim sent different parameters
+    expect(fake.createCalls[0]?.params.trial_period_days).toBe(14);
     expect((await db.collection(names.trials).get()).size).toBe(1);
   });
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createMemoryTrialStore } from '../src/checkout/memory-trial-store.js';
@@ -83,5 +84,17 @@ describe('defineSubscriptionSheetConfig', () => {
         trials: createMemoryTrialStore(),
       }),
     ).toThrow(/subscription price ids/);
+  });
+});
+
+describe('what the subscription sheet can reach', () => {
+  it('has no way to grant access: its source imports no database, entitlement, claims or subscription module and names no claim call', () => {
+    const text = readFileSync('src/payment-sheet/create-subscription-sheet.ts', 'utf8');
+    const imports = [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1] ?? '');
+    expect(imports.length).toBeGreaterThan(0);
+    expect(
+      imports.filter((i) => /entitle|claims|firestore|firebase|subscriptions\//i.test(i)),
+    ).toEqual([]);
+    expect(text).not.toMatch(/setCustomUserClaims|\.collection\(|runTransaction/);
   });
 });
