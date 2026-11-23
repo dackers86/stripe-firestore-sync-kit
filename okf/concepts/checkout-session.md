@@ -23,7 +23,7 @@ sources:
     title: Usage-based billing (Stripe documentation)
   - id: stripe-free-trials
     resource: https://docs.stripe.com/payments/checkout/free-trials
-    title: Free trials with Checkout (Stripe documentation)
+    title: Configure free trials for Checkout (Stripe documentation)
 tags: [checkout, security]
 ---
 # Checkout session
