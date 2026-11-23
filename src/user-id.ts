@@ -1,15 +1,36 @@
 /** The longest user id the kit accepts. Firebase allows 128 characters in a user id. */
 export const MAX_USER_ID = 128;
 
-/**
- * The one rule for a user id, used by every part of the kit: 1 to 128 of letters, digits and `_ . : @ -`, and never `.` or `..`. It is the set that is
- * safe in a Firestore document id and in Stripe metadata, so an id that passes here is accepted by checkout, the webhook handlers, the stores, the portal,
- * the payment sheets, the Auth triggers and erasure alike. An id outside it (for example one with `+`, `/` or a space) is refused where it first enters,
- * so no record is created for an id that another part would reject.
- */
-export const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
+const CONTROL = /\p{C}/u;
+/** Firestore reserves ids of this shape. */
+const RESERVED = /^__.*__$/;
 
-/** True for a string that follows the rule. Anything that is not a string, an empty string, `.` and `..` are not user ids. */
+/**
+ * The shape that every user id must have to be used at all: 1 to 128 characters and no control or other invisible characters (Unicode category C).
+ * Firebase accepts any such string as a user id from a custom token (for example `auth0|123`), so this is all that erasure asks of an id that was
+ * stored under an older rule.
+ */
+export function isErasableUserId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= 1 &&
+    value.length <= MAX_USER_ID &&
+    !CONTROL.test(value)
+  );
+}
+
+/**
+ * The one rule for a user id, used by every part of the kit: the shape above, and also an id that is valid in a Firestore document id, because the
+ * kit uses the user id as one in places. So `/` is refused (it separates path parts), and so are `.`, `..` and ids of the form `__name__`, which Firestore
+ * reserves. Everything else is accepted: letters, digits, `|`, `+`, `@`, spaces and other characters, as identity providers produce them (Stripe keeps all of them in metadata). An id outside
+ * the rule is refused where it first enters, so no record is created for an id that another part would reject.
+ */
 export function isUserId(value: unknown): value is string {
-  return typeof value === 'string' && USER_ID.test(value) && value !== '.' && value !== '..';
+  return (
+    isErasableUserId(value) &&
+    !value.includes('/') &&
+    value !== '.' &&
+    value !== '..' &&
+    !RESERVED.test(value)
+  );
 }

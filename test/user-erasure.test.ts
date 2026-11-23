@@ -74,6 +74,49 @@ describe('createUserErasure: what it removes', () => {
     expect(await s.store.get(UID)).toBeUndefined();
   });
 
+  it('erases records stored under an older, looser rule: ids with a plus, a slash, a pipe or a space, found by the field they are stored in', async () => {
+    for (const legacy of ['a+b', 'a/b', 'auth0|123', 'with space', '/', '__x__']) {
+      const s = await setup();
+      s.db.put('stripePayments/pi_legacy1', {
+        firebaseUid: legacy,
+        customerId: 'cus_legacy',
+        amount: 5,
+      });
+      s.db.put('stripeInvoices/in_legacy1', { firebaseUid: legacy });
+      s.db.put('stripeCheckoutSessions/cs_legacy1', { firebaseUid: legacy });
+      s.db.put('stripeSubscriptions/sub_legacy1', { uid: legacy, customerId: 'cus_legacy' });
+      s.db.put('stripeTrials/trial_legacy', { uid: legacy, priceId: 'price_1', claimed: true });
+      s.db.put('stripeCustomerRecords/cus_legacy', { firebaseUid: legacy, deleted: false });
+      await s.store.putIfAbsent(legacy, 'cus_legacy');
+      const summary = await s.erase(event(legacy));
+      expect(summary, JSON.stringify(legacy)).toMatchObject({
+        removed: {
+          payments: 1,
+          invoices: 1,
+          checkoutSessions: 1,
+          subscriptions: 1,
+          trials: 1,
+          customerRecords: 1,
+        },
+        mappingRemoved: true,
+      });
+      expect(s.db.docs.has('stripePayments/pi_legacy1'), JSON.stringify(legacy)).toBe(false);
+      expect(s.db.docs.has('stripeSubscriptions/sub_legacy1')).toBe(false);
+      expect(await s.store.get(legacy)).toBeUndefined();
+      expect(s.db.count('stripePayments')).toBe(4); // the records of the other users stay
+    }
+  });
+
+  it('reads an entitlement document by id only when the id can be a document id, and erases it then', async () => {
+    const plus = await setup();
+    plus.db.put('stripeEntitlements/a+b', { customerId: 'cus_plus', features: ['pro'] });
+    expect(await plus.erase(event('a+b'))).toMatchObject({ removed: { entitlements: 1 } });
+    expect(plus.db.docs.has('stripeEntitlements/a+b')).toBe(false);
+    const slash = await setup();
+    expect(await slash.erase(event('a/b'))).toMatchObject({ removed: { entitlements: 0 } });
+    expect(slash.db.calls.some((c) => c.includes('a/b'))).toBe(false); // no document path is built from an id with a slash
+  });
+
   it('removes more than one page of documents', async () => {
     const s = await setup();
     for (let i = 0; i < 250; i += 1)
@@ -484,9 +527,7 @@ describe('createUserErasure: the event and the logs', () => {
       {},
       { data: {} },
       event(''),
-      event(' '),
       event(42),
-      event('a b'),
       event('x'.repeat(129)),
       event('bad\u0000id'),
       { uid: UID },

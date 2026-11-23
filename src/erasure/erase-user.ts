@@ -1,7 +1,7 @@
 import type { RemovableCustomerStore } from '../checkout/types.js';
 import type { ClaimsAuth } from '../claims/types.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
-import { isUserId } from '../user-id.js';
+import { isErasableUserId, isUserId } from '../user-id.js';
 
 /** The collections the erasure removes records from. Each name is a default that the app may have changed when it created the store. */
 export interface ErasureCollections {
@@ -180,10 +180,13 @@ export function createUserErasure(
 
   return async (event) => {
     const uid: unknown = (event as UserErasureEvent | null | undefined)?.data?.uid;
-    if (!isUserId(uid)) {
+    // Erasure asks less of an id than the rest of the kit does: a record stored under an older, looser rule must still be erasable. The records are found
+    // by the `firebaseUid` or `uid` field; the entitlement document is read by id only when the id is valid in a Firestore document id.
+    if (!isErasableUserId(uid)) {
       say({ code: 'invalid_user' });
       return { skipped: 'invalid_user' };
     }
+    const documentId = isUserId(uid);
     const failed: string[] = [];
     const removed: Record<keyof ErasureCollections, number> = {
       payments: 0,
@@ -229,7 +232,9 @@ export function createUserErasure(
         const id = doc.data()['customerId'];
         if (isCustomerId(id)) claimed.add(id);
       }
-      const entitlement = (await database.collection(names.entitlements).doc(uid).get()).data();
+      const entitlement = documentId
+        ? (await database.collection(names.entitlements).doc(uid).get()).data()
+        : undefined;
       if (isCustomerId(entitlement?.['customerId'])) claimed.add(entitlement['customerId']);
       for (const id of claimed) {
         if (customers.has(id)) continue;
@@ -277,6 +282,7 @@ export function createUserErasure(
       removed.checkoutSessions += await removeWhere(names.checkoutSessions, 'firebaseUid', uid);
     });
     await attempt('entitlements', async () => {
+      if (!documentId) return; // no entitlement document can exist under an id that is not a document id
       const ref = database.collection(names.entitlements).doc(uid);
       if ((await ref.get()).exists) {
         await ref.delete();

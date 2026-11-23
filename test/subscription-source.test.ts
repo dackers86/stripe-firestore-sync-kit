@@ -71,7 +71,7 @@ describe('toSnapshot', () => {
     expect(
       toSnapshot(sub({ metadata: {}, customer: { id: 'cus_1', deleted: true } })).uid,
     ).toBeUndefined();
-    expect(toSnapshot(sub({ metadata: { firebaseUid: 'has space' } })).uid).toBeUndefined();
+    expect(toSnapshot(sub({ metadata: { firebaseUid: 'has/slash' } })).uid).toBeUndefined();
   });
 
   it('accepts a customer given as an id', () => {

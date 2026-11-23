@@ -141,7 +141,7 @@ describe('the Auth user-created customer trigger', () => {
       { id: 'e', data: {} },
       { id: 'e', data: { uid: '' } },
       { id: 'e', data: { uid: 42 } },
-      { id: 'e', data: { uid: 'has space' } },
+      { id: 'e', data: { uid: 'has/slash' } },
       { id: 'e', data: { uid: 'x'.repeat(129) } },
       { id: 'e' },
       {},

@@ -6,35 +6,9 @@ import { createEntitlementHandlers } from '../src/entitlements/handlers.js';
 import { createInvoiceHandlers } from '../src/invoices/handlers.js';
 import { createPaymentHandlers } from '../src/payments/handlers.js';
 import { createSessionHandlers } from '../src/payments/session-handlers.js';
-import { MAX_USER_ID, USER_ID, isUserId } from '../src/user-id.js';
+import { isErasableUserId, isUserId } from '../src/user-id.js';
+import { BAD, ERASABLE_ONLY, GOOD } from './support/user-ids.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
-
-const GOOD = [
-  'uid-1',
-  'user_1',
-  'a.b',
-  'a:b',
-  'me@example.test',
-  'A'.repeat(MAX_USER_ID),
-  '.a',
-  'a.',
-  '...',
-];
-const BAD = [
-  'a+b',
-  'a/b',
-  'a b',
-  ' ',
-  '',
-  '.',
-  '..',
-  'a'.repeat(MAX_USER_ID + 1),
-  'a\nb',
-  'a\u0000b',
-  'é',
-  'a#b',
-  'a?b',
-];
 
 const asEvent = (type: string, object: Record<string, unknown>): WebhookEvent =>
   ({ id: 'evt_test_1', type, data: { object } }) as unknown as WebhookEvent;
@@ -169,12 +143,21 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
 };
 
 describe('the user id rule', () => {
-  it('is one rule: 1 to 128 of letters, digits and _ . : @ -, and never . or ..', () => {
-    expect(MAX_USER_ID).toBe(128);
-    expect(USER_ID.source).toBe('^[A-Za-z0-9_.:@-]{1,128}$');
+  it('is one rule: 1 to 128 characters, no control or invisible character, no "/", never "." or "..", never __name__', () => {
     for (const id of GOOD) expect(isUserId(id), JSON.stringify(id)).toBe(true);
     for (const id of BAD) expect(isUserId(id), JSON.stringify(id)).toBe(false);
     for (const value of [undefined, null, 1, {}, [], ['a']]) expect(isUserId(value)).toBe(false);
+  });
+
+  it('asks less of an id that is only to be erased: the shape, and nothing about document ids', () => {
+    for (const id of [...GOOD, ...ERASABLE_ONLY]) {
+      expect(isErasableUserId(id), JSON.stringify(id)).toBe(true);
+    }
+    for (const id of BAD.filter((b) => !ERASABLE_ONLY.includes(b))) {
+      expect(isErasableUserId(id), JSON.stringify(id)).toBe(false);
+    }
+    for (const value of [undefined, null, 1, {}, [], ['a']])
+      expect(isErasableUserId(value)).toBe(false);
   });
 });
 

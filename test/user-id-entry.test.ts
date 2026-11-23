@@ -9,37 +9,10 @@ import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createUserErasure } from '../src/erasure/erase-user.js';
 import { createPortalSession } from '../src/portal/create-session.js';
 import { toSnapshot } from '../src/subscriptions/stripe-source.js';
-import { MAX_USER_ID } from '../src/user-id.js';
 import { createFakeErasureDb } from './support/fake-erasure-db.js';
 import { createFakePortalStripe } from './support/fake-portal-stripe.js';
 import { createFakeStripe } from './support/fake-stripe.js';
-
-const GOOD = [
-  'uid-1',
-  'user_1',
-  'a.b',
-  'a:b',
-  'me@example.test',
-  'A'.repeat(MAX_USER_ID),
-  '.a',
-  'a.',
-  '...',
-];
-const BAD = [
-  'a+b',
-  'a/b',
-  'a b',
-  ' ',
-  '',
-  '.',
-  '..',
-  'a'.repeat(MAX_USER_ID + 1),
-  'a\nb',
-  'a\u0000b',
-  'é',
-  'a#b',
-  'a?b',
-];
+import { BAD, ERASABLE_ONLY, GOOD } from './support/user-ids.js';
 
 /** For each part of the kit that takes a user id: does it accept this id? */
 const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
@@ -117,8 +90,7 @@ describe('the user id rule is defined once', () => {
     };
     walk(root);
     const own = files.filter(
-      (f) =>
-        !f.endsWith('src/user-id.ts') && /\\p\{C\}|A-Za-z0-9_\.:@-/.test(readFileSync(f, 'utf8')),
+      (f) => !f.endsWith('src/user-id.ts') && /\\p\{C\}|\^__\.\*__\$/.test(readFileSync(f, 'utf8')),
     );
     expect(own).toEqual([]);
   });
@@ -126,10 +98,12 @@ describe('the user id rule is defined once', () => {
 
 describe('the entry points give the same answer for a user id', () => {
   for (const [name, accepts] of Object.entries(PARTS)) {
+    // Erasure alone also takes ids that are not valid in a document id, so that a record stored under an older rule can still be erased.
+    const extra = name === 'erasure' ? ERASABLE_ONLY : [];
     it(`${name}: accepts what the rule accepts and refuses what it refuses`, async () => {
-      for (const id of GOOD)
+      for (const id of [...GOOD, ...extra])
         expect(await accepts(id), `${name} with ${JSON.stringify(id.slice(0, 20))}`).toBe(true);
-      for (const id of BAD)
+      for (const id of BAD.filter((b) => !extra.includes(b)))
         expect(await accepts(id), `${name} with ${JSON.stringify(id.slice(0, 20))}`).toBe(false);
     });
   }
