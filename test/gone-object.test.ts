@@ -143,4 +143,29 @@ describe('an object Stripe has already deleted, in the queued flow', () => {
     await expect(t.worker(job('customer.updated'))).rejects.toThrow('processing_failed');
     expect(await t.ledger.status('evt_test_gone1')).toBe('queued');
   });
+
+  it('logs the error code too (a short plain code or a small number), and nothing else of the error', async () => {
+    const cases: [unknown, string | undefined][] = [
+      ['resource-exhausted', 'resource-exhausted'],
+      [10, '10'],
+      ['has spaces and cus_test_0001', undefined],
+      ['x'.repeat(80), undefined],
+      [{ nested: 'object' }, undefined],
+      [undefined, undefined],
+    ];
+    for (const [code, expected] of cases) {
+      const error = Object.assign(new Error('secret detail cus_test_0001'), { code });
+      const t = queuedWorker(customerHandlers(error));
+      await t.ledger.reserve({
+        id: 'evt_test_gone1',
+        type: 'customer.updated',
+        receivedAt: new Date(NOW_MS).toISOString(),
+        expiresAt: new Date(NOW_MS + 86_400_000).toISOString(),
+      });
+      await expect(t.worker(job('customer.updated'))).rejects.toThrow('processing_failed');
+      const failed = t.logs.find((l) => l.code === 'processing_failed');
+      expect(failed?.errorCode, String(code)).toBe(expected);
+      expect(JSON.stringify(t.logs)).not.toMatch(/secret detail|cus_test_0001 /);
+    }
+  });
 });

@@ -4,7 +4,7 @@ import {
   type LogEntry,
   type WebhookEvent,
 } from './handler.js';
-import { errorClassOf } from './gone.js';
+import { errorClassOf, errorCodeEntry } from './gone.js';
 import type { EventLedger, LedgerOutcome } from './ledger.js';
 import type { QueuedEvent } from './queue.js';
 
@@ -86,6 +86,7 @@ export function createEventWorker(
       log({
         code: 'processing_failed',
         errorClass: errorClassOf(error),
+        ...errorCodeEntry(error),
         eventId: event.id,
         type: event.type,
       });
