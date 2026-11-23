@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_REPLY_CHARS,
   MAX_STEPS,
   SYSTEM,
   ollamaChat,
@@ -12,15 +13,19 @@ import {
 const task = { id: 't01-x-task', prompt: 'Something is wrong with the thing, please fix it.' };
 const script = (replies) => {
   const seen = [];
+  const given = [];
   let i = 0;
   return {
     seen,
+    replies: given,
     chat: async (messages) => {
       seen.push(messages);
       const next = replies[i];
       i += 1;
       if (next === undefined) throw new Error('the script ran out');
-      return typeof next === 'string' ? next : JSON.stringify(next);
+      const text = typeof next === 'string' ? next : JSON.stringify(next);
+      given.push(text);
+      return text;
     },
   };
 };
@@ -50,7 +55,12 @@ describe('runAgent', () => {
       { tool: 'finish', commit: '  fix(a): do the thing  ' },
     ]);
     const result = await runAgent({ task, arm: 'guided', tools: t, chat: s.chat });
-    expect(result).toEqual({ steps: 5, finished: true, commitMessage: 'fix(a): do the thing' });
+    expect(result).toEqual({
+      steps: 5,
+      finished: true,
+      commitMessage: 'fix(a): do the thing',
+      replies: s.replies,
+    });
     expect(t.calls.map((c) => c[0])).toEqual(['list_dir', 'read_file', 'write_file', 'run']);
     expect(t.calls[3][1]).toEqual({ tool: 'run', name: 'tests', args: ['test/a.test.ts'] });
   });
@@ -91,7 +101,7 @@ describe('runAgent', () => {
       chat: s.chat,
       maxSteps: 5,
     });
-    expect(result).toEqual({ steps: 5, finished: false, commitMessage: '' });
+    expect(result).toEqual({ steps: 5, finished: false, commitMessage: '', replies: s.replies });
     expect(MAX_STEPS).toBe(25);
   });
 
@@ -107,6 +117,35 @@ describe('runAgent', () => {
     expect(
       (await runAgent({ task, arm: 'plain', tools: tools(), chat: noMessage.chat })).commitMessage,
     ).toBe('');
+  });
+});
+
+describe('the replies of a run', () => {
+  it('are kept in order, every turn, also a reply that was not usable', async () => {
+    const s = script(['not json', { tool: 'list_dir' }, { tool: 'finish', commit: 'fix: x' }]);
+    const result = await runAgent({ task, arm: 'plain', tools: tools(), chat: s.chat });
+    expect(result.replies).toEqual([
+      'not json',
+      '{"tool":"list_dir"}',
+      '{"tool":"finish","commit":"fix: x"}',
+    ]);
+    expect(result.replies).toHaveLength(result.steps);
+  });
+
+  it('are cut to a fixed length, and are kept when the turns run out', async () => {
+    const long = 'x'.repeat(MAX_REPLY_CHARS + 500);
+    const s = script([long, long, long]);
+    const result = await runAgent({
+      task,
+      arm: 'plain',
+      tools: tools(),
+      chat: s.chat,
+      maxSteps: 3,
+    });
+    expect(result.finished).toBe(false);
+    expect(result.replies).toHaveLength(3);
+    for (const reply of result.replies) expect(reply.length).toBe(MAX_REPLY_CHARS);
+    expect(MAX_REPLY_CHARS).toBe(2000);
   });
 });
 

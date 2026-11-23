@@ -89,7 +89,7 @@ describe('runOne', () => {
         make: async (o) => (events.push(`make ${o.arm} ${o.start.slice(0, 3)}`), work(events)),
         agent: async ({ dir }) => (
           events.push(`agent ${dir}`),
-          { steps: 7, finished: true, commitMessage: 'fix: x' }
+          { steps: 7, finished: true, commitMessage: 'fix: x', replies: ['r1', 'r2'] }
         ),
         gradeRun: async (o) => (events.push(`grade ${o.base} ${o.commitMessage} ${o.arm}`), graded),
         now: (() => {
@@ -105,6 +105,8 @@ describe('runOne', () => {
       rep: 2,
       steps: 7,
       finished: true,
+      commitMessage: 'fix: x',
+      replies: ['r1', 'r2'],
       ...graded,
       seconds: 4,
     });
@@ -127,6 +129,8 @@ describe('runOne', () => {
       finished: false,
       hidden: false,
       error: 'the agent failed to run',
+      commitMessage: '',
+      replies: [],
     });
     expect(events).toEqual(['cleanup']);
   });

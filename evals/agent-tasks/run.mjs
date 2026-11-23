@@ -104,6 +104,8 @@ export async function runOne(
       rep,
       steps: done.steps,
       finished: done.finished,
+      commitMessage: done.commitMessage,
+      replies: done.replies ?? [],
       ...graded,
       ...(error ? { error: 'the agent failed to run' } : {}),
       seconds: Math.round((now() - started) / 1000),

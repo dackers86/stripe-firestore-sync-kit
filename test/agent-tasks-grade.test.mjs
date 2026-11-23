@@ -7,6 +7,7 @@ import {
   SUITE_EXCLUDES,
   grade,
   suiteExcludes,
+  violationLines,
   withinScope,
 } from '../evals/agent-tasks/lib/grade.mjs';
 import { noSandbox } from '../evals/agent-tasks/lib/sandbox.mjs';
@@ -71,6 +72,7 @@ describe('grade', () => {
       files: ['src/a.ts', 'test/a.test.ts'],
       committed: true,
       editedTests: [],
+      standardsReasons: [],
     });
     expect(f.calls).toEqual([
       'git add -A',
@@ -273,5 +275,56 @@ describe('the suite check of the plain arm', () => {
     expect(await run('plain')).toContain('--exclude test/installation-guide.test.ts');
     expect(await run('plain')).toContain('--exclude test/upstream-impact-map.test.mjs');
     expect(await run(undefined)).not.toContain('installation-guide');
+  });
+});
+
+describe('why a commit check failed', () => {
+  it('keeps only the violation lines of the two checks, at most ten, each cut to 200 characters', () => {
+    const output = [
+      'commits: [commit-tests-with-code] 2a3e2ba2: code changed without a test change in the same commit',
+      'commits: 1 violation(s)',
+      '',
+      'hygiene: [hygiene-todo] README.md:3: a marker',
+      'hygiene: 0 violation(s)',
+      'some other line',
+    ].join('\n');
+    expect(violationLines(output)).toEqual([
+      'commits: [commit-tests-with-code] 2a3e2ba2: code changed without a test change in the same commit',
+      'hygiene: [hygiene-todo] README.md:3: a marker',
+    ]);
+    const many = Array.from(
+      { length: 15 },
+      (_, i) => `commits: [r${String(i)}] ${'x'.repeat(300)}`,
+    ).join('\n');
+    expect(violationLines(many)).toHaveLength(10);
+    expect(violationLines(many)[0].length).toBe(200);
+    expect(violationLines('')).toEqual([]);
+  });
+
+  it('are returned with the grade of a commit that fails the check, and are empty for one that passes or for no commit', async () => {
+    const { dir, task } = setup();
+    const failing = fakeExec({
+      'status --porcelain': { code: 0, output: ' M src/a.ts\n' },
+      'commits b..HEAD': {
+        code: 1,
+        output:
+          'commits: [commit-length] abc: subject is 80 characters (limit 72)\ncommits: 1 violation(s)\n',
+      },
+    });
+    const bad = await gradeIt({ task, dir, base: 'b', commitMessage: 'm', exec: failing.exec });
+    expect(bad).toMatchObject({
+      standards: false,
+      standardsReasons: ['commits: [commit-length] abc: subject is 80 characters (limit 72)'],
+    });
+    const good = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec({ 'status --porcelain': { code: 0, output: ' M x\n' } }).exec,
+    });
+    expect(good.standardsReasons).toEqual([]);
+    const none = await gradeIt({ task, dir, base: 'b', commitMessage: '', exec: fakeExec().exec });
+    expect(none).toMatchObject({ committed: false, standardsReasons: [] });
   });
 });

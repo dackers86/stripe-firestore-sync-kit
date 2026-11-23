@@ -36,6 +36,16 @@ export const PLAIN_ARM_EXCLUDES = [
 export const suiteExcludes = (arm) =>
   arm === 'plain' ? [...SUITE_EXCLUDES, ...PLAIN_ARM_EXCLUDES] : SUITE_EXCLUDES;
 
+/** The lines of a checker's output that name a violation (`commits: [rule] ...`), at most ten, each cut to 200 characters: why a commit check failed. */
+export function violationLines(output) {
+  return output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /^(?:commits|hygiene): \[/.test(line))
+    .slice(0, 10)
+    .map((line) => line.slice(0, 200));
+}
+
 export function withinScope(files, scope) {
   return files.every((file) =>
     scope.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)),
@@ -115,6 +125,7 @@ export async function grade({
   const suite = suiteRun.code === 0 && editedTests.length === 0;
 
   let standards = false;
+  let standardsReasons = [];
   if (committed) {
     const commits = await runCode(process.execPath, [
       'scripts/standards-check.mjs',
@@ -127,6 +138,7 @@ export async function grade({
       '.',
     ]);
     standards = commits.code === 0 && hygiene.code === 0;
+    standardsReasons = violationLines(`${commits.output}\n${hygiene.output}`);
   }
   return {
     hidden,
@@ -136,5 +148,6 @@ export async function grade({
     files,
     committed,
     editedTests,
+    standardsReasons,
   };
 }
