@@ -7,23 +7,25 @@
 //   --tasks-dir DIR (with --check or --agent) uses the tasks in DIR, which must be outside the repository (a held-out set), instead of the ones here.
 //   node evals/agent-tasks/run.mjs --summarise results.json
 //       Prints the table of a saved run.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../../scripts/is-main.mjs';
 import { nullAgent, reference } from './lib/agents.mjs';
-import { ollamaChat, runAgent } from './lib/agent.mjs';
+import { ollamaChat, ollamaDigest, runAgent } from './lib/agent.mjs';
 import { grade } from './lib/grade.mjs';
 import { defaultSandbox, noSandbox, sandboxAvailable } from './lib/sandbox.mjs';
 import { formatTable } from './lib/report.mjs';
 import { loadTasks } from './lib/tasks.mjs';
 import { createTools } from './lib/tools.mjs';
-import { createWorkdir } from './lib/workdir.mjs';
+import { appendResultsLine, resultsLine } from './lib/results-line.mjs';
+import { createWorkdir, readTrustedChecker } from './lib/workdir.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..');
 const USAGE =
-  'usage: run.mjs --check | --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] | --summarise <results.json>';
+  'usage: run.mjs --check | --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] [--guidance-from <commit>] [--temperature 0-2] [--results-line FILE] | --summarise <results.json>';
 const MAX_ERRORS_IN_A_ROW = 3;
 
 /** A model run executes code that a model wrote, so it needs the operating system sandbox and is refused without it. */
@@ -68,11 +70,17 @@ const VALUE_OPTIONS = {
   ],
   '--out': ['out', (v) => v],
   '--tasks-dir': ['tasksDir', (v) => v],
+  '--guidance-from': ['guidanceFrom', (v) => (/^[0-9a-f]{40}$/.test(v) ? v : undefined)],
+  '--temperature': [
+    'temperature',
+    (v) => (/^(?:[01](?:\.\d{1,2})?|2(?:\.0{1,2})?)$/.test(v) ? Number(v) : undefined),
+  ],
+  '--results-line': ['resultsLine', (v) => v],
   '--summarise': ['summarise', (v) => v],
 };
 
 export function parseArgs(argv) {
-  const out = { arm: 'both', repeats: 1, limitMin: 90 };
+  const out = { arm: 'both', repeats: 1, limitMin: 90, temperature: 0 };
   const fail = () => {
     throw new Error(USAGE);
   };
@@ -100,9 +108,23 @@ export function parseArgs(argv) {
 /** One run of one task in one arm: a fresh working copy, the agent, the grade, and the working copy removed again. */
 export async function runOne(
   { task, arm, rep },
-  { agent, repo = repoRoot, make = createWorkdir, gradeRun = grade, now = Date.now },
+  {
+    agent,
+    repo = repoRoot,
+    make = createWorkdir,
+    gradeRun = grade,
+    now = Date.now,
+    guidanceFrom,
+    trustedFiles,
+  },
 ) {
-  const work = await make({ repoRoot: repo, start: task.start, patchPath: task.patchPath, arm });
+  const work = await make({
+    repoRoot: repo,
+    start: task.start,
+    patchPath: task.patchPath,
+    arm,
+    ...(guidanceFrom === undefined ? {} : { guidanceFrom }),
+  });
   const started = now();
   try {
     let done;
@@ -119,6 +141,7 @@ export async function runOne(
       base: work.base,
       commitMessage: done.commitMessage,
       arm,
+      ...(trustedFiles === undefined ? {} : { trustedFiles }),
     });
     return {
       task: task.id,
@@ -188,6 +211,8 @@ export async function check({
   gradeRun = grade,
   agents = GATE_AGENTS,
   log = () => {},
+  guidanceFrom,
+  trustedFiles,
 }) {
   const problems = [];
   for (const task of tasks) {
@@ -197,6 +222,7 @@ export async function check({
         start: task.start,
         patchPath: task.patchPath,
         arm,
+        ...(guidanceFrom === undefined ? {} : { guidanceFrom }),
       });
       try {
         const done = await agent(task, { dir: work.dir });
@@ -206,6 +232,7 @@ export async function check({
           base: work.base,
           commitMessage: done.commitMessage,
           arm,
+          ...(trustedFiles === undefined ? {} : { trustedFiles }),
         });
         if (name === 'null' && g.hidden)
           problems.push(`${task.id}: the hidden test passes without any fix`);
@@ -226,6 +253,37 @@ export async function check({
     }
   }
   return problems;
+}
+
+/** The commit of the harness: the checkout that this script runs from. */
+function harnessCommit() {
+  return execFileSync('git', ['-C', repoRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+}
+
+/** Appends the line for a finished model run to the file asked for with `--results-line`; does nothing without one. Counts only, never a reply. */
+export async function recordRun({
+  results,
+  options,
+  deps = {
+    digest: ollamaDigest,
+    harness: harnessCommit,
+    append: appendResultsLine,
+    now: () => new Date(),
+  },
+}) {
+  if (options.resultsLine === undefined) return undefined;
+  const line = resultsLine({
+    results,
+    model: options.model,
+    modelDigest: await deps.digest({ model: options.model }),
+    harnessSha: deps.harness(),
+    guidanceSha: options.guidanceFrom ?? null,
+    temperature: options.temperature,
+    repeats: options.repeats,
+    date: deps.now().toISOString(),
+  });
+  deps.append(options.resultsLine, line);
+  return line;
 }
 
 async function main(argv) {
@@ -259,6 +317,9 @@ async function main(argv) {
       tasks,
       gradeRun: (job) => grade({ ...job, sandbox }),
       log: console.log,
+      ...(options.guidanceFrom === undefined
+        ? {}
+        : { guidanceFrom: options.guidanceFrom, trustedFiles: readTrustedChecker(repoRoot) }),
     });
     for (const p of problems) console.log(`PROBLEM ${p}`);
     console.log(
@@ -274,7 +335,7 @@ async function main(argv) {
     console.error(error.message);
     return 2;
   }
-  const chat = ollamaChat({ model: options.model });
+  const chat = ollamaChat({ model: options.model, temperature: options.temperature });
   const agent = ({ task, arm, dir }) => runAgent({ task, arm, tools: createTools({ dir }), chat });
   const arms = options.arm === 'both' ? ['guided', 'plain'] : [options.arm];
   const { results, stopped } = await runEvaluation({
@@ -282,7 +343,13 @@ async function main(argv) {
     arms,
     repeats: options.repeats,
     limitMs: options.limitMin * 60_000,
-    run: (job) => runOne(job, { agent }),
+    run: (job) =>
+      runOne(job, {
+        agent,
+        ...(options.guidanceFrom === undefined
+          ? {}
+          : { guidanceFrom: options.guidanceFrom, trustedFiles: readTrustedChecker(repoRoot) }),
+      }),
     log: console.log,
   });
   const out =
@@ -299,6 +366,12 @@ async function main(argv) {
     `${JSON.stringify({ model: options.model, repeats: options.repeats, stopped: stopped ?? null, results }, null, 2)}\n`,
   );
   writeFileSync(join(out, 'table.md'), `${table}\n`);
+  try {
+    await recordRun({ results, options });
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
   console.log(
     `\n${table}\n\n${String(results.length)} run(s) finished${stopped ? `; stopped early: ${stopped}` : ''}. Saved in ${out}`,
   );

@@ -1,3 +1,6 @@
 # Exceptions to the hygiene check (rule, path pattern, reason). Each needs a reason of at least 10 characters.
 H4 scripts/standards-check.mjs the vendored checker defines the internal wording patterns it looks for
 H4 scripts/standards-check.test.mjs the tests of the vendored checker spell out the wording it must flag
+H4 evals/agent-tasks/lib/workdir.mjs the guidance paths name the folder where an agent client reads project skills
+H4 evals/agent-tasks/README.md the README lists the guidance paths, which include the folder where an agent client reads project skills
+H4 test/agent-tasks-*.test.mjs the tests of the evaluation name the folder where an agent client reads project skills, as a guidance path

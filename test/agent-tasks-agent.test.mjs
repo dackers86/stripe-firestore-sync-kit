@@ -4,6 +4,7 @@ import {
   MAX_STEPS,
   SYSTEM,
   ollamaChat,
+  ollamaDigest,
   parseReply,
   runAgent,
   trimMessages,
@@ -234,6 +235,19 @@ describe('ollamaChat', () => {
     expect(f.calls[0].init.signal).toBeDefined();
   });
 
+  it('sends the temperature that it is given, 0 by default, and refuses one outside 0 to 2', async () => {
+    const f = fakeFetch({ message: { content: 'x' } });
+    await ollamaChat({ model: 'm', temperature: 0.7, fetchImpl: f.fetchImpl })([]);
+    expect(JSON.parse(f.calls[0].init.body).options.temperature).toBe(0.7);
+    await ollamaChat({ model: 'm', fetchImpl: f.fetchImpl })([]);
+    expect(JSON.parse(f.calls[1].init.body).options.temperature).toBe(0);
+    for (const temperature of [-0.1, 2.1, Number.NaN, '0.5', null]) {
+      expect(() => ollamaChat({ model: 'm', temperature }), String(temperature)).toThrow(
+        'temperature',
+      );
+    }
+  });
+
   it('refuses a host that is not this machine, and a model name that is not one', () => {
     for (const host of ['example.com', '192.168.1.5', '0.0.0.0', 'localhost.evil.test']) {
       expect(() => ollamaChat({ model: 'm', host }), host).toThrow('this machine');
@@ -257,5 +271,56 @@ describe('ollamaChat', () => {
     await expect(
       ollamaChat({ model: 'm', fetchImpl: fakeFetch(null).fetchImpl })([]),
     ).rejects.toThrow('did not answer');
+  });
+});
+
+describe('ollamaDigest', () => {
+  const tags = {
+    models: [
+      { name: 'qwen3.5:9b', digest: 'a'.repeat(64) },
+      { name: 'other:1b', digest: 'b'.repeat(64) },
+    ],
+  };
+  const fetchOf =
+    (body, ok = true) =>
+    async (url) => ({ ok, url, json: async () => body });
+
+  it('asks the model server on this machine for the digest of the model, and answers the first 12 characters', async () => {
+    let asked;
+    const digest = await ollamaDigest({
+      model: 'qwen3.5:9b',
+      fetchImpl: async (url, init) => (
+        (asked = { url, init }),
+        { ok: true, json: async () => tags }
+      ),
+    });
+    expect(digest).toBe('a'.repeat(12));
+    expect(asked.url).toBe('http://127.0.0.1:11434/api/tags');
+    expect(asked.init.method ?? 'GET').toBe('GET');
+  });
+
+  it('answers unknown when the model is not listed, the server fails or the answer is not as expected, and refuses a host that is not this machine', async () => {
+    expect(await ollamaDigest({ model: 'absent:1b', fetchImpl: fetchOf(tags) })).toBe('unknown');
+    expect(await ollamaDigest({ model: 'qwen3.5:9b', fetchImpl: fetchOf(tags, false) })).toBe(
+      'unknown',
+    );
+    expect(await ollamaDigest({ model: 'qwen3.5:9b', fetchImpl: fetchOf({ models: 'no' }) })).toBe(
+      'unknown',
+    );
+    expect(
+      await ollamaDigest({
+        model: 'qwen3.5:9b',
+        fetchImpl: fetchOf({ models: [{ name: 'qwen3.5:9b', digest: 5 }] }),
+      }),
+    ).toBe('unknown');
+    expect(
+      await ollamaDigest({
+        model: 'qwen3.5:9b',
+        fetchImpl: async () => {
+          throw new Error('down');
+        },
+      }),
+    ).toBe('unknown');
+    await expect(ollamaDigest({ model: 'm', host: 'example.com' })).rejects.toThrow('this machine');
   });
 });

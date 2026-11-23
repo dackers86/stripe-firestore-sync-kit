@@ -98,8 +98,11 @@ export function ollamaChat({
   port = 11434,
   fetchImpl = globalThis.fetch,
   timeoutMs = 300_000,
+  temperature = 0,
 }) {
   if (!LOCAL_HOSTS.has(host)) throw new Error('the model server must be on this machine');
+  if (typeof temperature !== 'number' || !(temperature >= 0 && temperature <= 2))
+    throw new Error('the temperature must be a number from 0 to 2');
   if (typeof model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(model))
     throw new Error('not a model name');
   const base = host.includes(':') ? `[${host}]` : host;
@@ -113,7 +116,7 @@ export function ollamaChat({
         stream: false,
         format: 'json',
         think: false,
-        options: { temperature: 0, num_ctx: 16_384, num_predict: 2_048 },
+        options: { temperature, num_ctx: 16_384, num_predict: 2_048 },
       }),
       signal: globalThis.AbortSignal.timeout(timeoutMs),
     });
@@ -123,4 +126,34 @@ export function ollamaChat({
     if (typeof content !== 'string') throw new Error('the model did not answer');
     return content;
   };
+}
+
+/**
+ * The digest of a model as the model server on this machine lists it (the first 12 characters), or `unknown` when it is not listed or the server does
+ * not answer as expected. A changed digest means a different model under the same name, so a baseline taken with another digest does not apply.
+ */
+export async function ollamaDigest({
+  model,
+  host = '127.0.0.1',
+  port = 11434,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 10_000,
+}) {
+  if (!LOCAL_HOSTS.has(host)) throw new Error('the model server must be on this machine');
+  const base = host.includes(':') ? `[${host}]` : host;
+  try {
+    const response = await fetchImpl(`http://${base}:${String(port)}/api/tags`, {
+      signal: globalThis.AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return 'unknown';
+    const data = await response.json();
+    const entry = Array.isArray(data?.models)
+      ? data.models.find((m) => m?.name === model)
+      : undefined;
+    return typeof entry?.digest === 'string' && /^[0-9a-f]{12,}$/.test(entry.digest)
+      ? entry.digest.slice(0, 12)
+      : 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }

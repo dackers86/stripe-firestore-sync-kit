@@ -54,6 +54,18 @@ runs a model served by Ollama on this machine (the address is fixed to this mach
 
 A model run is refused where the sandbox is missing. It uses the processor and takes a long time: start it through the heavy-run wrapper of the working machine, one at a time, and not together with the emulator or the mutation run.
 
+## Trying the guidance of another commit
+
+```sh
+node evals/agent-tasks/run.mjs --agent local --model <name> --guidance-from <commit> --temperature 0.7 --results-line <file outside the repository>
+```
+
+`--guidance-from <commit>` (a full hash) gives the guided arm the guidance of that commit instead of the guidance at the start of the tasks: the files at `AGENTS.md`, `CONTRIBUTING.md`, `okf/`, `skills/`, `.claude/skills/`, `scripts/standards-check.mjs` and `.github/pull_request_template.md`, read with `git ls-tree` and `git cat-file` as data and written as plain files. Nothing else comes from that commit: the source, the tasks, the hidden tests and the grader are the ones of this checkout, so a commit cannot change what it is graded by. A symbolic link or a submodule under those paths, a path that is not plain, or a file over 1 MB makes the run refuse. The checker that judges the commit of a run is always the one of this checkout, written over the working copy after the agent has finished, so a candidate that changed the checker to always pass still fails a bad commit. The plain arm has no guidance whatever the commit. The offline check takes the same option.
+
+`--temperature` (0 to 2, default 0) is the sampling temperature. At 0 the repeats of a task and arm are identical, so they add nothing: use a temperature above 0 whenever the repeats are meant to show a spread, and for any baseline that takes the spread into account.
+
+`--results-line <file>` appends one line of JSON for the run to a file that must be outside the repository: the date, the model and its digest, the commit of the harness, the commit of the guidance, the temperature, the repeats, the task ids, and for each task and arm the counts and the names of the rules that a commit broke. It never holds what a model said, a commit message, a file name or the text of a violation.
+
 ## What a run records
 
 `results.json` holds one row for each run: the checks, the steps, the files changed, the agent's commit message, what the model said in each turn (each reply cut to 2000 characters), and, when the commit check failed, the violation lines of the checks (for example `commits: [commit-tests-with-code] ...`), so that a later run can say why. The replies are the model's own text, which can include code from the working copy: read a file before you share it. It is written under `results/`, which is not committed.
