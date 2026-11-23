@@ -6,6 +6,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Added
 
+- A history mode of the secret scan, `npm run scan:history`: the same patterns over every commit reachable from any branch or tag, so a secret that a later commit removed is still found. It prints the short commit, the file, the line and the pattern name, never the value, and exits non-zero on a finding.
 - The secret scan also flags GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`), reporting the file, line and pattern name only. It still reads the tracked files, not the history.
 - An erased-user marker: erasure can write a mark (a keyed hash of the user id, an HMAC under a key you pass in, and a flag; closed to clients; the key can be rotated with `previousKeys`) before it removes anything, and the payment, invoice, Checkout session, customer record, entitlement, refund and dispute handlers and the subscription sync can check it, so a late event for an erased user writes nothing and is skipped as `user_erased`. A handler without the store behaves as before, the mark is kept until cleared (the Auth user-created trigger can clear it for a new user with a reused id), and a failure to write it is reported as the step `marker` after the records are removed.
 - A Checkout session that claimed a trial gives the claim back when it expires unused (`createSessionHandlers` with the trial store), so the user is offered the trial again.
