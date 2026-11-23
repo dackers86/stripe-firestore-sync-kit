@@ -2,6 +2,8 @@
 
 What has to be true before this package can be called production ready, and the command or file that shows it. The package is pre-release, private and test mode only, so every item here is a condition for a later decision to publish, which is the owner's (see `docs/releasing.md`). This page holds criteria, not results: a result goes stale, so it is recorded where the item is ticked (the production readiness issue), with the commit it was checked on.
 
+For the person who installs the kit, the steps and what is checked on a real project are in [deployment-checklist.md](deployment-checklist.md).
+
 How to use it: run the check for an item and read its pass condition. An item passes only when the check passes. An item with no check that can be run yet says so, and is not counted as passed.
 
 A test, `test/production-readiness.test.ts`, keeps this page honest: every `npm run` script and every file or folder named in a code span must exist, the items are numbered without a gap, every blocked item names what it is blocked on, and items 2 and 5 are checked against the workflows. It does not run the checks themselves.
