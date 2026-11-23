@@ -1,5 +1,6 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SessionState, SessionStore, SessionStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 export interface SessionHandlersInput {
   readonly stripe: SessionStripeClient;
@@ -9,7 +10,6 @@ export interface SessionHandlersInput {
 }
 
 const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
-const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 function objectId(event: WebhookEvent): unknown {
   const data = event.data;
@@ -50,7 +50,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
     const uid = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
       'firebaseUid'
     ];
-    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+    if (!isUserId(uid)) return { skipped: 'no_user_id' };
     const state: SessionState = {
       status: 'expired',
       mode: session.mode,

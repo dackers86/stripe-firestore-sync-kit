@@ -1,5 +1,6 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { InvoiceState, InvoiceStore, InvoiceStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 export interface InvoiceHandlersInput {
   readonly stripe: InvoiceStripeClient;
@@ -10,7 +11,6 @@ export interface InvoiceHandlersInput {
 
 const INVOICE_ID = /^in_[A-Za-z0-9_]{1,200}$/;
 const SUBSCRIPTION_ID = /^sub_[A-Za-z0-9_]{1,200}$/;
-const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 function objectId(event: WebhookEvent): unknown {
   const data = event.data;
@@ -78,7 +78,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       const uid = (
         invoice.subscription_metadata as Partial<Record<string, string>> | null | undefined
       )?.['firebaseUid'];
-      if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+      if (!isUserId(uid)) return { skipped: 'no_user_id' };
       const state: InvoiceState = {
         status: invoice.status ?? 'draft',
         amountDue: invoice.amount_due,
@@ -118,7 +118,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       const uid = (next.subscription_metadata as Partial<Record<string, string>> | null)?.[
         'firebaseUid'
       ];
-      if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+      if (!isUserId(uid)) return { skipped: 'no_user_id' };
       await input.invoices.apply(`upcoming_${subscription}`, {
         status: 'upcoming',
         amountDue: next.amount_due,

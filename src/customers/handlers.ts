@@ -7,6 +7,7 @@ import type {
   CustomerRecordsStripeClient,
   TaxIdsState,
 } from './types.js';
+import { isUserId } from '../user-id.js';
 
 export interface CustomerRecordHandlersInput {
   readonly stripe: CustomerRecordsStripeClient;
@@ -16,7 +17,6 @@ export interface CustomerRecordHandlersInput {
 }
 
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
-const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 const TAX_EXEMPT = new Set(['none', 'exempt', 'reverse']);
 const TAX_ID = /^txi_[A-Za-z0-9_]{1,200}$/;
 const TAX_ID_TYPE = /^[a-z0-9_]{1,40}$/;
@@ -118,7 +118,7 @@ export function createCustomerRecordHandlers(
     const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
       'firebaseUid'
     ];
-    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+    if (!isUserId(uid)) return { skipped: 'no_user_id' };
     const taxExempt = customer.tax_exempt;
     const state: CustomerRecordState = {
       firebaseUid: uid,
@@ -157,7 +157,7 @@ export function createCustomerRecordHandlers(
       const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
         'firebaseUid'
       ];
-      if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+      if (!isUserId(uid)) return { skipped: 'no_user_id' };
       const listed = await orGone(() => listTaxIds(id));
       if (listed === undefined) return { skipped: 'customer_gone' };
       const state = taxIdsStateOf(uid, listed, observedAt);

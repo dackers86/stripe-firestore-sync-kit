@@ -1,5 +1,6 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { PaymentState, PaymentStore, PaymentStripeClient } from './types.js';
+import { isUserId } from '../user-id.js';
 
 export interface PaymentHandlersInput {
   readonly stripe: PaymentStripeClient;
@@ -9,7 +10,6 @@ export interface PaymentHandlersInput {
 }
 
 const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
-const USER_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 const ERROR_CODE = /^[a-z0-9_]{1,60}$/;
 
 function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
@@ -53,7 +53,7 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     if (intent.livemode) return { skipped: 'live_object' };
     if (intent.id !== id) return { skipped: 'object_mismatch' };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
-    if (typeof uid !== 'string' || !USER_ID.test(uid)) return { skipped: 'no_user_id' };
+    if (!isUserId(uid)) return { skipped: 'no_user_id' };
     const code = intent.last_payment_error?.code;
     const state: PaymentState = {
       status: intent.status,
