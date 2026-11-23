@@ -31,6 +31,10 @@ describe.skipIf(key === undefined)(
       Promise.reject(new Error('not ready'));
 
     const queue = createMemoryEventQueue();
+    /** The jobs the pump has taken, by payment id, so a test can run the worker on one again. */
+    const taken = new Map<string, QueuedEvent>();
+    let runWorker: (job: QueuedEvent) => Promise<{ status: string }> = () =>
+      Promise.reject(new Error('not ready'));
     let enqueued = 0;
     /** The test plays the queue service: the worker only runs while `running` is true, and a job whose worker threw is put back after a short delay, as a queue retries. */
     const pump = {
@@ -88,6 +92,7 @@ describe.skipIf(key === undefined)(
           },
         },
       });
+      runWorker = worker;
       const flow = await startFlow(key ?? '', EVENTS);
       stopFlow = flow.stop;
       const endpoint = createQueuedWebhookHandler({
@@ -113,6 +118,7 @@ describe.skipIf(key === undefined)(
         if (!pump.running) return;
         const job = queue.take();
         if (job === undefined) return;
+        taken.set((job.event.data as { object?: { id?: string } }).object?.id ?? '', job);
         void worker(job).catch(() => {
           setTimeout(() => {
             void queue.enqueue(job);
@@ -211,7 +217,7 @@ describe.skipIf(key === undefined)(
       ).toHaveLength(1);
     }, 180_000);
 
-    it('answers a repeat of a finished event as a duplicate and enqueues nothing', async () => {
+    it('answers a repeat of a finished event as a duplicate and enqueues nothing, and a second worker run leaves the payment and the applied record as they are', async () => {
       pump.running = true;
       const intent = await pay(3400);
       const { request, eventId } = await eventFor(intent.id);
@@ -223,6 +229,17 @@ describe.skipIf(key === undefined)(
         'the record to be applied',
         60_000,
       );
+      const job = taken.get(intent.id);
+      expect(job, 'the worker took the job').toBeDefined();
+      const paymentBefore = await paymentDoc(intent.id);
+      expect(
+        await runWorker(job as QueuedEvent),
+        'a second run of the worker on an applied job',
+      ).toEqual({ status: 'duplicate' });
+      expect(await paymentDoc(intent.id), 'the payment document is unchanged').toEqual(
+        paymentBefore,
+      );
+      expect(await ledgerDoc(eventId)).toMatchObject({ outcome: 'applied' });
       const before = enqueued;
       const again = await deliver(request);
       expect(again.status).toBe(200);

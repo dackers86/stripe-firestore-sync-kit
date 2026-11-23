@@ -340,7 +340,7 @@ describe('findSession', () => {
     expect(found?.id).toBe('cs_230');
   });
 
-  it('answers undefined when nothing matches, and stops reading after the given maximum', async () => {
+  it('throws when the maximum is reached with no match (and stops reading there); answers undefined only when the whole list had no match', async () => {
     let read = 0;
     const counting = (async function* () {
       await Promise.resolve();
@@ -350,8 +350,13 @@ describe('findSession', () => {
       }
     })();
     const stripe = { checkout: { sessions: { list: () => counting } } } as unknown as Stripe;
-    expect(await findSession(stripe, () => false, 120)).toBeUndefined();
+    await expect(findSession(stripe, () => false, 120)).rejects.toThrow(
+      /no matching Checkout session among the newest 120/,
+    );
     expect(read).toBeLessThanOrEqual(121);
-    expect(await findSession(fakeStripe(sessions(10)), () => false)).toBeUndefined();
+    expect(
+      await findSession(fakeStripe(sessions(10)), () => false),
+      'a whole list with no match is undefined, not an error',
+    ).toBeUndefined();
   });
 });

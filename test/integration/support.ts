@@ -330,7 +330,8 @@ export async function triggerEvent(
 
 /**
  * Finds the newest Checkout session that matches `wanted`, reading as many pages as needed (newest first) up to `max` sessions, so a busy test account
- * does not hide it behind more than one page of other sessions.
+ * does not hide it behind more than one page of other sessions. When the maximum is reached with no match it throws, so a clean-up that
+ * depends on the session is never skipped quietly; `undefined` means the whole list was read and nothing matched.
  */
 export async function findSession(
   stripe: Stripe,
@@ -341,7 +342,10 @@ export async function findSession(
   for await (const session of stripe.checkout.sessions.list({ limit: 100 })) {
     if (wanted(session)) return session;
     seen += 1;
-    if (seen >= max) return undefined;
+    if (seen >= max)
+      throw new Error(
+        `no matching Checkout session among the newest ${String(max)}: its objects could not be cleaned up`,
+      );
   }
   return undefined;
 }
