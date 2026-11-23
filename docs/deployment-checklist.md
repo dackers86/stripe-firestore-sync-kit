@@ -1,0 +1,88 @@
+# Deployment checklist
+
+What to settle before you run the kit on a real Firebase project, and for each item what shows it, and whether it has been checked on a real project or only on the emulator and with fake clients. The kit works in Stripe test mode only, so this list is for a project that uses a Stripe sandbox. For the conditions for a 1.0 release see [production-readiness.md](production-readiness.md); this page is for the person who installs the kit.
+
+## Test mode only
+
+The kit refuses a live key, a restricted key, a live-mode event and a live-mode session, and has no setting that turns that off. Nothing on this page makes the kit fit for live payments, and no step here moves a project to live mode. See [operations.md](operations.md) and [the test-mode-only concept](../okf/concepts/test-mode-only.md).
+
+## 1. Keys
+
+- Use one Stripe sandbox secret key, starting `sk_test_`, and store it as a function secret, never in the source, in a committed file or in a log. See step 2 of [the installation guide](installation-guide.md).
+- Run `npm run doctor`. Its `api_key` check says whether the variable is set and is a test-mode secret key, and it never prints the value. See [doctor.md](doctor.md).
+- A key that is live (`sk_live_`), restricted (`rk_`) or malformed makes the kit throw before any request, with a message that does not contain the key.
+
+Checked on a real project: the key and the signing secrets were held as function secrets and were never printed (see [deployed-run.md](deployed-run.md)). Not checked: the refusal of a live or restricted key on the deployed project, which is tested with fake clients only.
+
+## 2. The webhook signing secret
+
+- Each endpoint has its own signing secret, starting `whsec_`. Create the endpoint, then put its secret into a function secret. Do not reuse one secret for two endpoints; the queued and the plain endpoint each have theirs.
+- The kit uses the whole `whsec_` string as the key, checks the signature before the age of the request, and refuses a request older than the tolerance (300 seconds by default, at most 3600). See [troubleshooting.md](troubleshooting.md) for each answer (`no_match`, `stale`, `missing_raw_body`).
+- When Stripe rolls a secret it signs with both for a while. The signature check accepts a header in which any `v1` entry matches, so a roll needs no downtime; the test is `test/webhook-signature.test.ts`.
+- A request has to reach the function with its raw body. Check that your runtime provides it (`missing_raw_body` otherwise).
+
+Checked on a real project: signed test events were accepted by the deployed endpoints. Not checked: a roll of a secret.
+
+## 3. Restricted keys
+
+The kit refuses a restricted key, so there is no list of scopes to give it, and this page names none. If you need to limit what a key can do, that cannot be done with this kit. Do not create a restricted key for it. The Stripe account is a sandbox, so a key can only touch sandbox objects; keep it out of any account that holds anything else.
+
+Not checked: any scope of a restricted key, because the kit refuses one.
+
+## 4. Event record expiry
+
+- Each event record carries `expiresAt`, set `ttlDays` after it was received (30 days by default, from 1 to 365). Without a time-to-live policy the records stay for ever.
+- Create the policy once on the field `expiresAt` of the collection group `stripeEvents`. `node scripts/ttl-policy.mjs command --project <project id>` prints the command, and `node scripts/ttl-policy.mjs check --project <project id>` says whether it is active.
+- A policy covers one collection group. The ledger of the queued endpoint has another name and needs its own policy, made with `--collection <name>`.
+- A new policy took about seven minutes to become active in the deployed run. Deleting an expired record can lag behind `expiresAt`.
+
+Checked on a real project: the policy on `stripeEvents` was created and reported active, and the recorded output of the real check is read by `test/ttl-policy.test.mjs`. Not checked: that an expired record is then deleted, and the policy on a second collection.
+
+## 5. Repeated and missed events
+
+- A repeated event is answered `200 duplicate` and runs nothing again, because the event id is already recorded. The golden fixtures replay duplicate, reversed, missing and late events (`test/golden-fixtures.test.ts`).
+- A handler can fail after its work and before the record is written, so work can run twice. Keep your own handlers safe to repeat. See `500 processing_failed` in [troubleshooting.md](troubleshooting.md).
+- Stripe retries a failed delivery for a limited time. An event that never arrived stays missed unless `createBackfill` fetches it, and it can list events from the last 30 days only. See "Recover missed events" in [operations.md](operations.md).
+- A job that the queue loses after the endpoint answered `200` is not redelivered by Stripe, and the kit has no sweep for records stuck in `queued`.
+
+Checked on a real project: a resent event added no second record. Not checked: a delivery retried after a handler failed, and the backfill against a real account.
+
+## 6. Monitoring
+
+The kit ships no alerts and no dashboard, and writes no metrics. It logs codes in the function log, and what you watch is up to you. Watch at least:
+
+- `processing_failed` (the handler failed and Stripe will retry), `misconfigured` (a secret is missing or malformed) and `no_match` in a run of failures (a wrong secret or a rolled one);
+- `invalid_job` and `processing_failed` in the worker log, and records that stay in `queued`;
+- `api_version_mismatch` (a warning that an event carries another API version than the one the kit pins);
+- `erasure_incomplete`, if you use the erasure function.
+
+The meaning and the fix of each code are in [troubleshooting.md](troubleshooting.md). Set a billing budget alert on the project; the deployed run used one. Weekly, `npm run health` prints the repository's own health table; it says nothing about your project.
+
+Not checked: any alert policy, because the kit has none.
+
+## 7. Security rules
+
+- Copy the entries of `firestore.rules` into your rules and deploy them: a signed-in client may read its own records and write nothing. The kit writes from the server, which bypasses the rules. Add `firestore.catalogue-display.rules` only if you want the client-readable catalogue, and read its trade-off first ([client-readable-catalogue.md](client-readable-catalogue.md)).
+- A list query must filter on the owner field.
+
+Checked: on the Firestore emulator (`test/emulator/security-rules.test.ts`). Checked on a real project: the rules were released. Not checked: the reads and writes of a signed-in and a signed-out client there.
+
+## 8. Rolling back and uninstalling
+
+- The kit deploys nothing and has no uninstall hook; removing the package deletes nothing in Firebase or Stripe.
+- To stop events, delete or disable the webhook endpoint in the Stripe Dashboard. Events sent while it is off are missed; `createBackfill` can fetch the last 30 days after you turn it on again.
+- To take a function back to an earlier version, deploy the earlier source with the Firebase CLI as usual. The records the later version wrote stay in Firestore.
+- To remove everything: the endpoint, the functions, the function secrets, the time-to-live policy, the collections and the `subscription` claim, in the order given in `okf/playbooks/uninstall-and-clean-up.md`. The same list is in "Uninstall and clean up" in [operations.md](operations.md).
+- On a shared Stripe account, delete or archive only objects you tagged yourself. An untagged object cannot be told from someone else's. See [integration-tests.md](integration-tests.md).
+
+Checked on a real project: the notes were followed up to teardown, and they were corrected where they were incomplete. Not checked: deleting the functions, the secrets, the endpoints and the project, and what happens to the queue and to a deleted function's trigger.
+
+## What is verified, and what is not
+
+Verified, in every pull request: unit tests with fake clients, the Firestore emulator tests, golden event fixtures and the checks of `npm run ci`.
+
+Verified locally against the Stripe test API: `npm run test:integration` with a test key (see [integration-tests.md](integration-tests.md)); it is not run in continuous integration.
+
+Verified on a real test project, in one run: a packed install, real function secrets, signed test deliveries to the plain and the queued endpoint, a resent event, the Auth user-created and user-deleted functions, the time-to-live policy on `stripeEvents`, and the uninstall notes up to teardown. The record of that run is [deployed-run.md](deployed-run.md); read it for what was and was not seen.
+
+Not verified on a real project: checkout, claims, the mobile payment sheets, the backfill and catalogue sync functions, the erasure function, a delivery retried after a failure, a rolled signing secret, the rules as a client meets them, a second run, and anything with a real card. A test-mode project is all the kit supports; nothing here says it is ready for live use. The open items are the L rows in [production-readiness.md](production-readiness.md).
