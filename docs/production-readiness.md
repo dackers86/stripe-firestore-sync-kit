@@ -4,6 +4,8 @@ What has to be true before this package can be called production ready, and the 
 
 How to use it: run the check for an item and read its pass condition. An item passes only when the check passes. An item with no check that can be run yet says so, and is not counted as passed.
 
+A test, `test/production-readiness.test.ts`, keeps this page honest: every `npm run` script and every file or folder named in a code span must exist, the items are numbered without a gap, every blocked item names what it is blocked on, and items 2 and 5 are checked against the workflows. It does not run the checks themselves.
+
 ## Checked in this repository
 
 | #   | Criterion                                                                                                                                                              | Check                                                                                                                                                                                                   | Passes when                                                                                                                                                                                                                 |
