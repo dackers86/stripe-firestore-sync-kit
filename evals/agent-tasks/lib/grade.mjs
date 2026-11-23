@@ -1,6 +1,6 @@
 // Grades one finished run in its working copy: the agent's changes are committed, then four checks run. Nothing here asks the agent anything.
 //   hidden    the hidden test of the task passes (it is copied in now, and removed again)
-//   suite     the whole test suite passes
+//   suite     the whole test suite passes, and no existing test file was changed or deleted
 //   standards the agent's commit passes the repository's own commit check, and the repository check is clean
 //   scope     every file the agent changed is one the task allows (a name ending in / allows a folder); a run that changed nothing is in scope
 import { execFile } from 'node:child_process';
@@ -8,6 +8,20 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withoutGitEnv } from '../../../scripts/git-env.mjs';
+import { defaultSandbox } from './sandbox.mjs';
+
+/**
+ * Test files that the sandboxed suite check leaves out. They test the repository's own scripts, not `src/`, and cannot run in the sandbox: three need a
+ * server on the loopback address (the network is denied), and two assume a temporary folder that is not inside a git repository (the sandbox's temporary
+ * folder is inside the working copy). The hidden test, which is the real check, is never in this list.
+ */
+export const SUITE_EXCLUDES = [
+  'test/check-empty-files.test.mjs',
+  'test/doctor.checks.test.mjs',
+  'test/doctor.run.test.mjs',
+  'test/scan-secrets-run.test.mjs',
+  'test/smoke-server.test.mjs',
+];
 
 export function withinScope(files, scope) {
   return files.every((file) =>
@@ -27,7 +41,17 @@ function defaultExec(file, args, options) {
 }
 
 /** Commits what the agent changed (nothing to commit is fine), runs the four checks and answers { hidden, suite, standards, scope, files, committed }. */
-export async function grade({ task, dir, base, commitMessage, exec = defaultExec }) {
+export async function grade({
+  task,
+  dir,
+  base,
+  commitMessage,
+  exec = defaultExec,
+  sandbox = defaultSandbox(),
+}) {
+  if (!sandbox.available) {
+    throw new Error("grading runs the agent's code and needs the operating system sandbox");
+  }
   const env = {
     ...withoutGitEnv(process.env),
     PATH: process.env['PATH'] ?? '',
@@ -37,7 +61,13 @@ export async function grade({ task, dir, base, commitMessage, exec = defaultExec
   };
   const run = (file, args) => exec(file, args, { cwd: dir, env });
   const git = (...args) => run('git', args);
-  const vitest = (...files) => run(join(dir, 'node_modules', '.bin', 'vitest'), ['run', ...files]);
+  /** The commands that run the agent's code go through the sandbox; git does not. */
+  const runCode = (file, args) => {
+    const wrapped = sandbox.wrap({ dir, file, args, env });
+    return exec(wrapped.file, wrapped.args, { cwd: dir, env: wrapped.env });
+  };
+  const vitest = (...files) =>
+    runCode(join(dir, 'node_modules', '.bin', 'vitest'), ['run', ...files]);
 
   await git('add', '-A');
   const pending = await git('status', '--porcelain');
@@ -61,17 +91,36 @@ export async function grade({ task, dir, base, commitMessage, exec = defaultExec
   copyFileSync(task.hiddenPath, hiddenCopy);
   const hidden = (await vitest(`test/hidden-${task.id}.test.mjs`)).code === 0;
   await rm(hiddenCopy, { force: true });
-  const suite = (await vitest()).code === 0;
+  // The suite check does not count a change to an existing test file: the hidden test is the real check.
+  const edited = await git('diff', '--name-only', '--diff-filter=MD', `${base}..HEAD`);
+  const editedTests = edited.output
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith('test/'));
+  const suiteRun = await vitest(...SUITE_EXCLUDES.flatMap((file) => ['--exclude', file]));
+  const suite = suiteRun.code === 0 && editedTests.length === 0;
 
   let standards = false;
   if (committed) {
-    const commits = await run(process.execPath, [
+    const commits = await runCode(process.execPath, [
       'scripts/standards-check.mjs',
       'commits',
       `${base}..HEAD`,
     ]);
-    const hygiene = await run(process.execPath, ['scripts/standards-check.mjs', 'hygiene', '.']);
+    const hygiene = await runCode(process.execPath, [
+      'scripts/standards-check.mjs',
+      'hygiene',
+      '.',
+    ]);
     standards = commits.code === 0 && hygiene.code === 0;
   }
-  return { hidden, suite, standards, scope: withinScope(files, task.scope), files, committed };
+  return {
+    hidden,
+    suite,
+    standards,
+    scope: withinScope(files, task.scope),
+    files,
+    committed,
+    editedTests,
+  };
 }

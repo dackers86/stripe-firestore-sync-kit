@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { noSandbox } from '../evals/agent-tasks/lib/sandbox.mjs';
 import { COMMANDS, MAX_FILE, MAX_OUTPUT, createTools } from '../evals/agent-tasks/lib/tools.mjs';
 
 function setup(exec) {
@@ -16,7 +17,7 @@ function setup(exec) {
   }
   symlinkSync(outside, join(dir, 'link'));
   symlinkSync(join(outside, 'secret.txt'), join(dir, 'secret-link.txt'));
-  return { dir, outside, tools: createTools({ dir, exec }) };
+  return { dir, outside, tools: createTools({ dir, exec, sandbox: noSandbox }) };
 }
 
 describe('the paths the tools accept', () => {
@@ -172,5 +173,122 @@ describe('the commands an agent may run', () => {
     expect(result.exitCode).toBe(1);
     expect(result.output).toContain('[cut: 30 more characters]');
     expect(result.output.length).toBeLessThan(MAX_OUTPUT + 60);
+  });
+});
+
+describe('the sandbox around the commands', () => {
+  const run = (sandbox, files = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'tools-sb-'));
+    mkdirSync(join(dir, 'test'));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    const calls = [];
+    const exec = async (file, args, options) => (
+      calls.push({ file, args, options }),
+      { code: 0, output: 'ok' }
+    );
+    return { dir, calls, tools: createTools({ dir, exec, sandbox }) };
+  };
+
+  it('starts what the sandbox says to start, with the environment it gives, for each of the three commands', async () => {
+    const wrapped = {
+      available: true,
+      wrap: ({ dir, file, args, env }) => ({
+        file: '/usr/bin/sandbox-exec',
+        args: ['-p', 'profile', file, ...args],
+        env: { ...env, TMPDIR: `${dir}/.tmp` },
+      }),
+    };
+    const t = run(wrapped);
+    for (const input of [
+      { name: 'tests', args: ['test/a.test.ts'] },
+      { name: 'typecheck' },
+      { name: 'hygiene' },
+    ]) {
+      expect((await t.tools.run(input)).ok).toBe(true);
+    }
+    expect(t.calls.map((c) => c.file)).toEqual([
+      '/usr/bin/sandbox-exec',
+      '/usr/bin/sandbox-exec',
+      '/usr/bin/sandbox-exec',
+    ]);
+    expect(t.calls[0].args.slice(0, 2)).toEqual(['-p', 'profile']);
+    expect(t.calls[0].args[2].endsWith('node_modules/.bin/vitest')).toBe(true);
+    expect(t.calls[2].args.slice(2)).toEqual([
+      process.execPath,
+      'scripts/standards-check.mjs',
+      'hygiene',
+      '.',
+    ]);
+    expect(t.calls[0].options.env.TMPDIR.endsWith('/.tmp')).toBe(true);
+    expect(Object.keys(t.calls[0].options.env).sort()).toEqual([
+      'CI',
+      'HOME',
+      'NODE_ENV',
+      'PATH',
+      'TMPDIR',
+    ]);
+  });
+
+  it('refuses every command, and starts nothing, where there is no sandbox', async () => {
+    const t = run({
+      available: false,
+      wrap: () => {
+        throw new Error('must not wrap');
+      },
+    });
+    for (const input of [{ name: 'tests' }, { name: 'typecheck' }, { name: 'hygiene' }]) {
+      expect(await t.tools.run(input)).toEqual({
+        ok: false,
+        error: 'commands need the operating system sandbox, which is not available here',
+      });
+    }
+    expect(t.calls).toEqual([]);
+  });
+
+  it('does not wrap, or start, a command that is refused for its name or arguments', async () => {
+    let wraps = 0;
+    const t = run({ available: true, wrap: (o) => ((wraps += 1), o) });
+    await t.tools.run({ name: 'shell' });
+    await t.tools.run({ name: 'tests', args: ['../x.test.ts'] });
+    expect(wraps).toBe(0);
+    expect(t.calls).toEqual([]);
+  });
+});
+
+describe('existing test files', () => {
+  const tools = (files) => {
+    const dir = mkdtempSync(join(tmpdir(), 'tools-tests-'));
+    mkdirSync(join(dir, 'test'));
+    mkdirSync(join(dir, 'src'));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    return {
+      dir,
+      tools: createTools({ dir, exec: async () => ({ code: 0, output: '' }), sandbox: noSandbox }),
+    };
+  };
+
+  it('cannot be changed, but a new test file can be added, and rewritten by the agent that made it', () => {
+    const t = tools({ 'test/old.test.ts': 'original', 'src/a.ts': 'original' });
+    const refused = {
+      ok: false,
+      error: 'existing tests cannot be changed; add a new test file under test/',
+    };
+    expect(t.tools.write_file({ path: 'test/old.test.ts', content: 'weakened' })).toEqual(refused);
+    expect(readFileSync(join(t.dir, 'test/old.test.ts'), 'utf8')).toBe('original');
+    expect(t.tools.write_file({ path: 'test/sub/../old.test.ts', content: 'weakened' })).toEqual(
+      refused,
+    );
+    expect(t.tools.write_file({ path: 'test/new.test.ts', content: 'v1' })).toEqual({ ok: true });
+    expect(t.tools.write_file({ path: 'test/new.test.ts', content: 'v2' })).toEqual({ ok: true });
+    expect(readFileSync(join(t.dir, 'test/new.test.ts'), 'utf8')).toBe('v2');
+    expect(t.tools.write_file({ path: 'test/deeper/x.test.ts', content: 'v1' })).toEqual({
+      ok: true,
+    });
+  });
+
+  it('are not the only protected files in name only: other files, also under src, can still be changed', () => {
+    const t = tools({ 'src/a.ts': 'original', 'testing.md': 'x' });
+    expect(t.tools.write_file({ path: 'src/a.ts', content: 'fixed' })).toEqual({ ok: true });
+    expect(t.tools.write_file({ path: 'testing.md', content: 'y' })).toEqual({ ok: true }); // not under test/
   });
 });

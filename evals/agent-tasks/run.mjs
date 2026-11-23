@@ -13,6 +13,7 @@ import { isMain } from '../../scripts/is-main.mjs';
 import { nullAgent, reference } from './lib/agents.mjs';
 import { ollamaChat, runAgent } from './lib/agent.mjs';
 import { grade } from './lib/grade.mjs';
+import { defaultSandbox, noSandbox, sandboxAvailable } from './lib/sandbox.mjs';
 import { formatTable } from './lib/report.mjs';
 import { loadTasks } from './lib/tasks.mjs';
 import { createTools } from './lib/tools.mjs';
@@ -23,6 +24,15 @@ const repoRoot = resolve(here, '..', '..');
 const USAGE =
   'usage: run.mjs --check | --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] | --summarise <results.json>';
 const MAX_ERRORS_IN_A_ROW = 3;
+
+/** A model run executes code that a model wrote, so it needs the operating system sandbox and is refused without it. */
+export function requireSandbox(available = sandboxAvailable()) {
+  if (!available) {
+    throw new Error(
+      'a model run needs the operating system sandbox (macOS sandbox-exec), which is not available here; refusing to run model-written code',
+    );
+  }
+}
 
 /** The options that take a value: the name, where the value goes and how it is read (undefined when it is not allowed). */
 const VALUE_OPTIONS = {
@@ -206,7 +216,13 @@ async function main(argv) {
     return 2;
   }
   if (options.check) {
-    const problems = await check({ tasks, log: console.log });
+    // The reference fixes are this repository's own code, so the check also runs where there is no sandbox; with one, it uses it.
+    const sandbox = sandboxAvailable() ? defaultSandbox() : noSandbox;
+    const problems = await check({
+      tasks,
+      gradeRun: (job) => grade({ ...job, sandbox }),
+      log: console.log,
+    });
     for (const p of problems) console.log(`PROBLEM ${p}`);
     console.log(
       problems.length === 0
@@ -214,6 +230,12 @@ async function main(argv) {
         : `task gate: FAIL (${String(problems.length)} problems)`,
     );
     return problems.length === 0 ? 0 : 1;
+  }
+  try {
+    requireSandbox();
+  } catch (error) {
+    console.error(error.message);
+    return 2;
   }
   const chat = ollamaChat({ model: options.model });
   const agent = ({ task, arm, dir }) => runAgent({ task, arm, tools: createTools({ dir }), chat });

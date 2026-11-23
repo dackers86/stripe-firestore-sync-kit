@@ -1,5 +1,11 @@
 // The tools an agent may use in its working copy: read a file, write a file, list a folder, and run one of three fixed commands. Nothing else: no
-// shell, no git, no network, no path outside the working copy. Every tool answers { ok, ... } and never throws, so a model can read what went wrong.
+// shell, no git, no path outside the working copy for the file tools. Every tool answers { ok, ... } and never throws, so a model can read what went wrong.
+//
+// THE LIMIT: the three commands run code that the agent wrote or changed (its test files and the fix itself). The file tools cannot leave the working copy,
+// but running code can, so the commands run inside an operating system sandbox (see sandbox.mjs): no network, no writing outside the working copy, no
+// reading of the home folder. Where there is no sandbox the commands are refused. The sandbox does not limit processor, memory or processes, and it
+// is a guard against a model's mistakes, not a hardened boundary. Existing test files cannot be changed through write_file, because the hidden test is
+// the real check; new test files can be added.
 import { execFile } from 'node:child_process';
 import {
   existsSync,
@@ -10,6 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { defaultSandbox } from './sandbox.mjs';
 
 export const MAX_FILE = 200_000;
 export const MAX_OUTPUT = 6_000;
@@ -44,8 +51,9 @@ const cut = (text, max) =>
   text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text;
 
 /** The tools for one working copy. `exec(file, args, { cwd, env, timeout })` is injected so that tests start nothing. */
-export function createTools({ dir, exec = defaultExec }) {
+export function createTools({ dir, exec = defaultExec, sandbox = defaultSandbox() }) {
   const root = realpathSync(dir);
+  const created = new Set(); // files this agent made in this run: it may rewrite those
 
   /** The absolute path of a relative path inside the working copy, or undefined when it is not allowed. */
   const safe = (rel) => {
@@ -75,11 +83,14 @@ export function createTools({ dir, exec = defaultExec }) {
     write_file({ path, content } = {}) {
       const full = safe(path);
       if (full === undefined) return refuse('that path is not allowed');
+      if (/^test\//.test(full.slice(root.length + 1)) && existsSync(full) && !created.has(full))
+        return refuse('existing tests cannot be changed; add a new test file under test/');
       if (typeof content !== 'string' || content.length > MAX_FILE)
         return refuse(`content must be text of at most ${MAX_FILE} characters`);
       try {
         mkdirSync(dirname(full), { recursive: true });
         writeFileSync(full, content);
+        created.add(full);
         return { ok: true };
       } catch {
         return refuse('could not write that file');
@@ -105,15 +116,19 @@ export function createTools({ dir, exec = defaultExec }) {
       if (!Array.isArray(args)) return refuse('args must be a list');
       const command = build(args);
       if (command === undefined) return refuse('those arguments are not allowed for that command');
-      const result = await exec(
-        command[0] === 'node' ? process.execPath : join(root, command[0]),
-        command[1],
-        {
-          cwd: root,
-          env: { PATH: process.env['PATH'] ?? '', HOME: root, CI: '1', NODE_ENV: 'test' },
-          timeout: TIMEOUT_MS,
-        },
-      );
+      if (!sandbox.available)
+        return refuse('commands need the operating system sandbox, which is not available here');
+      const wrapped = sandbox.wrap({
+        dir: root,
+        file: command[0] === 'node' ? process.execPath : join(root, command[0]),
+        args: command[1],
+        env: { PATH: process.env['PATH'] ?? '', HOME: root, CI: '1', NODE_ENV: 'test' },
+      });
+      const result = await exec(wrapped.file, wrapped.args, {
+        cwd: root,
+        env: wrapped.env,
+        timeout: TIMEOUT_MS,
+      });
       return { ok: true, exitCode: result.code, output: cut(result.output, MAX_OUTPUT) };
     },
   };

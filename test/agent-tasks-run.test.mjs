@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseArgs, runEvaluation, runOne } from '../evals/agent-tasks/run.mjs';
+import { parseArgs, requireSandbox, runEvaluation, runOne } from '../evals/agent-tasks/run.mjs';
 
 const task = (id) => ({
   id,
@@ -239,5 +239,13 @@ describe('runEvaluation', () => {
       log: (l) => lines.push(l),
     });
     expect(lines).toEqual(['t01-a-task plain #1: fixed true, steps 1']);
+  });
+});
+
+describe('requireSandbox', () => {
+  it('lets a model run start only where the sandbox is available, and says what it refuses', () => {
+    expect(() => requireSandbox(true)).not.toThrow();
+    expect(() => requireSandbox(false)).toThrow('needs the operating system sandbox');
+    expect(() => requireSandbox(false)).toThrow('refusing to run model-written code');
   });
 });
