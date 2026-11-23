@@ -10,3 +10,5 @@ ui-debug.log*
 .firebase/
 .DS_Store
 !.env.example
+.stryker-tmp/
+reports/

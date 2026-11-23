@@ -489,14 +489,18 @@ describe('the webhook handler: what it never reveals', () => {
     ).toBe(true);
   });
 
-  it('runs without any network access or secret outside its config (source check)', async () => {
-    const { readFileSync, readdirSync } = await import('node:fs');
-    const dir = new URL('../src/webhook/', import.meta.url);
-    for (const file of readdirSync(dir)) {
-      const source = readFileSync(new URL(file, dir), 'utf8');
-      expect(source, file).not.toMatch(/process\.env|\bfetch\(|node:https?|node:net|console\./);
-    }
-  });
+  // The mutation tool rewrites the source files it tests, so this check of their text is skipped in a mutation run (`npm run test:mutation` sets the variable).
+  it.skipIf(process.env['KIT_MUTATION_RUN'] === '1')(
+    'runs without any network access or secret outside its config (source check)',
+    async () => {
+      const { readFileSync, readdirSync } = await import('node:fs');
+      const dir = new URL('../src/webhook/', import.meta.url);
+      for (const file of readdirSync(dir)) {
+        const source = readFileSync(new URL(file, dir), 'utf8');
+        expect(source, file).not.toMatch(/process\.env|\bfetch\(|node:https?|node:net|console\./);
+      }
+    },
+  );
 });
 
 describe('the endpoint API version check', () => {

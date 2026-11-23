@@ -1,5 +1,7 @@
 dist
 coverage
+.stryker-tmp
+reports
 node_modules
 package-lock.json
 LICENSE
