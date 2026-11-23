@@ -327,3 +327,21 @@ export async function triggerEvent(
     },
   );
 }
+
+/**
+ * Finds the newest Checkout session that matches `wanted`, reading as many pages as needed (newest first) up to `max` sessions, so a busy test account
+ * does not hide it behind more than one page of other sessions.
+ */
+export async function findSession(
+  stripe: Stripe,
+  wanted: (session: Stripe.Checkout.Session) => boolean,
+  max = 2_000,
+): Promise<Stripe.Checkout.Session | undefined> {
+  let seen = 0;
+  for await (const session of stripe.checkout.sessions.list({ limit: 100 })) {
+    if (wanted(session)) return session;
+    seen += 1;
+    if (seen >= max) return undefined;
+  }
+  return undefined;
+}

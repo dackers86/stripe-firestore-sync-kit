@@ -18,6 +18,7 @@ import {
   runTag,
   startFlow,
   triggerEvent,
+  findSession,
   waitFor,
 } from './support.js';
 
@@ -127,12 +128,14 @@ describe.skipIf(key === undefined)(
         expect(doc).toMatchObject({ status: 'succeeded', firebaseUid: runId });
         expect(typeof doc['amount']).toBe('number');
         expect(typeof doc['currency']).toBe('string');
-        const listed = await stripe.checkout.sessions.list({ limit: 20 });
-        const mine = listed.data.find((found) => found.metadata?.['firebaseUid'] === runId);
+        const mine = await findSession(
+          stripe,
+          (found) => found.metadata?.['firebaseUid'] === runId,
+        );
         expect(mine?.status, 'the completed session is found by its metadata').toBe('complete');
       } finally {
-        const listed = await stripe.checkout.sessions.list({ limit: 20 });
-        for (const found of listed.data.filter((x) => x.metadata?.['firebaseUid'] === runId)) {
+        const found = await findSession(stripe, (x) => x.metadata?.['firebaseUid'] === runId);
+        if (found !== undefined) {
           const items = await stripe.checkout.sessions.listLineItems(found.id, {
             expand: ['data.price.product'],
           });
