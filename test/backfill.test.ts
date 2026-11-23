@@ -124,6 +124,24 @@ describe('createBackfill', () => {
     expect(calls[0]).not.toHaveProperty('delivery_success');
   });
 
+  it('reports a stop of an earlier batch of types even when the last batch completes', async () => {
+    const types = Array.from({ length: 21 }, (_, i) => `type.${String(i)}`);
+    const old = ev(1, { created: NOW_S - 31 * DAY });
+    const calls: EventsListParams[] = [];
+    const events: EventsApi = {
+      list(params) {
+        calls.push(params);
+        const first = params.types.length === 20;
+        return Promise.resolve({ data: first ? [ev(2), old] : [ev(3)], has_more: false });
+      },
+    };
+    const { run } = setup([], undefined, { types, events });
+    const result = await run();
+    expect(calls).toHaveLength(2);
+    expect(result.stopped).toBe('retention_limit');
+    expect(result.listed).toBe(2);
+  });
+
   it('stops at the 30 day limit and never replays an older event', async () => {
     const all = [
       ev(1),
