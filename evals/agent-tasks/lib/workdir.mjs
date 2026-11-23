@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   symlinkSync,
   writeFileSync,
@@ -28,6 +29,18 @@ export const GUIDANCE_PATHS = [
   'scripts/standards-check.mjs',
   '.github/pull_request_template.md',
 ];
+
+/** The files of the standards checker. Grading uses these, from the trusted checkout, never the copy in a working copy that a candidate may have changed. */
+export const TRUSTED_CHECKER_PATHS = [
+  'scripts/git-env.mjs',
+  'scripts/is-main.mjs',
+  'scripts/standards-check.mjs',
+];
+
+/** The files of the checker as they are in the trusted checkout `repoRoot`: [{ path, data }]. */
+export function readTrustedChecker(repoRoot) {
+  return TRUSTED_CHECKER_PATHS.map((path) => ({ path, data: readFileSync(join(repoRoot, path)) }));
+}
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 const PLAIN_PATH = /^(?!\.git(?:\/|$))(?:(?!\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/|$))+$/;

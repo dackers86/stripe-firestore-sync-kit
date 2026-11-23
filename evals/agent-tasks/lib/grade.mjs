@@ -4,9 +4,16 @@
 //   standards the agent's commit passes the repository's own commit check, and the repository check is clean
 //   scope     every file the agent changed is one the task allows (a name ending in / allows a folder); a run that changed nothing is in scope
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { withoutGitEnv } from '../../../scripts/git-env.mjs';
 import { defaultSandbox } from './sandbox.mjs';
 
@@ -117,6 +124,7 @@ export async function grade({
   arm = 'guided',
   exec = defaultExec,
   sandbox = defaultSandbox(),
+  trustedFiles = [],
 }) {
   if (!sandbox.available) {
     throw new Error("grading runs the agent's code and needs the operating system sandbox");
@@ -171,6 +179,12 @@ export async function grade({
 
   let standards = false;
   let standardsReasons = [];
+  // The checker that judges the commit is the trusted one, written over the working copy now, after the agent's work was committed: a candidate that
+  // changed the checker as part of its guidance cannot make its own run pass.
+  for (const file of trustedFiles) {
+    mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+    writeFileSync(join(dir, file.path), file.data);
+  }
   if (committed) {
     const commits = await runCode(process.execPath, [
       'scripts/standards-check.mjs',
