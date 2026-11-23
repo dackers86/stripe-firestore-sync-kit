@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { assemble, assembleBaseline } from '../scripts/evals-gate-records.mjs';
-import { TASKS, baselineFile, facts, records, standards } from './support/evals-gate-fixtures.mjs';
+import {
+  BASE_REASONS,
+  TASKS,
+  baselineFile,
+  facts,
+  guidance,
+  records,
+} from './support/evals-gate-fixtures.mjs';
 
 describe('assemble', () => {
   it('reads the records of a run into its facts, standards and smoke numbers, and the held-out numbers when they are there', () => {
     const run = assemble(records());
     expect(run.facts).toEqual(facts);
-    expect(run.standards).toEqual({ passed: 30, total: 36 });
+    expect(run.standards).toEqual({ passed: 30, total: 36, reasons: BASE_REASONS });
     expect(Object.keys(run.smoke)).toEqual(TASKS);
     expect(run.heldout).toBeUndefined();
   });
@@ -44,7 +51,9 @@ describe('assemble', () => {
 describe('assembleBaseline', () => {
   it('reads a baseline, and null for no baseline yet', () => {
     expect(assembleBaseline({ schemaVersion: 1, baseline: null })).toBeNull();
-    expect(assembleBaseline(baselineFile()).standards).toEqual(standards(30).guided);
+    const read = assembleBaseline(baselineFile());
+    expect(read.standards.guided).toEqual({ runs: 2, passed: [30, 28], reasons: BASE_REASONS });
+    expect(read.guidance).toEqual(guidance);
   });
 
   it('refuses another version, a file that is not an object, and a baseline that is not valid', () => {
