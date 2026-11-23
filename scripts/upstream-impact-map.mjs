@@ -193,4 +193,15 @@ export const IMPACT_MAP = [
     suggest:
       'Run `npm run pack:check` and `npm run pack:install`; read the page for a migration or function kit path.',
   },
+  {
+    id: 'runtime',
+    area: 'the Node engine and the Cloud Functions runtime',
+    sources: ['cloud-functions-runtime'],
+    keywords: ['node', 'nodejs', 'runtime', 'deprecated', 'decommission'],
+    src: ['package.json'],
+    concepts: ['docs/installation-guide.md'],
+    tests: ['test/package-ranges.test.mjs'],
+    suggest:
+      'Check that the engines range and the installation guide still name the same Node version; a CI matrix change is prepared as a patch outside the repository.',
+  },
 ];

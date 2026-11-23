@@ -6,7 +6,7 @@ const fx = (name) => readFileSync(new URL(`./fixtures/upstream/${name}`, import.
 const source = (id) => SOURCES.find((s) => s.id === id);
 
 describe('the source list', () => {
-  it('has the five feeds and the five pages, each with an https address, a label and a part of the kit it may affect', () => {
+  it('has the five feeds and the six pages, each with an https address, a label and a part of the kit it may affect', () => {
     expect(SOURCES.map((s) => s.id)).toEqual([
       'stripe-node',
       'firebase-functions',
@@ -14,6 +14,7 @@ describe('the source list', () => {
       'firebase-admin-node',
       'firebase-blog',
       'stripe-changelog',
+      'cloud-functions-runtime',
       'stripe-upgrades',
       'firestore-release-notes',
       'firebase-releases',
@@ -25,7 +26,7 @@ describe('the source list', () => {
       expect(s.affects.length, s.id).toBeGreaterThan(3);
     }
     expect(SOURCES.filter((s) => s.kind === 'atom')).toHaveLength(4);
-    expect(SOURCES.filter((s) => s.kind === 'page')).toHaveLength(5);
+    expect(SOURCES.filter((s) => s.kind === 'page')).toHaveLength(6);
   });
 });
 

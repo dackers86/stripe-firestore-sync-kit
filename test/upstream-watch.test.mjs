@@ -69,6 +69,7 @@ const fixtureFetch =
       'https://cloud.google.com/firestore/docs/release-notes': 'firestore-release-notes.html',
       'https://firebase.google.com/support/releases': 'firebase-releases.html',
       'https://firebase.google.com/docs/extensions': 'firebase-extensions.html',
+      'https://docs.cloud.google.com/functions/docs/concepts/exec': 'cloud-functions-runtime.html',
     };
     if (url in overrides) {
       const v = overrides[url];
