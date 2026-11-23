@@ -62,4 +62,43 @@ describe('docs/production-readiness.md points only at things that exist', () => 
     expect(workflow).toContain('node scripts/upstream-watch.mjs');
     expect(workflow).toContain('--dry-run');
   });
+
+  it('gives every item a check and a pass condition: a command or a file in a code span for the checked ones, and a stated way to check for the blocked ones', () => {
+    const rows = doc
+      .split('\n')
+      .filter((l) => /^\| (?:L?\d+) +\|/.test(l))
+      .map((l) =>
+        l
+          .replaceAll('\\|', '\u0001')
+          .split('|')
+          .slice(1, -1)
+          .map((c) => c.trim()),
+      );
+    expect(rows).toHaveLength(25);
+    for (const [id = '', criterion = '', check = '', third = ''] of rows) {
+      expect(criterion.length, `${id} criterion`).toBeGreaterThan(20);
+      expect(third.length, `${id} third column`).toBeGreaterThan(10);
+      if (id.startsWith('L')) {
+        expect(check.length, `${id} how it is checked`).toBeGreaterThan(40);
+      } else {
+        expect(check, `${id} check`).toMatch(/`[^`]+`/);
+      }
+    }
+  });
+
+  it('links only to files that exist, and does not copy another document: a link, not its text', () => {
+    const links = [...doc.matchAll(/\]\((?!https?:|#)([^)#]+)/g)].map((m) => m[1] ?? '');
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) expect(existsSync(resolve(root, 'docs', link)), link).toBe(true);
+  });
+
+  it('writes the 1.0 criteria: every item passes, the coverage and the mutation targets hold, no upstream drift is open, and the owner decides', () => {
+    const criteria = doc.slice(doc.indexOf('## Criteria for 1.0'));
+    expect(criteria).toContain('Items 1 to 18 pass');
+    expect(criteria).toContain('Items L1 to L7 pass');
+    expect(criteria).toMatch(/coverage thresholds of item 17/);
+    expect(criteria).toMatch(/mutation target of item 9/);
+    expect(criteria).toMatch(/`upstream-change` is open/);
+    expect(criteria).toMatch(/the owner decides to publish/);
+  });
 });
