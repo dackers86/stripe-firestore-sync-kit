@@ -6,7 +6,7 @@
 
 - A Stripe test-mode secret key in the environment variable `STRIPE_TEST_SECRET_KEY`. A live or restricted key is refused before any request. The key goes only to the test process, never to the emulator, and is never printed.
 - The [Stripe CLI](https://docs.stripe.com/stripe-cli) on the path.
-- Java 21 for the Firestore emulator (`JAVA_HOME`).
+- Java 21 for the Firestore emulator (`JAVA_HOME`). The command starts the Firestore, Auth and Cloud Functions emulators together; the Functions emulator runs the small codebase in `test/functions-fixture`, which needs the built package (`npm run build`).
 
 With any of these missing the command prints one line per missing item and exits 0 without running a test.
 
@@ -22,6 +22,7 @@ With any of these missing the command prints one line per missing item and exits
 | Duplicate and out-of-order events | the same event delivered twice is answered as a duplicate and changes nothing; an older observation written after a cancellation does not revive the subscription                                                                                                                                                               |
 | Customer deletion (user erasure)  | with the option on, the user's customer is deleted at Stripe, whether found through the mapping or its customer record; with it off, Stripe is untouched; a customer that only a subscription claims is left alone; a customer Stripe already deleted counts as deleted and a repeat succeeds. Firestore is a fake in this file |
 | Backfill                          | payments that no webhook delivered are recovered from the Events API with their stored state, and a second run handles nothing again                                                                                                                                                                                            |
+| Auth and Functions emulators      | deleting an emulated Auth user runs the user-deleted trigger: the user's customer mapping is removed, another user's mapping and the payment records stay                                                                                                                                                                       |
 
 ## Clean-up
 

@@ -6,6 +6,7 @@ export default tseslint.config(
     // scripts/okf-check.mjs and scripts/standards-check.mjs are vendored checkers, kept as shipped, so they are not linted here.
     ignores: [
       'dist/**',
+      'test/functions-fixture/**',
       'coverage/**',
       '.stryker-tmp/**',
       'reports/**',

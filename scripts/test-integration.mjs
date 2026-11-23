@@ -14,6 +14,8 @@ import { javaEnv } from './test-emulator.mjs';
 const PROJECT = 'demo-stripe-kit-integration';
 const EMULATOR_HOST = '127.0.0.1';
 const EMULATOR_PORT = 8187; // the port in firebase.json
+const AUTH_PORT = 9199;
+const FUNCTIONS_PORT = 5199;
 
 /** A copy of the environment with the id of this run, six hex characters: every test file tags what it creates with it, so the clean-up check can tell this run's objects from another run's. */
 export function withRunId(env, id = randomBytes(3).toString('hex')) {
@@ -87,7 +89,14 @@ async function main() {
   // The emulator process never gets the key: it is started with an environment without it, and only the test process has it.
   const emulator = spawn(
     firebase,
-    ['emulators:start', '--only', 'firestore', '--project', PROJECT, '--non-interactive'],
+    [
+      'emulators:start',
+      '--only',
+      'firestore,auth,functions',
+      '--project',
+      PROJECT,
+      '--non-interactive',
+    ],
     { cwd: root, env: withoutKey(env), stdio: 'ignore', detached: true },
   );
   const stop = () => {
@@ -98,9 +107,15 @@ async function main() {
     }
   };
   try {
-    if (!(await waitForPort(EMULATOR_HOST, EMULATOR_PORT, 60_000))) {
-      console.error('test:integration: the Firestore emulator did not start in 60 seconds.');
-      return 1;
+    for (const [name, port] of [
+      ['Firestore', EMULATOR_PORT],
+      ['Auth', AUTH_PORT],
+      ['Functions', FUNCTIONS_PORT],
+    ]) {
+      if (!(await waitForPort(EMULATOR_HOST, port, 90_000))) {
+        console.error(`test:integration: the ${name} emulator did not start in 90 seconds.`);
+        return 1;
+      }
     }
     const result = spawnSync(
       join(root, 'node_modules', '.bin', 'vitest'),
@@ -111,6 +126,7 @@ async function main() {
           ...withRunId(env),
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
           FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
+          FIREBASE_AUTH_EMULATOR_HOST: `${EMULATOR_HOST}:${String(AUTH_PORT)}`,
           GCLOUD_PROJECT: PROJECT,
         },
         stdio: 'inherit',
