@@ -97,7 +97,7 @@ An event is recorded as skipped, and nothing is written, when: the payment has n
 
 ## Not handled
 
-Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions or any money decision, and an async payment event for a session that is not in payment mode is skipped. Invoices are described in [Invoice events](/concepts/invoice-events.md).
+Every other event type is recorded as skipped by the webhook handler. In particular, nothing here handles subscriptions or any money decision, and an async payment event for a session that is not in payment mode is skipped. The dispute funds events `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated` are also skipped: they report movements of the account balance, which the kit does not track, and the outcome of a dispute already arrives with `charge.dispute.closed` (the reasons are in `docs/features.md`, under Event types without a handler). Invoices are described in [Invoice events](/concepts/invoice-events.md).
 
 ## What the tests cover
 
