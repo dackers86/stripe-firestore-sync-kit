@@ -2,7 +2,7 @@
   "id": "t04-worker-skip-reason",
   "title": "The worker leaves the skip reason out of its answer",
   "prompt": "The event worker runs a queued job. When a handler skips an event on purpose and says why (for example `no_user_id`), the ledger and the log get the reason, but the answer that the worker returns for the job has no `reason`. The answer should carry the reason of a skipped job and have no `reason` field when nothing was skipped. Fix the worker.",
-  "start": "8aa5a04c88645181e0354afc413e88f63f43dc8e",
+  "start": "02df06f036f2d4788176d0b1f3e3737e85d89d4a",
   "scope": ["src/webhook/worker.ts", "test/"],
   "checks": ["hidden", "suite", "standards", "scope"]
 }

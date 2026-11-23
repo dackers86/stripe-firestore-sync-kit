@@ -2,7 +2,7 @@
   "id": "t09-ttl-days-lower-bound",
   "title": "A time to live of one day is refused",
   "prompt": "The Firestore store for unlinked subscriptions takes an optional `ttlDays`. Its error message says it must be a whole number of days from 1 to 3650, but creating the store with exactly 1 is refused. Both ends of the stated range should be accepted. Fix the store.",
-  "start": "8aa5a04c88645181e0354afc413e88f63f43dc8e",
+  "start": "02df06f036f2d4788176d0b1f3e3737e85d89d4a",
   "scope": ["src/subscriptions/unlinked-firestore-store.ts", "test/"],
   "checks": ["hidden", "suite", "standards", "scope"]
 }
