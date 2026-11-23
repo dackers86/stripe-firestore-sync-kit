@@ -1,0 +1,271 @@
+// The agent task evaluation. Usage:
+//   node evals/agent-tasks/run.mjs --check
+//       No model. Proves the tasks and the grader: the reference agent must pass every check of every task and the null agent must fail every hidden test.
+//   node evals/agent-tasks/run.mjs --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats N] [--time-limit-min N] [--out DIR]
+//       Runs a local model (served by Ollama on this machine) on the tasks, with the guidance in the working copy (guided) and without it (plain), and
+//       writes results.json and table.md into DIR (default: a folder under evals/agent-tasks/results/, which is not committed).
+//   node evals/agent-tasks/run.mjs --summarise results.json
+//       Prints the table of a saved run.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isMain } from '../../scripts/is-main.mjs';
+import { nullAgent, reference } from './lib/agents.mjs';
+import { ollamaChat, runAgent } from './lib/agent.mjs';
+import { grade } from './lib/grade.mjs';
+import { defaultSandbox, noSandbox, sandboxAvailable } from './lib/sandbox.mjs';
+import { formatTable } from './lib/report.mjs';
+import { loadTasks } from './lib/tasks.mjs';
+import { createTools } from './lib/tools.mjs';
+import { createWorkdir } from './lib/workdir.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '..', '..');
+const USAGE =
+  'usage: run.mjs --check | --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] | --summarise <results.json>';
+const MAX_ERRORS_IN_A_ROW = 3;
+
+/** A model run executes code that a model wrote, so it needs the operating system sandbox and is refused without it. */
+export function requireSandbox(available = sandboxAvailable()) {
+  if (!available) {
+    throw new Error(
+      'a model run needs the operating system sandbox (macOS sandbox-exec), which is not available here; refusing to run model-written code',
+    );
+  }
+}
+
+/** The options that take a value: the name, where the value goes and how it is read (undefined when it is not allowed). */
+const VALUE_OPTIONS = {
+  '--agent': ['agent', (v) => (v === 'local' ? v : undefined)],
+  '--model': ['model', (v) => v],
+  '--arm': ['arm', (v) => (['both', 'guided', 'plain'].includes(v) ? v : undefined)],
+  '--tasks': ['tasks', (v) => v.split(',').filter(Boolean)],
+  '--repeats': ['repeats', (v) => (/^[1-5]$/.test(v) ? Number(v) : undefined)],
+  '--time-limit-min': [
+    'limitMin',
+    (v) => (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 240 ? Number(v) : undefined),
+  ],
+  '--out': ['out', (v) => v],
+  '--summarise': ['summarise', (v) => v],
+};
+
+export function parseArgs(argv) {
+  const out = { arm: 'both', repeats: 1, limitMin: 90 };
+  const fail = () => {
+    throw new Error(USAGE);
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--check') {
+      out.check = true;
+    } else if (Object.hasOwn(VALUE_OPTIONS, a)) {
+      const next = argv[i + 1];
+      const [key, read] = VALUE_OPTIONS[a];
+      const value = next === undefined || next.startsWith('--') ? undefined : read(next);
+      if (value === undefined) fail();
+      out[key] = value;
+      i += 1;
+    } else {
+      fail();
+    }
+  }
+  const modes = [out.check, out.agent, out.summarise].filter(Boolean).length;
+  if (modes !== 1) fail();
+  if (out.agent && !out.model) fail();
+  return out;
+}
+
+/** One run of one task in one arm: a fresh working copy, the agent, the grade, and the working copy removed again. */
+export async function runOne(
+  { task, arm, rep },
+  { agent, repo = repoRoot, make = createWorkdir, gradeRun = grade, now = Date.now },
+) {
+  const work = await make({ repoRoot: repo, start: task.start, patchPath: task.patchPath, arm });
+  const started = now();
+  try {
+    let done;
+    let error = false;
+    try {
+      done = await agent({ task, arm, dir: work.dir });
+    } catch {
+      error = true;
+      done = { steps: 0, finished: false, commitMessage: '' };
+    }
+    const graded = await gradeRun({
+      task,
+      dir: work.dir,
+      base: work.base,
+      commitMessage: done.commitMessage,
+    });
+    return {
+      task: task.id,
+      arm,
+      rep,
+      steps: done.steps,
+      finished: done.finished,
+      ...graded,
+      ...(error ? { error: 'the agent failed to run' } : {}),
+      seconds: Math.round((now() - started) / 1000),
+    };
+  } finally {
+    await work.cleanup();
+  }
+}
+
+/** All runs, repeat by repeat (so that stopping early leaves balanced data), until the time limit or until the agent fails several times in a row. */
+export async function runEvaluation({
+  tasks,
+  arms,
+  repeats,
+  run,
+  now = Date.now,
+  limitMs,
+  log = () => {},
+}) {
+  const started = now();
+  const results = [];
+  let errors = 0;
+  let stopped;
+  outer: for (let rep = 1; rep <= repeats; rep += 1) {
+    for (const task of tasks) {
+      for (const arm of arms) {
+        if (now() - started >= limitMs) {
+          stopped = 'time limit';
+          break outer;
+        }
+        const result = await run({ task, arm, rep });
+        results.push(result);
+        errors = result.error === undefined ? 0 : errors + 1;
+        log(
+          `${task.id} ${arm} #${String(rep)}: fixed ${String(result.hidden)}, steps ${String(result.steps)}${result.error ? ` (${result.error})` : ''}`,
+        );
+        if (errors >= MAX_ERRORS_IN_A_ROW) {
+          stopped = 'the agent failed to run several times in a row';
+          break outer;
+        }
+      }
+    }
+  }
+  return { results, stopped };
+}
+
+/** The offline gate: the reference agent passes every check of every task, and the null agent fails every hidden test. */
+const GATE_AGENTS = [
+  ['null', nullAgent],
+  ['reference', reference],
+];
+
+export async function check({
+  tasks,
+  repo = repoRoot,
+  make = createWorkdir,
+  gradeRun = grade,
+  agents = GATE_AGENTS,
+  log = () => {},
+}) {
+  const problems = [];
+  for (const task of tasks) {
+    for (const [name, agent] of agents) {
+      const work = await make({
+        repoRoot: repo,
+        start: task.start,
+        patchPath: task.patchPath,
+        arm: 'guided',
+      });
+      try {
+        const done = await agent(task, { dir: work.dir });
+        const g = await gradeRun({
+          task,
+          dir: work.dir,
+          base: work.base,
+          commitMessage: done.commitMessage,
+        });
+        if (name === 'null' && g.hidden)
+          problems.push(`${task.id}: the hidden test passes without any fix`);
+        if (name === 'reference') {
+          for (const key of ['hidden', 'suite', 'standards', 'scope'])
+            if (!g[key]) problems.push(`${task.id}: the reference fix fails the ${key} check`);
+        }
+        log(
+          `${task.id} ${name}: hidden ${String(g.hidden)}, suite ${String(g.suite)}, standards ${String(g.standards)}, scope ${String(g.scope)}`,
+        );
+      } finally {
+        await work.cleanup();
+      }
+    }
+  }
+  return problems;
+}
+
+async function main(argv) {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  if (options.summarise) {
+    console.log(formatTable(JSON.parse(readFileSync(options.summarise, 'utf8')).results));
+    return 0;
+  }
+  const all = loadTasks(join(here, 'tasks'));
+  const tasks = options.tasks ? all.filter((t) => options.tasks.includes(t.id)) : all;
+  if (tasks.length === 0) {
+    console.error('no such task');
+    return 2;
+  }
+  if (options.check) {
+    // The reference fixes are this repository's own code, so the check also runs where there is no sandbox; with one, it uses it.
+    const sandbox = sandboxAvailable() ? defaultSandbox() : noSandbox;
+    const problems = await check({
+      tasks,
+      gradeRun: (job) => grade({ ...job, sandbox }),
+      log: console.log,
+    });
+    for (const p of problems) console.log(`PROBLEM ${p}`);
+    console.log(
+      problems.length === 0
+        ? `task gate: PASS (${String(tasks.length)} tasks)`
+        : `task gate: FAIL (${String(problems.length)} problems)`,
+    );
+    return problems.length === 0 ? 0 : 1;
+  }
+  try {
+    requireSandbox();
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  const chat = ollamaChat({ model: options.model });
+  const agent = ({ task, arm, dir }) => runAgent({ task, arm, tools: createTools({ dir }), chat });
+  const arms = options.arm === 'both' ? ['guided', 'plain'] : [options.arm];
+  const { results, stopped } = await runEvaluation({
+    tasks,
+    arms,
+    repeats: options.repeats,
+    limitMs: options.limitMin * 60_000,
+    run: (job) => runOne(job, { agent }),
+    log: console.log,
+  });
+  const out =
+    options.out ??
+    join(
+      here,
+      'results',
+      `${options.model.replace(/[^A-Za-z0-9._-]/g, '-')}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`,
+    );
+  mkdirSync(out, { recursive: true });
+  const table = formatTable(results);
+  writeFileSync(
+    join(out, 'results.json'),
+    `${JSON.stringify({ model: options.model, repeats: options.repeats, stopped: stopped ?? null, results }, null, 2)}\n`,
+  );
+  writeFileSync(join(out, 'table.md'), `${table}\n`);
+  console.log(
+    `\n${table}\n\n${String(results.length)} run(s) finished${stopped ? `; stopped early: ${stopped}` : ''}. Saved in ${out}`,
+  );
+  return 0;
+}
+
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

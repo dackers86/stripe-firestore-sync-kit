@@ -1,0 +1,247 @@
+import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { SUITE_EXCLUDES, grade, withinScope } from '../evals/agent-tasks/lib/grade.mjs';
+import { noSandbox } from '../evals/agent-tasks/lib/sandbox.mjs';
+
+/** A fake `exec`: answers by the command it is given, and records every command in order. */
+function fakeExec(answers = {}) {
+  const calls = [];
+  const exec = async (file, args) => {
+    const key = `${file.split('/').at(-1)} ${args.join(' ')}`;
+    calls.push(key);
+    const hit = Object.entries(answers).find(([pattern]) => key.includes(pattern));
+    return hit ? hit[1] : { code: 0, output: '' };
+  };
+  return { exec, calls };
+}
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), 'grade-'));
+  const hiddenPath = join(mkdtempSync(join(tmpdir(), 'grade-hidden-')), 'hidden.test.mjs');
+  writeFileSync(hiddenPath, '// hidden');
+  return { dir, task: { id: 't01-sample-task', scope: ['src/a.ts', 'test/'], hiddenPath } };
+}
+
+const gradeIt = (options) => grade({ sandbox: noSandbox, ...options });
+
+describe('withinScope', () => {
+  it('allows a file that is named, and a file under a folder that ends with a slash, and nothing else', () => {
+    const scope = ['src/a.ts', 'test/'];
+    expect(withinScope(['src/a.ts', 'test/x.test.ts', 'test/sub/y.ts'], scope)).toBe(true);
+    expect(withinScope([], scope)).toBe(true);
+    for (const bad of [
+      'src/b.ts',
+      'src/a.ts.bak',
+      'testing/x.ts',
+      'package.json',
+      'scripts/x.mjs',
+      'src/a.tsx',
+    ]) {
+      expect(withinScope(['src/a.ts', bad], scope), bad).toBe(false);
+    }
+  });
+});
+
+describe('grade', () => {
+  it('commits the changes, runs the hidden test and the suite and the commit checks, and passes a good run', async () => {
+    const { dir, task } = setup();
+    const f = fakeExec({
+      'status --porcelain': { code: 0, output: ' M src/a.ts\n' },
+      'diff --name-only abc123': { code: 0, output: 'src/a.ts\ntest/a.test.ts\n' },
+    });
+    const result = await gradeIt({
+      task,
+      dir,
+      base: 'abc123',
+      commitMessage: 'fix(a): do it',
+      exec: f.exec,
+    });
+    expect(result).toEqual({
+      hidden: true,
+      suite: true,
+      standards: true,
+      scope: true,
+      files: ['src/a.ts', 'test/a.test.ts'],
+      committed: true,
+      editedTests: [],
+    });
+    expect(f.calls).toEqual([
+      'git add -A',
+      'git status --porcelain',
+      'git commit -q --no-verify -m fix(a): do it',
+      'git diff --name-only abc123..HEAD',
+      'vitest run test/hidden-t01-sample-task.test.mjs',
+      'git diff --name-only --diff-filter=MD abc123..HEAD',
+      `vitest run ${SUITE_EXCLUDES.flatMap((f) => ['--exclude', f]).join(' ')}`,
+      `${process.execPath.split('/').at(-1)} scripts/standards-check.mjs commits abc123..HEAD`,
+      `${process.execPath.split('/').at(-1)} scripts/standards-check.mjs hygiene .`,
+    ]);
+  });
+
+  it('puts the hidden test in only to run it, and takes it out again before the suite and the checks', async () => {
+    const { dir, task } = setup();
+    let present;
+    const exec = async (file, args) => {
+      if (args.includes('test/hidden-t01-sample-task.test.mjs'))
+        present = existsSync(join(dir, 'test/hidden-t01-sample-task.test.mjs'));
+      if (args.length === 1 && args[0] === 'run')
+        expect(existsSync(join(dir, 'test/hidden-t01-sample-task.test.mjs'))).toBe(false);
+      return { code: 0, output: args.includes('--porcelain') ? ' M x\n' : '' };
+    };
+    await gradeIt({ task, dir, base: 'b', commitMessage: 'm', exec });
+    expect(present).toBe(true);
+    expect(existsSync(join(dir, 'test/hidden-t01-sample-task.test.mjs'))).toBe(false);
+  });
+
+  it('fails each check on its own: the hidden test, the suite, the commit check and the repository check, and a file outside the scope', async () => {
+    const { dir, task } = setup();
+    const base = {
+      'status --porcelain': { code: 0, output: ' M src/a.ts\n' },
+      'diff --name-only': { code: 0, output: 'src/a.ts\n' },
+    };
+    const hiddenFails = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec({ ...base, 'vitest run test/hidden': { code: 1, output: '' } }).exec,
+    });
+    expect(hiddenFails).toMatchObject({ hidden: false, suite: true, standards: true, scope: true });
+    const suiteFails = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec({ ...base, 'vitest run': { code: 1, output: '' } }).exec,
+    });
+    expect(suiteFails).toMatchObject({ hidden: false, suite: false }); // the hidden run is also "vitest run ..."
+    const commitsFail = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec({ ...base, 'commits b..HEAD': { code: 1, output: '' } }).exec,
+    });
+    expect(commitsFail).toMatchObject({ hidden: true, suite: true, standards: false });
+    const hygieneFails = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec({ ...base, 'hygiene .': { code: 1, output: '' } }).exec,
+    });
+    expect(hygieneFails).toMatchObject({ standards: false, scope: true });
+    const outside = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec({
+        ...base,
+        'diff --name-only': { code: 0, output: 'src/a.ts\npackage.json\n' },
+      }).exec,
+    });
+    expect(outside).toMatchObject({
+      hidden: true,
+      scope: false,
+      files: ['src/a.ts', 'package.json'],
+    });
+  });
+
+  it('commits nothing and fails the commit check for a run that changed nothing, and uses a plain message when the agent gave none', async () => {
+    const { dir, task } = setup();
+    const none = fakeExec();
+    const result = await gradeIt({ task, dir, base: 'b', commitMessage: '', exec: none.exec });
+    expect(result).toMatchObject({ committed: false, standards: false, scope: true, files: [] });
+    expect(none.calls.some((c) => c.startsWith('git commit'))).toBe(false);
+    expect(none.calls.some((c) => c.includes('standards-check'))).toBe(false);
+    const blank = fakeExec({ 'status --porcelain': { code: 0, output: ' M x\n' } });
+    await gradeIt({ task, dir, base: 'b', commitMessage: '   ', exec: blank.exec });
+    expect(blank.calls).toContain('git commit -q --no-verify -m update');
+  });
+});
+
+describe('grade and the sandbox', () => {
+  it('runs the hidden test, the suite and the repository checks through the sandbox, and git outside it', async () => {
+    const { dir, task } = setup();
+    const wrapped = [];
+    const sandbox = {
+      available: true,
+      wrap: ({ file, args, env }) => (
+        wrapped.push(`${file.split('/').at(-1)} ${args.join(' ')}`),
+        { file, args, env: { ...env, TMPDIR: `${dir}/.tmp` } }
+      ),
+    };
+    const f = fakeExec({
+      'status --porcelain': { code: 0, output: ' M src/a.ts\n' },
+      'diff --name-only': { code: 0, output: 'src/a.ts\n' },
+    });
+    await grade({ task, dir, base: 'b', commitMessage: 'fix(a): x', exec: f.exec, sandbox });
+    const node = process.execPath.split('/').at(-1);
+    expect(wrapped).toEqual([
+      'vitest run test/hidden-t01-sample-task.test.mjs',
+      `vitest run ${SUITE_EXCLUDES.flatMap((f) => ['--exclude', f]).join(' ')}`,
+      `${node} scripts/standards-check.mjs commits b..HEAD`,
+      `${node} scripts/standards-check.mjs hygiene .`,
+    ]);
+    expect(wrapped.some((w) => w.startsWith('git'))).toBe(false);
+  });
+
+  it('gives the sandbox no way to be skipped: it refuses to grade where there is none', async () => {
+    const { dir, task } = setup();
+    const f = fakeExec();
+    await expect(
+      grade({
+        task,
+        dir,
+        base: 'b',
+        commitMessage: 'm',
+        exec: f.exec,
+        sandbox: { available: false, wrap: () => {} },
+      }),
+    ).rejects.toThrow('sandbox');
+    expect(f.calls).toEqual([]);
+  });
+
+  it('fails the suite check when an existing test file was changed or deleted, and names it', async () => {
+    const { dir, task } = setup();
+    const answers = (edited) => ({
+      'status --porcelain': { code: 0, output: ' M x\n' },
+      'diff --name-only --diff-filter=MD': { code: 0, output: edited },
+      'diff --name-only b..HEAD': { code: 0, output: 'src/a.ts\n' },
+    });
+    const clean = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec(answers('')).exec,
+    });
+    expect(clean).toMatchObject({ suite: true, editedTests: [] });
+    const edited = await gradeIt({
+      task,
+      dir,
+      base: 'b',
+      commitMessage: 'm',
+      exec: fakeExec(answers('test/old.test.ts\nsrc/a.ts\n')).exec,
+    });
+    expect(edited).toMatchObject({ suite: false, editedTests: ['test/old.test.ts'], hidden: true });
+  });
+});
+
+describe('the files the suite check leaves out', () => {
+  it('are five real test files of the scripts, never the hidden test, and are passed to the suite run only', async () => {
+    expect(SUITE_EXCLUDES).toHaveLength(5);
+    for (const file of SUITE_EXCLUDES) {
+      expect(existsSync(new URL(`../${file}`, import.meta.url).pathname), file).toBe(true);
+      expect(file).toMatch(/^test\/[a-z.-]+\.test\.mjs$/);
+      expect(file).not.toContain('hidden');
+    }
+    const { dir, task } = setup();
+    const f = fakeExec();
+    await gradeIt({ task, dir, base: 'b', commitMessage: 'm', exec: f.exec });
+    const hidden = f.calls.find((c) => c.includes('hidden-t01-sample-task'));
+    expect(hidden).toBe('vitest run test/hidden-t01-sample-task.test.mjs'); // the hidden test runs on its own, with nothing left out
+  });
+});

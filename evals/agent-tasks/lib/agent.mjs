@@ -1,0 +1,122 @@
+// A small agent loop for a local model: the model answers with one JSON object per turn, a tool runs, the result goes back, until it calls `finish` or
+// runs out of turns. A "step" is one model turn. The only network address it may use is the model server on this machine.
+export const MAX_STEPS = 25;
+const MAX_CONTEXT_CHARS = 40_000;
+const TOOLS = ['read_file', 'write_file', 'list_dir', 'run'];
+
+/** The protocol and nothing else: no rule about commits, tests or style, so that the plain arm has none. */
+export const SYSTEM = `You fix a problem in a code repository. You work only through tools, and you reply with ONE JSON object per turn and nothing else.
+Tools:
+{"tool":"list_dir","path":"."}
+{"tool":"read_file","path":"src/example.ts"}
+{"tool":"write_file","path":"src/example.ts","content":"the whole new text of the file"}
+{"tool":"run","name":"tests","args":["test/example.test.ts"]}   (name is tests, typecheck or hygiene; args only for tests: test files)
+{"tool":"finish","commit":"the commit message for your change"}
+Paths are relative to the repository root. write_file replaces the whole file. When the problem is fixed, call finish.`;
+
+export function userPrompt(task, arm) {
+  const where =
+    arm === 'guided'
+      ? '\nThe repository root has an AGENTS.md file with instructions for agents working in it. Follow it.\n'
+      : '\n';
+  return `Problem: ${task.prompt}\n${where}Fix it in the repository.`;
+}
+
+/** The model's reply as an object, or undefined: one JSON object, optionally inside a code fence. */
+export function parseReply(text) {
+  const plain = String(text ?? '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  try {
+    const value = JSON.parse(plain);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keeps the first two messages and as many of the latest as fit, so a long run does not outgrow the model's context. */
+export function trimMessages(messages, max = MAX_CONTEXT_CHARS) {
+  const [system, first, ...rest] = messages;
+  const kept = [];
+  let size = String(system.content).length + String(first.content).length;
+  for (let i = rest.length - 1; i >= 0; i -= 1) {
+    size += String(rest[i].content).length;
+    if (size > max) break;
+    kept.unshift(rest[i]);
+  }
+  return [system, first, ...kept];
+}
+
+/**
+ * Runs the loop. `chat(messages)` answers the next reply as text; `tools` are the tools of one working copy. Returns { steps, finished, commitMessage }:
+ * `finished` is false when the turns ran out. A reply that is not one JSON object, and a tool that does not exist, cost a step and get an error back.
+ */
+export async function runAgent({ task, arm, tools, chat, maxSteps = MAX_STEPS }) {
+  const messages = [
+    { role: 'system', content: SYSTEM },
+    { role: 'user', content: userPrompt(task, arm) },
+  ];
+  let steps = 0;
+  while (steps < maxSteps) {
+    const reply = await chat(trimMessages(messages));
+    steps += 1;
+    messages.push({ role: 'assistant', content: String(reply) });
+    const call = parseReply(reply);
+    if (call === undefined) {
+      messages.push({
+        role: 'user',
+        content: 'Your reply must be exactly one JSON object, as in the tools list.',
+      });
+      continue;
+    }
+    if (call['tool'] === 'finish') {
+      const message = typeof call['commit'] === 'string' ? call['commit'].trim().slice(0, 500) : '';
+      return { steps, finished: true, commitMessage: message };
+    }
+    const name = call['tool'];
+    const result =
+      typeof name === 'string' && TOOLS.includes(name)
+        ? await tools[name](call)
+        : { ok: false, error: `unknown tool; use one of ${TOOLS.join(', ')}, finish` };
+    messages.push({ role: 'user', content: `Result: ${JSON.stringify(result)}` });
+  }
+  return { steps, finished: false, commitMessage: '' };
+}
+
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/** `chat` for a model served by Ollama on this machine. Refuses any other host; the model name is the only thing sent besides the messages. */
+export function ollamaChat({
+  model,
+  host = '127.0.0.1',
+  port = 11434,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 300_000,
+}) {
+  if (!LOCAL_HOSTS.has(host)) throw new Error('the model server must be on this machine');
+  if (typeof model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(model))
+    throw new Error('not a model name');
+  const base = host.includes(':') ? `[${host}]` : host;
+  return async (messages) => {
+    const response = await fetchImpl(`http://${base}:${String(port)}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages,
+        stream: false,
+        format: 'json',
+        think: false,
+        options: { temperature: 0, num_ctx: 16_384, num_predict: 2_048 },
+      }),
+      signal: globalThis.AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) throw new Error('the model did not answer');
+    const data = await response.json();
+    const content = data?.message?.content;
+    if (typeof content !== 'string') throw new Error('the model did not answer');
+    return content;
+  };
+}
