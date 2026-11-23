@@ -42,8 +42,11 @@ export function createPaymentSheetStripeClient(secretKey: unknown): PaymentSheet
       },
     },
     paymentIntents: {
-      async create(params) {
-        const intent = await stripe.paymentIntents.create({ ...params });
+      async create(params, options) {
+        const intent = await stripe.paymentIntents.create(
+          { ...params },
+          { idempotencyKey: options.idempotencyKey },
+        );
         return { id: intent.id, client_secret: intent.client_secret, livemode: intent.livemode };
       },
     },

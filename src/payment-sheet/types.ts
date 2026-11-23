@@ -44,7 +44,10 @@ export interface PaymentSheetStripeClient {
     ): Promise<{ readonly secret: string | undefined; readonly livemode: boolean }>;
   };
   readonly paymentIntents: {
-    create(params: PaymentSheetIntentParams): Promise<{
+    create(
+      params: PaymentSheetIntentParams,
+      options: { readonly idempotencyKey: string },
+    ): Promise<{
       readonly id: string;
       readonly client_secret: string | null;
       readonly livemode: boolean;

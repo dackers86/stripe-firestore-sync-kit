@@ -123,11 +123,11 @@ describe('createPaymentSheetStripeClient: the calls made through the SDK', () =>
       automatic_payment_methods: { enabled: true as const },
       metadata: { firebaseUid: 'uid-1' },
     };
-    expect(await client.paymentIntents.create(params)).toEqual({
+    expect(await client.paymentIntents.create(params, { idempotencyKey: 'key-1' })).toEqual({
       id: 'pi_fake1',
       client_secret: 'pi_fake1_secret_fake1',
       livemode: false,
     });
-    expect(create).toHaveBeenCalledWith(params);
+    expect(create).toHaveBeenCalledWith(params, { idempotencyKey: 'key-1' });
   });
 });
