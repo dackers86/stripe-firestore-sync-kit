@@ -1,7 +1,7 @@
 import { verifySignature } from './signature.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { EventRecord, EventStore } from './store.js';
-import { errorClassOf } from './gone.js';
+import { errorClassOf, errorCodeEntry } from './gone.js';
 
 /** The part of a verified Stripe event that handlers receive. Only test-mode events ever reach a handler. */
 export interface WebhookEvent {
@@ -32,6 +32,8 @@ export interface LogEntry {
   readonly reason?: string;
   /** For `processing_failed`: the class name of the error (for example `StripeAPIError`), never its message or any id. */
   readonly errorClass?: string;
+  /** For `processing_failed`: the error's code when it is a short plain token or number (for example `resource_missing` or `10`), never a message or id. */
+  readonly errorCode?: string;
   /** For `api_version_mismatch`: the version the event carries, when it has the shape of a Stripe version. */
   readonly apiVersion?: string;
   /** For `api_version_mismatch`: the version the kit expects. */
@@ -245,6 +247,7 @@ function makeProcessor(
       log({
         code: 'processing_failed',
         errorClass: errorClassOf(error),
+        ...errorCodeEntry(error),
         eventId: event.id,
         type: event.type,
       });
