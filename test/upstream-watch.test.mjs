@@ -387,7 +387,42 @@ describe('the gh layer', () => {
   });
 });
 
+describe('onItem', () => {
+  it('is called once for each change the run chose, with its source, entry and issue, in a dry run too, and not for a change that is already seen', async () => {
+    const seen = [];
+    const onItem = (item) => seen.push(item);
+    const dry = await go(fakeGh(), { installDate: '2026-10-01', cap: 100, dryRun: true, onItem });
+    expect(seen).toHaveLength(dry.wouldOpen);
+    expect(seen.length).toBeGreaterThan(2);
+    for (const item of seen) {
+      expect(typeof item.source.id).toBe('string');
+      expect(typeof item.entry.title).toBe('string');
+      expect(item.issue.title.length).toBeGreaterThan(3);
+    }
+    const gh = fakeGh();
+    await go(gh, { installDate: '2026-10-01', cap: 100 }); // opens everything, so the issues now carry their markers
+    const again = [];
+    await go(gh, { installDate: '2026-10-01', cap: 100, onItem: (item) => again.push(item) });
+    expect(again).toEqual([]);
+  });
+
+  it('is not needed: a run without it works as before, and a throw from it ends the run', async () => {
+    const gh = fakeGh();
+    await expect(
+      go(gh, { installDate: '2026-10-01', onItem: () => Promise.reject(new Error('stop')) }),
+    ).rejects.toThrow('stop');
+    expect((await go(fakeGh(), { installDate: '2026-10-01' })).opened).toBeGreaterThan(0);
+  });
+});
+
 describe('the command line and the source', () => {
+  it('reads --drafts with a folder, and refuses it without one', () => {
+    expect(parseArgs(['--drafts', 'notes'])).toEqual({ dryRun: false, drafts: 'notes' });
+    expect(parseArgs(['--dry-run', '--drafts', 'a/b'])).toEqual({ dryRun: true, drafts: 'a/b' });
+    for (const bad of [['--drafts'], ['--drafts', '--dry-run']])
+      expect(() => parseArgs(bad)).toThrow(/usage/);
+  });
+
   it('reads --dry-run, --repo and --since, and refuses anything else', () => {
     expect(parseArgs([])).toEqual({ dryRun: false });
     expect(parseArgs(['--dry-run', '--repo', 'o/r', '--since', '2026-11-19'])).toEqual({

@@ -1,0 +1,47 @@
+[
+  {
+    "source": "stripe-node",
+    "entry": {
+      "id": "tag:github.com,2008:Repository/2471804/v23.2.0",
+      "title": "v23.2.0",
+      "date": "2026-11-19",
+      "text": "See the changelog for the full release notes."
+    }
+  },
+  {
+    "source": "firebase-tools",
+    "entry": {
+      "id": "tag:github.com,2008:Repository/15402300/v15.37.0",
+      "title": "v15.37.0",
+      "date": "2026-11-19",
+      "text": "Updated @modelcontextprotocol/sdk to 1.32.2, undici to 6.29.1 and proxy-addr to 2.0.8 to resolve critical and high severity security advisories. Added support for the Node.js 26 runtime (Preview) for Cloud Functions. ( #11393 ) Fixed firebase deploy --dry-run creating a missing Firestore database. A"
+    }
+  },
+  {
+    "source": "firebase-blog",
+    "entry": {
+      "id": "https://firebase.blog/posts/2026/11/crashlytics-web-public-preview",
+      "title": "Crashlytics for web is now in public preview",
+      "date": "2026-11-19",
+      "text": "Firebase Crashlytics now supports web apps: JavaScript error monitoring for Next.js, React, and Angular, with stack traces that point to the exact line."
+    }
+  },
+  {
+    "source": "firebase-releases",
+    "entry": {
+      "id": "2026-11-19",
+      "title": "2026-11-19",
+      "date": "2026-11-19",
+      "text": "SDK Releases"
+    }
+  },
+  {
+    "source": "stripe-upgrades",
+    "entry": {
+      "id": "headings:469438e54169",
+      "title": "headings",
+      "date": null,
+      "text": "Upgrade your integration to the latest API version.; Define the target version for your upgrade; Specify the API version in your SDK; Update your code to handle API changes; Update your event destinations; Update your webhook endpoints; Test and monitor your integration"
+    }
+  }
+]

@@ -33,6 +33,7 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 - It writes nothing to the repository: what it has already reported is remembered in the issues themselves, by a marker comment in each body, open or closed.
 - Prereleases of the release feeds and anything dated before 19 November 2026 are not reported. A page without dates gets one issue that records its current headings, and another only when those headings change.
 - A source that cannot be read in three runs in a row gets one issue; the count is kept in one issue titled "Upstream watcher status".
+- To see which part of the kit a change may touch, add `--drafts <folder>`: a draft impact note (areas, files, tests, a suggested test and a severity) is saved there for each change the run chose. `node scripts/upstream-impact.mjs --items <file.json> --out <folder>` does the same for a saved list. The drafts are local files; nothing is filed and no code is changed.
 - Fetched text is never run. It is stripped of markup, links, mentions and issue references and cut short before it reaches an issue.
 
 ## Uninstall and clean up
