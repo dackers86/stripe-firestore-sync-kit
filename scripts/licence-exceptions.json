@@ -32,5 +32,12 @@
     "licence": "NONE",
     "devOnly": true,
     "reason": "it has no licence field and its licence file is MIT text; dev-only, reached only through firebase-tools; never part of the published package, which has no runtime dependencies"
+  },
+  {
+    "package": "caniuse-lite",
+    "version": "1.0.30001827",
+    "licence": "CC-BY-4.0",
+    "devOnly": true,
+    "reason": "the licence field and the licence file say CC-BY-4.0, the attribution licence for its browser-support data, which this repository does not redistribute; dev-only, reached only through the mutation testing tool (its instrumenter uses Babel, which uses browserslist); never part of the published package, which has no runtime dependencies"
   }
 ]
