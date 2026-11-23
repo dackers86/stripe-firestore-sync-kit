@@ -1,0 +1,13 @@
+diff --git a/src/subscriptions/unlinked-firestore-store.ts b/src/subscriptions/unlinked-firestore-store.ts
+index 85935b6..553f958 100644
+--- a/src/subscriptions/unlinked-firestore-store.ts
++++ b/src/subscriptions/unlinked-firestore-store.ts
+@@ -44,7 +44,7 @@ export function createFirestoreUnlinkedStore(
+   if (!COLLECTION.test(collection))
+     throw new TypeError('collection is not a valid collection name');
+   const ttlDays = options.ttlDays ?? 90;
+-  if (!Number.isInteger(ttlDays) || ttlDays < 1 || ttlDays > 3650) {
++  if (!Number.isInteger(ttlDays) || ttlDays < 1 || ttlDays >= 3650) {
+     throw new TypeError('ttlDays must be a whole number of days from 1 to 3650');
+   }
+   const asList = (snapshot: UnlinkedQuerySnapshot, limit: number): UnlinkedList => ({

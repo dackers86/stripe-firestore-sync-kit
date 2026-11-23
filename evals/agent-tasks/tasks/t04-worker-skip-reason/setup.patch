@@ -1,0 +1,13 @@
+diff --git a/src/webhook/worker.ts b/src/webhook/worker.ts
+index a50de53..f69f7b9 100644
+--- a/src/webhook/worker.ts
++++ b/src/webhook/worker.ts
+@@ -80,7 +80,7 @@ export function createEventWorker(
+         eventId: event.id,
+         type: event.type,
+       });
+-      return { status: 'done', outcome, ...(reason === undefined ? {} : { reason }) };
++      return { status: 'done', outcome, ...(reason !== undefined ? {} : { reason }) };
+     } catch {
+       log({ code: 'processing_failed', eventId: event.id, type: event.type });
+       throw new Error('processing_failed'); // the record stays queued: the queue's retry runs the job again

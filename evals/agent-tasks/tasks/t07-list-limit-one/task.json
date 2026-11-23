@@ -1,0 +1,8 @@
+{
+  "id": "t07-list-limit-one",
+  "title": "Listing the subscriptions of a user with a limit of one is refused",
+  "prompt": "The Firestore subscription store has `listForUser(uid, limit)`. Its error says the limit must be a positive whole number, but a limit of exactly 1 is refused with that error. Every whole number from 1 upwards should be accepted. Fix the store.",
+  "start": "8aa5a04c88645181e0354afc413e88f63f43dc8e",
+  "scope": ["src/subscriptions/firestore-store.ts", "test/"],
+  "checks": ["hidden", "suite", "standards", "scope"]
+}

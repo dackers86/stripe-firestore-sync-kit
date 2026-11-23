@@ -1,0 +1,13 @@
+diff --git a/src/subscriptions/unlinked-firestore-store.ts b/src/subscriptions/unlinked-firestore-store.ts
+index 85935b6..120689d 100644
+--- a/src/subscriptions/unlinked-firestore-store.ts
++++ b/src/subscriptions/unlinked-firestore-store.ts
+@@ -85,7 +85,7 @@ export function createFirestoreUnlinkedStore(
+       if (!CUSTOMER_ID.test(record.customerId)) throw new TypeError('not a customer id');
+       return db.runTransaction(async (transaction) => {
+         const existing = (await transaction.get(ref)).data()?.['observedAtMs'];
+-        if (typeof existing === 'number' && existing > record.observedAtMs)
++        if (typeof existing === 'number' && existing >= record.observedAtMs)
+           return 'skipped_older' as const;
+         transaction.set(ref, {
+           customerId: record.customerId,

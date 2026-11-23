@@ -1,0 +1,13 @@
+diff --git a/src/subscriptions/firestore-store.ts b/src/subscriptions/firestore-store.ts
+index b82e7b4..f6515c6 100644
+--- a/src/subscriptions/firestore-store.ts
++++ b/src/subscriptions/firestore-store.ts
+@@ -62,7 +62,7 @@ export function createFirestoreSubscriptionStore(
+   return {
+     async listForUser(uid, limit) {
+       if (typeof uid !== 'string' || uid === '') throw new TypeError('not a user id');
+-      if (!Number.isInteger(limit) || limit < 1)
++      if (!Number.isInteger(limit) || limit <= 1)
+         throw new TypeError('limit must be a positive whole number');
+       const result = await db
+         .collection(collection)

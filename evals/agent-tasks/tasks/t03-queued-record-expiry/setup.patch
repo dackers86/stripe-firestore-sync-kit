@@ -1,0 +1,13 @@
+diff --git a/src/webhook/queued.ts b/src/webhook/queued.ts
+index 06ca714..544f8a7 100644
+--- a/src/webhook/queued.ts
++++ b/src/webhook/queued.ts
+@@ -66,7 +66,7 @@ export function createQueuedWebhookHandler(
+         id: event.id,
+         type: event.type,
+         receivedAt: new Date(receivedMs).toISOString(),
+-        expiresAt: new Date(receivedMs + delivery.ttlDays * DAY_MS).toISOString(),
++        expiresAt: new Date(receivedMs - delivery.ttlDays * DAY_MS).toISOString(),
+       });
+     } catch {
+       log({ code: 'processing_failed', eventId: event.id, type: event.type });
