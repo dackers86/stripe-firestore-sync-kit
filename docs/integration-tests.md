@@ -24,7 +24,7 @@ With any of these missing the command prints one line per missing item and exits
 
 ## Clean-up
 
-Every Stripe object a test creates is tagged. Test clocks (which remove their customers and subscriptions) and customers are deleted at the end of each file; prices and products are archived, because Stripe does not delete them. A final check sweeps tagged customers and test clocks older than an hour and then asserts that none remain.
+Every Stripe object a test creates is tagged. Test clocks (which remove their customers and subscriptions) and customers are deleted at the end of each file; prices and products are archived, because Stripe does not delete them. Every run has an id (six hex characters, set by `npm run test:integration` as `KIT_IT_RUN_ID`) that starts the tag of everything the run creates, so the tag keeps its exact shape `kit-it-` and twelve hex characters. A final check sweeps tagged customers and test clocks older than an hour, the same rule as before, and then asserts that none carrying this run's id remain. Tagged objects of other runs (an interrupted run, or another run on the same account) do not fail the check: it prints a warning with their number, and the hour sweep removes them once they are old enough.
 
 ## Golden webhook events
 
