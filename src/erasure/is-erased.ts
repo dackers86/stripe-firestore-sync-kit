@@ -1,0 +1,20 @@
+import type { ErasedUserStore } from './erased-types.js';
+
+/** True when an erased-user store was given and it says the user was erased. Without a store nothing is ever erased: the handlers behave as before. */
+export async function isErased(store: ErasedUserStore | undefined, uid: string): Promise<boolean> {
+  return store !== undefined && (await store.isErased(uid));
+}
+
+/**
+ * Every part of the kit that writes a record for a user from Stripe data, and so takes the erased-user store (the option `erased`). A test keeps this list
+ * equal to the source files that skip an event for lack of a user id, so a handler added without the check fails a test; the erasure guide names each.
+ */
+export const ERASED_AWARE = [
+  'createPaymentHandlers',
+  'createInvoiceHandlers',
+  'createSessionHandlers',
+  'createCustomerRecordHandlers',
+  'createEntitlementHandlers',
+  'createFlagHandlers',
+  'createSubscriptionHandlers',
+] as const;

@@ -8,12 +8,19 @@ import type {
   TaxIdsState,
 } from './types.js';
 import { isUserId } from '../user-id.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { isErased } from '../erasure/is-erased.js';
 
 export interface CustomerRecordHandlersInput {
   readonly stripe: CustomerRecordsStripeClient;
   readonly customers: CustomerRecordStore;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
+  /**
+   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   */
+  readonly erased?: ErasedUserStore;
 }
 
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
@@ -119,6 +126,7 @@ export function createCustomerRecordHandlers(
       'firebaseUid'
     ];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     const taxExempt = customer.tax_exempt;
     const state: CustomerRecordState = {
       firebaseUid: uid,
@@ -158,6 +166,7 @@ export function createCustomerRecordHandlers(
         'firebaseUid'
       ];
       if (!isUserId(uid)) return { skipped: 'no_user_id' };
+      if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
       const listed = await orGone(() => listTaxIds(id));
       if (listed === undefined) return { skipped: 'customer_gone' };
       const state = taxIdsStateOf(uid, listed, observedAt);

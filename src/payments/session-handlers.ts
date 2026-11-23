@@ -1,14 +1,29 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SessionState, SessionStore, SessionStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { isErased } from '../erasure/is-erased.js';
+import type { TrialStore } from '../checkout/types.js';
 
 export interface SessionHandlersInput {
   readonly stripe: SessionStripeClient;
   readonly sessions: SessionStore;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
+  /**
+   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   */
+  readonly erased?: ErasedUserStore;
+  /**
+   * Optional. The trial store of the checkout function. A session that claimed a trial and expired unused gives the claim back, so the user is offered the
+   * trial again. The session says which price it claimed in its metadata (`trialPriceId`); a session without it, or an expired session of an erased user,
+   * releases nothing. A failing release makes the event fail, so Stripe delivers it again.
+   */
+  readonly trials?: TrialStore;
 }
 
+const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
 const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
 
 function objectId(event: WebhookEvent): unknown {
@@ -51,6 +66,13 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
       'firebaseUid'
     ];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
+    const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
+      'trialPriceId'
+    ];
+    if (input.trials !== undefined && typeof trialPrice === 'string' && PRICE_ID.test(trialPrice)) {
+      await input.trials.release(uid, trialPrice);
+    }
     const state: SessionState = {
       status: 'expired',
       mode: session.mode,

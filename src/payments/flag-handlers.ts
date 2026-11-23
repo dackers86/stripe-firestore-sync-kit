@@ -1,12 +1,19 @@
 import type { EventHandler, HandlerSkip, WebhookEvent } from '../webhook/handler.js';
 import type { PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { isErased } from '../erasure/is-erased.js';
 
 export interface FlagHandlersInput {
   readonly stripe: FlagStripeClient;
   readonly flags: PaymentFlagStore;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
+  /**
+   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   */
+  readonly erased?: ErasedUserStore;
 }
 
 const CHARGE_ID = /^(ch|py)_[A-Za-z0-9_]{1,200}$/;
@@ -64,6 +71,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     if (intent.livemode) return { skipped: 'live_object' };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
   }
 

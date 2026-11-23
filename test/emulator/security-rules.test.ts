@@ -143,6 +143,26 @@ describe('Firestore security rules on the emulator', () => {
     expect((await db.collection('stripeTrials').doc(`new_${id}`).get()).exists).toBe(false);
   });
 
+  it('the erased-user marks are closed to clients: a signed-in user and an anonymous caller cannot read, list, create, change or delete them', async () => {
+    const db = emulatorDb();
+    const id = `erased_${uniqueCollection('x')}`;
+    await db.collection('stripeErasedUsers').doc(id).set({ erased: true, changedAt: 1 });
+    const fields = { fields: { erased: { booleanValue: false } } };
+    for (const uid of ['user_a', null]) {
+      const who = uid ?? 'anonymous';
+      expect(await call('GET', `stripeErasedUsers/${id}`, uid), who).toBe(403);
+      expect(await call('GET', 'stripeErasedUsers', uid), who).toBe(403);
+      expect(
+        await call('PATCH', `stripeErasedUsers/${id}?updateMask.fieldPaths=erased`, uid, fields),
+        who,
+      ).toBe(403);
+      expect(await call('PATCH', `stripeErasedUsers/new_${id}`, uid, fields), who).toBe(403);
+      expect(await call('DELETE', `stripeErasedUsers/${id}`, uid), who).toBe(403);
+    }
+    expect((await db.collection('stripeErasedUsers').doc(id).get()).data()?.['erased']).toBe(true);
+    expect((await db.collection('stripeErasedUsers').doc(`new_${id}`).get()).exists).toBe(false);
+  });
+
   it('the unlinked subscriptions are closed to clients: a signed-in user and an anonymous caller cannot read, list, create, change or delete them', async () => {
     const db = emulatorDb();
     const id = `sub_${uniqueCollection('u')}`;

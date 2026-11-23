@@ -1,12 +1,19 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { PaymentState, PaymentStore, PaymentStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { isErased } from '../erasure/is-erased.js';
 
 export interface PaymentHandlersInput {
   readonly stripe: PaymentStripeClient;
   readonly payments: PaymentStore;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
+  /**
+   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   */
+  readonly erased?: ErasedUserStore;
 }
 
 const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
@@ -54,6 +61,7 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     if (intent.id !== id) return { skipped: 'object_mismatch' };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     const code = intent.last_payment_error?.code;
     const state: PaymentState = {
       status: intent.status,

@@ -442,7 +442,8 @@ export function createCheckoutSession(
         ],
         success_url: success,
         cancel_url: cancel,
-        metadata,
+        // The session that claimed the trial says so, so that the claim can be given back if the session expires unused (see `createSessionHandlers`).
+        metadata: claimed ? { ...metadata, trialPriceId: priceId } : metadata,
         ...(mode === 'payment'
           ? { payment_intent_data: { metadata } }
           : {

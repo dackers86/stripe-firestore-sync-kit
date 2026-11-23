@@ -305,6 +305,10 @@ export type {
   FirestoreDisplayCatalogueOptions,
 } from './catalogue/display.js';
 export type { PriceCatalogue } from './checkout/types.js';
+export { createMemoryErasedStore } from './erasure/erased-memory-store.js';
+export { createFirestoreErasedStore } from './erasure/erased-firestore-store.js';
+export type { FirestoreErasedStoreOptions } from './erasure/erased-firestore-store.js';
+export type { ErasedUserStore } from './erasure/erased-types.js';
 export { createFirestoreCustomerStore } from './checkout/firestore-customer-store.js';
 export { createFirestoreTrialStore } from './checkout/firestore-trial-store.js';
 export type { FirestoreTrialStoreOptions } from './checkout/firestore-trial-store.js';
