@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "2",
+  "thresholds": { "high": 80, "low": 60 },
+  "files": {
+    "src/webhook/signature.ts": {
+      "language": "typescript",
+      "source": "",
+      "mutants": [
+        {
+          "id": "1",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "false",
+          "location": { "start": { "line": 12, "column": 7 }, "end": { "line": 12, "column": 20 } },
+          "status": "Killed"
+        },
+        {
+          "id": "2",
+          "mutatorName": "EqualityOperator",
+          "replacement": "<=",
+          "location": { "start": { "line": 20, "column": 9 }, "end": { "line": 20, "column": 15 } },
+          "status": "Survived"
+        },
+        {
+          "id": "3",
+          "mutatorName": "StringLiteral",
+          "replacement": "\"\"",
+          "location": { "start": { "line": 5, "column": 3 }, "end": { "line": 5, "column": 9 } },
+          "status": "Timeout"
+        },
+        {
+          "id": "4",
+          "mutatorName": "BlockStatement",
+          "replacement": "{}",
+          "location": { "start": { "line": 31, "column": 1 }, "end": { "line": 40, "column": 2 } },
+          "status": "NoCoverage"
+        }
+      ]
+    },
+    "src/subscriptions/order.ts": {
+      "language": "typescript",
+      "source": "",
+      "mutants": [
+        {
+          "id": "5",
+          "mutatorName": "LogicalOperator",
+          "replacement": "||",
+          "location": { "start": { "line": 8, "column": 10 }, "end": { "line": 8, "column": 30 } },
+          "status": "Survived"
+        },
+        {
+          "id": "6",
+          "mutatorName": "ArithmeticOperator",
+          "replacement": "a\nb with a line break and a very long replacement text that goes on and on past the cut that the report makes",
+          "location": { "start": { "line": 3, "column": 2 }, "end": { "line": 3, "column": 8 } },
+          "status": "Survived"
+        },
+        {
+          "id": "7",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "true",
+          "location": { "start": { "line": 15, "column": 4 }, "end": { "line": 15, "column": 9 } },
+          "status": "CompileError"
+        },
+        {
+          "id": "8",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "true",
+          "location": { "start": { "line": 16, "column": 4 }, "end": { "line": 16, "column": 9 } },
+          "status": "RuntimeError"
+        },
+        {
+          "id": "9",
+          "mutatorName": "StringLiteral",
+          "replacement": "\"\"",
+          "location": { "start": { "line": 17, "column": 4 }, "end": { "line": 17, "column": 9 } },
+          "status": "Ignored"
+        },
+        {
+          "id": "10",
+          "mutatorName": "StringLiteral",
+          "replacement": "\"\"",
+          "location": { "start": { "line": 18, "column": 4 }, "end": { "line": 18, "column": 9 } },
+          "status": "Killed"
+        }
+      ]
+    },
+    "src/checkout/memory-store.ts": { "language": "typescript", "source": "", "mutants": [] }
+  }
+}
