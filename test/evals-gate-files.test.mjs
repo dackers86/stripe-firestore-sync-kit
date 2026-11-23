@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GUIDANCE_PATHS, TRUSTED_CHECKER_PATHS } from '../evals/agent-tasks/lib/workdir.mjs';
 import { compare } from '../scripts/evals-gate-compare.mjs';
+import { records } from './support/evals-gate-fixtures.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const read = (path) => readFileSync(`${root}${path}`, 'utf8');
@@ -36,17 +37,27 @@ describe('evals/gate/config.json', () => {
       'scripts/evals-gate-compare.mjs',
       'scripts/evals-gate-reasons.mjs',
       'scripts/evals-gate-records.mjs',
+      'scripts/evals-gate-standards-reasons.mjs',
       'scripts/git-env.mjs',
       'scripts/is-main.mjs',
       'scripts/standards-check.mjs',
     ]);
     for (const path of config.harness_path) expect(existsSync(`${root}${path}`), path).toBe(true);
     for (const file of TRUSTED_CHECKER_PATHS) expect(config.harness_path).toContain(file);
-    const imports = [
-      ...read('scripts/evals-gate-compare.mjs').matchAll(/from '\.\/([a-z-]+\.mjs)'/g),
-    ].map((m) => `scripts/${m[1]}`);
-    expect(imports.length).toBeGreaterThan(0);
-    for (const file of imports) expect(config.harness_path).toContain(file);
+    // every file that the comparison imports, however deep, is part of the harness
+    const seen = new Set();
+    const walk = (path) => {
+      for (const m of read(path).matchAll(/from '\.\/([a-z-]+\.mjs)'/g)) {
+        const next = `scripts/${m[1]}`;
+        if (!seen.has(next)) {
+          seen.add(next);
+          walk(next);
+        }
+      }
+    };
+    walk('scripts/evals-gate-compare.mjs');
+    expect(seen.size).toBeGreaterThanOrEqual(3);
+    for (const file of seen) expect(config.harness_path).toContain(file);
     expect(config.harness_path).toEqual([...config.harness_path].sort());
   });
 
@@ -60,20 +71,7 @@ describe('evals/gate/config.json', () => {
 describe('evals/gate/baseline.json', () => {
   it('says there is no baseline yet, with no number in it, and a run against it is not evaluated', () => {
     expect(json('evals/gate/baseline.json')).toEqual({ schemaVersion: 1, baseline: null });
-    const facts = {
-      model: 'qwen3.5:9b',
-      modelDigest: 'a'.repeat(12),
-      temperature: 0.7,
-      repeats: 3,
-    };
-    const cell = { runs: 3, hidden: 3, suite: 3, standards: 3, scope: 3, finished: 3, reasons: [] };
-    const result = compare(
-      [
-        { kind: 'standards', ...facts, arms: { guided: { passed: 36, total: 36 } } },
-        { kind: 'smoke', ...facts, arms: { guided: { 't01-body-limit-boundary': cell } } },
-      ],
-      json('evals/gate/baseline.json'),
-    );
+    const result = compare(records(), json('evals/gate/baseline.json'));
     expect(result).toMatchObject({
       verdict: 'error',
       outcome: 'baseline_missing',

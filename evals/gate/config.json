@@ -7,6 +7,7 @@
     "scripts/evals-gate-compare.mjs",
     "scripts/evals-gate-reasons.mjs",
     "scripts/evals-gate-records.mjs",
+    "scripts/evals-gate-standards-reasons.mjs",
     "scripts/git-env.mjs",
     "scripts/is-main.mjs",
     "scripts/standards-check.mjs"

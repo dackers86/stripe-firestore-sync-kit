@@ -1,6 +1,8 @@
 // Reading the records of a gate run and a baseline file: every number and every name is checked before anything is compared, and anything that is not
 // as it should be throws Invalid with a message that this code wrote, never text from the input.
 
+import { STANDARDS_REASON_CODES } from './evals-gate-standards-reasons.mjs';
+
 export const MODEL = /^[A-Za-z0-9._:/-]{1,80}$/;
 export const DIGEST = /^[A-Za-z0-9]{1,64}$/;
 
@@ -54,8 +56,20 @@ function checkTasks(arms) {
   return Object.fromEntries(Object.entries(guided).map(([id, cell]) => [id, checkCell(cell)]));
 }
 
-function checkStandards(arms) {
-  const guided = isObject(arms) ? arms.guided : undefined;
+function checkReasons(reasons) {
+  if (!isObject(reasons)) bad('the reasons are missing');
+  const out = {};
+  for (const [code, count] of Object.entries(reasons)) {
+    if (code !== 'other' && !STANDARDS_REASON_CODES.includes(code))
+      bad('a reason code is not known');
+    if (!isCount(count) || count > 100_000) bad('a reason count is not valid');
+    out[code] = count;
+  }
+  return out;
+}
+
+function checkStandards(rec) {
+  const guided = isObject(rec.arms) ? rec.arms.guided : undefined;
   if (
     !isObject(guided) ||
     !isCount(guided.passed) ||
@@ -64,7 +78,39 @@ function checkStandards(arms) {
     guided.passed > guided.total
   )
     bad('the standards counts are not valid');
-  return { passed: guided.passed, total: guided.total };
+  const reasons = isObject(rec.reasons) ? rec.reasons.guided : undefined;
+  return { passed: guided.passed, total: guided.total, reasons: checkReasons(reasons) };
+}
+
+/** One arm of the standards numbers of a baseline: how many runs, the passes of each, and for each reason the largest count of any of the runs. */
+function checkBaselineArm(arm) {
+  if (!isObject(arm) || !Number.isInteger(arm.runs) || arm.runs < 1 || arm.runs > 50)
+    bad('the baseline standards have no valid runs');
+  if (!Array.isArray(arm.passed) || arm.passed.length !== arm.runs || !arm.passed.every(isCount))
+    bad('the baseline passes are not valid');
+  return { runs: arm.runs, passed: [...arm.passed], reasons: checkReasons(arm.reasons) };
+}
+
+function checkBaselineStandards(standards) {
+  if (!isObject(standards)) bad('the baseline standards are missing');
+  return {
+    guided: checkBaselineArm(standards.guided),
+    ...(standards.plain === undefined ? {} : { plain: checkBaselineArm(standards.plain) }),
+  };
+}
+
+const HASH = /^[0-9a-f]{40}$/;
+function checkGuidance(guidance) {
+  const keys = ['skill', 'standardsBlock', 'template'];
+  if (!isObject(guidance) || JSON.stringify(Object.keys(guidance).sort()) !== JSON.stringify(keys))
+    bad('the baseline guidance is not valid');
+  if (keys.some((k) => typeof guidance[k] !== 'string' || !HASH.test(guidance[k])))
+    bad('the baseline guidance is not valid');
+  return {
+    skill: guidance.skill,
+    standardsBlock: guidance.standardsBlock,
+    template: guidance.template,
+  };
 }
 
 /** The numbers of one gate run, from its records: { facts, standards, smoke, heldout? }. Throws Invalid for anything that is not as it should be. */
@@ -87,7 +133,7 @@ export function assemble(recs) {
   }
   const out = {
     facts,
-    standards: checkStandards(by.standards.arms),
+    standards: checkStandards(by.standards),
     smoke: checkTasks(by.smoke.arms),
   };
   if (by.heldout !== undefined) out.heldout = checkTasks(by.heldout.arms);
@@ -101,7 +147,8 @@ export function assembleBaseline(file) {
   if (!isObject(b)) bad('the baseline is not valid');
   return {
     facts: checkFacts(b),
-    standards: checkStandards(b.standards),
+    guidance: checkGuidance(b.guidance),
+    standards: checkBaselineStandards(b.standards),
     smoke: checkTasks(b.smoke),
   };
 }
