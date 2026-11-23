@@ -6,6 +6,8 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Added
 
+- An erased-user marker: erasure can write a mark (a hash of the user id and a flag, closed to clients) before it removes anything, and the payment, invoice, Checkout session, customer record, entitlement, refund and dispute handlers and the subscription sync can check it, so a late event for an erased user writes nothing and is skipped as `user_erased`. A handler without the store behaves as before, the mark is kept until cleared, and a failure to write it is reported as the step `marker` after the records are removed.
+- A Checkout session that claimed a trial gives the claim back when it expires unused (`createSessionHandlers` with the trial store), so the user is offered the trial again.
 - A survivor limit for each folder of `src` for development: `mutation-limits.json` holds the most survivors that the tests of a folder may leave (counts, from the first measured run, as a ratchet), and `npm run mutation:limits` prints a mutation report against it. It only reports and never fails anything.
 - A weekly digest for development: `npm run digest` prints the scorecard in offline mode, the saved mutation counts, the last upstream watch run with a count of open upstream issues (with `--github`), the open retro issues and a review log that flags an input unused for four weeks. It writes nothing, reads GitHub only with `--github`, shows what it cannot read as unknown and never as zero, and only flags: nothing is archived or deleted.
 - The upstream watcher asks for English on every read, and does not open an issue for a page whose headings changed only because it was served in another script than the recorded headings; it logs that and counts it.

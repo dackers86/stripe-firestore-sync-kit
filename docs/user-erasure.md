@@ -48,7 +48,19 @@ The function reads only the user id from the event. It is never something a clie
 
 Every step runs even if another failed. If any step failed, the function rejects with `ErasureIncompleteError`, which names the failed steps (`discovery`, `stripeCustomer`, `unlinkedSubscriptions`, `customerRecords`, `subscriptions`, `payments`, `invoices`, `checkoutSessions`, `entitlements`, `trials`, `claims`) and nothing else. The mapping is kept until every step has worked, so the retry still finds the customer. A platform that retries a failed trigger, or a second call, finishes the job. A repeat run removes nothing and succeeds. The log holds fixed codes only (`erasure_done`, `erasure_incomplete`, `invalid_user`).
 
-A webhook event that arrives after the erasure can write a payment, invoice, subscription or Checkout session record again. If that matters to you, run the function again after the user's last events have arrived; it is safe to repeat.
+## Late events: the erased-user marker
+
+A webhook event that arrives after the erasure can write a payment, invoice, subscription, customer record or Checkout session record again. To stop that, give the erasure and the handlers the same erased-user store (`createFirestoreErasedStore(db)`, or `createMemoryErasedStore()` for tests):
+
+```ts
+const erased = createFirestoreErasedStore(db);
+const erase = createUserErasure({ db, store, erased });
+createPaymentHandlers({ stripe, payments, erased }); // and the invoice, session, customer record, entitlement and refund and dispute handlers, and createSubscriptionHandlers
+```
+
+The erasure writes the mark first, before it removes anything, and keeps it. A handler that was given the store checks it before it writes: an event for a marked user writes nothing and is skipped with the reason `user_erased` in the event record. The mark is one document in `stripeErasedUsers`, named by a hash of the user id and holding a flag and a time, never the id; clients cannot read or write it. If the mark cannot be written the records are still removed and the run fails with the step `marker`, so a retry writes it.
+
+Limits: a handler without the store behaves as before, so a late event can still write a record, and running the function again after the user's last events have arrived remains the way to catch those. A mark is kept for ever; if you create a new user with the id of an erased one, call `clear(uid)` on the store (or pass the store to the user-created trigger) before that user's first payment, or their events are skipped. A subscription event for a customer that has no user id yet is kept as an unlinked record, and is attached later only if its customer is linked to a user who is not marked.
 
 ## Deleting the Stripe customer (off by default)
 
