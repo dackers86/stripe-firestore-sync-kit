@@ -78,6 +78,8 @@ One source failing does not stop the others. A page whose layout changed so that
 
 `node scripts/upstream-watch.mjs --dry-run` prints what it would open and writes nothing. `--repo owner/name`, `--since YYYY-MM-DD` and `--drafts <folder>` (see Impact notes) are the other options. A real run needs `gh` signed in with permission to write issues.
 
+A weekly workflow (`.github/workflows/upstream-watch.yml`) runs it every Monday at 06:43 UTC, and by hand with a `dry_run` input that is on by default. Its token has only `contents: read` and `issues: write`, and it uses no secret. A scheduled run only prints what it would open unless the repository variable `UPSTREAM_WATCH_LIVE` is `true`; turning it live is the owner's decision after reading a dry run.
+
 ## What the tests cover
 
 Every part is tested with saved copies of the sources and a fake `gh`: each parser, the impact table, the drafts, hostile text, a repeat, the cap of five, the install date, the failure count and the dry run. No test uses the network. A dry run against the live pages was read through by hand once; no issue was opened by the watcher.
