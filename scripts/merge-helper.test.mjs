@@ -27,6 +27,7 @@ const BODY =
 const CLEAR = `PR 7 sha ${SHA} reviewed\n`;
 const CONFIG = JSON.stringify({ guidance_paths: ['AGENTS.md', 'okf/'] });
 const PR = (over = {}) => ({
+  changedFiles: (over.files ?? [{ path: 'src/a.ts' }]).length,
   number: 7,
   state: 'OPEN',
   isDraft: false,
@@ -57,7 +58,14 @@ function fakeGh(pr, { checkRuns = [RUN()], headTime = HEAD_TIME, message = 'feat
   const calls = [];
   const gh = async (args) => {
     calls.push(args);
-    const path = args.find((a) => a.includes('/check-runs') || a.includes('/commits/')) ?? '';
+    const path =
+      args.find(
+        (a) => a.includes('/check-runs') || a.includes('/commits/') || a.includes('/pulls/'),
+      ) ?? '';
+    if (args[0] === 'api' && path.includes('/pulls/') && path.includes('/files')) {
+      const all = (pr.files ?? []).map((f) => f.path);
+      return (args.includes('--paginate') ? all : all.slice(0, 30)).join('\n');
+    }
     if (args[0] === 'pr' && args[1] === 'view' && args.includes('mergeCommit'))
       return JSON.stringify({ mergeCommit: { oid: 'c'.repeat(40) } });
     if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(pr);
@@ -383,4 +391,48 @@ test('a failed fetch refuses even a pull request that does not touch the guidanc
   const git = fakeGit({ fetchFails: true });
   const r = await attempt({ git });
   assert.equal(r.merged, false);
+});
+
+const many = (n, extra = {}) =>
+  Array.from({ length: n }, (_, i) => ({ path: `src/file${i}.ts`, ...extra }));
+
+test('a guidance file on the second page of a list longer than one page is found', async () => {
+  const files = [...many(110), { path: 'AGENTS.md' }, ...many(10, {})].map((f, i) =>
+    i === 110 ? { path: 'AGENTS.md' } : f,
+  );
+  const git = fakeGit();
+  const r = await attempt({
+    pr: PR({ files, changedFiles: files.length }),
+    git,
+    ghOpts: { checkRuns: [] },
+  });
+  assert.equal(r.merged, false);
+  assert.ok(
+    r.reasons.some((x) => /evals-gate/.test(x)),
+    r.reasons.join('; '),
+  );
+  assert.ok(
+    r.gh.calls.some((c) => c.includes('--paginate') && c.some((a) => a.includes('/files'))),
+    'the files are listed with --paginate',
+  );
+});
+
+test('a changed-file list shorter than the pull request reports fails safe: the guidance gate applies', async () => {
+  const r = await attempt({
+    pr: PR({ files: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }], changedFiles: 5 }),
+    ghOpts: { checkRuns: [] },
+  });
+  assert.equal(r.merged, false);
+  assert.ok(
+    r.reasons.some((x) => /evals-gate/.test(x)),
+    r.reasons.join('; '),
+  );
+});
+
+test('an exact changed-file list of non-guidance files merges, however many pages it takes', async () => {
+  const r = await attempt({
+    pr: PR({ files: many(120), changedFiles: 120 }),
+    ghOpts: { checkRuns: [] },
+  });
+  assert.equal(r.merged, true, r.reasons.join('; '));
 });

@@ -65,6 +65,26 @@ async function guidanceList(git) {
   }
 }
 
+/** The changed files of the pull request, listed page by page. `complete` is false when fewer paths come back than the pull request reports. */
+async function changedPaths({ gh, repo, number, pr }) {
+  let raw;
+  try {
+    raw = await gh([
+      'api',
+      '--paginate',
+      `repos/${repo}/pulls/${String(number)}/files?per_page=100`,
+      '--jq',
+      '.[].filename',
+    ]);
+  } catch {
+    return { paths: [], complete: false };
+  }
+  const paths = String(raw)
+    .split('\n')
+    .filter((line) => line.trim() !== '');
+  return { paths, complete: Number.isInteger(pr.changedFiles) && paths.length >= pr.changedFiles };
+}
+
 const touchesGuidance = (files, list) =>
   (files ?? []).some((f) =>
     list.some((p) => f.path === p || (p.endsWith('/') && f.path.startsWith(p))),
@@ -151,7 +171,7 @@ export async function mergeIfCleared({
         '--repo',
         repo,
         '--json',
-        'number,state,isDraft,baseRefName,headRefOid,baseRefOid,body,files,statusCheckRollup,commits',
+        'number,state,isDraft,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits',
       ]),
     );
   } catch (error) {
@@ -186,8 +206,18 @@ export async function mergeIfCleared({
     const list = await guidanceList(git);
     if (list === null)
       soft.push('the guidance list on main cannot be read, so guidance cannot be ruled out');
-    else if (touchesGuidance(pr.files, list))
-      soft.push(...(await checkRunProblems({ gh, repo, number, pr, appId, expected })));
+    else {
+      // A list shorter than the count the pull request reports fails safe: the guidance gate applies.
+      const { paths, complete } = await changedPaths({ gh, repo, number, pr });
+      if (
+        !complete ||
+        touchesGuidance(
+          paths.map((path) => ({ path })),
+          list,
+        )
+      )
+        soft.push(...(await checkRunProblems({ gh, repo, number, pr, appId, expected })));
+    }
   }
 
   const reasons = [...hard, ...soft];
