@@ -7,7 +7,7 @@ package-lock.json
 LICENSE
 # the knowledge bundle and its checker are kept as shipped
 okf
-skills
+.claude
 scripts/okf-check.mjs
 scripts/okf-check.test.mjs
 # the vendored standards checker and its tests are kept as shipped, so they stay diffable against their source
