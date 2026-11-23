@@ -59,6 +59,8 @@ export interface SubscriptionSheetConfigInput {
   readonly trials?: TrialStore;
   /** The clock in milliseconds, for the idempotency window. Tests replace it. */
   readonly now?: () => number;
+  /** Waits this many milliseconds. Tests replace it. */
+  readonly sleep?: (ms: number) => Promise<void>;
   readonly log?: (entry: SubscriptionSheetLogEntry) => void;
 }
 
@@ -73,6 +75,9 @@ export interface SubscriptionSheetRequest {
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
 const UID = /^[^\p{C}\s]{1,128}$/u;
 const MAX_TRIAL_DAYS = 730;
+/** When the trial claim is refused and the user has no subscription yet, the call looks again this many times, this far apart, for the one a first call is creating. */
+const POLLS = 4;
+const POLL_MS = 400;
 /** A subscription in one of these states is one the user already has. A `trialing` one is too, unless its setup intent is still pending (see below). */
 const HELD = new Set(['active', 'past_due', 'unpaid', 'paused']);
 
@@ -161,6 +166,8 @@ export function createSubscriptionSheet(
 ): (request: SubscriptionSheetRequest) => Promise<SubscriptionSheetResult> {
   const config = defineSubscriptionSheetConfig(input);
   const now = config.now ?? Date.now;
+  const sleep =
+    config.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
   const say = (entry: SubscriptionSheetLogEntry): void => {
     try {
@@ -215,30 +222,46 @@ export function createSubscriptionSheet(
       const { customerId } = await ensureCustomer(config, uid);
       const isOwn = (s: SubscriptionSheetSubscription): boolean =>
         s.customerId === customerId && s.priceIds.includes(priceId) && s.firebaseUid === uid;
-      const existing = await config.stripe.subscriptions.list({
-        customer: customerId,
-        price: priceId,
-      });
+      const listed = () =>
+        config.stripe.subscriptions.list({ customer: customerId, price: priceId });
+      let existing = await listed();
       if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
 
       // Reuse a subscription still waiting for a payment method: an incomplete one, or a trialing one with a pending setup intent. A trialing one without it is held.
-      let subscription: SubscriptionSheetSubscription | null = null;
-      let reused = false;
-      for (const candidate of existing) {
-        if (candidate.status !== 'incomplete' && candidate.status !== 'trialing') continue;
-        const read = await config.stripe.subscriptions.retrieve(candidate.id);
-        if (read === null || !isOwn(read)) continue; // not this user's subscription to this price: never reused
-        if (candidate.status === 'trialing' && secretOf(read)?.type !== 'setup') {
-          return refuse('already_subscribed');
+      const waiting = async (
+        list: typeof existing,
+      ): Promise<SubscriptionSheetSubscription | 'held' | undefined> => {
+        for (const candidate of list) {
+          if (candidate.status !== 'incomplete' && candidate.status !== 'trialing') continue;
+          const read = await config.stripe.subscriptions.retrieve(candidate.id);
+          if (read === null || !isOwn(read)) continue; // not this user's subscription to this price: never reused
+          if (candidate.status === 'trialing' && secretOf(read)?.type !== 'setup') return 'held';
+          return read;
         }
-        subscription = read;
-        reused = true;
-        break;
+        return undefined;
+      };
+      let reusable = await waiting(existing);
+      if (reusable === undefined && trialDays !== undefined && config.trials !== undefined) {
+        claimed = await config.trials.claim(uid, priceId);
+        // A refused claim with no subscription of the user yet means that a first call (a double tap) holds the claim and is creating the subscription right
+        // now, or that the trial went with a Checkout session that never finished. Look again a few times: reusing the first call's subscription keeps a double
+        // tap from failing, and giving up waiting falls back to a subscription without the trial.
+        for (
+          let i = 0;
+          i < POLLS && !claimed && existing.length === 0 && reusable === undefined;
+          i += 1
+        ) {
+          await sleep(POLL_MS);
+          existing = await listed();
+          if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
+          reusable = await waiting(existing);
+        }
       }
-      if (subscription === null) {
-        if (trialDays !== undefined && config.trials !== undefined) {
-          claimed = await config.trials.claim(uid, priceId);
-        }
+      if (reusable === 'held') return refuse('already_subscribed');
+      let subscription: SubscriptionSheetSubscription;
+      const reused = reusable !== undefined;
+      if (reusable !== undefined) subscription = reusable;
+      else {
         subscription = await config.stripe.subscriptions.create(
           {
             customer: customerId,
@@ -254,6 +277,7 @@ export function createSubscriptionSheet(
               priceId,
               now(),
               existing.map((s) => s.id),
+              claimed,
             ),
           },
         );

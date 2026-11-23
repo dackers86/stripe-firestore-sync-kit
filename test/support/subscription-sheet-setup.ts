@@ -27,6 +27,7 @@ export function setupSheet(
     prices: { [PRICE]: 'subscription', price_oneoff1: 'payment' },
     log: (entry) => logs.push(entry),
     now: () => clock.ms,
+    sleep: () => new Promise((resolve) => setTimeout(resolve, 0)), // a real turn of the event loop, no real waiting
     ...extra,
   });
   return { fake, store, logs, sheet, clock };
