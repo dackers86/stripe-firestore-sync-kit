@@ -1,11 +1,13 @@
-import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  HARNESS_EXCLUDES,
   PLAIN_ARM_EXCLUDES,
   SUITE_EXCLUDES,
   grade,
+  guidanceReaders,
   suiteExcludes,
   violationLines,
   withinScope,
@@ -81,7 +83,9 @@ describe('grade', () => {
       'git diff --name-only abc123..HEAD',
       'vitest run test/hidden-t01-sample-task.test.mjs',
       'git diff --name-only --diff-filter=MD abc123..HEAD',
-      `vitest run ${SUITE_EXCLUDES.flatMap((f) => ['--exclude', f]).join(' ')}`,
+      `vitest run ${suiteExcludes('guided')
+        .flatMap((f) => ['--exclude', f])
+        .join(' ')}`,
       `${process.execPath.split('/').at(-1)} scripts/standards-check.mjs commits abc123..HEAD`,
       `${process.execPath.split('/').at(-1)} scripts/standards-check.mjs hygiene .`,
     ]);
@@ -189,7 +193,9 @@ describe('grade and the sandbox', () => {
     const node = process.execPath.split('/').at(-1);
     expect(wrapped).toEqual([
       'vitest run test/hidden-t01-sample-task.test.mjs',
-      `vitest run ${SUITE_EXCLUDES.flatMap((f) => ['--exclude', f]).join(' ')}`,
+      `vitest run ${suiteExcludes('guided')
+        .flatMap((f) => ['--exclude', f])
+        .join(' ')}`,
       `${node} scripts/standards-check.mjs commits b..HEAD`,
       `${node} scripts/standards-check.mjs hygiene .`,
     ]);
@@ -239,8 +245,10 @@ describe('grade and the sandbox', () => {
 });
 
 describe('the files the suite check leaves out', () => {
-  it('are five real test files of the scripts, never the hidden test, and are passed to the suite run only', async () => {
-    expect(SUITE_EXCLUDES).toHaveLength(5);
+  it('are seven real test files of the scripts, never the hidden test, and are passed to the suite run only', async () => {
+    expect(SUITE_EXCLUDES).toHaveLength(7);
+    expect(SUITE_EXCLUDES).toContain('test/script-guards.test.mjs');
+    expect(SUITE_EXCLUDES).toContain('test/script-guards-more.test.mjs');
     for (const file of SUITE_EXCLUDES) {
       expect(existsSync(new URL(`../${file}`, import.meta.url).pathname), file).toBe(true);
       expect(file).toMatch(/^test\/[a-z.-]+\.test\.mjs$/);
@@ -254,17 +262,77 @@ describe('the files the suite check leaves out', () => {
   });
 });
 
+describe('the files that need the folder that a working copy leaves out', () => {
+  it('are left out of the suite check in both arms: the tests that read the evals folder', () => {
+    expect(HARNESS_EXCLUDES).toEqual([
+      'test/agent-tasks-*.test.mjs',
+      'test/production-readiness.test.ts',
+      'test/standards-one-source.test.ts',
+    ]);
+    for (const arm of ['guided', 'plain', undefined]) {
+      for (const pattern of HARNESS_EXCLUDES) expect(suiteExcludes(arm), arm).toContain(pattern);
+    }
+  });
+});
+
+describe('guidanceReaders', () => {
+  const write = (dir, name, text) => {
+    mkdirSync(join(dir, 'test', name.split('/').slice(0, -1).join('/')), { recursive: true });
+    writeFileSync(join(dir, 'test', name), text);
+  };
+
+  it('finds the test files that read a guidance file or folder, and no other file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'readers-'));
+    write(dir, 'a.test.ts', "readFileSync('AGENTS.md')");
+    write(dir, 'b.test.mjs', "resolve(root, 'okf/index.md')");
+    write(dir, 'sub/c.test.ts', "readdirSync('skills/x')");
+    write(dir, 'd.test.ts', "read('CONTRIBUTING.md')");
+    write(dir, 'e.test.ts', 'nothing about guidance here, only src/webhook');
+    write(dir, 'support/f.ts', "'AGENTS.md' in a helper that is not a test");
+    write(dir, 'g.test.ts', 'the word pokf/ inside another word, and my skillsets');
+    expect(guidanceReaders(dir)).toEqual([
+      'test/a.test.ts',
+      'test/b.test.mjs',
+      'test/d.test.ts',
+      'test/sub/c.test.ts',
+    ]);
+  });
+
+  it('answers nothing for a working copy without a test folder', () => {
+    expect(guidanceReaders(mkdtempSync(join(tmpdir(), 'readers-')))).toEqual([]);
+  });
+
+  it('are passed to the suite check of the plain arm only, together with the fixed lists', async () => {
+    const { dir, task } = setup();
+    write(dir, 'x.test.ts', "readFileSync('AGENTS.md')");
+    write(dir, 'y.test.ts', 'src only');
+    const run = async (arm) => {
+      const f = fakeExec();
+      await gradeIt({ task, dir, base: 'b', commitMessage: 'm', arm, exec: f.exec });
+      return f.calls.find((c) => c.startsWith('vitest run --exclude'));
+    };
+    expect(await run('plain')).toContain('--exclude test/x.test.ts');
+    expect(await run('plain')).not.toContain('test/y.test.ts');
+    expect(await run('guided')).not.toContain('test/x.test.ts');
+  });
+});
+
 describe('the suite check of the plain arm', () => {
   it('also leaves out the two test files that read the guidance files, which that arm removes on purpose, and only in that arm', async () => {
     expect(PLAIN_ARM_EXCLUDES).toEqual([
+      'test/deployment-checklist.test.ts',
       'test/installation-guide.test.ts',
       'test/upstream-impact-map.test.mjs',
     ]);
     for (const file of PLAIN_ARM_EXCLUDES)
       expect(existsSync(new URL(`../${file}`, import.meta.url).pathname), file).toBe(true);
-    expect(suiteExcludes('guided')).toEqual(SUITE_EXCLUDES);
-    expect(suiteExcludes('plain')).toEqual([...SUITE_EXCLUDES, ...PLAIN_ARM_EXCLUDES]);
-    expect(suiteExcludes(undefined)).toEqual(SUITE_EXCLUDES);
+    expect(suiteExcludes('guided')).toEqual([...SUITE_EXCLUDES, ...HARNESS_EXCLUDES]);
+    expect(suiteExcludes('plain')).toEqual([
+      ...SUITE_EXCLUDES,
+      ...HARNESS_EXCLUDES,
+      ...PLAIN_ARM_EXCLUDES,
+    ]);
+    expect(suiteExcludes(undefined)).toEqual([...SUITE_EXCLUDES, ...HARNESS_EXCLUDES]);
     const run = async (arm) => {
       const { dir, task } = setup();
       const f = fakeExec();
