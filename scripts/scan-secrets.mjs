@@ -13,6 +13,8 @@ export const PATTERNS = [
   { id: 'stripe-webhook-secret', re: /\bwhsec_[A-Za-z0-9]{10,}/g },
   { id: 'private-key-block', re: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/g },
   { id: 'aws-access-key', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  { id: 'github-token', re: /\bgh[pousr]_[A-Za-z0-9]{36,}/g },
+  { id: 'github-token', re: /\bgithub_pat_[A-Za-z0-9_]{50,}/g },
   { id: 'google-api-key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
 ];
 

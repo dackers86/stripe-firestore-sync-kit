@@ -30,6 +30,20 @@ describe('scan-secrets', () => {
     expect(JSON.stringify(hits)).not.toContain('A1b2C3');
   });
 
+  it('finds each kind of GitHub token, built at run time, and reports only the id and line', () => {
+    const body = 'Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2';
+    const tokens = ['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'].map((prefix) => prefix + body);
+    const fine = 'github_' + 'pat_' + '11ABCDEFG0' + 'abcdefghijkl' + '_' + 'Z'.repeat(40);
+    const hits = scanText(['clean', ...tokens, fine].join('\n'));
+    expect(hits.map((h) => h.id)).toEqual(new Array(6).fill('github-token'));
+    expect(hits.map((h) => h.line)).toEqual([2, 3, 4, 5, 6, 7]);
+    expect(JSON.stringify(hits)).not.toContain(body);
+  });
+
+  it('passes GitHub token prefixes that are too short to be a token', () => {
+    expect(scanText('ghp_ and gho_x and github_pat_ and ghs_short are only prefixes')).toEqual([]);
+  });
+
   it('passes ordinary text and short look-alikes', () => {
     expect(scanText('sk_live_ and whsec_ and AKIA are only prefixes; so is sk_test_x')).toEqual([]);
   });
