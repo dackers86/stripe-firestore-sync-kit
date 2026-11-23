@@ -31,6 +31,17 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient {
         };
       },
     },
+    refunds: {
+      async retrieve(id) {
+        const refund = await stripe.refunds.retrieve(id);
+        return {
+          id: refund.id,
+          charge: idOf(refund.charge),
+          payment_intent: idOf(refund.payment_intent),
+          status: refund.status,
+        };
+      },
+    },
     disputes: {
       async retrieve(id) {
         const dispute = await stripe.disputes.retrieve(id);

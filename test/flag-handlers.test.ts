@@ -82,7 +82,11 @@ function setup(
   const handle = createWebhookHandler({
     endpointSecret: FAKE_SECRET,
     store: events,
-    handlers: createFlagHandlers({ stripe, flags: createFirestorePaymentFlagStore(db) }),
+    handlers: createFlagHandlers({
+      stripe,
+      flags: createFirestorePaymentFlagStore(db),
+      now: () => NOW_MS,
+    }),
     now: () => NOW_MS,
     log: (e) => logs.push(e),
   });
@@ -112,10 +116,11 @@ describe('charge.refunded', () => {
       refunded: true,
       amountRefunded: 500,
       fullyRefunded: false,
+      refundObservedAt: NOW_MS,
     });
   });
 
-  it('flags a full refund, and a later partial-looking answer cannot lower it', async () => {
+  it('flags a full refund', async () => {
     const { send, db } = setup({
       charges: { ch_test_0001: charge({ amount_refunded: 1900, refunded: true }) },
     });

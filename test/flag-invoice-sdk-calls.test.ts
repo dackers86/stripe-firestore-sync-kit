@@ -53,3 +53,25 @@ describe('createFlagStripeClient: the invoice of a payment', () => {
     expect(retrieve).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('createFlagStripeClient: the refund', () => {
+  it('fetches a refund by id and copies out only its ids and status', async () => {
+    const retrieve = vi.fn().mockResolvedValue({
+      id: 're_fake1',
+      charge: 'ch_fake1',
+      payment_intent: { id: 'pi_fake1' },
+      status: 'failed',
+      amount: 500,
+      reason: 'must-not-travel',
+    });
+    sdk.resources['refunds'] = { retrieve };
+    const result = await createFlagStripeClient(TEST_KEY).refunds?.retrieve('re_fake1');
+    expect(retrieve).toHaveBeenCalledWith('re_fake1');
+    expect(result).toEqual({
+      id: 're_fake1',
+      charge: 'ch_fake1',
+      payment_intent: 'pi_fake1',
+      status: 'failed',
+    });
+  });
+});

@@ -32,7 +32,7 @@ describe('createFirestorePaymentFlagStore', () => {
     expect(db.docs.size).toBe(0);
   });
 
-  it('only ever raises a flag: a smaller refund amount or a false flag never replaces a larger or true one', async () => {
+  it('without a refund observation time a smaller refund amount or a false flag still never replaces a larger or true one', async () => {
     const db = createFakePaymentDb();
     db.docs.set('stripePayments/pi_test_1', { ...BASE });
     const store = createFirestorePaymentFlagStore(db);

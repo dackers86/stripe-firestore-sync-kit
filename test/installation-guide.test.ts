@@ -54,6 +54,7 @@ describe('the installation guide matches the code', () => {
             charges: { retrieve: noop },
             disputes: { retrieve: noop },
             paymentIntents: { retrieve: noop },
+            refunds: { retrieve: noop },
           },
           flags: { applyFlags: noop },
         }),

@@ -123,6 +123,7 @@ function registeredTypes(): string[] {
         charges: { retrieve: unused },
         disputes: { retrieve: unused },
         paymentIntents: { retrieve: unused },
+        refunds: { retrieve: unused },
       },
       flags: { applyFlags: unused },
     }),

@@ -52,6 +52,11 @@ export interface PaymentFlags {
   readonly amountRefunded?: number;
   /** True once Stripe reports the charge as fully refunded. */
   readonly fullyRefunded?: boolean;
+  /**
+   * The time in milliseconds when the kit started fetching the charge that the refund fields come from. With it the refund fields REPLACE the stored
+   * ones (so a failed refund brings them back down) unless a later fetch is already stored; without it they only go up, as before.
+   */
+  readonly refundObservedAt?: number;
   /** True once a customer has disputed the payment. */
   readonly disputed?: boolean;
   /**
@@ -63,7 +68,7 @@ export interface PaymentFlags {
 
 /** Where the flags are written: on the payment document, never on a document that does not exist. */
 export interface PaymentFlagStore {
-  /** Raises the flags on one payment. Resolves `missing`, writing nothing, when the payment has no document yet. */
+  /** Writes the flags on one payment: they only go up, except the refund fields of a flag set with `refundObservedAt`, which follow the latest state. Resolves `missing`, writing nothing, when the payment has no document yet. */
   applyFlags(paymentIntentId: string, flags: PaymentFlags): Promise<'written' | 'missing'>;
 }
 
@@ -78,6 +83,15 @@ export interface ChargeObject {
   /** True only when the charge is fully refunded; a partial refund leaves it false. */
   readonly refunded: boolean;
   readonly livemode: boolean;
+}
+
+/** The Refund fields the flag handlers read. The amounts are not read from it: the charge is fetched for the current state. A refund has no live-mode flag; the test-mode key guard keeps the client on test objects. */
+export interface RefundObject {
+  readonly id: string;
+  /** The charge that was refunded. */
+  readonly charge: string | null;
+  readonly payment_intent: string | null;
+  readonly status: string | null;
 }
 
 /** The Dispute fields the flag handlers read. */
@@ -95,6 +109,8 @@ export interface FlagStripeClient {
   readonly charges: { retrieve(id: string): Promise<ChargeObject> };
   readonly disputes: { retrieve(id: string): Promise<DisputeObject> };
   readonly paymentIntents: PaymentStripeClient['paymentIntents'];
+  /** Optional. Fetches a refund. Without it `refund.failed` and `charge.refund.updated` are not handled. */
+  readonly refunds?: { retrieve(id: string): Promise<RefundObject> };
   /**
    * Optional. Finds the invoice that a payment intent paid, or null when there is none. With it (and `invoiceFlags`) a refund or dispute on a
    * subscription invoice is recorded on the invoice document; without it such an event is skipped as `no_user_id`.

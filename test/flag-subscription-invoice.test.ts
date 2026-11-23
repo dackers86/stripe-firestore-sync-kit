@@ -133,6 +133,7 @@ describe('refunds and disputes on a subscription invoice', () => {
       refunded: true,
       amountRefunded: 500,
       fullyRefunded: false,
+      refundObservedAt: NOW_MS,
     });
   });
 
