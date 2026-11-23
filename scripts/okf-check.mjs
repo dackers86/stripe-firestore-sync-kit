@@ -99,6 +99,20 @@ export function check(root, { now = new Date(), pkg = null } = {}) {
       if (!scripts.has(name)) err(f, `command "${m[0]}" names a script that package.json does not define`);
     }
   }
+  // Every folder that holds pages has an index.md, the index lists each of its pages, and the root index links each folder index.
+  const rootBody = files.includes("index.md") ? split(readFileSync(join(root, "index.md"), "utf8")).body : "";
+  const folders = [...new Set(md.map((f) => posix.dirname(f)).filter((d) => d !== "." && !d.startsWith(".")))];
+  for (const d of folders) {
+    const idx = `${d}/index.md`;
+    if (!files.includes(idx)) { err(d, "has pages but no index.md"); continue; }
+    const listed = split(readFileSync(join(root, idx), "utf8")).body;
+    for (const f of md.filter((p) => posix.dirname(p) === d)) {
+      const base = posix.basename(f);
+      if (base === "index.md" || base === "log.md") continue;
+      if (!listed.includes(`(/${f})`)) err(f, "not listed in its folder index");
+    }
+    if (!rootBody.includes(`(/${idx})`)) err("index.md", `the root index does not link ${idx}`);
+  }
   return { errors, warnings, files: files.length, concepts };
 }
 
