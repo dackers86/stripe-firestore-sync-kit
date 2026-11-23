@@ -6,7 +6,7 @@
 
 - A Stripe test-mode secret key in the environment variable `STRIPE_TEST_SECRET_KEY`. A live or restricted key is refused before any request. The key goes only to the test process, never to the emulator, and is never printed.
 - The [Stripe CLI](https://docs.stripe.com/stripe-cli) on the path.
-- Java 21 for the Firestore emulator (`JAVA_HOME`). The command starts the Firestore, Auth and Cloud Functions emulators together; the Functions emulator runs the small codebase in `test/functions-fixture`. The command builds the package first (the fixture loads `dist`); set `KIT_IT_EMULATOR_LOG` to a file name to keep the emulators' own output.
+- Java 21 for the Firestore emulator (`JAVA_HOME`). The command starts the Firestore, Auth and Cloud Functions emulators together; the Functions emulator runs the small codebase in `test/functions-fixture`. The Firebase CLI is the `firebase-tools` development dependency (`npm ci` installs it), so nothing else is needed for the emulators. The command builds the package first (the fixture loads `dist`); set `KIT_IT_EMULATOR_LOG` to a file name to keep the emulators' own output.
 
 With any of these missing the command prints one line per missing item and exits 0 without running a test.
 

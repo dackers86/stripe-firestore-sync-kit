@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFirestoreCustomerStore } from '../../src/checkout/firestore-customer-store.js';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
 import { header } from '../support/sign.js';
-import { runTag, waitFor } from './support.js';
+import { fixtureCustomerCollection, runTag, waitFor } from './support.js';
 
 const emulators = process.env['FIREBASE_AUTH_EMULATOR_HOST'] !== undefined;
 const PROJECT = 'demo-stripe-kit-integration';
@@ -65,7 +65,9 @@ describe.skipIf(!emulators)(
 
     it('a created user gets a customer mapping from the trigger, and only once', async () => {
       const auth = getAuth(app);
-      const store = createFirestoreCustomerStore(getFirestore(app));
+      const store = createFirestoreCustomerStore(getFirestore(app), {
+        collection: fixtureCustomerCollection(),
+      });
       // The emulator opens its port before it has registered the trigger, and an Auth event sent earlier is lost: create probe users until one is answered.
       let probed = false;
       for (let attempt = 0; attempt < 12 && !probed; attempt += 1) {

@@ -3,7 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFirestoreCustomerStore } from '../../src/checkout/firestore-customer-store.js';
-import { runTag, waitFor } from './support.js';
+import { fixtureCustomerCollection, runTag, waitFor } from './support.js';
 
 const emulators = process.env['FIREBASE_AUTH_EMULATOR_HOST'] !== undefined;
 
@@ -32,7 +32,9 @@ describe.skipIf(!emulators)(
      */
     async function waitForTrigger(): Promise<void> {
       const auth = getAuth(app);
-      const store = createFirestoreCustomerStore(getFirestore(app));
+      const store = createFirestoreCustomerStore(getFirestore(app), {
+        collection: fixtureCustomerCollection(),
+      });
       for (let attempt = 0; attempt < 12; attempt += 1) {
         const uid = `probe_${tag}_${String(attempt)}`;
         await auth.createUser({ uid });
@@ -52,7 +54,7 @@ describe.skipIf(!emulators)(
       await waitForTrigger();
       const auth = getAuth(app);
       const db = getFirestore(app);
-      const store = createFirestoreCustomerStore(db);
+      const store = createFirestoreCustomerStore(db, { collection: fixtureCustomerCollection() });
       const gone = await auth.createUser({ uid: `gone_${tag}` });
       const stays = await auth.createUser({ uid: `stays_${tag}` });
       expect(await store.putIfAbsent(gone.uid, 'cus_test_gone')).toBe('cus_test_gone');

@@ -33,6 +33,12 @@ export function runId(): string {
   return given !== undefined && RUN_ID.test(given) ? given : ownId;
 }
 
+/**
+ * The collection of the user-to-customer mapping that the functions fixture writes. It carries the id of the run (the command passes the id to the
+ * emulators too), so the fixture never touches the default `stripeCustomers` collection or another run's. `test/functions-fixture/index.cjs` builds the same name.
+ */
+export const fixtureCustomerCollection = (): string => `fixtureCustomers_${runId()}`;
+
 /** A tag that is different on every call. Its first six hex characters are the id of the run, so every object of one run can be told from another run's. */
 export const runTag = (): string => `kit-it-${runId()}${randomBytes(3).toString('hex')}`;
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkPrerequisites, withRunId, withoutKey } from '../scripts/test-integration.mjs';
+import {
+  checkPrerequisites,
+  emulatorEnv,
+  withRunId,
+  withoutKey,
+} from '../scripts/test-integration.mjs';
 
 const GOOD_KEY = 'sk_test_' + 'a'.repeat(24);
 const ok = { env: { STRIPE_TEST_SECRET_KEY: GOOD_KEY }, stripeCli: true, java: true };
@@ -54,6 +59,14 @@ describe('withoutKey', () => {
   it('drops the Stripe key and keeps everything else, without changing the original', () => {
     const env = { STRIPE_TEST_SECRET_KEY: GOOD_KEY, PATH: '/usr/bin', JAVA_HOME: '/jdk' };
     expect(withoutKey(env)).toEqual({ PATH: '/usr/bin', JAVA_HOME: '/jdk' });
+    expect(env.STRIPE_TEST_SECRET_KEY).toBe(GOOD_KEY);
+  });
+});
+
+describe('emulatorEnv', () => {
+  it('gives the emulators the run id, so the functions fixture can scope what it writes, and never the Stripe key', () => {
+    const env = { STRIPE_TEST_SECRET_KEY: GOOD_KEY, PATH: '/usr/bin' };
+    expect(emulatorEnv(env, 'abc123')).toEqual({ PATH: '/usr/bin', KIT_IT_RUN_ID: 'abc123' });
     expect(env.STRIPE_TEST_SECRET_KEY).toBe(GOOD_KEY);
   });
 });
