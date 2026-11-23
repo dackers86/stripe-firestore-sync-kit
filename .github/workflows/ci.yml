@@ -60,6 +60,7 @@ jobs:
       - run: npm run hygiene
       - run: npm run test:standards
       - run: npm run test:evals
+      - run: npm run test:merge-helper
       - run: npm run eval:standards
 
   emulator:
