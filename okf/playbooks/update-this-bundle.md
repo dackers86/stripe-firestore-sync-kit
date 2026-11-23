@@ -16,3 +16,12 @@ tags: [bundle]
 5. Run `npm run okf:check`. It fails on missing fields, bad timestamps, links that do not resolve, stale pages and commands that `package.json` does not define.
 
 Expected result: `0 errors`.
+
+## Renewal
+
+Every page carries a `stale_after` date. It does not renew itself: a person (or an agent for them) reads the page against its sources again and moves the date.
+
+- **Owner.** The repository owner decides when the dates move; an agent may do the reading and the edit.
+- **In a pull request** `npm run okf:check` only warns: `RENEWAL DUE` from 30 days before a page's date, and `STALE` after it. A date never blocks an unrelated change.
+- **On the schedule** `npm run okf:check:stale` fails on a stale page (it is the same check with `--fail-on-stale`), so a page that nobody renewed is found within a week. The workflow step that runs it is added by the repository owner.
+- **Step.** Read the page against its sources, fix what changed, set `generated`, move `stale_after` about a year ahead and run `npm run okf:check`. A page that was not read keeps its old date.

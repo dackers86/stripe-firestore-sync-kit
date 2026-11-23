@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // okf-check: CI gate for the maintainers' OKF bundle (OKF v0.3, strict profile for this repo). Dependency: `yaml` (dev).
-// Usage: node scripts/okf-check.mjs <bundle-dir> [--package package.json] [--now ISO]
-// Errors exit 1; warnings do not. Checks only files under the bundle; never reads outside it; no network.
+// Usage: node scripts/okf-check.mjs <bundle-dir> [--package package.json] [--now ISO] [--fail-on-stale]
+// Errors exit 1; warnings do not. A page past its stale_after is a warning, so a pull request is not blocked by a date; with --fail-on-stale
+// (the scheduled run) it is an error, so a page that nobody renewed is found within a week. Checks only files under the bundle; never reads outside it; no network.
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, relative, posix, sep } from "node:path";
 import { parse } from "yaml";
 import { isMain } from './is-main.mjs';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+/** A page is warned about this long before its stale_after. */
+const RENEWAL_WARNING_MS = 30 * 24 * 60 * 60 * 1000;
 const STATUS = new Set(["draft", "stable", "deprecated"]);
 
 export function walk(root) {
@@ -35,7 +38,7 @@ function split(text) {
 const isUrl = (v) => /^[a-z][a-z0-9+.-]*:/i.test(v);
 const ts = (v) => typeof v === "string" ? v : v instanceof Date ? v.toISOString() : String(v);
 
-export function check(root, { now = new Date(), pkg = null } = {}) {
+export function check(root, { now = new Date(), pkg = null, failOnStale = false } = {}) {
   const errors = [], warnings = [];
   const err = (f, m) => errors.push(`${f}: ${m}`), warn = (f, m) => warnings.push(`${f}: ${m}`);
   const files = walk(root).map((p) => relative(root, p).split(sep).join("/"));
@@ -73,7 +76,8 @@ export function check(root, { now = new Date(), pkg = null } = {}) {
         ver.forEach((v, i) => { if (!v || !v.by || !v.at) err(f, `verified[${i}] needs by and at`); else times.push([`verified[${i}].at`, v.at]); if (v?.by && !/^(human:|team:|process:)\S+|^\S+\/\S+$/.test(v.by)) err(f, `verified[${i}].by "${v.by}" is not an actor (human:id, team:id, process:id or producer/version)`); });
         for (const s of fm.sources ?? []) if (s?.last_modified) times.push(["sources.last_modified", s.last_modified]);
         for (const [k, v] of times) if (v !== undefined && !ISO.test(ts(v))) err(f, `${k} must be an ISO 8601 timestamp with Z or an offset`);
-        if (fm.stale_after !== undefined && ISO.test(ts(fm.stale_after)) && new Date(ts(fm.stale_after)) <= now) err(f, `STALE: stale_after ${ts(fm.stale_after)} has passed; review and renew it`);
+        if (fm.stale_after !== undefined && ISO.test(ts(fm.stale_after)) && new Date(ts(fm.stale_after)) <= now) (failOnStale ? err : warn)(f, `STALE: stale_after ${ts(fm.stale_after)} has passed; review and renew it (see playbooks/update-this-bundle.md)`);
+        else if (fm.stale_after !== undefined && ISO.test(ts(fm.stale_after)) && new Date(ts(fm.stale_after)) <= new Date(now.getTime() + RENEWAL_WARNING_MS)) warn(f, `RENEWAL DUE: stale_after ${ts(fm.stale_after)} is within 30 days; review the page against its sources and renew it (see playbooks/update-this-bundle.md)`);
         if (fm.generated && !fm.generated.by) err(f, "generated.by is required when generated is present");
         const paths = [["resource", fm.resource], ["superseded_by", fm.superseded_by], ...(fm.sources ?? []).map((s, i) => [`sources[${i}].resource`, s?.resource])];
         for (const [k, v] of paths) {
@@ -119,8 +123,8 @@ export function check(root, { now = new Date(), pkg = null } = {}) {
 if (isMain(import.meta.url)) {
   const a = process.argv.slice(2), opt = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : null; };
   const root = a.find((x, i) => !x.startsWith("--") && !["--package", "--now"].includes(a[i - 1]));
-  if (!root || !existsSync(root)) { console.error("usage: okf-check <bundle-dir> [--package package.json] [--now ISO]"); process.exit(2); }
-  const r = check(root, { now: opt("--now") ? new Date(opt("--now")) : new Date(), pkg: opt("--package") });
+  if (!root || !existsSync(root)) { console.error("usage: okf-check <bundle-dir> [--package package.json] [--now ISO] [--fail-on-stale]"); process.exit(2); }
+  const r = check(root, { now: opt("--now") ? new Date(opt("--now")) : new Date(), pkg: opt("--package"), failOnStale: a.includes("--fail-on-stale") });
   for (const w of r.warnings) console.log("warning " + w);
   for (const e of r.errors) console.log("error " + e);
   console.log(`${r.files} files, ${r.concepts} concepts, ${r.errors.length} errors, ${r.warnings.length} warnings`);
