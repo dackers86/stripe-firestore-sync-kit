@@ -72,6 +72,34 @@ describe('standardsLine', () => {
     expect(text).not.toMatch(/"(?:output|detail|case|cases)"/);
   });
 
+  it('names the guidance it measured when it is given, and leaves the field out when it is not', () => {
+    const guidance = {
+      standardsBlock: 'a'.repeat(40),
+      template: 'b'.repeat(40),
+      skill: 'c'.repeat(40),
+    };
+    const arms = { guided: arm([5, 6, 4]) };
+    expect(standardsLine({ arms, ...meta, guidance }).guidance).toEqual(guidance);
+    expect(standardsLine({ arms, ...meta })).not.toHaveProperty('guidance');
+  });
+
+  it('refuses a guidance that is not three full hashes, so a bad fingerprint is never written', () => {
+    const arms = { guided: arm([5, 6, 4]) };
+    const ok = { standardsBlock: 'a'.repeat(40), template: 'b'.repeat(40), skill: 'c'.repeat(40) };
+    for (const guidance of [
+      { ...ok, template: 'main' },
+      { ...ok, skill: undefined },
+      { standardsBlock: ok.standardsBlock },
+      { ...ok, extra: 'd'.repeat(40) },
+      'text',
+      [],
+    ]) {
+      expect(() => standardsLine({ arms, ...meta, guidance }), JSON.stringify(guidance)).toThrow(
+        /results line/,
+      );
+    }
+  });
+
   it('refuses facts and counts that are not valid, so a bad line is never written', () => {
     const good = { arms: { guided: arm([5, 6, 4]) }, ...meta };
     for (const bad of [

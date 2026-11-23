@@ -19,9 +19,10 @@ const bad = (why) => {
 
 /**
  * The line for one run. `arms` is { guided?, plain? }, each { per: passes of each repeat, reasonCount: { reason: times }, cases: cases in a repeat }.
- * Answers { schemaVersion, kind: 'standards', date, model, modelDigest, temperature, repeats, arms: { <arm>: { passed, total } }, perRepeat, reasons }.
+ * `guidance`, when given, is { standardsBlock, template, skill }, the fingerprints of the guidance that the guided arm was given.
+ * Answers { schemaVersion, kind: 'standards', date, model, modelDigest, temperature, repeats, arms: { <arm>: { passed, total } }, perRepeat, reasons, guidance? }.
  */
-export function standardsLine({ arms, model, modelDigest, temperature, repeats, date }) {
+export function standardsLine({ arms, model, modelDigest, temperature, repeats, date, guidance }) {
   if (typeof model !== 'string' || !MODEL.test(model)) bad('not a model name');
   if (typeof modelDigest !== 'string' || !DIGEST.test(modelDigest)) bad('not a digest');
   if (typeof temperature !== 'number' || !(temperature >= 0 && temperature <= 2))
@@ -33,6 +34,18 @@ export function standardsLine({ arms, model, modelDigest, temperature, repeats, 
     Number.isNaN(Date.parse(date))
   )
     bad('the date is not a date');
+  if (guidance !== undefined) {
+    const keys = ['skill', 'standardsBlock', 'template'];
+    const given =
+      guidance !== null && typeof guidance === 'object' && !Array.isArray(guidance)
+        ? Object.keys(guidance).sort()
+        : [];
+    if (
+      JSON.stringify(given) !== JSON.stringify(keys) ||
+      keys.some((k) => !/^[0-9a-f]{40}$/.test(guidance[k]))
+    )
+      bad('the guidance must be three full hashes');
+  }
   const names = Object.keys(arms ?? {});
   if (names.length === 0 || names.some((n) => n !== 'guided' && n !== 'plain'))
     bad('the arms must be guided and plain');
@@ -47,6 +60,7 @@ export function standardsLine({ arms, model, modelDigest, temperature, repeats, 
     arms: {},
     perRepeat: {},
     reasons: {},
+    ...(guidance === undefined ? {} : { guidance: { ...guidance } }),
   };
   for (const name of names) {
     const { per, reasonCount, cases } = arms[name];

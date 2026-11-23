@@ -11,6 +11,7 @@ import {
   modelCommand,
   ollamaAsk,
   guidedGuidance,
+  guidanceShas,
 } from './agents.mjs';
 import { ollamaDigest } from '../agent-tasks/lib/agent.mjs';
 import { appendResultsLine, assertOutsideRepository } from '../agent-tasks/lib/results-line.mjs';
@@ -110,6 +111,7 @@ try {
 }
 const model = ollama ?? label;
 const guidance = guidedGuidance;
+const fingerprints = armOption === 'plain' ? undefined : guidanceShas();
 const outDir = join(tmpdir(), 'standards-eval-results');
 const measured = {};
 for (const arm of armOption === 'both' ? ['guided', 'plain'] : [armOption]) {
@@ -166,6 +168,7 @@ if (resultsLine !== undefined) {
       resultsLine,
       standardsLine({
         arms: measured,
+        ...(fingerprints === undefined ? {} : { guidance: fingerprints }),
         model,
         modelDigest,
         temperature,

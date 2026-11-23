@@ -1,5 +1,6 @@
 // The agents the standards eval can run: a deterministic REFERENCE agent (follows the standards), a deterministic SLOPPY agent (breaks them in the usual ways) and an optional REAL model reached through a model command line that the user supplies.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,7 +133,43 @@ export function readTemplate(path = join(here, '..', '..', '.github', 'pull_requ
   return readFileSync(path, 'utf8').trim();
 }
 
-/** What the guided arm is given: the standards block of AGENTS.md, then the pull request template. The plain arm is given neither. */
+/** The skill that ships a change, as an agent client loads it when it is about to commit. */
+export function readSkill(
+  // hygiene-allow: H4 the folder name that agent clients discover skills in
+  path = join(here, '..', '..', '.claude', 'skills', 'kit-ship-a-change', 'SKILL.md'),
+) {
+  if (!existsSync(path)) throw new Error('the skill that ships a change is missing');
+  return readFileSync(path, 'utf8').trim();
+}
+
+/** What the guided arm is given: the standards block of AGENTS.md, the pull request template, then the skill that ships a change. The plain arm is given none. */
 export function guidedGuidance() {
-  return `${readGuidance()}\n\nThe pull request template of this repository, which a pull request body follows:\n\n${readTemplate()}`;
+  return `${readGuidance()}\n\nThe pull request template of this repository, which a pull request body follows:\n\n${readTemplate()}\n\nThe skill for shipping a change in this repository:\n\n${readSkill()}`;
+}
+
+/** The git blob id of a text or of the bytes of a file: what `git hash-object` gives for it. */
+export function blobSha(content) {
+  const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8');
+  return createHash('sha1')
+    .update(`blob ${String(bytes.length)}\0`)
+    .update(bytes)
+    .digest('hex');
+}
+
+/**
+ * The fingerprints of the guidance that a guided run is given, so that a result names the exact guidance it measured: the git blob ids of the pull
+ * request template and of the skill that ships a change (the files as they are), and the id of the text of the standards block of AGENTS.md.
+ */
+export function guidanceShas({
+  templatePath = join(here, '..', '..', '.github', 'pull_request_template.md'),
+  // hygiene-allow: H4 the folder name that agent clients discover skills in
+  skillPath = join(here, '..', '..', '.claude', 'skills', 'kit-ship-a-change', 'SKILL.md'),
+} = {}) {
+  if (!existsSync(templatePath)) throw new Error('the pull request template is missing');
+  if (!existsSync(skillPath)) throw new Error('the skill that ships a change is missing');
+  return {
+    standardsBlock: blobSha(readGuidance()),
+    template: blobSha(readFileSync(templatePath)),
+    skill: blobSha(readFileSync(skillPath)),
+  };
 }
