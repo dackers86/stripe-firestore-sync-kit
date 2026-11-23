@@ -60,6 +60,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 - Refunds and disputes on a subscription invoice can be recorded: with the new `invoiceFlags` option (and the invoice lookup that `createFlagStripeClient` now provides), the flags go on the invoice document of the user named by the subscription metadata, instead of the event being skipped as `no_user_id`. Without the option nothing changes. A live-mode invoice and an erased user are skipped, and an invoice that has no document yet answers 500 so Stripe delivers the event again.
 - Refund flags follow the latest state: `refund.failed` and `charge.refund.updated` are handled (when the Stripe client can fetch a refund), and a refund event or `charge.refunded` now writes the refund flags and amount from the charge as Stripe says it now, so a failed or reduced refund brings them back down. An older fetch never replaces a newer one; the dispute flags are unchanged and still only go up.
 - An invoice event for an invoice that Stripe no longer has, and an upcoming-invoice preview for a subscription it no longer has, finish as skipped (`invoice_gone`, `subscription_gone`) instead of failing and being retried, in the inline and the queued flow.
+- An integration test for refunds on a subscription invoice and for a refund update, against the Stripe test API and the Firestore emulator (`test/integration/invoice-refund.test.ts`).
 
 ### Changed
 
