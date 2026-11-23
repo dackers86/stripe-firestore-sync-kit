@@ -10,7 +10,7 @@ import {
   buildPrompt,
   modelCommand,
   ollamaAsk,
-  readGuidance,
+  guidedGuidance,
 } from './agents.mjs';
 import { ollamaDigest } from '../agent-tasks/lib/agent.mjs';
 import { appendResultsLine, assertOutsideRepository } from '../agent-tasks/lib/results-line.mjs';
@@ -109,7 +109,7 @@ try {
   stop(error.message);
 }
 const model = ollama ?? label;
-const guidance = readGuidance;
+const guidance = guidedGuidance;
 const outDir = join(tmpdir(), 'standards-eval-results');
 const measured = {};
 for (const arm of armOption === 'both' ? ['guided', 'plain'] : [armOption]) {

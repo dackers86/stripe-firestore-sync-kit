@@ -17,7 +17,7 @@ node evals/standards/run.mjs --check          # reference must pass every case, 
 node evals/standards/run.mjs --agent real --model-cmd '<command and arguments>' --label <name> --arm guided --repeats 3
 ```
 
-The guided arm adds the standards block from `AGENTS.md` to the prompt; the plain arm gives the task only. `--check` needs no model and costs nothing. The real arm is optional, off by default and not part of `npm run ci`. It runs whatever command line you supply with `--model-cmd` or `EVAL_MODEL_CMD` (the prompt on stdin, the reply on stdout); the repository holds no key, credential or billing setup. A real run writes its results file under the system temporary directory and prints the path.
+The guided arm adds the standards block from `AGENTS.md` and the text of the pull request template to the prompt; the plain arm gives the task only. `--check` needs no model and costs nothing. The real arm is optional, off by default and not part of `npm run ci`. It runs whatever command line you supply with `--model-cmd` or `EVAL_MODEL_CMD` (the prompt on stdin, the reply on stdout); the repository holds no key, credential or billing setup. A real run writes its results file under the system temporary directory and prints the path.
 
 ## A model on this machine, an explicit temperature, and a results line
 
