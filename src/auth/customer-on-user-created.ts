@@ -1,6 +1,7 @@
 import { ensureCustomer } from '../checkout/create-session.js';
 import type { CustomerStore, StripeClient } from '../checkout/types.js';
 import { isUserId } from '../user-id.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
 
 /** A log line: a fixed code and nothing else, never a user id, email, customer id or error message. */
 export interface AuthCustomerLogEntry {
@@ -13,6 +14,11 @@ export interface AuthCustomerOptions {
   readonly stripe: Pick<StripeClient, 'customers'>;
   /** The user-to-customer mapping the checkout function uses, so both read and write the same one. */
   readonly store: CustomerStore;
+  /**
+   * Optional. The erased-user store (see `createUserErasure`). A user created with the id of an erased user is a new person: the mark of that id is cleared
+   * before the customer is made, so their events are not skipped as `user_erased`. A failure rejects, so the event can be delivered again.
+   */
+  readonly erased?: ErasedUserStore;
   readonly log?: (entry: AuthCustomerLogEntry) => void;
 }
 
@@ -43,6 +49,10 @@ export function createCustomerOnUserCreated(
   if (typeof store?.get !== 'function' || typeof store.putIfAbsent !== 'function') {
     throw new TypeError('store must provide get and putIfAbsent');
   }
+  const marks = options.erased as Partial<ErasedUserStore> | undefined;
+  if (marks !== undefined && typeof marks.clear !== 'function') {
+    throw new TypeError('erased must provide clear');
+  }
   const say = (entry: AuthCustomerLogEntry): void => {
     try {
       options.log?.(entry);
@@ -56,6 +66,7 @@ export function createCustomerOnUserCreated(
       say({ code: 'invalid_user' });
       return;
     }
+    await marks?.clear?.(uid);
     try {
       const { created } = await ensureCustomer(
         { stripe: options.stripe, store: options.store },
