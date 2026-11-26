@@ -46,6 +46,10 @@ Each collection's document id and the fields it holds. The ids were checked agai
 | `stripeProducts`, `stripePrices` | the product or price id | name, description, image urls, active and deleted flags, default price id, created time, time observed (products); product id, active and deleted flags, currency, amount, type, interval and interval count, lookup key, created time, time observed (prices) | kept |
 | `stripeCatalogueDisplay` (only if you turned on the client-readable catalogue) | the product id | name, description, image urls, default price id, and each shown price (id, amount, currency, type, interval and interval count) | kept; it is public to clients if you deployed the opt-in rules, so delete the documents by hand when you stop using the feature |
 
+## Event types recorded as skipped
+
+The kit records these credit note event types as intentionally skipped: `credit_note.created`, `credit_note.updated` and `credit_note.voided`. It keeps no record of a credit note, so each event is answered 200 and recorded and logged as skipped, and nothing is written. The test `test/credit-note-skipped-types.test.ts` (in the repository, not in the package) checks each one.
+
 ## Retention of event records
 
 Each event record carries `expiresAt`: the time it was received plus `ttlDays`, stored as a Firestore timestamp. The default retention is **30 days**. The record is what makes a repeat delivery safe, so a delivery of the same event after the record was deleted is processed again; Stripe retries a live-mode event for up to three days and a sandbox event three times over a few hours,[^stripe-webhooks] and the backfill reads the last 30 days.
