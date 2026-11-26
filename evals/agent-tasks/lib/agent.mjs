@@ -20,7 +20,7 @@ Paths are relative to the repository root. write_file replaces the whole file. W
 
 export function userPrompt(task, arm) {
   const where =
-    arm === 'guided'
+    arm !== 'plain'
       ? '\nThe repository root has an AGENTS.md file with instructions for agents working in it. Follow it.\n'
       : '\n';
   return `Problem: ${task.prompt}\n${where}Fix it in the repository.`;
