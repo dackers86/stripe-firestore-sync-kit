@@ -157,7 +157,7 @@ function setup(withRefunds = true) {
   return { state, db, calls, send, handlers };
 }
 
-describe('refund.failed and charge.refund.updated', () => {
+describe('the refund events: refund.created, refund.updated, refund.failed and charge.refund.updated', () => {
   it('are handled only when the Stripe client can fetch a refund', () => {
     expect(Object.keys(setup(true).handlers).sort()).toEqual([
       'charge.dispute.closed',
@@ -165,10 +165,31 @@ describe('refund.failed and charge.refund.updated', () => {
       'charge.dispute.updated',
       'charge.refund.updated',
       'charge.refunded',
+      'refund.created',
       'refund.failed',
+      'refund.updated',
     ]);
-    expect(Object.keys(setup(false).handlers)).not.toContain('refund.failed');
+    for (const type of ['refund.created', 'refund.updated', 'refund.failed']) {
+      expect(Object.keys(setup(false).handlers)).not.toContain(type);
+    }
   });
+
+  for (const type of ['refund.created', 'refund.updated']) {
+    it(`${type} sets the refund flags from the charge, and a repeat delivery changes nothing`, async () => {
+      const t = setup();
+      t.state.charge = charge({ amount_refunded: 500, refunded: false });
+      const first = await t.send('evt_test_1', type, { id: 're_test_0001', amount: 99999 });
+      expect(first).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
+      const once = { ...t.db.docs.get(DOC) };
+      expect(once).toMatchObject({ refunded: true, amountRefunded: 500, fullyRefunded: false });
+      t.state.clock = 2000;
+      const calls = t.calls.length;
+      const repeat = await t.send('evt_test_1', type, { id: 're_test_0001' });
+      expect(repeat.body).toEqual({ received: true, duplicate: true });
+      expect(t.calls).toHaveLength(calls); // nothing was fetched again
+      expect(t.db.docs.get(DOC)).toEqual(once);
+    });
+  }
 
   it('a refund that fails brings the flags back down, from the charge as Stripe says it now', async () => {
     const t = setup();

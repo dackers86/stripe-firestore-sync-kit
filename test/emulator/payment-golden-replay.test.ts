@@ -405,6 +405,19 @@ describe('payment golden events replayed on the Firestore emulator', () => {
       });
     });
 
+    for (const type of ['refund.created', 'refund.updated']) {
+      it(`${type} sets the refund flags from the charge, and a repeat delivery changes nothing`, async () => {
+        const r = rig({ charge: charge(500) });
+        await r.deliver(golden('payment_intent.succeeded'));
+        const event = golden(type);
+        expect((await r.deliver(event)).status).toBe(200);
+        const once = await r.payment();
+        expect(once).toMatchObject({ refunded: true, amountRefunded: 500, fullyRefunded: false });
+        await r.deliver(event);
+        expect(await r.payment()).toEqual(once);
+      });
+    }
+
     it('a failed refund event brings the flags back down, and a repeat delivery changes nothing', async () => {
       const r = rig({ charge: charge(1900, true) });
       await r.deliver(golden('payment_intent.succeeded'));
