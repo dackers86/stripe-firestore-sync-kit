@@ -18,6 +18,9 @@ sources:
   - id: stripe-charge
     resource: https://docs.stripe.com/api/charges/object
     title: The Charge object (Stripe API reference)
+  - id: stripe-refund
+    resource: https://docs.stripe.com/api/refunds/object
+    title: The Refund object (Stripe API reference)
   - id: stripe-dispute
     resource: https://docs.stripe.com/api/disputes/object
     title: The Dispute object (Stripe API reference)
@@ -79,6 +82,8 @@ Stripe does not guarantee the order of events and may send one more than once.[^
 
 Flags only go up, so a late or repeated event cannot undo one. `charge.dispute.created`, `charge.dispute.updated` (sent when the dispute is updated, usually with evidence) and `charge.dispute.closed` (sent when the status changes to a closing one such as `lost`, `won` or `warning_closed`) all fetch the dispute again and write its status; the status can change, so it is ordered by `disputeObservedAt` and an earlier fetch never replaces a later one, and nothing is decided about the money.[^stripe-event-types] Writing a flag or the status leaves the payment's own fields as they are. A dispute can carry no payment id; the handler then reads the payment from the disputed charge.[^stripe-dispute] If the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment handler has written it. A payment with no user id never gets a document, so its refund or dispute event is skipped (`no_user_id`). Other skip codes are `no_charge_id`, `no_dispute_id`, `no_payment_id`, `live_object` and `object_mismatch`. The refund reason, the disputed amount, the dispute reason and any evidence are not stored; only the status word is.
 
+A refund object can carry more than the handlers read, for example the `application` property and the `reference` and `reference_status` fields under `destination_details`.[^stripe-refund] A refund event is accepted with them: the handlers take only the refund id from the event, the client copies only the id, charge, payment intent and status of the fetched refund, and none of the other fields is stored. Tested with a synthetic refund event.
+
 ## Delayed payment methods
 
 Stripe sends `checkout.session.async_payment_succeeded` when a delayed payment method finally succeeds and `checkout.session.async_payment_failed` when it fails.[^stripe-event-types] Both events carry the session, and both take the same path as the completion: the handler reads the PaymentIntent id from the session, fetches the PaymentIntent and writes its state. The state in the event body is never used. The same rules hold as for the other payment events: a repeat is answered by the event record, a write from an earlier fetch never replaces a later one, a succeeded or canceled payment never moves back, and a late failure event cannot undo a success. A session in another mode, one with no payment id and a payment with no user id are skipped with a code.
@@ -111,3 +116,4 @@ With a fake Stripe client and a fake Firestore, and, for the stores, on the Fire
 [^stripe-fulfilment]: Fulfil orders with Checkout (Stripe documentation, read 20 Nov 2026).
 [^stripe-session-retrieve]: Retrieve a Checkout Session (Stripe API reference, read 20 Nov 2026).
 [^stripe-event-types]: Types of events (Stripe API reference, read 19 Nov 2026).
+[^stripe-refund]: The Refund object (Stripe API reference, read 26 Nov 2026).

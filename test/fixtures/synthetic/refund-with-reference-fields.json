@@ -1,0 +1,50 @@
+{
+  "synthetic": "Written by hand for a test: not recorded from Stripe, and every identifier is made up.",
+  "id": "evt_test_synthetic_refund",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790108,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "refund.failed",
+  "data": {
+    "object": {
+      "id": "re_test_synthetic_0001",
+      "object": "refund",
+      "amount": 500,
+      "currency": "eur",
+      "status": "succeeded",
+      "charge": "ch_test_synthetic_0001",
+      "payment_intent": "pi_test_synthetic_0001",
+      "created": 1798790100,
+      "application": "ca_test_synthetic_0001",
+      "destination_details": {
+        "type": "klarna",
+        "afterpay_clearpay": {
+          "reference": "synthetic-reference-afterpay_clearpay",
+          "reference_status": "available"
+        },
+        "bizum": {
+          "reference": "synthetic-reference-bizum",
+          "reference_status": "available"
+        },
+        "klarna": {
+          "reference": "synthetic-reference-klarna",
+          "reference_status": "available"
+        },
+        "paypal": {
+          "reference": "synthetic-reference-paypal",
+          "reference_status": "available"
+        },
+        "upi": {
+          "reference": "synthetic-reference-upi",
+          "reference_status": "available"
+        }
+      }
+    }
+  }
+}
