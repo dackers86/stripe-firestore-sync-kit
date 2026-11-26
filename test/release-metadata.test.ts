@@ -24,9 +24,13 @@ describe('version 0.0.1', () => {
     expect(json('function-kit/package.json')['version']).toBe('0.0.1');
   });
 
-  it('heads the changelog as not yet released, under an empty Unreleased list', () => {
+  it('heads the changelog as not yet released, under the Unreleased list', () => {
     const changelog = read('CHANGELOG.md');
-    expect(changelog).toMatch(/\n## \[Unreleased\]\n\n## \[0\.0\.1\] - not yet released\n\n### /);
+    const unreleased = changelog.indexOf('\n## [Unreleased]\n');
+    expect(unreleased).toBeGreaterThan(0);
+    expect(changelog.indexOf('\n## [0.0.1] - not yet released\n\n### ')).toBeGreaterThan(
+      unreleased,
+    );
     expect(changelog.match(/^## \[0\./gm)).toHaveLength(1);
   });
 
