@@ -53,6 +53,7 @@ describe('Checkout trial days', () => {
   it('gives a user one trial per price: the second session for the same price has none', async () => {
     const t = setup();
     await t.checkout({ uid: 'user_1', priceId: SUB });
+    await t.client.checkout.sessions.expire('cs_test_fake1');
     await t.checkout({ uid: 'user_1', priceId: SUB });
     expect(t.sessionCalls[0]?.subscription_data?.trial_period_days).toBe(14);
     expect(t.sessionCalls[1]?.subscription_data).toEqual({ metadata: { firebaseUid: 'user_1' } });
@@ -66,15 +67,14 @@ describe('Checkout trial days', () => {
     expect(t.sessionCalls.map((c) => c.subscription_data?.trial_period_days)).toEqual([14, 14, 7]);
   });
 
-  it('gives only one of two sessions that start at the same time the trial', async () => {
-    const t = setup();
-    await Promise.all([
+  it('gives two calls that start at the same time one session, which has the trial', async () => {
+    const t = setup({ sleep: () => Promise.resolve() });
+    const [first, second] = await Promise.all([
       t.checkout({ uid: 'user_1', priceId: SUB }),
       t.checkout({ uid: 'user_1', priceId: SUB }),
     ]);
-    const days = t.sessionCalls.map((c) => c.subscription_data?.trial_period_days);
-    expect(days.filter((d) => d === 14)).toHaveLength(1);
-    expect(days.filter((d) => d === undefined)).toHaveLength(1);
+    expect(t.sessionCalls.map((c) => c.subscription_data?.trial_period_days)).toEqual([14]);
+    expect(second).toEqual(first);
   });
 
   it('gives the trial back when Stripe cannot create the session', async () => {

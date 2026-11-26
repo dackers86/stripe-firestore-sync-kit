@@ -64,10 +64,11 @@ describe('Checkout marks the session that claimed a trial', () => {
   it('puts the price of the claimed trial in the session metadata, and only for the session that claimed it', async () => {
     const t = checkoutWith(createMemoryTrialStore());
     await t.checkout({ uid: UID, priceId: SUB });
+    await t.client.checkout.sessions.expire('cs_test_fake1');
     await t.checkout({ uid: UID, priceId: SUB }); // the trial is used: no trial, no mark
-    expect(t.sessionCalls[0]?.metadata).toEqual({ firebaseUid: UID, trialPriceId: SUB });
+    expect(t.sessionCalls[0]?.metadata).toMatchObject({ firebaseUid: UID, trialPriceId: SUB });
     expect(t.sessionCalls[0]?.subscription_data?.metadata).toEqual({ firebaseUid: UID });
-    expect(t.sessionCalls[1]?.metadata).toEqual({ firebaseUid: UID });
+    expect(t.sessionCalls[1]?.metadata).not.toHaveProperty('trialPriceId');
   });
 });
 
@@ -87,6 +88,7 @@ describe('an expired Checkout session frees the trial it claimed', () => {
     await t.checkout({ uid: UID, priceId: SUB });
     const first = t.sessionCalls[0];
     const h = handlers(first?.metadata ?? null, trials);
+    await t.client.checkout.sessions.expire('cs_test_fake1');
     await h.handle?.(expiredEvent);
     await t.checkout({ uid: UID, priceId: SUB });
     expect(t.sessionCalls[1]?.subscription_data?.trial_period_days).toBe(14);

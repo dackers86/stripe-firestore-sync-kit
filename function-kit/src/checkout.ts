@@ -35,6 +35,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   live_mode_refused: 'failed-precondition',
   mode_mismatch: 'failed-precondition',
   upstream_error: 'unavailable',
+  session_conflict: 'aborted',
 };
 
 export async function answerCheckout(

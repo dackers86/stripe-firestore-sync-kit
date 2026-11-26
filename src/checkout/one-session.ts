@@ -1,0 +1,200 @@
+/**
+ * One payable Checkout Session per user and subscription price. Stripe lets two open sessions both be paid, so before a session is made
+ * the customer's sessions and subscriptions are read: an open session for the same request is handed out again, one for another request
+ * is expired first, and a paid one refuses. Calls that race share an idempotency key when they send the same request; after creating,
+ * the sessions are read again, the oldest open one is the only one handed out, and a call withdraws its own session when another is
+ * older. Whatever cannot be read or expired ends in a refusal, never in a second payable session.
+ */
+import { createHash } from 'node:crypto';
+import type { CheckoutSessionParams, CheckoutSessionSummary, StripeClient } from './types.js';
+
+/** A subscription in one of these states is one the user already has. */
+export const HELD = new Set(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
+/** Calls for the same request inside this window, seeing the same sessions and subscriptions, share one idempotency key. */
+const WINDOW_MS = 10 * 60 * 1000;
+/** A session's creation time is in whole seconds: after this pause every session as old as the new one exists. */
+const SETTLE_MS = 1000;
+/** A session younger than this may belong to a call that is still answering: another request does not expire it. */
+const YOUNG_MS = 60_000;
+/** How often, and how long apart, a call whose trial claim was refused looks for the session of the call that holds it. */
+const POLLS = 3;
+const POLL_MS = 300;
+
+const hash = (value: unknown): string =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+export interface OneSessionInput {
+  readonly stripe: StripeClient;
+  readonly customer: string;
+  /** True when this call has just created the customer: it cannot hold anything yet. */
+  readonly newCustomer: boolean;
+  readonly uid: string;
+  readonly priceId: string;
+  /** The session to make, without any trial. */
+  readonly params: CheckoutSessionParams;
+  /** The trial of the price, when the config has one. */
+  readonly trial?:
+    | {
+        readonly days: number;
+        claim(): Promise<boolean>;
+        release(): Promise<void>;
+      }
+    | undefined;
+  readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
+}
+
+export type OneSessionOutcome =
+  | { readonly session: Pick<CheckoutSessionSummary, 'url' | 'livemode'>; readonly reused: boolean }
+  | { readonly refused: 'already_subscribed' | 'session_conflict' };
+
+interface Snapshot {
+  /** The sessions the kit made for this price, in any status. */
+  readonly sessions: readonly CheckoutSessionSummary[];
+  readonly subscriptions: readonly { readonly id: string; readonly status: string }[];
+}
+
+const oldestFirst = (a: CheckoutSessionSummary, b: CheckoutSessionSummary): number =>
+  a.created - b.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+const openOf = (snapshot: Snapshot): CheckoutSessionSummary[] =>
+  snapshot.sessions.filter((session) => session.status === 'open').sort(oldestFirst);
+
+/** True when the user holds the price already: a held subscription, or a completed session whose payment is still being processed. */
+function paid({ sessions, subscriptions }: Snapshot): boolean {
+  return (
+    subscriptions.some((subscription) => HELD.has(subscription.status)) ||
+    sessions.some(
+      (session) =>
+        session.status === 'complete' &&
+        subscriptions.some((s) => s.id === session.subscription && s.status === 'incomplete'),
+    )
+  );
+}
+
+/** Rejects when Stripe cannot be read or a session cannot be expired: the caller then hands out nothing. */
+export async function oneSession(input: OneSessionInput): Promise<OneSessionOutcome> {
+  const { stripe, customer, priceId, trial } = input;
+  const request = hash(input.params);
+  const refused = (code: 'already_subscribed' | 'session_conflict'): OneSessionOutcome => ({
+    refused: code,
+  });
+
+  const look = async (): Promise<Snapshot> => {
+    const [sessions, subscriptions] = await Promise.all([
+      stripe.checkout.sessions.list({ customer }),
+      stripe.subscriptions.list({ customer, price: priceId }),
+    ]);
+    return {
+      sessions: sessions.filter((session) => session.metadata?.['kitPriceId'] === priceId),
+      subscriptions,
+    };
+  };
+
+  /** Expires a session. `paid` when it was completed first; rejects when it may still be payable. */
+  const close = async (id: string): Promise<'closed' | 'paid'> => {
+    try {
+      await stripe.checkout.sessions.expire(id);
+      return 'closed';
+    } catch (error) {
+      const status = (await look()).sessions.find((session) => session.id === id)?.status;
+      if (status === 'complete') return 'paid';
+      if (status === 'expired') return 'closed';
+      throw error;
+    }
+  };
+
+  const empty: Snapshot = { sessions: [], subscriptions: [] };
+  const first = input.newCustomer ? empty : await look();
+  if (paid(first)) return refused('already_subscribed');
+
+  const open = openOf(first);
+  const same = open.find((session) => session.metadata?.['kitRequest'] === request);
+  // While a call that runs now may still be answering, nothing is expired and nothing is handed out, unless the one open session is
+  // the one this request asks for: otherwise this call could take away the url another is handing out, or hand out one it withdraws.
+  const young = (session: CheckoutSessionSummary) =>
+    input.now() - session.created * 1000 < YOUNG_MS;
+  const onlySame = open.length === 1 && same !== undefined;
+  if (!onlySame && open.some(young)) return refused('session_conflict');
+  let trialCarried = false;
+  for (const session of open) {
+    if (session === same) continue;
+    // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
+    if (session.metadata?.['trialPriceId'] !== undefined && same === undefined) {
+      await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
+      trialCarried = true;
+    }
+    if ((await close(session.id)) === 'paid') return refused('already_subscribed');
+  }
+  if (same !== undefined) return { session: same, reused: true };
+
+  let claimed = false;
+  if (trial !== undefined && !trialCarried) claimed = await trial.claim();
+  let created: { readonly id: string } | undefined;
+  try {
+    if (trial !== undefined && !trialCarried && !claimed && first.sessions.length === 0) {
+      // Another call may hold the claim and be making its session right now (a double tap): look for it before making one without the trial.
+      for (let i = 0; i < POLLS; i += 1) {
+        await input.sleep(POLL_MS);
+        const other = openOf(await look()).find((s) => s.metadata?.['kitRequest'] === request);
+        if (other !== undefined) return { session: other, reused: true };
+      }
+    }
+    const days = trial !== undefined && (claimed || trialCarried) ? trial.days : undefined;
+    const params: CheckoutSessionParams = {
+      ...input.params,
+      metadata: {
+        ...input.params.metadata,
+        kitPriceId: priceId,
+        kitRequest: request,
+        // The session that carries the trial says so, so that the claim can be given back if it expires unused.
+        ...(days === undefined ? {} : { trialPriceId: priceId }),
+      },
+      subscription_data: {
+        metadata: input.params.subscription_data?.metadata ?? {},
+        ...(days === undefined ? {} : { trial_period_days: days }),
+      },
+    };
+    const idempotencyKey = `kit-cs-${hash([
+      input.uid,
+      params,
+      Math.floor(input.now() / WINDOW_MS),
+      first.sessions.map((session) => session.id).sort(),
+      first.subscriptions.map((subscription) => subscription.id).sort(),
+    ])}`;
+    try {
+      created = await stripe.checkout.sessions.create(params, { idempotencyKey });
+    } catch (error) {
+      // Stripe refuses a key that another request is using right now: that request may have made the session.
+      const snapshot = await look();
+      if (paid(snapshot)) return refused('already_subscribed');
+      const [winner] = openOf(snapshot);
+      if (winner?.metadata?.['kitRequest'] === request) return { session: winner, reused: true };
+      throw error;
+    }
+
+    await input.sleep(SETTLE_MS);
+    const after = await look();
+    const mine = after.sessions.find((session) => session.id === created?.id);
+    if (paid(after) || mine?.status === 'complete') {
+      if (mine?.status === 'open') await close(mine.id);
+      return refused('already_subscribed');
+    }
+    if (mine === undefined) {
+      // The list does not show the session just made: it is not handed out, and it is expired so that it cannot be paid.
+      await close(created.id);
+      throw new Error('the new session is not listed');
+    }
+    if (mine.status !== 'open') return refused('session_conflict');
+    const [winner = mine] = openOf(after);
+    if (winner.id === mine.id) return { session: mine, reused: false };
+    // An older session is the one to pay. This call withdraws its own, and never touches another call's session here.
+    if ((await close(mine.id)) === 'paid') return refused('already_subscribed');
+    return winner.metadata?.['kitRequest'] === request
+      ? { session: winner, reused: true }
+      : refused('session_conflict');
+  } catch (error) {
+    if (claimed && created === undefined) await trial?.release().catch(() => undefined);
+    throw error;
+  }
+}

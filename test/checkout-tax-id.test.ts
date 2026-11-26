@@ -70,9 +70,13 @@ describe('the Checkout tax ID collection setting', () => {
     const tax = setup({ taxIdCollection: 'optional' });
     await plain.checkout({ uid: 'user_1', priceId: SUB });
     await tax.checkout({ uid: 'user_1', priceId: SUB });
-    const rest: Record<string, unknown> = { ...tax.sessionCalls[0] };
-    delete rest['tax_id_collection'];
-    expect(rest).toEqual(plain.sessionCalls[0]);
+    // `kitRequest` is a digest of everything sent, so it differs with the setting
+    const without = (call: (typeof tax.sessionCalls)[number] | undefined) => {
+      const rest: Record<string, unknown> = { ...call };
+      delete rest['tax_id_collection'];
+      return { ...rest, metadata: { ...call?.metadata, kitRequest: '' } };
+    };
+    expect(without(tax.sessionCalls[0])).toEqual(without(plain.sessionCalls[0]));
   });
 
   it('refuses any other value when the config is defined', () => {

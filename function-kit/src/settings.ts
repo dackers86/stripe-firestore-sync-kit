@@ -59,7 +59,7 @@ const unused = (): never => {
 };
 const stripe = {
   customers: { create: unused },
-  checkout: { sessions: { create: unused } },
+  checkout: { sessions: { create: unused, list: unused, expire: unused, update: unused } },
   subscriptions: { list: unused },
   billingPortal: { sessions: { create: unused } },
 };

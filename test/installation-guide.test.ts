@@ -189,7 +189,7 @@ describe('the installation guide matches the code', () => {
     const base = {
       stripe: {
         customers: { create: noop },
-        checkout: { sessions: { create: noop } },
+        checkout: { sessions: { create: noop, list: noop, expire: noop, update: noop } },
         subscriptions: { list: noop },
       },
       store: kit.createMemoryCustomerStore(),
@@ -212,7 +212,7 @@ describe('the installation guide matches the code', () => {
     const base = {
       stripe: {
         customers: { create: noop },
-        checkout: { sessions: { create: noop } },
+        checkout: { sessions: { create: noop, list: noop, expire: noop, update: noop } },
         subscriptions: { list: noop },
       },
       store: kit.createMemoryCustomerStore(),
@@ -252,7 +252,7 @@ describe('the installation guide matches the code', () => {
     const base = {
       stripe: {
         customers: { create: noop },
-        checkout: { sessions: { create: noop } },
+        checkout: { sessions: { create: noop, list: noop, expire: noop, update: noop } },
         subscriptions: { list: noop },
       },
       store: kit.createMemoryCustomerStore(),

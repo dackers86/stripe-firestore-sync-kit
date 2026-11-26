@@ -69,13 +69,16 @@ describe('Checkout refuses a second subscription to the same price', () => {
     });
   });
 
-  it('asks only about the price being bought, and does not ask for a one-off payment or a customer that was just created', async () => {
+  it('asks only about the price being bought: not for a one-off payment, and for a new customer only after making the session', async () => {
     const pay = await setup({ subscriptions: [{ status: 'active' }] });
     expect((await pay.checkout({ uid: 'user_1', priceId: PAY })).ok).toBe(true);
     expect(pay.subscriptionCalls).toEqual([]);
-    const fresh = await setup({ subscriptions: [{ status: 'active' }] }, {}, false);
+    const fresh = await setup({}, {}, false);
     expect((await fresh.checkout({ uid: 'user_1', priceId: SUB })).ok).toBe(true);
-    expect(fresh.subscriptionCalls).toEqual([]); // a customer made a moment ago holds nothing
+    // a customer made a moment ago holds nothing before the session; afterwards Stripe is read once more
+    expect(fresh.subscriptionCalls).toEqual([
+      { customer: expect.any(String) as string, price: SUB },
+    ]);
   });
 
   it('answers upstream_error, and creates no session and claims no trial, when Stripe cannot list the subscriptions', async () => {

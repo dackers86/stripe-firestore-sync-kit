@@ -229,7 +229,8 @@ const stripeKey = defineSecret('STRIPE_KEY');
 
 initializeApp();
 
-type FunctionsCode = 'unauthenticated' | 'invalid-argument' | 'failed-precondition' | 'unavailable';
+type FunctionsCode =
+  'unauthenticated' | 'invalid-argument' | 'failed-precondition' | 'unavailable' | 'aborted';
 
 /** How each refusal of the kit is answered. The Record makes the compiler check that every refusal has an answer. */
 const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
@@ -239,6 +240,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   price_not_allowed: 'failed-precondition',
   price_not_supported: 'failed-precondition',
   already_subscribed: 'failed-precondition',
+  session_conflict: 'aborted',
   invalid_price_options: 'failed-precondition',
   live_mode_refused: 'failed-precondition',
   mode_mismatch: 'failed-precondition',
@@ -390,7 +392,18 @@ Each takes the database and an options object. The collection name must start wi
 | `quantities`                | Quantities per price | Whole number of each line item, keyed by price id, chosen by the server. A price without an entry is one. The request cannot set it.                                                                 | whole number from 1 to 10000 per price id                                                                                                        | one                   |
 | `trials`                    | Trial store          | Remembers which user has had the trial of which price. Needed when a price sets `trialDays`.                                                                                                         | must provide `claim` and `release`; a `trialDays` option without it is a `TypeError`                                                             | none                  |
 
-The request carries `uid` (from the verified auth context; 1 to 128 characters, no control characters, no `/`, not `.`, `..` or `__name__`), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `already_subscribed`, `url_not_allowed`, `invalid_price_options`, `upstream_error`, `live_mode_refused` and `mode_mismatch`.
+The request carries `uid` (from the verified auth context; 1 to 128 characters, no control characters, no `/`, not `.`, `..` or `__name__`), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `already_subscribed`, `url_not_allowed`, `invalid_price_options`, `session_conflict`, `upstream_error`, `live_mode_refused` and `mode_mismatch`.
+
+**One payable session per user and subscription price.** For a subscription price the function reads the user's sessions and subscriptions in Stripe before it makes a session ([list sessions](https://docs.stripe.com/api/checkout/sessions/list), [expire a session](https://docs.stripe.com/api/checkout/sessions/expire), read 26 Nov 2026). An open session for the same request is handed out again. An open session for another request (other return urls or other settings) is expired and replaced, and takes its trial with it. While an open session of the price is less than a minute old and is not the single one asked for, nothing is expired and nothing is handed out: the answer is `session_conflict`. The app should then wait a short while and call again (after a minute the older session is replaced); it should not treat the answer as a failed purchase. A user who holds the subscription, or whose payment for it is still processing, gets `already_subscribed`. Calls that arrive together get the one same session or a refusal. If Stripe cannot be read or a session cannot be expired, the answer is `upstream_error` and no new session is handed out. A session that was made just before such a failed read is left open and is not handed out; the next call finds it. Every page of both lists is read, and a customer with 10,000 or more of either is refused with `upstream_error`. The Stripe client needs `checkout.sessions.list`, `expire` and `update`, and a new session takes about a second longer.
+
+The one-minute rule compares the clock of your function with the time Stripe stamps on a session. A wrong clock does not lead to a second payable session. A clock that is behind refuses a changed request (`session_conflict`) for longer, by as long as it is behind. A clock that is ahead by more than a minute replaces a session that was only just handed out, whose page then shows that it expired.
+
+What can still happen, so that a buyer pays twice:
+
+- Stripe's pages do not say that a list shows a session at once. A session made by another call and not yet listed is not seen.
+- Sessions made by an earlier version of the kit, or outside the kit, are not recognised. An earlier session stays payable until it expires, by default after 24 hours.
+- A Checkout session and a subscription from the payment sheet for the same price are not checked against each other.
+- Two different prices of one product are two subscriptions.
 
 ### Checkout options per price (`options[priceId]`)
 
