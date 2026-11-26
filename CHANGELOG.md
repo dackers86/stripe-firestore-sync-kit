@@ -4,6 +4,10 @@ Notable changes to this repository, newest first. Version 0.0.1 is prepared and 
 
 ## [Unreleased]
 
+### Fixed
+
+- Two open Checkout sessions could buy the same subscription twice. A subscription price now keeps one payable session per user: an open one is handed out again, one for a different request is expired and replaced (not within its first minute: `session_conflict`), a paid or processing one refuses, and calls that race get the same session or a refusal. A custom Stripe client for subscription prices must now provide `checkout.sessions.list`, `expire` and `update`, and `subscriptions.list` must give each id; a restricted key needs to read and write Checkout Sessions. Still possible: a session that Stripe's list does not show yet, sessions made before this change or outside the kit (payable up to 24 hours), Checkout together with the payment sheet, and two prices of one product.
+
 ## [0.0.1] - not yet released
 
 ### Added

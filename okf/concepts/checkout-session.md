@@ -77,7 +77,9 @@ Once a trial has started, the subscription sync stores the trial end (`trialEnd`
 
 ## One subscription per price
 
-Before it claims a trial or creates a session for a subscription price, the function lists the user's subscriptions to that price (`subscriptions.list`, every status) and refuses with `already_subscribed` when one is active, trialing, past due, unpaid or paused: the same refusal as the payment sheet, so a user cannot pay twice by starting a second Checkout. An incomplete, expired or cancelled subscription does not count, and a customer created in the same call holds nothing, so no list is made. A refusal uses up no trial. If Stripe cannot list the subscriptions the answer is `upstream_error` and no session is created. An app that sells several subscriptions to the same price to one user (for example by seat) uses `quantities` instead. The check reads Stripe at the moment of the call: two Checkout sessions started at the same moment, before either has paid, are both allowed.
+Before it claims a trial or creates a session for a subscription price, the function lists the user's subscriptions to that price (`subscriptions.list`, every status) and refuses with `already_subscribed` when one is active, trialing, past due, unpaid or paused: the same refusal as the payment sheet, so a user cannot pay twice by starting a second Checkout. An incomplete, expired or cancelled subscription does not count, and a customer created in the same call holds nothing, so no list is made. A refusal uses up no trial. If Stripe cannot list the subscriptions the answer is `upstream_error` and no session is created. An app that sells several subscriptions to the same price to one user (for example by seat) uses `quantities` instead. A completed session whose subscription is still `incomplete` (a payment being processed) counts as held.
+
+Open sessions are checked too (`src/checkout/one-session.ts`). The kit marks each subscription session with the price and a digest of the request. An open session with the same digest is handed out again; any other open session for the price is expired first, unless it is less than a minute old (`session_conflict`). A replaced session passes its trial on and no longer releases the claim. The idempotency key covers the parameters sent, the sessions and subscriptions seen and a ten-minute window, so calls that send the same request share one session. After creating, the function waits a second, reads again, hands out only the oldest open session and expires its own when another is older. A failed read or expiry is `upstream_error`. The installation guide lists what remains possible.
 
 ## Answers
 
@@ -90,7 +92,8 @@ Before it claims a trial or creates a session for a subscription price, the func
 | Success or cancel url not on the allowlist | `url_not_allowed` |
 | Stripe, the customer store or the trial store failed, or the url is missing or not https | `upstream_error` |
 | `trialDays` on a catalogue price sold in payment mode | `invalid_price_options` |
-| The user already holds a subscription to a subscription price (active, trialing, past due, unpaid or paused) | `already_subscribed` |
+| The user already holds a subscription to a subscription price (active, trialing, past due, unpaid or paused), or paid for one that is processing | `already_subscribed` |
+| Another session of the user for the price was made at the same moment | `session_conflict` |
 | Test-mode key, answer not test mode | `live_mode_refused` |
 | Live-mode key, answer not live mode | `mode_mismatch` |
 
