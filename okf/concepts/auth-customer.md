@@ -6,6 +6,9 @@ status: draft
 generated: { by: process:documentation, at: "2026-11-20T12:00:00Z" }
 stale_after: "2027-02-20T00:00:00Z"
 sources:
+  - id: stripe-errors
+    resource: https://docs.stripe.com/api/errors
+    title: Errors (Stripe API reference)
   - id: firebase-auth-events
     resource: https://firebase.google.com/docs/functions/auth-events
     title: Firebase Authentication triggers (Cloud Functions for Firebase)
@@ -30,7 +33,7 @@ tags: [checkout, auth]
 2. It calls the same `ensureCustomer` that the checkout function uses: look the user up in the store; if there is no customer, create one under the idempotency key `customerIdempotencyKey(uid)` and record the mapping, the first writer winning.
 3. It logs `customer_created` or `customer_exists`. Only the user id goes to Stripe, in the customer's metadata. The email and name in the event are never sent and never logged.
 
-A repeat delivery, another event for the same user, or a checkout that ran first finds the mapping and creates nothing. Two deliveries at the same time use one key, so Stripe answers one customer.[^stripe-idempotency] A failure logs `upstream_error` and is rethrown; nothing is recorded, so a retry runs the whole step again.
+A repeat delivery, another event for the same user, or a checkout that ran first finds the mapping and creates nothing. Two deliveries at the same time use one key, so Stripe answers one customer.[^stripe-idempotency] A failure logs `upstream_error` and throws a new error whose message is only `customer creation failed`, with no cause: the platform logs what a trigger throws, and a Stripe error carries a message with details of the failed request,[^stripe-errors] which does not belong in those logs. Nothing is recorded, so a retry runs the whole step again.
 
 ## When a user is deleted
 
@@ -52,3 +55,4 @@ Tests use a fake Auth event delivered twice, concurrently and after a failure, w
 [^firebase-retries]: Retry asynchronous functions (read 20 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).
 [^firebase-manage-users]: Manage users (Firebase documentation, read 20 Nov 2026).
+[^stripe-errors]: Errors (Stripe API reference, read 26 Nov 2026).

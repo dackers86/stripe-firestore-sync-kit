@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { createCheckoutSession, customerIdempotencyKey } from '../src/checkout/create-session.js';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
@@ -107,6 +108,31 @@ describe('the Auth user-created customer trigger', () => {
     expect(fake.customerCalls).toHaveLength(1);
   });
 
+  it('throws a fixed message only: no text, property or cause of the Stripe error reaches the thrown error or the log', async () => {
+    // Made-up text in the places a Stripe error carries it. The key-shaped part is built at run time so that no file contains one.
+    const fragment = 'sk_' + 'test_' + '****abcd';
+    const stripeError = Object.assign(new Error(`Invalid API Key provided: ${fragment}`), {
+      type: 'StripeAuthenticationError',
+      requestId: 'req_fake_secret_marker',
+      raw: { message: `Invalid API Key provided: ${fragment}` },
+    });
+    const logs: AuthCustomerLogEntry[] = [];
+    const thrown: unknown = await createCustomerOnUserCreated({
+      stripe: createFakeStripe({ failCustomer: stripeError }).client,
+      store: createMemoryCustomerStore(),
+      log: (e) => logs.push(e),
+    })(userEvent('user_1')).catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBe(stripeError);
+    expect((thrown as Error).message).toBe('customer creation failed');
+    expect(thrown).not.toHaveProperty('cause');
+    const seen = inspect(thrown, { depth: 10, showHidden: true }) + JSON.stringify(logs);
+    for (const text of ['Invalid API Key', 'abcd', 'req_fake', 'StripeAuthenticationError']) {
+      expect(seen, text).not.toContain(text);
+    }
+    expect(logs).toEqual([{ code: 'upstream_error' }]);
+  });
+
   it('rejects, with nothing recorded, when Stripe fails, so a retry runs again; the retry creates the customer', async () => {
     const fake = createFakeStripe({ failCustomer: new Error('stripe down') });
     const store = createMemoryCustomerStore();
@@ -115,7 +141,7 @@ describe('the Auth user-created customer trigger', () => {
       createCustomerOnUserCreated({ stripe: fake.client, store, log: (e) => logs.push(e) })(
         userEvent('user_1'),
       ),
-    ).rejects.toThrow('stripe down');
+    ).rejects.toThrow('customer creation failed');
     expect(await store.get('user_1')).toBeUndefined();
     expect(logs.at(-1)).toEqual({ code: 'upstream_error' });
     const healthy = createFakeStripe();
