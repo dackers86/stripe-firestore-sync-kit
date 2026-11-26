@@ -21,11 +21,16 @@ function files(dir) {
 
 function readNames() {
   const names = new Set();
-  const pattern =
-    /process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[['"]([A-Za-z_][A-Za-z0-9_]*)['"]\])/g;
-  for (const dir of ['scripts', 'test']) {
+  // process.env names, and names read from a local env object by dot or bracket access, which scripts use for the process environment.
+  const patterns = [
+    /process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[['"]([A-Za-z_][A-Za-z0-9_]*)['"]\])/g,
+    /\benv(?:\.([A-Z][A-Z0-9_]*)\b|\[['"]([A-Z][A-Z0-9_]*)['"]\])/g,
+  ];
+  for (const dir of ['scripts', 'test', 'evals']) {
     for (const file of files(join(root, dir))) {
-      for (const m of readFileSync(file, 'utf8').matchAll(pattern)) names.add(m[1] ?? m[2]);
+      const text = readFileSync(file, 'utf8');
+      for (const pattern of patterns)
+        for (const m of text.matchAll(pattern)) names.add(m[1] ?? m[2]);
     }
   }
   return [...names].filter((n) => !SYSTEM.has(n)).sort();
