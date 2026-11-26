@@ -46,7 +46,7 @@ Four advisories stay (the audit shows them as 15 moderate entries, counting the 
 * `uuid` 9.0.1 (`firebase-tools`), development only: GHSA-w5hq-g745-h8pq, fixed in 11.1.1.
 * `@opentelemetry/core` 1.30.1 (`firebase-tools`), development only: GHSA-8988-4f7v-96qf, fixed in 2.8.0.
 
-The automatic fix of the audit changes nothing here, and its forced form would move `firebase-tools` back to an old major version: run neither.
+The automatic fix of the audit changes nothing here, and its forced form would move `firebase-tools` back to an old major version: run neither. Re-check the four at the next releases of `firebase-tools` and `@stryker-mutator/core`, and when the audit output changes; a `uuid` override or a forced major version is not used for these, because the tools that bring them in do not yet declare a fixed range.
 
 `npm ci` also warns that four packages are deprecated. `json-ptr`, `uuid` and `glob` come only from `firebase-tools`. `node-domexception` also comes with the peer packages (through `firebase-admin`), so a project that installs the kit can see that one warning.
 
