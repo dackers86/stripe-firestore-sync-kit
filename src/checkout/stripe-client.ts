@@ -8,6 +8,18 @@ import type { StripeClient } from './types.js';
  */
 export const STRIPE_API_VERSION = '2026-11-18.endive';
 
+/** The most objects one list reads. A customer with more is refused rather than read in part. */
+const LIST_LIMIT = 10_000;
+
+/** Every page of a list of the library, as one array. */
+async function everyPage<T>(list: {
+  autoPagingToArray(options: { limit: number }): Promise<T[]>;
+}): Promise<T[]> {
+  const found = await list.autoPagingToArray({ limit: LIST_LIMIT });
+  if (found.length >= LIST_LIMIT) throw new Error('the list is too long to read in full');
+  return found;
+}
+
 /**
  * The one place the kit reads a Stripe API key. A secret or restricted key of test or live mode is accepted and sets the client's
  * `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here: the
@@ -19,21 +31,39 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
   return withKeyMode(secretKey, {
     subscriptions: {
       list: async (params) =>
-        (await stripe.subscriptions.list({ ...params, status: 'all', limit: 100 })).data.map(
-          (s) => ({ status: s.status }),
+        (await everyPage(stripe.subscriptions.list({ ...params, status: 'all', limit: 100 }))).map(
+          (s) => ({ id: s.id, status: s.status }),
         ),
     },
     customers: { create: (params, options) => stripe.customers.create(params, options) },
     checkout: {
       sessions: {
-        create: (params) =>
-          stripe.checkout.sessions.create({
+        create: (params, options) => {
+          const sent = {
             ...params,
             line_items: params.line_items.map(({ tax_rates, ...item }) => ({
               ...item,
               ...(tax_rates === undefined ? {} : { tax_rates: [...tax_rates] }),
             })),
-          }),
+          };
+          return options === undefined
+            ? stripe.checkout.sessions.create(sent)
+            : stripe.checkout.sessions.create(sent, options);
+        },
+        list: async ({ customer }) =>
+          (await everyPage(stripe.checkout.sessions.list({ customer, limit: 100 }))).map((s) => ({
+            id: s.id,
+            status: s.status,
+            url: s.url,
+            livemode: s.livemode,
+            created: s.created,
+            metadata: s.metadata,
+            subscription:
+              typeof s.subscription === 'string' ? s.subscription : (s.subscription?.id ?? null),
+          })),
+        expire: (id) => stripe.checkout.sessions.expire(id),
+        update: (id, params) =>
+          stripe.checkout.sessions.update(id, { metadata: { ...params.metadata } }),
       },
     },
   });

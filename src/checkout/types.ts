@@ -38,17 +38,32 @@ export interface CheckoutSessionParams {
   readonly customer_update?: { readonly address: 'auto' };
 }
 
+/** What the kit reads of a Checkout Session of a customer. */
+export interface CheckoutSessionSummary {
+  readonly id: string;
+  /** `open`, `complete` or `expired`. */
+  readonly status: string | null;
+  /** The page of an open session. */
+  readonly url: string | null;
+  readonly livemode: boolean;
+  /** Seconds since the epoch. */
+  readonly created: number;
+  readonly metadata: Readonly<Record<string, string>> | null;
+  /** The subscription a completed session started. */
+  readonly subscription: string | null;
+}
+
 /**
- * The three Stripe calls the kit makes, as a small interface. The real client (see `createStripeClient`) and the fakes in
+ * The Stripe calls the kit makes, as a small interface. The real client (see `createStripeClient`) and the fakes in
  * the tests both fit it, so no test needs a key or a network.
  */
 export interface StripeClient {
-  /** The subscriptions of a customer to one price, in any status. Checkout reads them to refuse a second subscription to the same price. */
+  /** All subscriptions of a customer to one price, in any status. Checkout reads them to refuse a second subscription to the same price. */
   readonly subscriptions: {
     list(params: {
       readonly customer: string;
       readonly price: string;
-    }): Promise<readonly { readonly status: string }[]>;
+    }): Promise<readonly { readonly id: string; readonly status: string }[]>;
   };
   readonly customers: {
     create(
@@ -60,7 +75,17 @@ export interface StripeClient {
     readonly sessions: {
       create(
         params: CheckoutSessionParams,
+        options?: { readonly idempotencyKey: string },
       ): Promise<{ readonly id: string; readonly url: string | null; readonly livemode: boolean }>;
+      /** All sessions of a customer, in any status, every page. Needed to sell a subscription. */
+      list(params: { readonly customer: string }): Promise<readonly CheckoutSessionSummary[]>;
+      /** Expires an open session; rejects for any other. Needed to sell a subscription. */
+      expire(id: string): Promise<unknown>;
+      /** Changes the metadata of a session; an empty value removes a key. Needed to sell a subscription. */
+      update(
+        id: string,
+        params: { readonly metadata: Readonly<Record<string, string>> },
+      ): Promise<unknown>;
     };
   };
 }
