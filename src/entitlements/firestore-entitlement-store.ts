@@ -7,8 +7,10 @@ import { isUserId } from '../user-id.js';
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
-/** A customer belongs to one user; this is far more records than can name it. */
-const MAX_RECORDS = 100;
+/** A customer belongs to one user, so this is far more records than should name it. More is an error, never a partial success. */
+const MAX_RECORDS = 10_000;
+/** How many records are emptied at the same time. */
+const BATCH = 100;
 
 /** The part of a Firestore database the store uses: what the payment store uses, and a query for the records of one customer. */
 export interface EntitlementDatabase extends PaymentDatabase {
@@ -58,15 +60,15 @@ export function createFirestoreEntitlementStore(
     },
     async clearCustomer(customerId: string, observedAt: number) {
       if (!CUSTOMER_ID.test(customerId)) throw new TypeError('not a customer id');
+      // one record more than the bound is asked for, so that "there may be more" can be told from "that was all"
       const found = await db
         .collection(collection)
         .where('customerId', '==', customerId)
-        .limit(MAX_RECORDS)
+        .limit(MAX_RECORDS + 1)
         .get();
-      let named = 0;
-      for (const { id } of found.docs) {
+      const clear = (id: string): Promise<boolean> => {
         const ref = db.collection(collection).doc(id);
-        const cleared = await db.runTransaction(async (transaction) => {
+        return db.runTransaction(async (transaction) => {
           const current = (await transaction.get(ref)).data();
           // the record may have passed to another customer, or been removed, since the query
           if (current?.['customerId'] !== customerId) return false;
@@ -83,7 +85,18 @@ export function createFirestoreEntitlementStore(
           );
           return true;
         });
-        if (cleared) named += 1;
+      };
+      let named = 0;
+      const records = found.docs.slice(0, MAX_RECORDS);
+      for (let start = 0; start < records.length; start += BATCH) {
+        // a failed write rejects here; emptying a record again changes nothing, so the retry starts over
+        const done = await Promise.all(
+          records.slice(start, start + BATCH).map(({ id }) => clear(id)),
+        );
+        named += done.filter(Boolean).length;
+      }
+      if (found.docs.length > MAX_RECORDS) {
+        throw new Error('too many records name the customer to empty them all');
       }
       return named;
     },

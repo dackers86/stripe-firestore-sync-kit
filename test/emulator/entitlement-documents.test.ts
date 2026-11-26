@@ -68,4 +68,18 @@ describe('entitlement documents on the emulator', () => {
     expect(await store.clearCustomer('cus_test_none', 3_000)).toBe(0);
     expect((await db.collection(collection).get()).size).toBe(2);
   });
+
+  it('empties more records of one customer than one batch holds', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('entitlements');
+    const store = createFirestoreEntitlementStore(db, { collection });
+    const batch = db.batch();
+    for (let i = 0; i < 250; i += 1) {
+      batch.set(db.collection(collection).doc(`user_${String(i)}`), STATE);
+    }
+    await batch.commit();
+    expect(await store.clearCustomer('cus_test_1', 2_000)).toBe(250);
+    const left = await db.collection(collection).where('features', '!=', []).get();
+    expect(left.size).toBe(0);
+  }, 60_000);
 });

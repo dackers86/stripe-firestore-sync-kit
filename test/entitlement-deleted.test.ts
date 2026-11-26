@@ -108,6 +108,49 @@ describe.each([
     expect([t.features(), t.features('stripeEntitlements/user_2')]).toEqual([[], []]);
   });
 
+  /** Records that all name the customer, each with a feature. */
+  const many = (t: ReturnType<typeof setup>, count: number) => {
+    for (let i = 0; i < count; i += 1) {
+      const path = `stripeEntitlements/user_${String(i)}`;
+      t.db.docs.set(path, { customerId: CUSTOMER, features: ['a'] });
+    }
+    t.stripe.customer = deleted;
+  };
+  const stillGranting = (t: ReturnType<typeof setup>) =>
+    [...t.db.docs.values()].filter((doc) => (doc['features'] as unknown[]).length > 0).length;
+
+  it.each([101, 250, 10_000])('empties all of %i records of the customer', async (count) => {
+    const t = setup();
+    many(t, count);
+    expect(await t[event]()).toBeUndefined();
+    expect(stillGranting(t)).toBe(0);
+    expect(await t.store.clearCustomer(CUSTOMER, 1)).toBe(count);
+  });
+
+  it('fails when a write fails part of the way, and the retry empties the rest', async () => {
+    const t = setup();
+    many(t, 250);
+    const run = t.db.runTransaction.bind(t.db);
+    let writes = 0;
+    t.db.runTransaction = (update) => {
+      writes += 1;
+      return writes === 150 ? Promise.reject(new Error('store down')) : run(update);
+    };
+    await expect(Promise.resolve(t[event]())).rejects.toThrow('store down');
+    expect(stillGranting(t)).toBeGreaterThan(0);
+    expect(await t[event]()).toBeUndefined();
+    expect(stillGranting(t)).toBe(0);
+  });
+
+  it('fails, never reporting success, past the bound; what it read is emptied all the same', async () => {
+    const t = setup();
+    many(t, 10_001);
+    for (let delivery = 0; delivery < 2; delivery += 1) {
+      await expect(Promise.resolve(t[event]())).rejects.toThrow('too many records');
+      expect(stillGranting(t)).toBe(1);
+    }
+  });
+
   it('is retried when the read or the write fails', async () => {
     const t = setup();
     await t.summary();
