@@ -1,6 +1,6 @@
 # Installation and configuration guide
 
-This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It is for test mode only: the kit refuses a live key and has no live-mode path. The example code below is not compiled or deployed by the repository's checks.
+This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It is for test mode only: the kit refuses a live key and has no live-mode path. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
 
 Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` or `scripts/smoke-checkout.mjs`, are repository files that are not part of the package.
 
@@ -81,6 +81,7 @@ gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --
 ```ts
 import { onRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
+import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   composeHandlers,
@@ -96,6 +97,8 @@ import {
 
 const stripeKey = defineSecret('STRIPE_TEST_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+
+initializeApp();
 
 export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, (req, res) => {
   const db = getFirestore();
