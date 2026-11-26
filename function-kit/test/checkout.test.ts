@@ -114,13 +114,17 @@ describe('the checkout callable of the kit', () => {
     ['SUBSCRIPTION_PRICE_IDS', 'MARKER9f2c'],
     ['CHECKOUT_SUCCESS_URLS', undefined],
     ['EVENT_RETENTION_DAYS', '0'],
-  ])('answers the fixed error that names %s, and touches nothing', async (name, value) => {
-    stub({ [name]: value });
-    const { deps, database, checkout, logs } = setup();
-    const answer = await refusal(answerCheckout(request({ priceId: 'price_once' }), deps));
-    expect(answer).toEqual(['failed-precondition', 'misconfigured', { setting: name }]);
-    expect(logs).toEqual([{ code: 'misconfigured', setting: name }]);
-    expect([database.mock.calls.length, checkout.mock.calls.length]).toEqual([0, 0]);
-    expect(JSON.stringify([answer, logs])).not.toContain('MARKER');
-  });
+  ])(
+    'answers the fixed error without naming %s, logs its name, and touches nothing',
+    async (name, value) => {
+      stub({ [name]: value });
+      const { deps, database, checkout, logs } = setup();
+      const answer = await refusal(answerCheckout(request({ priceId: 'price_once' }), deps));
+      expect(answer).toEqual(['failed-precondition', 'misconfigured', undefined]);
+      expect(JSON.stringify(answer)).not.toContain(name);
+      expect(logs).toEqual([{ code: 'misconfigured', setting: name }]);
+      expect([database.mock.calls.length, checkout.mock.calls.length]).toEqual([0, 0]);
+      expect(JSON.stringify([answer, logs])).not.toContain('MARKER');
+    },
+  );
 });

@@ -1,4 +1,7 @@
-/** One webhook request: the settings are read now, a wrong one answers the fixed error that names it, and the library does the rest. */
+/**
+ * One webhook request: the settings are read now and the library does the rest. A wrong setting answers a fixed error; only the log
+ * names the setting, because anyone can call this address.
+ */
 import type { createWebhookFunction, LogEntry } from 'stripe-firestore-sync-kit';
 import { readSettings } from './params.js';
 import { KitSettingError, type KitSettings, type SettingName } from './settings.js';
@@ -24,7 +27,7 @@ export async function answerWebhook(
   } catch (error) {
     if (!(error instanceof KitSettingError)) throw error;
     deps.log({ code: 'misconfigured', setting: error.setting });
-    response.status(500).json({ error: 'misconfigured', setting: error.setting });
+    response.status(500).json({ error: 'misconfigured' });
     return;
   }
   await webhookFunction(settings, deps.database(), deps.clients, deps.log)(request, response);
