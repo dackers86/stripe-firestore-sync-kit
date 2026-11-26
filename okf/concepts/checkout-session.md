@@ -97,7 +97,7 @@ A refusal carries the code and nothing else. Log lines carry a fixed code (and t
 
 ## The Stripe client and the key
 
-`createStripeClient` is the one place the kit reads a Stripe key. It calls `assertTestModeKey` first, so a live key, a restricted key or anything malformed throws before a client exists, and the message never contains the value. It sends the API version in `STRIPE_API_VERSION`, which is the version the locked `stripe` package pins; a test fails when a package upgrade moves that pin.
+`createStripeClient` is the one place the kit reads a Stripe key. It calls `assertStripeApiKey` first: a secret or restricted key of test or live mode is accepted and its mode becomes the client's `mode`; a publishable or malformed key throws before a client exists, and the message never contains the value. A session that is not test mode is still refused. It sends the API version in `STRIPE_API_VERSION`, which is the version the locked `stripe` package pins; a test fails when a package upgrade moves that pin.
 
 The customer can also be created earlier, when the user is created: see [Customer on user creation](/concepts/auth-customer.md). Both paths share one mapping and one idempotency key.
 

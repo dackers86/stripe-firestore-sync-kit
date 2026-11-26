@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEventsApi, createStripeEventsApi } from '../src/backfill/stripe-events.js';
 
 const TEST_KEY = 'sk_' + 'test_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
-const LIVE_KEY = 'sk_' + 'live_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
+const PUBLISHABLE_KEY = 'pk_' + 'live_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
 
 describe('createEventsApi', () => {
   it('passes the types, the creation time, the delivery filter, the cursor and the page size to events.list and returns the page', async () => {
@@ -50,15 +50,15 @@ describe('createEventsApi', () => {
 });
 
 describe('createStripeEventsApi', () => {
-  it('refuses a live or malformed key without echoing it, and accepts a test key without any request', () => {
-    for (const key of [LIVE_KEY, '', undefined, 42]) {
+  it('refuses a publishable or malformed key without echoing it, and accepts a test key without any request', () => {
+    for (const key of [PUBLISHABLE_KEY, '', undefined, 42]) {
       let message = '';
       try {
         createStripeEventsApi(key);
       } catch (e) {
         message = e instanceof Error ? e.message : '';
       }
-      expect(message, String(key)).toContain('test-mode secret key');
+      expect(message, String(key)).toContain('secret or restricted key');
       if (typeof key === 'string' && key.length > 8) expect(message).not.toContain(key);
     }
     expect(typeof createStripeEventsApi(TEST_KEY).list).toBe('function');

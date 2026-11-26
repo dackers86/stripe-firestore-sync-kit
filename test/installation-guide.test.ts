@@ -490,8 +490,8 @@ describe('the installation guide matches the code', () => {
     );
   });
 
-  it('refuses a live key in every Stripe client the guide names', () => {
-    const live = ['sk', 'live', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
+  it('refuses a publishable key in every Stripe client the guide names', () => {
+    const publishable = ['pk', 'live', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
     for (const create of [
       kit.createStripeClient,
       kit.createPaymentStripeClient,
@@ -503,7 +503,7 @@ describe('the installation guide matches the code', () => {
       kit.createStripeSubscriptionSource,
       kit.createStripeEventsApi,
     ]) {
-      expect(() => create(live)).toThrow();
+      expect(() => create(publishable)).toThrow('secret or restricted key');
     }
   });
 

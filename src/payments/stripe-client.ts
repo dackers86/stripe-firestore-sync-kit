@@ -1,17 +1,19 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { PaymentStripeClient } from './types.js';
 
 /**
- * The Stripe client for the payment handlers. A live key, a restricted key or anything that is not a test-mode secret key throws
- * before a client exists, and the message never contains the value. No request is made here: the client only talks to Stripe when
- * `paymentIntents.retrieve` is called.
+ * The Stripe client for the payment handlers. A secret or restricted key of test or live mode is accepted and sets the client's
+ * `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here: the
+ * client only talks to Stripe when `paymentIntents.retrieve` is called.
  */
-export function createPaymentStripeClient(secretKey: unknown): PaymentStripeClient {
-  assertTestModeKey(secretKey);
+export function createPaymentStripeClient(
+  secretKey: unknown,
+): PaymentStripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return {
+  return withKeyMode(secretKey, {
     paymentIntents: {
       // Only the fields the handlers read are copied out, so nothing else from the object travels further.
       async retrieve(id) {
@@ -32,5 +34,5 @@ export function createPaymentStripeClient(secretKey: unknown): PaymentStripeClie
         };
       },
     },
-  };
+  });
 }

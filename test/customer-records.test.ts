@@ -240,9 +240,11 @@ describe('customer events', () => {
 });
 
 describe('createCustomerRecordsStripeClient', () => {
-  it('refuses a live key, without echoing it, and makes no call when created', () => {
-    const live = ['sk', 'live', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
-    expect(() => createCustomerRecordsStripeClient(live)).toThrow('test-mode secret key');
+  it('refuses a publishable key, without echoing it, and makes no call when created', () => {
+    const publishable = ['pk', 'live', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
+    expect(() => createCustomerRecordsStripeClient(publishable)).toThrow(
+      'secret or restricted key',
+    );
     const test = ['sk', 'test', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
     expect(typeof createCustomerRecordsStripeClient(test).customers.retrieve).toBe('function');
   });

@@ -54,9 +54,9 @@ describe('docs/deployment-checklist.md', () => {
     for (const path of new Set(paths)) expect(existsSync(resolve(root, path)), path).toBe(true);
   });
 
-  it('claims nothing the kit does not do: no live mode, no restricted key, no shipped alerting', () => {
-    expect(doc).toContain('refuses a live key');
-    expect(doc).toContain('refuses a restricted key');
+  it('claims nothing the kit does not do: no live mode, no restricted key scopes, no shipped alerting', () => {
+    expect(doc).toContain('refuses a live-mode event');
+    expect(doc).toContain('names no scopes');
     expect(doc).toMatch(/ships no (alerts|alerting)/);
     expect(doc).not.toMatch(
       /ready for production|production[- ]ready|safe to go live|go live with/i,
