@@ -4,7 +4,14 @@
  * `readSettings()` inside a request.
  */
 import { defineInt, defineSecret, defineString } from 'firebase-functions/params';
-import { KitSettingError, parseSettings, type KitSettings, type SettingName } from './settings.js';
+import {
+  KitSettingError,
+  parseCallableSettings,
+  parseSettings,
+  type CallableSettings,
+  type KitSettings,
+  type SettingName,
+} from './settings.js';
 
 export const stripeApiKey = defineSecret('STRIPE_API_KEY');
 export const stripeWebhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -25,11 +32,9 @@ function read<Value>(setting: SettingName, parameter: { value(): Value }): Value
   }
 }
 
-/** The checked settings. Throws a `KitSettingError` that names the first setting that is missing or wrong, never its value. */
-export function readSettings(): KitSettings {
-  return parseSettings({
+function callableValues() {
+  return {
     STRIPE_API_KEY: read('STRIPE_API_KEY', stripeApiKey),
-    STRIPE_WEBHOOK_SECRET: read('STRIPE_WEBHOOK_SECRET', stripeWebhookSecret),
     SUBSCRIPTION_PRICE_IDS: read('SUBSCRIPTION_PRICE_IDS', subscriptionPriceIds),
     PAYMENT_PRICE_IDS: read('PAYMENT_PRICE_IDS', paymentPriceIds),
     CHECKOUT_SUCCESS_URLS: read('CHECKOUT_SUCCESS_URLS', checkoutSuccessUrls),
@@ -38,5 +43,17 @@ export function readSettings(): KitSettings {
     PORTAL_CONFIGURATION_ID: read('PORTAL_CONFIGURATION_ID', portalConfigurationId),
     EVENT_RETENTION_DAYS: read('EVENT_RETENTION_DAYS', eventRetentionDays),
     FUNCTIONS_REGION: read('FUNCTIONS_REGION', functionsRegion),
-  });
+  };
+}
+
+/** The checked settings of the webhook. Throws a `KitSettingError` that names the first setting that is missing or wrong, never its value. */
+export function readSettings(): KitSettings {
+  const STRIPE_API_KEY = read('STRIPE_API_KEY', stripeApiKey);
+  const STRIPE_WEBHOOK_SECRET = read('STRIPE_WEBHOOK_SECRET', stripeWebhookSecret);
+  return parseSettings({ ...callableValues(), STRIPE_API_KEY, STRIPE_WEBHOOK_SECRET });
+}
+
+/** The checked settings of a callable function: the signing secret is not read. */
+export function readCallableSettings(): CallableSettings {
+  return parseCallableSettings(callableValues());
 }

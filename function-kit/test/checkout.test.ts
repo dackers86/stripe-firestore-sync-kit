@@ -1,0 +1,126 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { answerCheckout } from '../src/checkout.js';
+import { createFakeStripe, type FakeStripeOptions } from '../../test/support/fake-stripe.js';
+import { createFakeDb } from './support/fake-db.js';
+
+// No webhook secret here: a callable function does not bind it and must work without it.
+const env = {
+  STRIPE_API_KEY: ['sk', 'test', 'x'.repeat(24)].join('_'),
+  SUBSCRIPTION_PRICE_IDS: 'price_monthly',
+  PAYMENT_PRICE_IDS: 'price_once',
+  CHECKOUT_SUCCESS_URLS: 'https://app.example/done https://app.example/other',
+  CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
+  PORTAL_RETURN_URLS: 'https://app.example/account',
+  EVENT_RETENTION_DAYS: '30',
+  FUNCTIONS_REGION: 'us-central1',
+};
+const stub = (change: Record<string, string | undefined> = {}) => {
+  vi.stubEnv('STRIPE_WEBHOOK_SECRET', undefined);
+  for (const [name, value] of Object.entries({ ...env, ...change })) vi.stubEnv(name, value);
+};
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function setup(options: FakeStripeOptions = {}) {
+  const db = createFakeDb();
+  const stripe = createFakeStripe(options);
+  const logs: unknown[] = [];
+  const database = vi.fn(() => db);
+  const checkout = vi.fn(() => Object.assign(stripe.client, { mode: 'test' as const }));
+  const deps = { database, checkout, log: (entry: unknown) => logs.push(entry) };
+  return { db, stripe, logs, database, checkout, deps };
+}
+const request = (data: unknown, uid: string | null = 'user_test_1') => ({
+  data,
+  ...(uid === null ? {} : { auth: { uid } }),
+});
+const refusal = async (run: Promise<unknown>) => {
+  const error = (await run.then(
+    () => {
+      throw new Error('answered');
+    },
+    (thrown: unknown) => thrown,
+  )) as { code: string; message: string; details?: unknown };
+  return [error.code, error.message, error.details];
+};
+
+describe('the checkout callable of the kit', () => {
+  it('answers only the Checkout address, for the signed-in user and an allowed price', async () => {
+    stub();
+    const { deps, stripe, db } = setup();
+    const answer = await answerCheckout(request({ priceId: 'price_monthly' }), deps);
+    expect(answer).toEqual({ url: 'https://checkout.stripe.com/c/pay/cs_test_fake1' });
+    expect(stripe.customerCalls[0]?.params.metadata).toEqual({ firebaseUid: 'user_test_1' });
+    expect(stripe.sessionCalls[0]).toMatchObject({
+      mode: 'subscription',
+      success_url: 'https://app.example/done',
+      cancel_url: 'https://app.example/cancel',
+    });
+    expect([...db.docs.keys()].every((path) => path.startsWith('stripeCustomers/'))).toBe(true);
+  });
+
+  it('takes the user id from the sign-in only and the mode of each price from the settings', async () => {
+    stub();
+    const { deps, stripe } = setup();
+    await answerCheckout(
+      request({ priceId: 'price_once', uid: 'someone_else', mode: 'subscription' }),
+      deps,
+    );
+    expect(stripe.customerCalls[0]?.params.metadata).toEqual({ firebaseUid: 'user_test_1' });
+    expect(stripe.sessionCalls[0]).toMatchObject({ mode: 'payment' });
+  });
+
+  it.each([
+    [{ priceId: 'price_other' }, 'failed-precondition', 'price_not_allowed'],
+    [
+      { priceId: 'price_once', successUrl: 'https://evil.example/x' },
+      'invalid-argument',
+      'url_not_allowed',
+    ],
+    [{ priceId: 'price_once', cancelUrl: 7 }, 'invalid-argument', 'invalid_request'],
+    [null, 'invalid-argument', 'invalid_request'],
+    ['price_once', 'invalid-argument', 'invalid_request'],
+  ])('refuses %j as %s', async (data, code, message) => {
+    stub();
+    const { deps, stripe } = setup();
+    expect(await refusal(answerCheckout(request(data), deps))).toEqual([code, message, undefined]);
+    expect(stripe.sessionCalls).toEqual([]);
+  });
+
+  it('answers a held subscription and a failing Stripe call with their codes', async () => {
+    stub();
+    const failing = setup({ failSession: new Error('MARKER9f2c') });
+    const answer = await refusal(answerCheckout(request({ priceId: 'price_once' }), failing.deps));
+    expect(answer).toEqual(['unavailable', 'upstream_error', undefined]);
+    expect(JSON.stringify(failing.logs)).not.toContain('MARKER');
+  });
+
+  it('refuses a caller who is not signed in before anything is read or opened', async () => {
+    stub({ STRIPE_API_KEY: undefined });
+    const { deps, database, checkout, logs } = setup();
+    expect(await refusal(answerCheckout(request({ priceId: 'price_once' }, null), deps))).toEqual([
+      'unauthenticated',
+      'unauthenticated',
+      undefined,
+    ]);
+    expect([database.mock.calls.length, checkout.mock.calls.length, logs.length]).toEqual([
+      0, 0, 0,
+    ]);
+  });
+
+  it.each([
+    ['STRIPE_API_KEY', undefined],
+    ['SUBSCRIPTION_PRICE_IDS', 'MARKER9f2c'],
+    ['CHECKOUT_SUCCESS_URLS', undefined],
+    ['EVENT_RETENTION_DAYS', '0'],
+  ])('answers the fixed error that names %s, and touches nothing', async (name, value) => {
+    stub({ [name]: value });
+    const { deps, database, checkout, logs } = setup();
+    const answer = await refusal(answerCheckout(request({ priceId: 'price_once' }), deps));
+    expect(answer).toEqual(['failed-precondition', 'misconfigured', { setting: name }]);
+    expect(logs).toEqual([{ code: 'misconfigured', setting: name }]);
+    expect([database.mock.calls.length, checkout.mock.calls.length]).toEqual([0, 0]);
+    expect(JSON.stringify([answer, logs])).not.toContain('MARKER');
+  });
+});
