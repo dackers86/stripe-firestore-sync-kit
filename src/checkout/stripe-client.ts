@@ -29,7 +29,10 @@ export function createStripeClient(secretKey: unknown): StripeClient {
         create: (params) =>
           stripe.checkout.sessions.create({
             ...params,
-            line_items: params.line_items.map((item) => ({ ...item })),
+            line_items: params.line_items.map(({ tax_rates, ...item }) => ({
+              ...item,
+              ...(tax_rates === undefined ? {} : { tax_rates: [...tax_rates] }),
+            })),
           }),
       },
     },
