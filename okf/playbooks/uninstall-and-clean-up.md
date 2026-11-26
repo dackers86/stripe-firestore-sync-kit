@@ -57,6 +57,8 @@ The kit is a package of functions that your own Firebase functions call. It is n
 
 Nothing is deleted by uninstalling. Every collection below is at the top level of the database, with default names that you may have changed when you created the store; the kit writes no subcollections. Delete a collection in the console, or with `firebase firestore:delete --database=DATABASE_ID PATH`.[^firestore-delete-data]
 
+The collections, their document ids and their fields are also on [the data model page](/concepts/data-model.md), which ships in the package.
+
 | Collection (default name) | Document id | Holds | After uninstall |
 |---|---|---|---|
 | `stripeEvents` | the Stripe event id | type, time received, outcome, skip code, `expiresAt`; never the event body | kept; expired records are deleted only while the time-to-live policy is on |
