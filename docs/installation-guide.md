@@ -506,8 +506,8 @@ Save as `functions/package.json`:
 Put the package file inside `functions/`, and install from there, with what the package needs. The Firebase dependencies page says that a local module is declared with the `file:` prefix, that it should be stored in the function's root directory outside `node_modules`, and that the Firebase CLI ignores the local `node_modules` folder when deploying (read 26 Nov 2026). It does not say what happens to a file outside the functions folder, so this guide keeps the package file inside it and does not claim a deploy failure for a file outside it. Then copy the rules:
 
 ```sh
-cp stripe-firestore-sync-kit-0.0.0.tgz functions/
-(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.0.tgz stripe firebase-admin firebase-functions)
+cp stripe-firestore-sync-kit-0.0.1.tgz functions/
+(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.1.tgz stripe firebase-admin firebase-functions)
 cp functions/node_modules/stripe-firestore-sync-kit/firestore.rules firestore.rules
 ```
 
