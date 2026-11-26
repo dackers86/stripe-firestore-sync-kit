@@ -27,7 +27,16 @@ describe('function kit package', () => {
   });
 
   it('imports the library by its public name only', () => {
-    for (const file of ['index.ts', 'params.ts', 'settings.ts', 'webhook.ts', 'wire.ts']) {
+    for (const file of [
+      'index.ts',
+      'params.ts',
+      'settings.ts',
+      'webhook.ts',
+      'wire.ts',
+      'callable.ts',
+      'checkout.ts',
+      'portal.ts',
+    ]) {
       const source = readFileSync(join(here, '../src', file), 'utf8');
       expect(source).not.toMatch(/from '\.\.\/\.\.\/|from '[^']*\/src\//);
     }

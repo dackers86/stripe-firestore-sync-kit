@@ -38,6 +38,9 @@ export interface KitSettings {
   readonly region: string;
 }
 
+/** What the callable functions use. They bind no signing secret, so it is neither read nor checked for them. */
+export type CallableSettings = Omit<KitSettings, 'webhookSecret'>;
+
 export class KitSettingError extends Error {
   override readonly name = 'KitSettingError';
   constructor(readonly setting: SettingName) {
@@ -47,6 +50,8 @@ export class KitSettingError extends Error {
 
 const REGION = /^[a-z]+-[a-z]+[0-9]{1,2}$/;
 const PAGE = 'https://kit.invalid/';
+// Only the shape of a signing secret, for the library check of the retention days. It verifies nothing.
+const STAND_IN_SECRET = ['whsec', '0'.repeat(32)].join('_');
 
 // Stand-ins with the shape the library's checks ask for. No check calls them.
 const unused = (): never => {
@@ -68,7 +73,7 @@ function check(setting: SettingName, run: () => unknown): void {
   }
 }
 
-function text(raw: RawSettings, setting: SettingName): string {
+function text(raw: Partial<RawSettings>, setting: SettingName): string {
   const value: unknown = raw[setting];
   if (typeof value !== 'string') throw new KitSettingError(setting);
   return value;
@@ -80,7 +85,7 @@ function checkoutAccepts(prices: KitSettings['prices'], successUrls: readonly st
   defineCheckoutConfig({ stripe, store, prices, successUrls, cancelUrls: [PAGE] });
 }
 
-function priceIds(raw: RawSettings, setting: SettingName): string[] {
+function priceIds(raw: Partial<RawSettings>, setting: SettingName): string[] {
   const ids = words(text(raw, setting));
   for (const id of ids)
     check(setting, () => {
@@ -89,22 +94,34 @@ function priceIds(raw: RawSettings, setting: SettingName): string[] {
   return ids;
 }
 
-function pages(raw: RawSettings, setting: SettingName): string[] {
+function pages(raw: Partial<RawSettings>, setting: SettingName): string[] {
   const urls = words(text(raw, setting));
   check(setting, () => definePortalConfig({ stripe, store, returnUrls: urls }));
   return urls;
 }
 
-export function parseSettings(raw: RawSettings): KitSettings {
+function apiKeyOf(raw: Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET'>): string {
   const apiKey = text(raw, 'STRIPE_API_KEY');
   check('STRIPE_API_KEY', () => {
     assertStripeApiKey(apiKey);
   });
+  return apiKey;
+}
+
+/** Everything the webhook needs: the signing secret as well as what the callable functions need. */
+export function parseSettings(raw: RawSettings): KitSettings {
+  apiKeyOf(raw);
   const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');
   check('STRIPE_WEBHOOK_SECRET', () =>
     defineWebhookConfig({ endpointSecret: webhookSecret, store }),
   );
+  return { ...parseCallableSettings(raw), webhookSecret };
+}
 
+export function parseCallableSettings(
+  raw: Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET'>,
+): CallableSettings {
+  const apiKey = apiKeyOf(raw);
   const prices: Record<string, 'payment' | 'subscription'> = {};
   for (const id of priceIds(raw, 'SUBSCRIPTION_PRICE_IDS')) prices[id] = 'subscription';
   for (const id of priceIds(raw, 'PAYMENT_PRICE_IDS')) {
@@ -127,7 +144,7 @@ export function parseSettings(raw: RawSettings): KitSettings {
   const eventRetentionDays: unknown = raw.EVENT_RETENTION_DAYS;
   if (typeof eventRetentionDays !== 'number') throw new KitSettingError('EVENT_RETENTION_DAYS');
   check('EVENT_RETENTION_DAYS', () =>
-    defineWebhookConfig({ endpointSecret: webhookSecret, store, ttlDays: eventRetentionDays }),
+    defineWebhookConfig({ endpointSecret: STAND_IN_SECRET, store, ttlDays: eventRetentionDays }),
   );
 
   const region = text(raw, 'FUNCTIONS_REGION');
@@ -135,7 +152,6 @@ export function parseSettings(raw: RawSettings): KitSettings {
 
   return {
     apiKey,
-    webhookSecret,
     prices,
     successUrls,
     cancelUrls,

@@ -110,6 +110,8 @@ Names are permanent once released.
 
 Settings that hold several values are text parameters, not list parameters, so that an unset one is read as empty and refused with the fixed error instead of failing while it is read.
 
+The two callable functions do not bind the signing secret, so they neither read nor check it; they refuse a caller who is not signed in before reading any setting.
+
 Collection names are fixed, because the rules depend on them. Values are read per request. A wrong value makes every function answer a fixed error that names the parameter, never its value; no key or secret is logged.
 
 Outside the functions, and therefore manual steps in the guide:
