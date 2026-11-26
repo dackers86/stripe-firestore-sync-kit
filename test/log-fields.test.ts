@@ -14,6 +14,7 @@ const ALLOWED = new Set([
   'errorClass',
   'errorCode',
   'apiVersion',
+  'expectedApiVersion',
   'subscriptionId',
   'unlinkedCount',
 ]);
@@ -24,10 +25,34 @@ const FILES = [
   'src/subscriptions/sync.ts',
 ];
 
-/** The object keys written inside each `log({ ... })` call of a module. */
+/** The text of each `log({ ... })` call of a module, read to its matching closing brace, so no field after an inner brace is missed. */
+function logCalls(source: string): string[] {
+  const calls: string[] = [];
+  let at = source.indexOf('log({');
+  while (at !== -1) {
+    let depth = 0;
+    let end = at + 'log'.length;
+    for (let i = end; i < source.length; i += 1) {
+      const ch = source[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    calls.push(source.slice(at, end));
+    at = source.indexOf('log({', end);
+  }
+  return calls;
+}
+
+/** The object keys written inside each log call of a module, including those inside a spread or a ternary. */
 function logKeys(source: string): string[] {
-  return [...source.matchAll(/log\(\{([\s\S]*?)\}\)/g)].flatMap((m) =>
-    [...(m[1] ?? '').matchAll(/([A-Za-z_]+)\s*:/g)].map((k) => k[1] ?? ''),
+  return logCalls(source).flatMap((call) =>
+    [...call.matchAll(/([A-Za-z_]+)\s*:/g)].map((k) => k[1] ?? ''),
   );
 }
 

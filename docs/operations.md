@@ -45,7 +45,7 @@ The review log at the end gives, for the scorecard, the upstream watch and the m
 
 ## Logs
 
-The kit's logs carry fixed codes (for example `duplicate`, `handler_skipped`, `processing_failed`, `invalid_job`, or a signature refusal) and the following Stripe identifiers: the event id and the event type on webhook, queued and worker log lines, and the subscription id on subscription sync log lines. Subscription sync also logs how many unlinked subscriptions it kept. The Stripe API version and the error class and code of a failure are logged when the event carries them. No key, secret, signature, request body, email, name or card data is logged.
+The kit's logs carry fixed codes (for example `duplicate`, `handler_skipped`, `processing_failed`, `invalid_job`, or a signature refusal) and the following Stripe identifiers: the event id and the event type on webhook, queued and worker log lines, and the subscription id on subscription sync log lines. Subscription sync also logs how many unlinked subscriptions it kept. The Stripe API version the event carries and the version the kit expects are logged on a version mismatch, and the error class and code of a failure are logged when the error carries them. No key, secret, signature, request body, email, name or card data is logged.
 
 Stripe's identifiers are not secrets, but they identify customers' Stripe objects. Keep the logs access-controlled: only the people and services that run the kit should read them, and keep them no longer than your own retention rules allow.
 
