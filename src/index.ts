@@ -166,6 +166,7 @@ export { createMemorySubscriptionStore } from './subscriptions/memory-store.js';
 export type { MemorySubscriptionStore } from './subscriptions/memory-store.js';
 export type {
   StoredSubscription,
+  SubscriptionItem,
   SubscriptionSnapshot,
   SubscriptionSource,
   SubscriptionStore,

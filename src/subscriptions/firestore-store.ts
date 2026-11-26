@@ -46,7 +46,7 @@ function millisOf(value: unknown): number {
 /**
  * A subscription store on Firestore. `upsert` reads the document and writes it in one transaction, applying `decideWrite`, so state
  * from an older fetch or a revived cancellation never replaces what is stored. The document is `stripeSubscriptions/{subscriptionId}`
- * and holds the user id, customer id, status, price ids, current period end, the cancel flag and `syncedAt` (the fetch time).
+ * and holds the user id, customer id, status, price ids, the items with their quantities, the pause of payment collection, current period end, the cancel flag and `syncedAt` (the fetch time).
  * Clients are expected to read only their own documents, and none to write: that is a Firestore security rule, not code here.
  */
 export function createFirestoreSubscriptionStore(
@@ -105,6 +105,20 @@ export function createFirestoreSubscriptionStore(
             customerId: snapshot.customerId,
             status: snapshot.status,
             priceIds: [...snapshot.priceIds],
+            items: (snapshot.items ?? []).map((item) => ({
+              priceId: item.priceId,
+              quantity: item.quantity,
+            })),
+            pauseCollection:
+              snapshot.pauseCollection == null
+                ? null
+                : {
+                    behavior: snapshot.pauseCollection.behavior,
+                    resumesAt:
+                      snapshot.pauseCollection.resumesAt === null
+                        ? null
+                        : new Date(snapshot.pauseCollection.resumesAt * 1000),
+                  },
             currentPeriodEnd:
               snapshot.currentPeriodEnd === null
                 ? null

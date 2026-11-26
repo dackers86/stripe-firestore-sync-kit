@@ -1,0 +1,53 @@
+{
+  "synthetic": "Written by hand for a test: not recorded from Stripe, and every identifier is made up.",
+  "subscription": {
+    "id": "sub_test_synthetic_items",
+    "object": "subscription",
+    "customer": "cus_test_synthetic_items",
+    "status": "active",
+    "livemode": false,
+    "cancel_at_period_end": false,
+    "created": 1798700000,
+    "trial_end": null,
+    "metadata": {
+      "firebaseUid": "user_1",
+      "note": "not-stored"
+    },
+    "description": "not-stored",
+    "default_payment_method": "pm_test_not_stored",
+    "collection_method": "charge_automatically",
+    "pause_collection": {
+      "behavior": "keep_as_draft",
+      "resumes_at": 1801300000
+    },
+    "items": {
+      "object": "list",
+      "has_more": false,
+      "data": [
+        {
+          "id": "si_test_synthetic_one",
+          "object": "subscription_item",
+          "current_period_end": 1801292000,
+          "quantity": 3,
+          "price": {
+            "id": "price_test_seat",
+            "object": "price",
+            "unit_amount": 700
+          },
+          "metadata": {
+            "note": "not-stored"
+          }
+        },
+        {
+          "id": "si_test_synthetic_two",
+          "object": "subscription_item",
+          "current_period_end": 1801292000,
+          "price": {
+            "id": "price_test_metered",
+            "object": "price"
+          }
+        }
+      ]
+    }
+  }
+}
