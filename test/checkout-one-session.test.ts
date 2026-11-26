@@ -84,6 +84,26 @@ describe('one payable Checkout session per user and subscription price', () => {
     expect(t.fake.sessionCalls[1]?.subscription_data?.trial_period_days).toBe(7);
   });
 
+  it('hands out nothing while a second open session is new, then keeps only the matching one', async () => {
+    const t = setup();
+    const first = await t.buy();
+    t.later(61_000);
+    // a second session of the price, as a call that races another can leave it for a moment
+    const [sent] = t.fake.sessionCalls;
+    if (sent === undefined) throw new Error('no call');
+    await t.fake.client.checkout.sessions.create({
+      ...sent,
+      metadata: { ...sent.metadata, kitRequest: 'another request' },
+    });
+    for (const successUrl of [OK, OTHER]) {
+      expect(await t.buy({ successUrl })).toEqual({ ok: false, code: 'session_conflict' });
+    }
+    expect(t.fake.expireCalls).toEqual([]);
+    t.later(61_000);
+    expect(await t.buy()).toEqual(first);
+    expect(t.fake.sessions.map((s) => s.status)).toEqual(['open', 'expired']);
+  });
+
   it('answers already_subscribed when the open session is paid while it is being replaced', async () => {
     const t = setup({
       pause: (call) => {

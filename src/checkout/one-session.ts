@@ -110,13 +110,15 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
 
   const open = openOf(first);
   const same = open.find((session) => session.metadata?.['kitRequest'] === request);
-  // A call for another request that runs now must not take away the url this one is about to hand out, or the other way round.
+  // While a call that runs now may still be answering, nothing is expired and nothing is handed out, unless the one open session is
+  // the one this request asks for: otherwise this call could take away the url another is handing out, or hand out one it withdraws.
   const young = (session: CheckoutSessionSummary) =>
     input.now() - session.created * 1000 < YOUNG_MS;
-  if (same === undefined && open.some(young)) return refused('session_conflict');
+  const onlySame = open.length === 1 && same !== undefined;
+  if (!onlySame && open.some(young)) return refused('session_conflict');
   let trialCarried = false;
   for (const session of open) {
-    if (session === same || (same !== undefined && young(session))) continue;
+    if (session === same) continue;
     // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
     if (session.metadata?.['trialPriceId'] !== undefined && same === undefined) {
       await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
