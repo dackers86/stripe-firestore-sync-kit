@@ -31,7 +31,24 @@ Expected result: all commands exit 0 and print their pass counts. A pull request
 
 ## Development tools
 
-`firebase-tools` and `firebase-admin` are development dependencies only. Four packages that `firebase-tools` pulls in (deep-freeze 0.0.1, railroad-diagrams 1.0.0, url-template 2.0.8, valid-url 1.0.9) have licence fields the allowlist does not accept; each is listed by name and exact version in `scripts/licence-exceptions.json` with its reason, so a version change asks the question again. `npm audit --audit-level=high` passes; 13 moderate findings in development tooling are accepted, and none is in the published package, which has no runtime dependencies. The emulator connection reads its project id and host from the environment the script sets up; the Admin SDK connects when `FIRESTORE_EMULATOR_HOST` is set.[^firebase-emulator-firestore]
+`firebase-tools` and `firebase-admin` are development dependencies only. Four packages that `firebase-tools` pulls in (deep-freeze 0.0.1, railroad-diagrams 1.0.0, url-template 2.0.8, valid-url 1.0.9) have licence fields the allowlist does not accept; each is listed by name and exact version in `scripts/licence-exceptions.json` with its reason, so a version change asks the question again. The emulator connection reads its project id and host from the environment the script sets up; the Admin SDK connects when `FIRESTORE_EMULATOR_HOST` is set.[^firebase-emulator-firestore]
+
+## Advisories and install warnings
+
+Checked on 26 Nov 2026 with `npm audit` after a fresh `npm ci`. None is shipped: the published package has no runtime dependencies, and an install of only its peer packages (`stripe` 23.2.0, `firebase-admin` 14.5.1, `firebase-functions` 7.4.0) audited with no vulnerability. `npm audit --audit-level=high` passes, so a moderate finding does not fail the checks; read the full report with `npm audit`.
+
+Four advisories in `qs` (below 6.16.1) were fixed by an override: `typed-rest-client` pins an older `qs`, and `package.json` makes it use 6.16.2, which other packages here already use. Remove the override when `typed-rest-client` no longer pins it.
+
+Four advisories stay (the audit shows them as 15 moderate entries, counting the packages that depend on them). The tools that bring them in were at their latest version, and each fix would force a major version on a package that did not ask for it:
+
+* `minimatch` 10.2.6 (mutation tool) and 9.0.9 (`firebase-tools`), development only: GHSA-g3hv-75wg-m249, fixed in 11.
+* `glob` 10.5.0 (`firebase-tools`), development only: GHSA-3g3m-2fjr-6pw4, fixed after 14.0.1.
+* `uuid` 9.0.1 (`firebase-tools`), development only: GHSA-w5hq-g745-h8pq, fixed in 11.1.1.
+* `@opentelemetry/core` 1.30.1 (`firebase-tools`), development only: GHSA-8988-4f7v-96qf, fixed in 2.8.0.
+
+`npm audit fix` changes nothing here, and `npm audit fix --force` would move `firebase-tools` back to an old major version: do not run it.
+
+`npm ci` also warns that four packages are deprecated. `json-ptr`, `uuid` and `glob` come only from `firebase-tools`. `node-domexception` also comes with the peer packages (through `firebase-admin`), so a project that installs the kit can see that one warning.
 
 [^firebase-emulator]: Install, configure and integrate Local Emulator Suite (Firebase documentation, read 19 Nov 2026).
 [^firebase-emulator-firestore]: Connect your app to the Cloud Firestore Emulator (Firebase documentation, read 19 Nov 2026).
