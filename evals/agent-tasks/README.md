@@ -30,9 +30,12 @@ The only difference between the arms is the guidance files. In the guided arm th
 The three commands, and the grader, run code that the agent wrote or changed: its own test files and the fix itself. The file tools cannot leave the working copy, but running code can, so every one of those commands runs inside an operating system sandbox (`lib/sandbox.mjs`, on macOS `sandbox-exec`). Inside it:
 
 - every network operation is denied;
-- every write is denied except under the working copy (the command's temporary folder is inside it);
-- reading the home folder is denied, except the working copy, the shared `node_modules` it links to and the folder node is installed in; the folders above those can be looked at for their names and size, not listed or read;
-- the environment holds only a path and a few flags: no key, no token.
+- every write is denied except under the working copy (the command's temporary folder is inside it), and every write to its `.git`;
+- reading the home folder, the folders of all users, mounted disks and the temporary folders is denied, except the working copy, the shared `node_modules` it links to (as it was before the first command) and the folder node is installed in; the folders above those can be looked at for their names and size, not listed or read;
+- opening another program, sending it an event and starting a job are denied;
+- the environment is built from nothing and holds a path and a few flags: no key, no token.
+
+The harness itself also treats the working copy as untrusted. The file tools refuse `.git`, `node_modules` and `evals` in any spelling and any path through a link. The grading git starts no hook and no file monitor, reads no user or machine settings, and any repository nested in the working copy is removed before it looks. The grader writes its own files only after removing links that lie on the way.
 
 Tests prove this from inside the sandbox: a script and a test file that try to write outside, read the home folder and open a connection are each refused, a program that the code starts is under the same rules, and the same script without the sandbox can do all of it. Without `sandbox-exec` (another system) those tests are skipped, the tools refuse every command, and a model run is refused.
 
@@ -47,17 +50,19 @@ npm run eval:tasks
 runs the offline gate and needs no model. The reference agent (the patch in reverse, the hidden test as its own test, a commit message in the repository's format) must pass every check of every task, and the null agent (no change) must fail every hidden test. It takes about two minutes.
 
 ```sh
-node evals/agent-tasks/run.mjs --agent local --model <name> --arm both --repeats 3 --time-limit-min 90
+node evals/agent-tasks/run.mjs --agent local --model <name> --owner-approved-model-run --arm both --repeats 3 --time-limit-min 90
 ```
 
 runs a model served by Ollama on this machine (the address is fixed to this machine; nothing else is contacted) on every task in both arms. `--tasks id,id` picks tasks, `--arm guided|plain` one arm. Runs go one at a time, repeat by repeat, so that stopping at the time limit leaves balanced data, and the run stops if the model fails to answer three times in a row. It writes `results.json` and `table.md` under `results/`, which is not committed. `--summarise <results.json>` prints a saved table again.
+
+No model is started without `--owner-approved-model-run`: it states that the owner of the repository approved the run, so nobody adds it without that approval. A model name that ends in `cloud` after `:` or `-` is refused, because such a model is served from elsewhere, and the request to the model server follows no redirect.
 
 A model run is refused where the sandbox is missing. It uses the processor and takes a long time: start it through the heavy-run wrapper of the working machine, one at a time, and not together with the emulator or the mutation run.
 
 ## Trying the guidance of another commit
 
 ```sh
-node evals/agent-tasks/run.mjs --agent local --model <name> --guidance-from <commit> --temperature 0.7 --results-line <file outside the repository>
+node evals/agent-tasks/run.mjs --agent local --model <name> --owner-approved-model-run --guidance-from <commit> --temperature 0.7 --results-line <file outside the repository>
 ```
 
 `--guidance-from <commit>` (a full hash) gives the guided arm the guidance of that commit instead of the guidance at the start of the tasks: the files at `AGENTS.md`, `CONTRIBUTING.md`, `okf/`, `skills/`, `.claude/skills/`, `scripts/standards-check.mjs` and `.github/pull_request_template.md`, read with `git ls-tree` and `git cat-file` as data and written as plain files. Nothing else comes from that commit: the source, the tasks, the hidden tests and the grader are the ones of this checkout, so a commit cannot change what it is graded by. A symbolic link or a submodule under those paths, a path that is not plain, or a file over 1 MB makes the run refuse. The checker that judges the commit of a run is always the one of this checkout, written over the working copy after the agent has finished, so a candidate that changed the checker to always pass still fails a bad commit. The plain arm has no guidance whatever the commit. The offline check takes the same option.
