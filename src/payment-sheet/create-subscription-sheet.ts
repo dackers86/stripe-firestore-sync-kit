@@ -7,12 +7,16 @@ import type {
   SubscriptionSheetStripeClient,
   SubscriptionSheetSubscription,
 } from './subscription-types.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
 import { answerRefusal, clientMode } from '../mode.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type SubscriptionSheetErrorCode =
   | 'unauthenticated'
+  /** The user was erased: the sign-in token is older than the erasure. */
+  | 'user_erased'
   | 'invalid_request'
   | 'price_not_allowed'
   | 'price_not_supported'
@@ -61,6 +65,11 @@ export interface SubscriptionSheetConfigInput {
   readonly trialDays?: Readonly<Record<string, number>>;
   /** Required when `trialDays` is set. */
   readonly trials?: TrialStore;
+  /**
+   * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
+   * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
+   */
+  readonly erased?: ErasedUserStore;
   /** The clock in milliseconds, for the idempotency window. Tests replace it. */
   readonly now?: () => number;
   /** Waits this many milliseconds. Tests replace it. */
@@ -122,6 +131,7 @@ export function defineSubscriptionSheetConfig(
     }
     prices[id] = mode;
   }
+  assertErasedStore(input.erased);
   const quantities = checkedQuantities(input.quantities);
   let trialDays: Record<string, number> | undefined;
   if (input.trialDays !== undefined) {
@@ -222,6 +232,7 @@ export function createSubscriptionSheet(
 
     let claimed = false;
     try {
+      if (await isErased(config.erased, uid)) return refuse('user_erased');
       const price = await config.stripe.prices.retrieve(priceId);
       const priceLive: unknown = price?.livemode;
       const priceRefused = price === null ? undefined : answerRefusal(priceLive, stripeMode);
@@ -333,6 +344,7 @@ export function createSubscriptionSheet(
       const keySecret: unknown = key.secret;
       if (typeof keySecret !== 'string' || keySecret === '') return refuse('upstream_error');
 
+      if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: reused ? 'subscription_sheet_reused' : 'subscription_sheet_created' });
       return {
         ok: true,

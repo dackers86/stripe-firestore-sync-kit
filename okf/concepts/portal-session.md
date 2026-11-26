@@ -51,6 +51,7 @@ The customer always comes from the store, keyed by the verified user id. A custo
 | Return url is not a string | `invalid_request` |
 | Return url not on the allowlist | `url_not_allowed` |
 | The user has no Stripe customer | `no_customer` |
+| The `erased` store, when given, marks the user as erased | `user_erased` |
 | Stripe or the store failed, or the url is missing or not https | `upstream_error` |
 | Test-mode key, answer not test mode | `live_mode_refused` |
 | Live-mode key, answer not live mode | `mode_mismatch` |

@@ -81,6 +81,22 @@ Other limits: a subscription event for a customer that has no user id yet is kep
 
 A Checkout session that claimed a trial and expires unused gives the claim back when `createSessionHandlers` is given the trial store (`trials`), so the user is offered the trial again; an expired session of an erased user releases nothing.
 
+## A sign-in token from before the erasure
+
+Deleting a user does not end an ID token that the user's app already holds: Firebase's page says ID tokens are short-lived and last for an hour ([manage user sessions](https://firebase.google.com/docs/auth/admin/manage-sessions), read 26 Nov 2026). A call made with one could create a new customer for the erased id and take a payment that handlers with the store then skip. Give the same store as `erased` to `createCheckoutSession`, `createPaymentSheet`, `createSubscriptionSheet` and `createPortalSession`:
+
+```ts
+createCheckoutSession({ stripe, store, prices, successUrls, cancelUrls, erased });
+```
+
+A marked user is refused with `user_erased` before the customer store or Stripe is used, and the mark is read again before anything is handed out. A store that cannot be read answers `upstream_error`. Without the option these functions do not refuse an erased user.
+
+What remains possible:
+
+- A page url or client secret handed out before the erasure stays usable until Stripe expires it. A payment made with it is taken, and handlers with the store write no record of it.
+- A call that was already running when the mark was written can leave a customer, a customer mapping, a session or a subscription behind, although it hands out nothing. Running the erasure again removes the records the kit keeps.
+- The function kit has no erasure and passes no store.
+
 ## Deleting the Stripe customer (off by default)
 
 Set `deleteStripeCustomer: true` and pass `stripe: createErasureStripeClient(testModeKey)` to delete the user's Stripe customer as well. Read this first:

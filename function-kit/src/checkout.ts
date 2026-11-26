@@ -26,6 +26,7 @@ export interface CheckoutDeps {
 /** How each refusal of the library is answered. The Record makes the compiler check that every refusal has an answer. */
 const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   unauthenticated: 'unauthenticated',
+  user_erased: 'failed-precondition',
   invalid_request: 'invalid-argument',
   url_not_allowed: 'invalid-argument',
   price_not_allowed: 'failed-precondition',

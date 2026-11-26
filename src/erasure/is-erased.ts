@@ -5,6 +5,14 @@ export async function isErased(store: ErasedUserStore | undefined, uid: string):
   return store !== undefined && (await store.isErased(uid));
 }
 
+/** Throws a TypeError for an `erased` option that cannot be asked, so a function never runs without the check it was given. */
+export function assertErasedStore(value: unknown): void {
+  const store = value as Partial<ErasedUserStore> | null | undefined;
+  if (value !== undefined && typeof store?.isErased !== 'function') {
+    throw new TypeError('erased must provide isErased');
+  }
+}
+
 /**
  * Every part of the kit that writes a record for a user from Stripe data, and so takes the erased-user store (the option `erased`). A test keeps this list
  * equal to the source files that skip an event for lack of a user id, so a handler added without the check fails a test; the erasure guide names each.
