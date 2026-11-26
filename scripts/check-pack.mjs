@@ -1,6 +1,6 @@
 // Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules,
 // package.json and the documents under docs/ and okf/ (every relative link in a packaged document must resolve to a packaged file), the built entry points must be present, and every target of the exports map must be packed.
-// It also checks the manifest (no runtime dependencies, the three peer dependencies, no install-time scripts, no publishConfig) and that
+// It also checks the manifest (no runtime dependencies, the three peer dependencies, the package fields, private, no install-time scripts, no publishConfig) and that
 // the built files import only Node's own modules and stripe. No workflow may publish: no publish command, no registry token and no
 // OIDC permission for a registry login (publishing needs the owner's explicit go, see docs/releasing.md).
 import { execFileSync } from 'node:child_process';
@@ -124,6 +124,19 @@ const INSTALL_SCRIPTS = [
   'postpublish',
 ];
 
+/** The fields a package page and its users need. */
+const FIELDS = [
+  'name',
+  'version',
+  'description',
+  'license',
+  'repository',
+  'homepage',
+  'bugs',
+  'keywords',
+  'engines',
+];
+
 /** -> [problem strings] for a parsed package.json: what a consumer installs and what could run when it is installed or published. */
 export function evaluateManifest(pkg) {
   const problems = [];
@@ -150,6 +163,11 @@ export function evaluateManifest(pkg) {
       problems.push(`the script ${name} runs when the package is installed or published`);
   }
   if (pkg.publishConfig !== undefined) problems.push('publishConfig must not be set');
+  if (pkg.private !== true) problems.push('private must be true: publishing needs the owner');
+  for (const field of FIELDS) {
+    if (pkg[field] === undefined || pkg[field] === '')
+      problems.push(`the field ${field} must be set`);
+  }
   return problems;
 }
 

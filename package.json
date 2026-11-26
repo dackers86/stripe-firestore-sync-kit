@@ -1,9 +1,25 @@
 {
   "name": "stripe-firestore-sync-kit",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
-  "description": "A Firebase function kit that keeps Stripe and Firestore in sync for test and live keys, with the mode read from each key. Private. Not affiliated with or endorsed by Stripe or Google.",
+  "description": "A Firebase function kit that keeps Stripe and Firestore in sync for test and live keys, with the mode read from each key. Alpha. Not affiliated with or endorsed by Stripe or Google.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dackers86/stripe-firestore-sync-kit.git"
+  },
+  "homepage": "https://github.com/dackers86/stripe-firestore-sync-kit#readme",
+  "bugs": {
+    "url": "https://github.com/dackers86/stripe-firestore-sync-kit/issues"
+  },
+  "keywords": [
+    "stripe",
+    "firebase",
+    "firestore",
+    "cloud-functions",
+    "webhooks",
+    "subscriptions"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22"

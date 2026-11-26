@@ -1,5 +1,5 @@
 /** Package version. Kept equal to package.json by a test. */
-export const VERSION = '0.0.0';
+export const VERSION = '0.0.1';
 
 /** Placeholder type, kept for compatibility with the first release of the package skeleton. */
 export interface KitPlaceholder {
