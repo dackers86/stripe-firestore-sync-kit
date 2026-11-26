@@ -64,4 +64,4 @@ If your app needs one of them, write a handler for it and join it with the kit's
 
 ## What the tests cover
 
-Unit tests use fakes for Stripe, Firebase and the queue. The store and sync tests also run against the Firestore emulator (`npm run test:emulator`). The kit has not been run with a live Stripe account, a real Firebase project, the Auth emulator or a real queue.
+Unit tests use fakes for Stripe, Firebase and the queue. The store and sync tests also run against the Firestore emulator (`npm run test:emulator`). A run on a dedicated Firebase test project on 23 Nov 2026 covered an install from the packed package, function secrets, signed test events to the plain and the queued endpoints, the Auth user-created and user-deleted functions, and the time-to-live policy. It did not cover checkout, claims, the payment sheets, the backfill, catalogue sync, the erasure function, a retried delivery or a rolled secret. The kit has not been run with a live Stripe account, or with a real Cloud Tasks queue feeding the queued flow's worker. The run's record and the deployment checklist are kept in the repository, not in the package.
