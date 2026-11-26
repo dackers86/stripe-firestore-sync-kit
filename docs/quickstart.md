@@ -4,7 +4,7 @@ This takes you from a clone of the repository to a webhook handler that answers 
 
 ## What you need
 
-- Node.js 20 or later and npm.
+- Node.js 22 or later and npm.
 - The [Stripe CLI](https://docs.stripe.com/stripe-cli), with a Stripe account in test mode.
 - For the optional integration run only: Java 21 or later, for the Firestore emulator. The script uses the runtime that `JAVA_HOME` points to, or else the Homebrew `openjdk@21` folder if it exists.
 

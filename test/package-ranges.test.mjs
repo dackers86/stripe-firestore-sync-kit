@@ -23,3 +23,27 @@ describe('the version ranges', () => {
     expect(source?.kind).toBe('page');
   });
 });
+
+// The README is the first page a reader sees: its ranges must match package.json, and Node 26 may only be described as Preview.
+const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+describe('the README and the guide', () => {
+  it('state Node 22 and the firebase-functions 7.4 range, as package.json does', () => {
+    expect(readme).toContain('Node.js 22 or later');
+    expect(readme).toContain('`firebase-functions` 7.4 or later');
+    expect(readme).not.toMatch(/Node\.js 20/);
+  });
+
+  it('describe Node 26 only as Preview, on the line that names it', () => {
+    const lines = guide.split('\n').filter((l) => /Node\.js 26/.test(l));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const l of lines) expect(l).toMatch(/Preview/);
+  });
+});
+
+describe('the quickstart', () => {
+  it('states the same Node version as package.json', () => {
+    const quickstart = readFileSync(new URL('../docs/quickstart.md', import.meta.url), 'utf8');
+    expect(quickstart).toContain('Node.js 22 or later');
+    expect(quickstart).not.toMatch(/Node\.js 20/);
+  });
+});

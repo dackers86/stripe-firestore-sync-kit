@@ -10,13 +10,13 @@ Not affiliated with or endorsed by Stripe or Google.
 
 ## What it supports
 
-| Supported                                                                           | Not supported                                      |
-| ----------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Stripe in test mode (sandbox keys starting `sk_test_`)                              | Live keys, live-mode events and live accounts      |
-| Firestore as the store, with a memory store for tests                               | Other databases                                    |
-| Cloud Functions for Firebase (`firebase-functions` 6 or later), Node.js 20 or later | Other hosting platforms                            |
-| Stripe API version `2026-11-18.endive` (`STRIPE_API_VERSION`)                       | Events in another API version (logged, not fixed)  |
-| Webhooks, hosted Checkout, billing portal, subscriptions, invoices, entitlements    | Card data of any kind: it must never reach the kit |
+| Supported                                                                             | Not supported                                      |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Stripe in test mode (sandbox keys starting `sk_test_`)                                | Live keys, live-mode events and live accounts      |
+| Firestore as the store, with a memory store for tests                                 | Other databases                                    |
+| Cloud Functions for Firebase (`firebase-functions` 7.4 or later), Node.js 22 or later | Other hosting platforms                            |
+| Stripe API version `2026-11-18.endive` (`STRIPE_API_VERSION`)                         | Events in another API version (logged, not fixed)  |
+| Webhooks, hosted Checkout, billing portal, subscriptions, invoices, entitlements      | Card data of any kind: it must never reach the kit |
 
 ## Install
 
