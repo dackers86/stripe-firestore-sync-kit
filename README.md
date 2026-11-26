@@ -34,6 +34,7 @@ npm install ./stripe-firestore-sync-kit-0.0.0.tgz
 ```ts
 import { onRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
+import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   createFirestoreEventStore,
@@ -45,6 +46,8 @@ import {
 
 const stripeKey = defineSecret('STRIPE_TEST_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+
+initializeApp();
 
 export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, (req, res) => {
   const db = getFirestore();
