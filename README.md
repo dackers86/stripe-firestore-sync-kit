@@ -26,8 +26,8 @@ The package is private and is not on a registry. Build it, put the tarball insid
 
 ```sh
 npm ci && npm run build && npm pack
-cp stripe-firestore-sync-kit-0.0.0.tgz functions/
-(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.0.tgz)
+cp stripe-firestore-sync-kit-0.0.1.tgz functions/
+(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.1.tgz)
 ```
 
 `stripe` 23.2.0 or later below 24 is a required peer dependency. `firebase-admin` and `firebase-functions` are optional peers. The full setup is in the [installation guide](docs/installation-guide.md).

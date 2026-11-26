@@ -1,6 +1,6 @@
 # Releasing
 
-How a release of this package works. The package is private (`"private": true`, no `publishConfig`), there is no registry login and no workflow publishes it. **Publishing needs the repository owner's explicit go.** Until then the version stays `0.0.0`, and the rules below describe how a release is made once it is allowed.
+How a release of this package works. The package is private (`"private": true`, no `publishConfig`), there is no registry login and no workflow publishes it. **Publishing needs the repository owner's explicit go.** Version `0.0.1` is prepared and not released: there is no tag and no published package, and the rules below describe how a release is made once it is allowed.
 
 ## Version
 
@@ -13,7 +13,7 @@ The version is in `package.json` and in `src/index.ts` (`VERSION`); a test keeps
 
 ## Changelog and tag
 
-Each release has an entry in `CHANGELOG.md`: the `Unreleased` list becomes a heading with the version and the date, and a new empty `Unreleased` list starts. Each release has an annotated tag `v<version>` on the commit on `main` that was released.
+Each release has an entry in `CHANGELOG.md`: the `Unreleased` list becomes a heading with the version and the date, and a new empty `Unreleased` list starts. A version that is prepared but not released is headed `not yet released` instead of a date. Each release has an annotated tag `v<version>` on the commit on `main` that was released.
 
 ## Conditions for a safe publish
 
@@ -38,7 +38,7 @@ These are the standard for publishing this package; none of them is set up in th
 
 The packaged documents also name repository files in code spans that are not packed and are not links: more `okf` pages, `okf/playbooks/run-the-tests.md`, `docs/smoke-test.md` and the scripts `scripts/smoke-checkout.mjs`, `scripts/smoke-server.mjs` and `scripts/upstream-watch.mjs`. A reader of the package cannot open them; they are in the repository. The packaged installation guide says so in one sentence.
 
-`package.json` has no `repository` field, which provenance needs; adding it belongs to the owner's release decision.
+`package.json` has the `repository`, `homepage`, `bugs` and `keywords` fields and stays `"private": true`; `npm run pack:check` fails when a field is missing or the package is not private.
 
 [^npm-trusted]: Trusted publishing for npm packages (npm documentation, read 19 Nov 2026).
 

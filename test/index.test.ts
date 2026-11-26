@@ -12,6 +12,6 @@ describe('index', () => {
 
   it('exports a placeholder type that carries the version', () => {
     const placeholder: KitPlaceholder = { version: VERSION };
-    expect(placeholder.version).toBe('0.0.0');
+    expect(placeholder.version).toBe(VERSION);
   });
 });

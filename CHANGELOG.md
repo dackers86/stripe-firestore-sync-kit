@@ -1,8 +1,10 @@
 # Changelog
 
-Notable changes to this repository, newest first. The kit has no release yet, so everything is listed as unreleased. Every part that needs Stripe is in test mode only: a live key, a live-mode event or a live-mode object is refused.
+Notable changes to this repository, newest first. Version 0.0.1 is prepared and not published. The kit takes Stripe test and live keys and uses events and objects in the mode of the key; it is developed and tested in test mode only.
 
 ## [Unreleased]
+
+## [0.0.1] - not yet released
 
 ### Added
 

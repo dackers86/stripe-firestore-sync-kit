@@ -95,6 +95,16 @@ describe('check-pack', () => {
 });
 
 const manifest = {
+  name: 'x',
+  version: '0.0.1',
+  private: true,
+  description: 'd',
+  license: 'Apache-2.0',
+  repository: { type: 'git', url: 'u' },
+  homepage: 'h',
+  bugs: { url: 'u' },
+  keywords: ['k'],
+  engines: { node: '>=22' },
   peerDependencies: { 'firebase-admin': '>=12', 'firebase-functions': '>=6', stripe: '>=23 <24' },
   peerDependenciesMeta: {
     'firebase-admin': { optional: true },
