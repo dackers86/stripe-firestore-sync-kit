@@ -39,6 +39,8 @@ The harness itself also treats the working copy as untrusted. The file tools ref
 
 Tests prove this from inside the sandbox: a script and a test file that try to write outside, read the home folder and open a connection are each refused, a program that the code starts is under the same rules, and the same script without the sandbox can do all of it. Without `sandbox-exec` (another system) those tests are skipped, the tools refuse every command, and a model run is refused.
 
+Accepted limits: a model served from elsewhere is recognised by the ending of its name only; the sandbox lets code read system files; it limits neither processes nor memory.
+
 What the sandbox is not: it does not limit processor, memory or the number of processes (only a 180 second timeout), it can read system files and run system programs, and `sandbox-exec` is a command that Apple has marked deprecated. It guards against a model's mistakes and careless code, not against someone trying hard to get out. Do not run a model's code with these tools on a machine, or with a model, that you would not trust with a command line.
 
 ## Run it
