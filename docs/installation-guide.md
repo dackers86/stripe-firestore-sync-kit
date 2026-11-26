@@ -16,6 +16,8 @@ To remove the kit and what it wrote, see [Uninstall and clean up](../okf/playboo
 | Firebase                  | A Firebase project with Firestore and Cloud Functions for Firebase, and the Firebase CLI.                                                                                                                                                                                                                                                                                                                                           |
 | Pinned Stripe API version | `2026-11-18.endive` (`STRIPE_API_VERSION`). A test fails when a package upgrade moves it.                                                                                                                                                                                                                                                                                                                                           |
 
+Node.js 26 is in Preview for Cloud Functions deploys. The [Firebase CLI release notes](https://firebase.google.com/support/release-notes/cli) say, under version 15.37.0 (18 Nov 2026): "Added support for the Node.js 26 runtime (Preview) for Cloud Functions". The kit's checks run on Node 22 only; the kit does not test Node 26.
+
 ## 1. Stripe Dashboard
 
 1. Switch the Dashboard to the sandbox (test mode) and find the test secret key on the API keys page (https://dashboard.stripe.com/apikeys). Keys in a sandbox start with `sk_test_`. [^stripe-keys]
