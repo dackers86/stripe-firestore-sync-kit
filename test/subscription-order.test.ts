@@ -57,6 +57,8 @@ describe('createMemorySubscriptionStore', () => {
       cancelAtPeriodEnd: false,
       trialEnd: null,
       created: null,
+      items: [],
+      pauseCollection: null,
       syncedAtMs: 1000,
     });
   });

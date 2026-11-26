@@ -31,6 +31,8 @@ describe('createFirestoreSubscriptionStore', () => {
       cancelAtPeriodEnd: false,
       trialEnd: null,
       created: null,
+      items: [],
+      pauseCollection: null,
       syncedAt: new Date(1000),
     });
     expect(db.docs.size).toBe(1);

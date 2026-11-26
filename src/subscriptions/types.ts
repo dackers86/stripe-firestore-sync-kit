@@ -1,3 +1,9 @@
+/** One item of a subscription: the price it is for and its quantity, null when Stripe gives none (a metered price). */
+export interface SubscriptionItem {
+  readonly priceId: string;
+  readonly quantity: number | null;
+}
+
 /**
  * The state of one Stripe subscription as the kit keeps it. Every value comes from a subscription that was fetched from Stripe,
  * never from a webhook event body. Times are seconds since the epoch, as Stripe sends them.
@@ -17,6 +23,13 @@ export interface SubscriptionSnapshot {
   readonly trialEnd?: number | null;
   /** When Stripe created the subscription, in seconds since the epoch. Absent is read as unknown. */
   readonly created?: number | null;
+  /** The items with their price ids and quantities. Absent is read as none. */
+  readonly items?: readonly SubscriptionItem[];
+  /** The pause of payment collection, or null when collection is not paused. `resumesAt` is in seconds since the epoch, or null. Absent is read as null. */
+  readonly pauseCollection?: {
+    readonly behavior: string;
+    readonly resumesAt: number | null;
+  } | null;
   readonly livemode: boolean;
 }
 
@@ -34,6 +47,8 @@ export interface StoredSubscription {
   readonly currentPeriodEnd: Date | null;
   readonly cancelAtPeriodEnd: boolean;
   readonly trialEnd: Date | null;
+  readonly items: readonly SubscriptionItem[];
+  readonly pauseCollection: { readonly behavior: string; readonly resumesAt: Date | null } | null;
   /** When Stripe created the subscription; null for a state stored before the kit kept it. */
   readonly created: Date | null;
   /** Milliseconds since the epoch at which the subscription was fetched from Stripe. */

@@ -18,6 +18,20 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
           customerId: snapshot.customerId,
           status: snapshot.status,
           priceIds: [...snapshot.priceIds],
+          items: (snapshot.items ?? []).map((item) => ({
+            priceId: item.priceId,
+            quantity: item.quantity,
+          })),
+          pauseCollection:
+            snapshot.pauseCollection == null
+              ? null
+              : {
+                  behavior: snapshot.pauseCollection.behavior,
+                  resumesAt:
+                    snapshot.pauseCollection.resumesAt === null
+                      ? null
+                      : new Date(snapshot.pauseCollection.resumesAt * 1000),
+                },
           currentPeriodEnd:
             snapshot.currentPeriodEnd === null ? null : new Date(snapshot.currentPeriodEnd * 1000),
           cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,

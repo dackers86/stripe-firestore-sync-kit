@@ -26,8 +26,15 @@ export interface RetrievedSubscription {
     readonly data: readonly {
       readonly current_period_end: number;
       readonly price: { readonly id: string } | null;
+      /** Absent for an item with no quantity, such as a metered price. */
+      readonly quantity?: number;
     }[];
   };
+  /** The pause of payment collection; null or absent when collection is not paused. */
+  readonly pause_collection?: {
+    readonly behavior: string;
+    readonly resumes_at: number | null;
+  } | null;
 }
 
 /** The one Stripe call the source makes. */
@@ -41,6 +48,19 @@ function isMissing(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const fields = error as { code?: unknown; statusCode?: unknown };
   return fields.code === 'resource_missing' || fields.statusCode === 404;
+}
+
+const WORD = /^[a-z_]{1,40}$/;
+const isCount = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= 0;
+
+/** The pause of payment collection as it is kept: a plain behaviour word and the resume time, else nothing. */
+function pauseOf(pause: RetrievedSubscription['pause_collection']) {
+  if (pause === undefined || pause === null || !WORD.test(pause.behavior)) return null;
+  return {
+    behavior: pause.behavior,
+    resumesAt: isCount(pause.resumes_at) ? pause.resumes_at : null,
+  };
 }
 
 /** Reduces a fetched subscription to the fields the kit keeps. The user id is read from the subscription's metadata, then from its customer's. */
@@ -65,6 +85,12 @@ export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSna
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
     trialEnd: subscription.trial_end ?? null,
     created: subscription.created ?? null,
+    items: subscription.items.data.flatMap((item) =>
+      item.price === null
+        ? []
+        : [{ priceId: item.price.id, quantity: isCount(item.quantity) ? item.quantity : null }],
+    ),
+    pauseCollection: pauseOf(subscription.pause_collection),
     livemode: subscription.livemode,
   };
 }

@@ -143,3 +143,28 @@ describe('Firestore subscription store: the subscriptions of one user, on the em
     }
   }, 60_000);
 });
+
+describe('Firestore subscription store: the items and the pause state, on the emulator', () => {
+  it('stores them with the resume time as a timestamp, and keeps the newer state against a repeat and an older fetch', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('subs');
+    const store = createFirestoreSubscriptionStore(db, { collection });
+    const paused = snap({
+      items: [
+        { priceId: 'price_test_1', quantity: 3 },
+        { priceId: 'price_test_2', quantity: null },
+      ],
+      pauseCollection: { behavior: 'void', resumesAt: 1_801_300_000 },
+    });
+    const read = async () => (await db.collection(collection).doc('sub_test_1').get()).data();
+    expect(await store.upsert(paused, 2_000)).toBe('written');
+    const first = await read();
+    expect(first?.['items']).toEqual(paused.items);
+    expect((first?.['pauseCollection'] as { resumesAt: Timestamp }).resumesAt.toMillis()).toBe(
+      1_801_300_000_000,
+    );
+    await store.upsert(paused, 2_000);
+    expect(await store.upsert(snap({ pauseCollection: null }), 1_000)).toBe('skipped_older');
+    expect(await read()).toEqual(first);
+  });
+});
