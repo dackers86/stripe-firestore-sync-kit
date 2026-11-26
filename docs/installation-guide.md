@@ -2,7 +2,7 @@
 
 This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It works with test and live keys, and the mode comes from the key. The sections below use test mode, and each one says where a live key changes the step. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
 
-Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` or `scripts/smoke-checkout.mjs`, are repository files that are not part of the package.
+Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` (in the repository, not in the package) or `scripts/smoke-checkout.mjs` (in the repository, not in the package), are repository files that are not part of the package.
 
 To remove the kit and what it wrote, see [Uninstall and clean up](../okf/playbooks/uninstall-and-clean-up.md).
 
@@ -595,7 +595,7 @@ It prints the type, the time received, `expiresAt` and the outcome `skipped`, an
 
 1. The local walkthrough of section 8 answers 200 and the record is there.
 2. After a deployment, deliver one test event to the endpoint and read the `stripeEvents` document: it holds the type, the time received, the outcome and `expiresAt`, never the body.
-3. Check that the time-to-live policy of section 4 is active. The kit's repository has a script for that, `scripts/ttl-policy.mjs`, which is not in the package.
+3. Check that the time-to-live policy of section 4 is active. The kit's repository has a script for that: `scripts/ttl-policy.mjs` (in the repository, not in the package).
 
 [^stripe-keys]: API keys and test mode (Stripe documentation, read 20 Nov 2026).
 

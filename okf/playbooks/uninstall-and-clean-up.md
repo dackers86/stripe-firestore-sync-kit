@@ -87,7 +87,7 @@ If you delete the `stripeCustomers` mapping but keep the Stripe customer, the ne
 
 ## What a deployed run showed
 
-A run on a real test project (see `docs/deployed-run.md`) listed what the deploy had created, and the list was longer than steps 1 to 6:
+A run on a real test project (see `docs/deployed-run.md` (in the repository, not in the package)) listed what the deploy had created, and the list was longer than steps 1 to 6:
 
 - A **Cloud Tasks queue** with the name of the worker function, when the queued flow is used. Whether `firebase functions:delete` removes it was not checked (unverified); look for it under Cloud Tasks afterwards.
 - **Cloud Run services**, one for each second-generation function, and the container images in the Artifact Registry repository `gcf-artifacts`. Images stay after the functions are deleted unless a cleanup policy removes them; delete them in the console or with `gcloud artifacts` (unverified, the functions were not deleted in this run).
