@@ -27,7 +27,13 @@ The kit's claim is cleared on the user (`subscription` by default, or the `claim
 ## Set it up
 
 ```ts
+import { onUserDeleted } from 'firebase-functions/identity';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { createFirestoreCustomerStore, createUserErasure } from 'stripe-firestore-sync-kit';
+
+const db = getFirestore();
+const auth = getAuth();
 
 const erase = createUserErasure({
   db, // the Firestore of firebase-admin
@@ -35,9 +41,10 @@ const erase = createUserErasure({
   claims: { auth }, // optional: the Auth of firebase-admin
 });
 
-export const onUserDeleted = functions.auth
-  .user()
-  .onDelete((user) => erase({ data: { uid: user.uid } }));
+// The Auth user-deleted trigger, imported as the installation guide imports it.
+export const eraseOnUserDeleted = onUserDeleted((event) =>
+  erase({ data: { uid: event.data.uid } }),
+);
 ```
 
 Erasure checks the user id less strictly than the rest of the kit: any id of 1 to 128 characters without control characters is accepted, so records that were stored under an older, looser rule (for example an id with `+` or `/`) can still be erased. Those records are found by the `firebaseUid` or `uid` field they carry; the entitlement document, which is named by the id, is read only when the id can be a Firestore document id (no `/`, not `.`, `..` or `__name__`), because no such document can exist under another id.
