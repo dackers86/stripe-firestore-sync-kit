@@ -421,6 +421,8 @@ The request carries `uid` (from the verified auth context, with the same rule as
 
 ### Customer on user deletion (`createCustomerOnUserDeleted`)
 
+Deleting a user here removes only the customer mapping. It does not cancel the user's subscriptions, which keep billing, and the billing portal can no longer find the customer. Cancel the subscriptions in your app before or during deletion, or use the erasure page, which states the same rule ([erasing a user](user-erasure.md)).
+
 | Option  | Label          | Description                                      | Validation            |
 | ------- | -------------- | ------------------------------------------------ | --------------------- |
 | `store` | Customer store | The mapping to remove from. Both kit stores can. | must provide `remove` |

@@ -2,6 +2,8 @@
 
 The erasure function (`createUserErasure`) removes the Firestore records the kit keeps for one user, clears the kit's custom claim, and can optionally delete the user's Stripe customer. It is for apps that must honour deletion requests. It is optional and off until you wire it in.
 
+**Read first: erasing a user does not cancel their subscriptions.** By default the erasure function makes no call to Stripe, so an active subscription keeps billing. Removing the customer mapping also means the billing portal can no longer find the customer. Before or during erasure, cancel the user's subscriptions in your app ([cancel a subscription](https://docs.stripe.com/api/subscriptions/cancel)), or set `deleteStripeCustomer: true`, which deletes the customer and, per [Stripe's delete-customer reference](https://docs.stripe.com/api/customers/delete), cancels its active subscriptions. The kit does not cancel them for you, and the default is not changed here.
+
 When a user is deleted, `createCustomerOnUserDeleted` removes only the customer mapping. Use the erasure function instead of it, or as well, when the other records must go too.
 
 ## What it removes
