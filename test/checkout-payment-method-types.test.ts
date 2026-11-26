@@ -73,14 +73,26 @@ describe('a Checkout session request never carries payment_method_types', () => 
   });
 
   it('is not added by the client that calls Stripe in test mode, for either mode', async () => {
-    const create = vi.fn().mockResolvedValue({
-      id: 'cs_test_fake1',
-      url: 'https://checkout.stripe.com/c/pay/cs_test_fake1',
-      livemode: false,
+    const made: object[] = [];
+    const create = vi.fn((params: { metadata: object }) => {
+      const session = {
+        id: `cs_test_fake${String(made.length + 1)}`,
+        url: 'https://checkout.stripe.com/c/pay/cs_test_fake1',
+        livemode: false,
+        status: 'open',
+        created: 1,
+        metadata: params.metadata,
+        subscription: null,
+      };
+      made.push(session);
+      return Promise.resolve(session);
+    });
+    const pages = (found: () => object[]) => () => ({
+      autoPagingToArray: () => Promise.resolve(found()),
     });
     sdk.resources['customers'] = { create: vi.fn().mockResolvedValue({ id: 'cus_fake1' }) };
-    sdk.resources['subscriptions'] = { list: vi.fn().mockResolvedValue({ data: [] }) };
-    sdk.resources['checkout'] = { sessions: { create } };
+    sdk.resources['subscriptions'] = { list: pages(() => []) };
+    sdk.resources['checkout'] = { sessions: { create, list: pages(() => made) } };
     const checkout = createCheckoutSession(
       config({ ...EVERY_OPTION, stripe: createStripeClient(TEST_KEY) }),
     );
