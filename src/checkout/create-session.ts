@@ -9,11 +9,15 @@ import type {
 } from './types.js';
 import { answerRefusal, clientMode } from '../mode.js';
 import { oneSession } from './one-session.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type CheckoutErrorCode =
   | 'unauthenticated'
+  /** The user was erased: the sign-in token is older than the erasure. */
+  | 'user_erased'
   | 'invalid_request'
   | 'price_not_allowed'
   | 'price_not_supported'
@@ -95,6 +99,11 @@ export interface CheckoutConfigInput {
   /** The clock in milliseconds, and the pause between two reads of Stripe. Tests replace them. */
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
+   * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
+   */
+  readonly erased?: ErasedUserStore;
   readonly log?: (entry: CheckoutLogEntry) => void;
 }
 
@@ -327,6 +336,7 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   ) {
     throw new TypeError('a price with trialDays needs a trials store');
   }
+  assertErasedStore(input.erased);
   const quantities = checkedQuantities(input.quantities);
   const taxRates = checkedTaxRates(input.taxRates, options);
   return {
@@ -477,6 +487,7 @@ export function createCheckoutSession(
     if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
 
     try {
+      if (await isErased(config.erased, uid)) return refuse('user_erased');
       const { customerId: customer, created } = await ensureCustomer(config, uid);
       const metadata = { firebaseUid: uid };
       const params: CheckoutSessionParams = {
@@ -544,6 +555,7 @@ export function createCheckoutSession(
       const refused = answerRefusal(session.livemode, stripeMode);
       if (refused !== undefined) return refuse(refused); // fail closed: only the exact mode of the key
       if (!isHostedPage(session.url)) return refuse('upstream_error');
+      if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: reused ? 'session_reused' : 'session_created', mode });
       return { ok: true, url: session.url };
     } catch {

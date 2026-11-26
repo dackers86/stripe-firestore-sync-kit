@@ -3,12 +3,16 @@ import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore } from '../checkout/types.js';
 import { paymentIntentIdempotencyKey } from './payment-key.js';
 import type { PaymentSheetPrice, PaymentSheetStripeClient } from './types.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
 import { answerRefusal, clientMode } from '../mode.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type PaymentSheetErrorCode =
   | 'unauthenticated'
+  /** The user was erased: the sign-in token is older than the erasure. */
+  | 'user_erased'
   | 'invalid_request'
   | 'price_not_allowed'
   | 'price_not_supported'
@@ -44,6 +48,11 @@ export interface PaymentSheetConfigInput {
   readonly prices: Readonly<Record<string, CheckoutMode>>;
   /** Optional. The quantity of each price, chosen by the server: a whole number from 1 to 10000. A price without an entry is sold with a quantity of one. The request cannot set it. */
   readonly quantities?: Readonly<Record<string, number>>;
+  /**
+   * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
+   * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
+   */
+  readonly erased?: ErasedUserStore;
   /** The clock in milliseconds, for the idempotency window. Tests replace it. */
   readonly now?: () => number;
   readonly log?: (entry: PaymentSheetLogEntry) => void;
@@ -90,6 +99,7 @@ export function definePaymentSheetConfig(input: PaymentSheetConfigInput): Paymen
     }
     prices[id] = mode;
   }
+  assertErasedStore(input.erased);
   const quantities = checkedQuantities(input.quantities);
   return { ...input, ...(quantities === undefined ? {} : { quantities }), prices };
 }
@@ -147,6 +157,7 @@ export function createPaymentSheet(
         : 1;
 
     try {
+      if (await isErased(config.erased, uid)) return refuse('user_erased');
       const price = await config.stripe.prices.retrieve(priceId);
       const priceLive: unknown = price?.livemode;
       const priceRefused = price === null ? undefined : answerRefusal(priceLive, stripeMode);
@@ -190,6 +201,7 @@ export function createPaymentSheet(
       const clientSecret: unknown = intent.client_secret;
       if (typeof clientSecret !== 'string' || clientSecret === '') return refuse('upstream_error');
 
+      if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: 'payment_sheet_created' });
       return { ok: true, clientSecret, ephemeralKeySecret: keySecret, customerId };
     } catch {

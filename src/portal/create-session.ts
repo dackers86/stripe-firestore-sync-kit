@@ -1,11 +1,15 @@
 import { checkedUrls } from '../checkout/create-session.js';
 import type { PortalCustomerStore, PortalStripeClient } from './types.js';
 import { answerRefusal, clientMode } from '../mode.js';
+import type { ErasedUserStore } from '../erasure/erased-types.js';
+import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type PortalErrorCode =
   | 'unauthenticated'
+  /** The user was erased: the sign-in token is older than the erasure. */
+  | 'user_erased'
   | 'invalid_request'
   | 'url_not_allowed'
   | 'no_customer'
@@ -33,6 +37,11 @@ export interface PortalConfigInput {
    * uses the default configuration; the Stripe Dashboard supports creating and updating it.
    */
   readonly configuration?: string;
+  /**
+   * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
+   * anything is handed out, so a sign-in token issued before the erasure cannot open the portal. Without it nobody is refused for this.
+   */
+  readonly erased?: ErasedUserStore;
   readonly log?: (entry: PortalLogEntry) => void;
 }
 
@@ -64,6 +73,7 @@ export function definePortalConfig(input: PortalConfigInput): PortalConfig {
   ) {
     throw new TypeError('configuration must be a portal configuration id (bpc_...)');
   }
+  assertErasedStore(input.erased);
   return { ...input, returnUrls: checkedUrls(input.returnUrls, 'returnUrls') };
 }
 
@@ -114,6 +124,7 @@ export function createPortalSession(
 
     let customer: string | undefined;
     try {
+      if (await isErased(config.erased, uid)) return refuse('user_erased');
       customer = await config.store.get(uid);
     } catch {
       return refuse('upstream_error');
@@ -129,6 +140,7 @@ export function createPortalSession(
       const refused = answerRefusal((session as { livemode?: unknown }).livemode, stripeMode);
       if (refused !== undefined) return refuse(refused); // fail closed: only the exact mode of the key
       if (!isHostedPage(session.url)) return refuse('upstream_error');
+      if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: 'session_created' });
       return { ok: true, url: session.url };
     } catch {
