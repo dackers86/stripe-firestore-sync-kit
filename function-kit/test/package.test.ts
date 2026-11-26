@@ -16,9 +16,9 @@ describe('function kit package', () => {
     expect(kit['files']).toEqual(['lib', 'rules', 'README.md']);
   });
 
-  it('depends on exactly this version of the library and on its ranges', () => {
+  it('depends on the library of this repository by path, never from a registry, and on its ranges', () => {
     const dependencies = kit['dependencies'] as Record<string, string>;
-    expect(dependencies[library['name'] as string]).toBe(library['version']);
+    expect(dependencies[library['name'] as string]).toBe('file:..');
     expect(dependencies['firebase-admin']).toBe('^14.2.0');
     expect(dependencies['firebase-functions']).toBe('^7.4.0');
     expect(dependencies['stripe']).toBe(
