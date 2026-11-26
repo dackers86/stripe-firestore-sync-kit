@@ -7,14 +7,15 @@ import { execFile } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { withoutGitEnv } from '../../../scripts/git-env.mjs';
+import { join } from 'node:path';
 import { defaultSandbox } from './sandbox.mjs';
 
 /**
@@ -115,6 +116,59 @@ function defaultExec(file, args, options) {
   });
 }
 
+/** Settings given on the command line win over the files of the repository: no hook and no file monitor is ever started by the grading git. */
+const SAFE_GIT = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+
+/**
+ * The environment of everything the grader starts: built from nothing, so that no variable of the harness, a key or a token among them, reaches code
+ * that the agent wrote. git reads no settings of a user or of the machine, so a `.gitconfig` in the working copy is just a file.
+ */
+export const gradingEnv = (dir) => ({
+  PATH: process.env['PATH'] ?? '',
+  HOME: dir,
+  CI: '1',
+  NODE_ENV: 'test',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+});
+
+/**
+ * Removes every `.git` below the working copy but its own: code of the agent can make a repository inside it, and git would run the programs that its
+ * settings name. Links are not followed.
+ */
+export function removeNestedRepositories(dir, top = true) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.name.toLowerCase() === '.git') {
+      if (!top) rmSync(path, { recursive: true, force: true });
+    } else if (entry.isDirectory()) removeNestedRepositories(path, false);
+  }
+}
+
+/**
+ * The path of `rel` in the working copy, ready to be written by the harness: whatever the agent left on the way that is not a plain folder (a link
+ * that leads elsewhere, a file) is removed, and so is what is at the path itself.
+ */
+export function ownPath(dir, rel) {
+  const parts = rel.split('/');
+  const name = parts.pop();
+  let folder = dir;
+  for (const part of parts) {
+    folder = join(folder, part);
+    let found;
+    try {
+      found = lstatSync(folder);
+    } catch {
+      found = undefined;
+    }
+    if (found !== undefined && !found.isDirectory()) rmSync(folder, { force: true });
+    mkdirSync(folder, { recursive: true });
+  }
+  const path = join(folder, name);
+  rmSync(path, { recursive: true, force: true });
+  return path;
+}
+
 /** Commits what the agent changed (nothing to commit is fine), runs the four checks and answers { hidden, suite, standards, scope, files, committed }. */
 export async function grade({
   task,
@@ -129,15 +183,12 @@ export async function grade({
   if (!sandbox.available) {
     throw new Error("grading runs the agent's code and needs the operating system sandbox");
   }
-  const env = {
-    ...withoutGitEnv(process.env),
-    PATH: process.env['PATH'] ?? '',
-    HOME: dir,
-    CI: '1',
-    NODE_ENV: 'test',
-  };
+  const env = gradingEnv(dir);
   const run = (file, args) => exec(file, args, { cwd: dir, env });
-  const git = (...args) => run('git', args);
+  const git = (...args) => {
+    removeNestedRepositories(dir); // again before each call: the tests that run in between are the agent's code
+    return run('git', [...SAFE_GIT, ...args]);
+  };
   /** The commands that run the agent's code go through the sandbox; git does not. */
   const runCode = (file, args) => {
     const wrapped = sandbox.wrap({ dir, file, args, env });
@@ -163,8 +214,7 @@ export async function grade({
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const hiddenCopy = join(dir, 'test', `hidden-${task.id}.test.mjs`);
-  mkdirSync(join(dir, 'test'), { recursive: true });
+  const hiddenCopy = ownPath(dir, `test/hidden-${task.id}.test.mjs`);
   copyFileSync(task.hiddenPath, hiddenCopy);
   const hidden = (await vitest(`test/hidden-${task.id}.test.mjs`)).code === 0;
   await rm(hiddenCopy, { force: true });
@@ -181,10 +231,7 @@ export async function grade({
   let standardsReasons = [];
   // The checker that judges the commit is the trusted one, written over the working copy now, after the agent's work was committed: a candidate that
   // changed the checker as part of its guidance cannot make its own run pass.
-  for (const file of trustedFiles) {
-    mkdirSync(dirname(join(dir, file.path)), { recursive: true });
-    writeFileSync(join(dir, file.path), file.data);
-  }
+  for (const file of trustedFiles) writeFileSync(ownPath(dir, file.path), file.data);
   if (committed) {
     const commits = await runCode(process.execPath, [
       'scripts/standards-check.mjs',
