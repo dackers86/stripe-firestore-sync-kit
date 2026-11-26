@@ -1,0 +1,23 @@
+{
+  "name": "function-kit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The ready-made function kit beside the library. Not built or published yet.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "22"
+  },
+  "main": "lib/index.js",
+  "files": [
+    "lib",
+    "rules",
+    "README.md"
+  ],
+  "dependencies": {
+    "firebase-admin": "^14.2.0",
+    "firebase-functions": "^7.4.0",
+    "stripe": ">=23.2.0 <24",
+    "stripe-firestore-sync-kit": "0.0.0"
+  }
+}

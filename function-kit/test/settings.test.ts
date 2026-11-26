@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { KitSettingError, parseSettings, type RawSettings } from '../src/settings.js';
+
+// Made-up key-shaped strings, built at run time: no key is written in the repository.
+const key = ['sk', 'test', 'x'.repeat(24)].join('_');
+const signing = ['whsec', 'y'.repeat(32)].join('_');
+const MARK = 'MARKER9f2c';
+
+const good: RawSettings = {
+  STRIPE_API_KEY: key,
+  STRIPE_WEBHOOK_SECRET: signing,
+  SUBSCRIPTION_PRICE_IDS: 'price_monthly price_yearly',
+  PAYMENT_PRICE_IDS: 'price_once',
+  CHECKOUT_SUCCESS_URLS: 'https://app.example/done http://localhost:3000/done',
+  CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
+  PORTAL_RETURN_URLS: 'https://app.example/account',
+  PORTAL_CONFIGURATION_ID: '',
+  EVENT_RETENTION_DAYS: 30,
+  FUNCTIONS_REGION: 'us-central1',
+};
+
+function refused(change: Partial<Record<keyof RawSettings, unknown>>): KitSettingError {
+  try {
+    parseSettings({ ...good, ...change } as RawSettings);
+  } catch (error) {
+    expect(error).toBeInstanceOf(KitSettingError);
+    return error as KitSettingError;
+  }
+  throw new Error('the settings were accepted');
+}
+
+describe('function kit settings', () => {
+  it('turns good settings into what the library functions take', () => {
+    expect(parseSettings(good)).toEqual({
+      apiKey: key,
+      webhookSecret: signing,
+      prices: {
+        price_monthly: 'subscription',
+        price_yearly: 'subscription',
+        price_once: 'payment',
+      },
+      successUrls: ['https://app.example/done', 'http://localhost:3000/done'],
+      cancelUrls: ['https://app.example/cancel'],
+      returnUrls: ['https://app.example/account'],
+      eventRetentionDays: 30,
+      region: 'us-central1',
+    });
+  });
+
+  it('keeps a portal configuration id when one is given', () => {
+    expect(parseSettings({ ...good, PORTAL_CONFIGURATION_ID: 'bpc_abc123' })).toMatchObject({
+      portalConfiguration: 'bpc_abc123',
+    });
+  });
+
+  it('accepts values separated by any white space and needs only one of the price settings', () => {
+    const parsed = parseSettings({
+      ...good,
+      SUBSCRIPTION_PRICE_IDS: '  \n price_a\t price_a ',
+      PAYMENT_PRICE_IDS: '',
+    });
+    expect(parsed.prices).toEqual({ price_a: 'subscription' });
+    expect(
+      parseSettings({ ...good, SUBSCRIPTION_PRICE_IDS: '', PAYMENT_PRICE_IDS: 'price_b' }).prices,
+    ).toEqual({ price_b: 'payment' });
+  });
+
+  const several = ['CHECKOUT_SUCCESS_URLS', 'CHECKOUT_CANCEL_URLS', 'PORTAL_RETURN_URLS'] as const;
+
+  it.each(several)('refuses %s left unset, empty or blank with the fixed error', (name) => {
+    for (const value of [undefined, '', '   ', null, 7, ['https://app.example/x']]) {
+      const error = refused({ [name]: value });
+      expect(error.setting).toBe(name);
+      expect(error.message).toBe(`the setting ${name} is missing or not valid`);
+    }
+  });
+
+  it('refuses both price settings left unset or empty', () => {
+    for (const value of [undefined, '', '  ']) {
+      const error = refused({ SUBSCRIPTION_PRICE_IDS: value, PAYMENT_PRICE_IDS: value });
+      expect(error.setting).toBe('SUBSCRIPTION_PRICE_IDS');
+    }
+  });
+
+  it.each([
+    ['STRIPE_API_KEY', ''],
+    ['STRIPE_API_KEY', undefined],
+    ['STRIPE_API_KEY', ['pk', 'test', 'z'.repeat(24)].join('_')],
+    ['STRIPE_API_KEY', MARK],
+    ['STRIPE_WEBHOOK_SECRET', ''],
+    ['STRIPE_WEBHOOK_SECRET', MARK],
+    ['SUBSCRIPTION_PRICE_IDS', `price_ok ${MARK}`],
+    ['SUBSCRIPTION_PRICE_IDS', 'price_a,price_b'],
+    ['PAYMENT_PRICE_IDS', 7],
+    ['CHECKOUT_SUCCESS_URLS', `http://${MARK}.example/x`],
+    ['CHECKOUT_CANCEL_URLS', `https://app.example/x#${MARK}`],
+    ['PORTAL_RETURN_URLS', `https://user:${MARK}@app.example/x`],
+    ['PORTAL_RETURN_URLS', 'https://app.example/x not-a-url'],
+    ['PORTAL_CONFIGURATION_ID', MARK],
+    ['EVENT_RETENTION_DAYS', 0],
+    ['EVENT_RETENTION_DAYS', 366],
+    ['EVENT_RETENTION_DAYS', 1.5],
+    ['EVENT_RETENTION_DAYS', Number.NaN],
+    ['EVENT_RETENTION_DAYS', undefined],
+    ['FUNCTIONS_REGION', ''],
+    ['FUNCTIONS_REGION', `${MARK} region`],
+  ] as const)('refuses a wrong %s and never repeats its value', (name, value) => {
+    const error = refused({ [name]: value });
+    expect(error.setting).toBe(name);
+    expect(error.message).toBe(`the setting ${name} is missing or not valid`);
+    expect(JSON.stringify(error) + String(error.stack)).not.toContain(MARK);
+    expect(error.cause).toBeUndefined();
+  });
+
+  it('refuses a price id that is in both price settings', () => {
+    expect(refused({ PAYMENT_PRICE_IDS: 'price_monthly' }).setting).toBe('PAYMENT_PRICE_IDS');
+  });
+});

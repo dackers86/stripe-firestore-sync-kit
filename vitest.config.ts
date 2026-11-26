@@ -1,8 +1,18 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: {
+    // The function kit imports the library by its public name; its tests run against the library's source.
+    alias: [
+      {
+        find: /^stripe-firestore-sync-kit$/,
+        replacement: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
+      },
+    ],
+  },
   test: {
-    include: ['test/**/*.test.{ts,mjs}'],
+    include: ['test/**/*.test.{ts,mjs}', 'function-kit/test/**/*.test.ts'],
     exclude: [
       '**/node_modules/**',
       '**/.stryker-tmp/**',
@@ -13,7 +23,7 @@ export default defineConfig({
     reporters: ['default', ['junit', { outputFile: 'coverage/junit.xml' }]],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts'],
+      include: ['src/**/*.ts', 'function-kit/src/**/*.ts'],
       reporter: ['text', 'text-summary', 'json-summary'],
       // A run below any of these exits with a failure: 90 percent overall on all four measures, and no single file below 60 on any of them.
       thresholds: {

@@ -1,0 +1,147 @@
+/**
+ * The settings of the function kit, checked together before a function does anything. The rules for keys, prices, return pages and the
+ * signing secret are the library's own: each value is handed to the library function that takes it. A refusal names the setting and
+ * never carries its value, nor the library's error.
+ */
+import {
+  assertStripeApiKey,
+  defineCheckoutConfig,
+  definePortalConfig,
+  defineWebhookConfig,
+} from 'stripe-firestore-sync-kit';
+
+/** The values as the parameters give them. */
+export interface RawSettings {
+  readonly STRIPE_API_KEY: string;
+  readonly STRIPE_WEBHOOK_SECRET: string;
+  readonly SUBSCRIPTION_PRICE_IDS: string;
+  readonly PAYMENT_PRICE_IDS: string;
+  readonly CHECKOUT_SUCCESS_URLS: string;
+  readonly CHECKOUT_CANCEL_URLS: string;
+  readonly PORTAL_RETURN_URLS: string;
+  readonly PORTAL_CONFIGURATION_ID: string;
+  readonly EVENT_RETENTION_DAYS: number;
+  readonly FUNCTIONS_REGION: string;
+}
+
+export type SettingName = keyof RawSettings;
+
+export interface KitSettings {
+  readonly apiKey: string;
+  readonly webhookSecret: string;
+  readonly prices: Readonly<Record<string, 'payment' | 'subscription'>>;
+  readonly successUrls: readonly string[];
+  readonly cancelUrls: readonly string[];
+  readonly returnUrls: readonly string[];
+  readonly portalConfiguration?: string;
+  readonly eventRetentionDays: number;
+  readonly region: string;
+}
+
+export class KitSettingError extends Error {
+  override readonly name = 'KitSettingError';
+  constructor(readonly setting: SettingName) {
+    super(`the setting ${setting} is missing or not valid`);
+  }
+}
+
+const REGION = /^[a-z]+-[a-z]+[0-9]{1,2}$/;
+const PAGE = 'https://kit.invalid/';
+
+// Stand-ins with the shape the library's checks ask for. No check calls them.
+const unused = (): never => {
+  throw new Error('a settings check made a call');
+};
+const stripe = {
+  customers: { create: unused },
+  checkout: { sessions: { create: unused } },
+  subscriptions: { list: unused },
+  billingPortal: { sessions: { create: unused } },
+};
+const store = { get: unused, putIfAbsent: unused, runOnce: unused };
+
+function check(setting: SettingName, run: () => unknown): void {
+  try {
+    run();
+  } catch {
+    throw new KitSettingError(setting); // the cause is dropped on purpose: it may quote the value
+  }
+}
+
+function text(raw: RawSettings, setting: SettingName): string {
+  const value: unknown = raw[setting];
+  if (typeof value !== 'string') throw new KitSettingError(setting);
+  return value;
+}
+
+const words = (value: string): string[] => value.split(/\s+/).filter((word) => word !== '');
+
+function checkoutAccepts(prices: KitSettings['prices'], successUrls: readonly string[]): void {
+  defineCheckoutConfig({ stripe, store, prices, successUrls, cancelUrls: [PAGE] });
+}
+
+function priceIds(raw: RawSettings, setting: SettingName): string[] {
+  const ids = words(text(raw, setting));
+  for (const id of ids)
+    check(setting, () => {
+      checkoutAccepts({ [id]: 'payment' }, [PAGE]);
+    });
+  return ids;
+}
+
+function pages(raw: RawSettings, setting: SettingName): string[] {
+  const urls = words(text(raw, setting));
+  check(setting, () => definePortalConfig({ stripe, store, returnUrls: urls }));
+  return urls;
+}
+
+export function parseSettings(raw: RawSettings): KitSettings {
+  const apiKey = text(raw, 'STRIPE_API_KEY');
+  check('STRIPE_API_KEY', () => {
+    assertStripeApiKey(apiKey);
+  });
+  const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');
+  check('STRIPE_WEBHOOK_SECRET', () =>
+    defineWebhookConfig({ endpointSecret: webhookSecret, store }),
+  );
+
+  const prices: Record<string, 'payment' | 'subscription'> = {};
+  for (const id of priceIds(raw, 'SUBSCRIPTION_PRICE_IDS')) prices[id] = 'subscription';
+  for (const id of priceIds(raw, 'PAYMENT_PRICE_IDS')) {
+    if (prices[id] === 'subscription') throw new KitSettingError('PAYMENT_PRICE_IDS');
+    prices[id] = 'payment';
+  }
+  if (Object.keys(prices).length === 0) throw new KitSettingError('SUBSCRIPTION_PRICE_IDS');
+
+  const successUrls = pages(raw, 'CHECKOUT_SUCCESS_URLS');
+  const cancelUrls = pages(raw, 'CHECKOUT_CANCEL_URLS');
+  const returnUrls = pages(raw, 'PORTAL_RETURN_URLS');
+
+  const portalConfiguration = text(raw, 'PORTAL_CONFIGURATION_ID').trim();
+  if (portalConfiguration !== '') {
+    check('PORTAL_CONFIGURATION_ID', () =>
+      definePortalConfig({ stripe, store, returnUrls, configuration: portalConfiguration }),
+    );
+  }
+
+  const eventRetentionDays: unknown = raw.EVENT_RETENTION_DAYS;
+  if (typeof eventRetentionDays !== 'number') throw new KitSettingError('EVENT_RETENTION_DAYS');
+  check('EVENT_RETENTION_DAYS', () =>
+    defineWebhookConfig({ endpointSecret: webhookSecret, store, ttlDays: eventRetentionDays }),
+  );
+
+  const region = text(raw, 'FUNCTIONS_REGION');
+  if (!REGION.test(region)) throw new KitSettingError('FUNCTIONS_REGION');
+
+  return {
+    apiKey,
+    webhookSecret,
+    prices,
+    successUrls,
+    cancelUrls,
+    returnUrls,
+    ...(portalConfiguration === '' ? {} : { portalConfiguration }),
+    eventRetentionDays,
+    region,
+  };
+}
