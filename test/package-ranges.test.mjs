@@ -47,3 +47,17 @@ describe('the quickstart', () => {
     expect(quickstart).not.toMatch(/Node\.js 20/);
   });
 });
+
+describe('the minimum-instances note in the guide', () => {
+  it('says what the setting does, that it costs, and that the kit does not set it', () => {
+    const guideText = readFileSync(
+      new URL('../docs/installation-guide.md', import.meta.url),
+      'utf8',
+    );
+    expect(guideText).toContain('Setting a minimum number of instances reduces cold starts');
+    expect(guideText).toContain(
+      'A minimum number of instances kept running incur billing costs at idle rates.',
+    );
+    expect(guideText).toMatch(/kit does not set/);
+  });
+});
