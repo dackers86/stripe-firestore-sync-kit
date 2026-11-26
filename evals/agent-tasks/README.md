@@ -85,13 +85,45 @@ Every cell is a count (`2 of 3`), never a percentage. A handful of tasks and a f
 
 The counts and findings of a run are kept in the issue that tracks the evaluation, not in the tree: a report goes stale and the tree holds only what stays true. A run writes its results to a folder that git ignores (`--out` chooses another one, for example outside the repository), and nothing from a run is committed.
 
-## What a run needs to say which guidance lines matter
+## Which lines of AGENTS.md change an outcome
 
-To list lines of `AGENTS.md` that change no outcome, a run needs: a model that fixes at least half of the tasks, so the tasks can differ between arms; all nine tasks; a sampling temperature above zero with at least five repeats for each task and arm, so that a spread can be told from a difference (at temperature 0 the repeats are identical, so they add nothing); one arm for each block of `AGENTS.md` removed alone, besides the full and plain arms; and the agent's replies and commit messages saved with each row. A line is then a candidate for removal when the arm without it matches the full arm in every task and every repeat, and not before. A model run uses a local model only.
+A block study removes one block of `AGENTS.md` at a time. The blocks are its paragraphs and numbered rules; the arm `minus-bNN` is the guided arm with block `bNN` removed from the working copy of the run. The file of the repository is never written. With `--blocks` the arms are guided, plain and one for each block, and every arm leaves the same tests out of its suite check (those of the plain arm), so removing text cannot fail a test by itself.
+
+Without a model, the reference fix can be checked in every arm:
+
+```sh
+node evals/agent-tasks/run.mjs --check --blocks
+```
+
+A run of a model, with the approval of the repository owner:
+
+```sh
+node evals/agent-tasks/run.mjs --agent local --model <name> --owner-approved-model-run --blocks --temperature 0.7 --repeats 5 --arm minus-b01 --time-limit-min 240 --out <folder>
+```
+
+One invocation holds at most 240 minutes, so a study is usually saved in several files: `--arm` and `--tasks` choose a part, and without them every arm of every task runs. The verdict reads the files together:
+
+```sh
+node evals/agent-tasks/run.mjs --verdict <results.json>,<results.json>
+```
+
+It needs no model. It refuses files that differ in the model or its digest, the temperature, the harness commit, the guidance or its blocks, and a run that is there twice. It gives no list, with the reasons, unless all of this holds:
+
+- every task of the set has runs in every arm;
+- the temperature is above 0 (at 0 the repeats are the same run);
+- every task and arm has the same number of runs, at least five, not counting runs in which the agent failed to run;
+- every run was saved with the replies of the model;
+- the guided arm fixes at least half of the tasks in most of its runs;
+- the guided and the plain arm differ somewhere (if nothing tells them apart, every block would look removable).
+
+A block is then a candidate for removal only when the counts of its arm equal those of the guided arm for every task and every check: fixed, suite, commit check, in scope and finished. Steps are not judged. A candidate was not shown to matter, which does not prove it useless: equal counts of a few runs can hide a real difference, and blocks that only matter together are not seen, because one block is removed at a time.
+
+The size of a full study is the number of tasks times the arms times the repeats: nine tasks, twelve blocks and five repeats are 630 runs.
 
 ## Limits
 
 - Nine tasks of one kind (a small regression in a boundary or a condition), all at one starting commit. They say little about larger work.
+- The verdict counts what the checks see; it cannot tell that a rule matters for work that no task covers.
 - The commit check is a set of patterns (subject wording, size, tests with code): it catches common failures and cannot judge a commit.
 - The agent loop is small and its own protocol matters as much as the model. A different loop or model can give a different picture.
 - The tasks are pinned to one commit and keep working whatever happens to the code later, but they stop describing the current code: add new tasks rather than editing the old ones.
