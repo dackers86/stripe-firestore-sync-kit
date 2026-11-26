@@ -1,39 +1,75 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const root = new URL('..', import.meta.url).pathname;
 
 describe('run.mjs with --results-line', () => {
   const dir = mkdtempSync(join(tmpdir(), 'se-line-'));
-  const model = join(dir, 'model.mjs');
+  // stands in for the model server of this machine: it records each address asked and answers an empty reply; nothing is contacted
+  const server = join(dir, 'server.mjs');
   writeFileSync(
-    model,
-    "process.stdin.resume(); process.stdin.on('end', () => console.log('{}'));\n",
+    server,
+    `globalThis.fetch = async (url) => {
+  process.stderr.write('FETCH ' + url + '\\n');
+  return { ok: true, json: async () => ({ message: { content: '{}' }, models: [] }) };
+};
+`,
   );
-  const run = (...args) =>
+  const start = (args) =>
     spawnSync(
       process.execPath,
-      [
-        'evals/standards/run.mjs',
-        '--agent',
-        'real',
-        '--model-cmd',
-        `${process.execPath} ${model}`,
-        '--label',
-        'fake',
-        '--repeats',
-        '1',
-        ...args,
-      ],
+      ['--import', server, 'evals/standards/run.mjs', '--agent', 'real', ...args],
       {
         cwd: root,
         encoding: 'utf8',
         env: { PATH: process.env.PATH, HOME: process.env.HOME },
       },
     );
+  const MODEL = ['--ollama', 'fake', '--repeats', '1'];
+  const run = (...args) => start([...MODEL, '--owner-approved-model-run', ...args]);
+
+  it.each([
+    [[...MODEL, '--temperature', '0']],
+    [['--model-cmd', 'node -v']],
+    [['--ollama', 'big:cloud', '--temperature', '0']],
+  ])('is refused without the flag of the owner, before anything is asked: %j', (args) => {
+    const r = start(args);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('refused without --owner-approved-model-run');
+    expect(r.stderr).not.toContain('FETCH');
+    expect(r.stdout).toBe('');
+  });
+
+  it('starts no program and no model from elsewhere, also with the flag', () => {
+    const ran = join(dir, 'ran');
+    const program = join(dir, 'program.mjs');
+    writeFileSync(
+      program,
+      `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(ran)}, 'x');`,
+    );
+    const flag = ['--owner-approved-model-run', '--temperature', '0'];
+    for (const args of [
+      ['--model-cmd', `${process.execPath} ${program}`],
+      ['--ollama', 'big:120b-cloud'],
+      ['--ollama', 'fake', '--tag', '../../out'],
+    ]) {
+      const r = start([...args, ...flag]);
+      expect(r.status, args.join(' ')).toBe(2);
+      expect(r.stderr).not.toContain('FETCH');
+    }
+    expect(existsSync(ran)).toBe(false);
+  });
+
+  it('saves each run in a new folder of its own', () => {
+    const saved = () => /saved (.+)/.exec(run('--arm', 'plain', '--temperature', '0').stdout)?.[1];
+    const first = saved();
+    const second = saved();
+    expect(first).toBeDefined();
+    expect(dirname(first)).not.toBe(dirname(second));
+  });
 
   it('keeps the text output, and adds one line for both arms when asked', () => {
     const out = join(dir, 'runs.jsonl');
@@ -85,7 +121,7 @@ describe('run.mjs with --results-line', () => {
   });
 
   it('writes nothing, and changes nothing, without --results-line', () => {
-    const r = run('--arm', 'plain');
+    const r = run('--arm', 'plain', '--temperature', '0');
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('fake (plain): passes per repeat 0 of 12');
   });

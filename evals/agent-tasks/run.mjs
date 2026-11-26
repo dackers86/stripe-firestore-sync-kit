@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from '../../scripts/is-main.mjs';
 import { nullAgent, reference } from './lib/agents.mjs';
 import { ollamaChat, ollamaDigest, runAgent } from './lib/agent.mjs';
+import { APPROVAL_FLAG, requireOwnerApproval } from './lib/approval.mjs';
 import { grade } from './lib/grade.mjs';
 import { defaultSandbox, noSandbox, sandboxAvailable } from './lib/sandbox.mjs';
 import { formatTable } from './lib/report.mjs';
@@ -38,16 +39,7 @@ export function requireSandbox(available = sandboxAvailable()) {
   }
 }
 
-export const APPROVAL_FLAG = '--owner-approved-model-run';
-
-/** No model, on this machine or anywhere else, is started unless the run says that the owner approved it. */
-export function requireOwnerApproval(options) {
-  if (options.approved !== true) {
-    throw new Error(
-      `a model run needs the approval of the repository owner: it is refused without ${APPROVAL_FLAG}`,
-    );
-  }
-}
+export { APPROVAL_FLAG, requireOwnerApproval };
 
 /**
  * The folder of tasks to use: the ones of this repository by default, or a folder given with `--tasks-dir`. A given folder must be outside the

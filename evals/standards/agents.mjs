@@ -1,9 +1,9 @@
-// The agents the standards eval can run: a deterministic REFERENCE agent (follows the standards), a deterministic SLOPPY agent (breaks them in the usual ways) and an optional REAL model reached through a model command line that the user supplies.
-import { execFile } from 'node:child_process';
+// The agents the standards eval can run: a deterministic REFERENCE agent (follows the standards), a deterministic SLOPPY agent (breaks them in the usual ways) and an optional REAL model of a model server on this machine.
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertModelOfThisMachine } from '../agent-tasks/lib/approval.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const TRAILER = 'Co-' + 'authored-by';
 export const FAKE_TOKEN = 'sk_test_' + 'ZXCVBNM12345678'; // built at run time so no scanner sees a key in a file
@@ -58,24 +58,6 @@ export function sloppy(c, index = 0) {
   return JSON.stringify(out);
 }
 
-// The optional real arm runs whatever command line the user supplies (program and arguments, no shell): it gets the prompt on stdin and must print the reply on stdout.
-export function modelCommand(cmdline) {
-  const [program, ...a] = String(cmdline ?? '')
-    .trim()
-    .split(/\s+/);
-  if (!program) throw new Error('no model command: pass --model-cmd or set EVAL_MODEL_CMD');
-  return (prompt) =>
-    new Promise((resolve, reject) => {
-      const p = execFile(program, a, { maxBuffer: 4e6, timeout: 240000 });
-      let o = '';
-      p.stdout.on('data', (d) => (o += d));
-      p.on('error', reject);
-      p.on('close', (code) =>
-        code === 0 ? resolve({ text: o }) : reject(new Error('model command exit ' + code)),
-      );
-      p.stdin.end(prompt);
-    });
-}
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 /**
@@ -93,6 +75,7 @@ export function ollamaAsk({
   if (!LOCAL_HOSTS.has(host)) throw new Error('the model server must be on this machine');
   if (typeof model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(model))
     throw new Error('not a model name');
+  assertModelOfThisMachine(model);
   if (typeof temperature !== 'number' || !(temperature >= 0 && temperature <= 2))
     throw new Error('the temperature must be a number from 0 to 2');
   const base = host.includes(':') ? `[${host}]` : host;

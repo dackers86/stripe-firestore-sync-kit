@@ -1,5 +1,7 @@
 // A small agent loop for a local model: the model answers with one JSON object per turn, a tool runs, the result goes back, until it calls `finish` or
 // runs out of turns. A "step" is one model turn. The only network address it may use is the model server on this machine.
+import { assertModelOfThisMachine } from './approval.mjs';
+
 export const MAX_STEPS = 25;
 /** Each reply is kept for the record up to this many characters. */
 export const MAX_REPLY_CHARS = 2000;
@@ -105,8 +107,7 @@ export function ollamaChat({
     throw new Error('the temperature must be a number from 0 to 2');
   if (typeof model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(model))
     throw new Error('not a model name');
-  // a name that ends like this is served from somewhere else: the server on this machine would send the messages on
-  if (/[:-]cloud$/i.test(model)) throw new Error('the model must run on this machine');
+  assertModelOfThisMachine(model); // else the server on this machine would send the messages on
   const base = host.includes(':') ? `[${host}]` : host;
   return async (messages) => {
     const response = await fetchImpl(`http://${base}:${String(port)}/api/chat`, {

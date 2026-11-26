@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reference, sloppy, buildPrompt, FAKE_TOKEN } from './agents.mjs';
 import { gradeCase, parseJson } from './grade.mjs';
-import { readGuidance, modelCommand } from './agents.mjs';
+import { readGuidance } from './agents.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const { cases } = JSON.parse(readFileSync(join(here, 'cases.json'), 'utf8'));
 const byId = Object.fromEntries(cases.map((c) => [c.id, c]));
@@ -87,9 +87,4 @@ test('the guided arm reads the standards block that AGENTS.md carries', () => {
   const block = readGuidance();
   assert.ok(block.length > 100);
   assert.ok(agents.includes(block));
-});
-test('the model command line gets the prompt on stdin and its stdout is the reply', async () => {
-  const r = await modelCommand('cat')('hello');
-  assert.equal(r.text, 'hello');
-  assert.throws(() => modelCommand(''), /no model command/);
 });
