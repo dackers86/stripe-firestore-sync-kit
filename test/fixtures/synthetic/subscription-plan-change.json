@@ -1,0 +1,93 @@
+{
+  "synthetic": "Written by hand for a test: not recorded from Stripe, and every identifier is made up.",
+  "before": {
+    "id": "sub_test_synthetic_plan",
+    "object": "subscription",
+    "customer": "cus_test_synthetic_plan",
+    "status": "active",
+    "cancel_at_period_end": false,
+    "currency": "gbp",
+    "livemode": false,
+    "created": 1798700000,
+    "metadata": {
+      "firebaseUid": "user_1"
+    },
+    "items": {
+      "object": "list",
+      "data": [
+        {
+          "id": "si_test_synthetic_basic",
+          "object": "subscription_item",
+          "current_period_start": 1798700000,
+          "current_period_end": 1801292000,
+          "price": {
+            "id": "price_test_basic",
+            "object": "price",
+            "currency": "gbp"
+          },
+          "quantity": 1
+        }
+      ],
+      "has_more": false
+    },
+    "trial_end": null
+  },
+  "event": {
+    "id": "evt_test_synthetic_plan_change",
+    "object": "event",
+    "api_version": "2026-11-18.endive",
+    "created": 1798800001,
+    "livemode": false,
+    "pending_webhooks": 1,
+    "request": {
+      "id": null,
+      "idempotency_key": null
+    },
+    "type": "customer.subscription.updated",
+    "data": {
+      "object": {
+        "id": "sub_test_synthetic_plan",
+        "object": "subscription",
+        "customer": "cus_test_synthetic_plan",
+        "status": "active",
+        "cancel_at_period_end": false,
+        "currency": "gbp",
+        "livemode": false,
+        "created": 1798700000,
+        "metadata": {
+          "firebaseUid": "user_1"
+        },
+        "items": {
+          "object": "list",
+          "data": [
+            {
+              "id": "si_test_synthetic_pro",
+              "object": "subscription_item",
+              "current_period_start": 1798700000,
+              "current_period_end": 1801292000,
+              "price": {
+                "id": "price_test_pro",
+                "object": "price",
+                "currency": "gbp"
+              },
+              "quantity": 1
+            }
+          ],
+          "has_more": false
+        },
+        "trial_end": null
+      },
+      "previous_attributes": {
+        "items": {
+          "data": [
+            {
+              "price": {
+                "id": "price_test_basic"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
