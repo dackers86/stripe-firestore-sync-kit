@@ -67,6 +67,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Changed
 
+- The Stripe clients accept secret and restricted keys of test and live mode, and each client has a read-only `mode` taken from its key; a publishable or malformed key throws before any request. New exports: `stripeKeyMode`, `assertStripeApiKey`. Live-mode events and objects are still refused, so a live key does not give a working live setup: a function that creates an object before it checks the answer can still create it in live mode, and the optional customer deletion is not limited by that check. Test with test-mode keys.
 - The Auth user-created handler throws a new error with the fixed message `customer creation failed` when creating the customer fails, so that nothing of the Stripe error reaches the platform logs. It still fails, so a retry runs.
 - A skip by one of several composed handlers is now logged as `handler_skipped` with its code, by the webhook handler and the queue worker; the recorded outcome of the event is unchanged. A composed handler's answer can carry `alsoSkipped`, so the handler answer type is wider.
 - `refund.created` and `refund.updated` are handled like `refund.failed` and `charge.refund.updated` (when the Stripe client can fetch a refund): the refund flags are written from the charge as Stripe says it now. Add the two events to the webhook endpoint to receive them.

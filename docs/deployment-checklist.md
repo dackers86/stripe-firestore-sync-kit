@@ -4,13 +4,13 @@ What to settle before you run the kit on a real Firebase project, and for each i
 
 ## Test mode only
 
-The kit refuses a live key, a restricted key, a live-mode event and a live-mode session, and has no setting that turns that off. Nothing on this page makes the kit fit for live payments, and no step here moves a project to live mode. See [operations.md](operations.md) and [the test-mode-only concept](../okf/concepts/test-mode-only.md).
+The kit refuses a live-mode event and a live-mode session, and has no setting that turns that off. Nothing on this page makes the kit fit for live payments, and no step here moves a project to live mode. See [operations.md](operations.md) and [the test-mode-only concept](../okf/concepts/test-mode-only.md).
 
 ## 1. Keys
 
 - Use one Stripe sandbox secret key, starting `sk_test_`, and store it as a function secret, never in the source, in a committed file or in a log. See step 2 of [the installation guide](installation-guide.md).
 - Run `npm run doctor`. Its `api_key` check says whether the variable is set and is a test-mode secret key, and it never prints the value. See [doctor.md](doctor.md).
-- A key that is live (`sk_live_`), restricted (`rk_`) or malformed makes the kit throw before any request, with a message that does not contain the key.
+- A publishable or malformed key makes the kit throw before any request, with a message that does not contain the key.
 
 Checked on a real project: the key and the signing secrets were held as function secrets and were never printed (see [deployed-run.md](deployed-run.md)). Not checked: the refusal of a live or restricted key on the deployed project, which is tested with fake clients only.
 
@@ -25,9 +25,9 @@ Checked on a real project: signed test events were accepted by the deployed endp
 
 ## 3. Restricted keys
 
-The kit refuses a restricted key, so there is no list of scopes to give it, and this page names none. If you need to limit what a key can do, that cannot be done with this kit. Do not create a restricted key for it. The Stripe account is a sandbox, so a key can only touch sandbox objects; keep it out of any account that holds anything else.
+The kit's Stripe clients accept a restricted key (`rk_`). This page names no scopes, so a restricted key with too few permissions shows up only when a call fails. The Stripe account is a sandbox, so a key can only touch sandbox objects; keep it out of any account that holds anything else.
 
-Not checked: any scope of a restricted key, because the kit refuses one.
+Not checked: any scope of a restricted key.
 
 ## 4. Event record expiry
 
