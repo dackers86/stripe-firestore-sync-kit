@@ -44,6 +44,10 @@ The list has its own time, `taxIdsObservedAt`, so the list and the customer fiel
 - `customer.deleted` marks a stored record deleted, clears `taxExempt` and keeps the user id. A deleted customer is not brought back by a later `customer.updated`. A deleted customer the kit never stored has no user id to attach, so the event is skipped (`unknown_customer`).
 - A failed fetch or write answers 500 with nothing recorded, so Stripe delivers the event again.
 
+## Discount events
+
+The kit records these customer discount event types as intentionally skipped: `customer.discount.created`, `customer.discount.updated` and `customer.discount.deleted`. It keeps no record of a discount, so each event is answered 200 and recorded and logged as skipped, and nothing is written. The test `test/customer-discount-skipped-types.test.ts` checks each one.
+
 ## Security rules
 
 A signed-in client may read a record whose `firebaseUid` is its own user id and may write nothing. See [Security rules](/concepts/security-rules.md).
