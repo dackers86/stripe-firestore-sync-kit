@@ -8,6 +8,7 @@ afterEach(() => {
     'firebase-functions/v2/https',
     '../src/webhook.js',
     '../src/checkout.js',
+    '../src/portal.js',
   ]) {
     vi.doUnmock(module);
   }
@@ -36,6 +37,8 @@ describe('the entry of the kit', () => {
     }));
     const answerCheckout = vi.fn<(request: unknown, deps: Deps) => unknown>();
     vi.doMock('../src/checkout.js', () => ({ answerCheckout }));
+    const answerPortal = vi.fn<(request: unknown, deps: Deps) => unknown>();
+    vi.doMock('../src/portal.js', () => ({ answerPortal }));
     vi.doMock('../src/webhook.js', () => ({ answerWebhook }));
     const entry = await import('../src/index.js');
     const handler = entry.stripeWebhook as unknown as (request: object, response: object) => void;
@@ -59,5 +62,14 @@ describe('the entry of the kit', () => {
     expect(checkoutDeps.database()).toBe(db);
     checkoutDeps.log({ code: 'session_created' });
     expect(info).toHaveBeenCalledWith({ code: 'session_created' });
+    const portal = entry.createPortalSession as unknown as ((request: object) => void) & {
+      options: { secrets: { name: string }[] };
+    };
+    expect(portal.options.secrets.map((secret) => secret.name)).toEqual(['STRIPE_API_KEY']);
+    portal(request);
+    const portalDeps = answerPortal.mock.calls[0]?.[1] as Deps;
+    expect(portalDeps.database()).toBe(db);
+    portalDeps.log({ code: 'no_customer' });
+    expect(info).toHaveBeenCalledWith({ code: 'no_customer' });
   });
 });

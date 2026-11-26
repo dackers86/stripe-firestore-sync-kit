@@ -3,8 +3,9 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { info } from 'firebase-functions/logger';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
-import { createStripeClient } from 'stripe-firestore-sync-kit';
+import { createPortalStripeClient, createStripeClient } from 'stripe-firestore-sync-kit';
 import { answerCheckout } from './checkout.js';
+import { answerPortal } from './portal.js';
 import { functionsRegion, stripeApiKey, stripeWebhookSecret } from './params.js';
 import { answerWebhook } from './webhook.js';
 
@@ -30,6 +31,18 @@ export const createCheckoutSession = onCall(
     answerCheckout(request, {
       database,
       checkout: createStripeClient,
+      log: (entry) => {
+        info(entry);
+      },
+    }),
+);
+
+export const createPortalSession = onCall(
+  { region: functionsRegion, secrets: [stripeApiKey] },
+  (request) =>
+    answerPortal(request, {
+      database,
+      portal: createPortalStripeClient,
       log: (entry) => {
         info(entry);
       },

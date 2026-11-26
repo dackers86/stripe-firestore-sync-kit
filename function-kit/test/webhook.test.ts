@@ -47,7 +47,11 @@ const signed = () => {
 describe('the webhook function of the kit', () => {
   it('is exported in the configured region, with exactly the two secrets', async () => {
     const entry = await import('../src/index.js');
-    expect(Object.keys(entry).sort()).toEqual(['createCheckoutSession', 'stripeWebhook']);
+    expect(Object.keys(entry).sort()).toEqual([
+      'createCheckoutSession',
+      'createPortalSession',
+      'stripeWebhook',
+    ]);
     const endpoint = (entry.stripeWebhook as unknown as { __endpoint: Record<string, unknown> })
       .__endpoint;
     expect(endpoint['httpsTrigger']).toBeDefined();

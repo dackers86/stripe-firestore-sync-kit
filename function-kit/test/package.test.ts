@@ -35,6 +35,7 @@ describe('function kit package', () => {
       'wire.ts',
       'callable.ts',
       'checkout.ts',
+      'portal.ts',
     ]) {
       const source = readFileSync(join(here, '../src', file), 'utf8');
       expect(source).not.toMatch(/from '\.\.\/\.\.\/|from '[^']*\/src\//);
