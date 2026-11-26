@@ -264,6 +264,87 @@ describe('one payable Checkout session per user and subscription price', () => {
   });
 });
 
+describe('a read that fails after the session was made', () => {
+  /** A client whose second list of sessions (the read after creating) fails, once. */
+  const failingSecondRead = (t: ReturnType<typeof setup>) => {
+    let reads = 0;
+    const stripe: CheckoutConfigInput['stripe'] = {
+      ...t.fake.client,
+      checkout: {
+        sessions: {
+          ...t.fake.client.checkout.sessions,
+          list: (params) => {
+            reads += 1;
+            return reads === 2
+              ? Promise.reject(new Error('down'))
+              : t.fake.client.checkout.sessions.list(params);
+          },
+        },
+      },
+    };
+    return createCheckoutSession({ ...t.config, stripe });
+  };
+
+  it('hands out nothing and leaves the session, which the next call finds and gives out', async () => {
+    const t = setup();
+    await t.store.putIfAbsent(UID, 'cus_fake1');
+    const checkout = failingSecondRead(t);
+    const call = () => checkout({ uid: UID, priceId: PRICE });
+    // the first call reads before creating (1) and after (2)
+    expect(await call()).toEqual({ ok: false, code: 'upstream_error' });
+    expect(t.fake.expireCalls).toEqual([]);
+    expect(urlOf(await call())).toBe(t.fake.open()[0]?.url);
+    expect(t.fake.sessions).toHaveLength(1);
+  });
+
+  it('does not take the url away from a call that shares the session', async () => {
+    const t = setup();
+    await t.fake.client.checkout.sessions.list({ customer: 'cus_fake1' });
+    const first = await t.buy();
+    const checkout = failingSecondRead(t);
+    await checkout({ uid: UID, priceId: PRICE });
+    expect(urlOf(first)).toBe(t.fake.open()[0]?.url);
+  });
+});
+
+describe('a clock of the app that is wrong', () => {
+  for (const skew of [-86_400_000, -3_600_000, -90_000, 90_000, 3_600_000, 86_400_000]) {
+    it(`${String(skew / 1000)} s from Stripe's: never two payable sessions`, async () => {
+      for (let seed = 1; seed <= 60; seed += 1) {
+        const stripeTime = Date.parse('2026-11-26T12:00:00Z');
+        const t = setup(
+          { pause: shuffled(seed), clock: () => stripeTime },
+          { now: () => stripeTime + skew },
+        );
+        await t.store.putIfAbsent(UID, 'cus_fake1');
+        const first = t.buy();
+        for (let i = seed % 19; i > 0; i -= 1) await Promise.resolve();
+        const results = [
+          ...(await Promise.all([first, t.buy({ successUrl: OTHER }), t.buy()])),
+          await t.buy({ successUrl: OTHER }),
+          await t.buy(),
+        ];
+        expect(t.fake.open().length, String(seed)).toBeLessThanOrEqual(1);
+        let paid = 0;
+        for (const result of results) {
+          const session = t.fake.sessions.find((s) => s.url === urlOf(result));
+          if (session !== undefined && t.fake.pay(session.id)) paid += 1;
+        }
+        expect(paid, String(seed)).toBeLessThanOrEqual(1);
+        expect(t.fake.open().length + paid, String(seed)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+
+  it('behind Stripe, refuses a changed request for as long as it is behind', async () => {
+    const stripeTime = Date.parse('2026-11-26T12:00:00Z');
+    const t = setup({ clock: () => stripeTime }, { now: () => stripeTime - 3_600_000 });
+    await t.buy();
+    expect(await t.buy({ successUrl: OTHER })).toEqual({ ok: false, code: 'session_conflict' });
+    expect((await t.buy()).ok).toBe(true);
+  });
+});
+
 describe('concurrent calls', () => {
   it('send one idempotency key for the same request, so a double tap makes one session', async () => {
     for (let seed = 1; seed <= 40; seed += 1) {
