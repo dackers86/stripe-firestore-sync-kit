@@ -10,7 +10,7 @@ The steps below were run locally: an empty folder outside the repository, the Fi
 - A signed `credit_note.created` event is answered 200 `skipped`.
 - An event with a wrong signature is answered 400 `no_match`.
 - Both callable functions refuse a caller who is not signed in, with `unauthenticated`, before they read any setting.
-- With a secret named `kit-stripe-STRIPE_API_KEY`, the emulator found no value, and the webhook answered 500 `misconfigured` with the setting `STRIPE_API_KEY`. The secret file must use the plain names (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`).
+- With a secret named `kit-stripe-STRIPE_API_KEY`, the emulator found no value, and the webhook answered 500 `misconfigured`; the setting is `STRIPE_API_KEY`. The secret file must use the plain names (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`).
 
 Not proven:
 
@@ -65,7 +65,7 @@ STRIPE_WEBHOOK_SECRET=whsec_REPLACE_ME
 7. Start the emulators: `firebase emulators:start --only functions,firestore --project demo-<name>`. Wait for `All emulators ready`.
 8. Check the webhook with a test event signed with the signing secret, using the scheme in [Stripe's webhook documentation](https://docs.stripe.com/webhooks#verify-manually): a `credit_note.created` event should be answered 200 `skipped`, and a wrong signature 400. Check the callables: a call without sign-in is refused with `unauthenticated`.
 
-Settings and secrets are read when a request arrives. A missing or wrong value makes the function answer `misconfigured` with the name of the setting, never its value.
+Settings and secrets are read when a request arrives. A missing or wrong value makes the function answer `misconfigured` without saying which setting. Look in the log of the function: its `misconfigured` entry names the setting, never its value.
 
 ## Required, and what the kit does not do
 

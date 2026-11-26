@@ -4,6 +4,10 @@ Status: in development
 
 The ready-made kit beside the library, described in [the design page](../docs/function-kit-design.md). It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting and do not require App Check. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
 
+## Wrong or missing settings
+
+A function with a missing or wrong setting answers the fixed error `misconfigured` and does nothing else. The caller is not told which setting: the webhook answers 500 `{"error":"misconfigured"}` and a callable function fails with `failed-precondition`, with no details. The name of the setting, never its value, is in the log of the function.
+
 ## Firestore rules
 
 The kit never deploys rules. Merge [the rules](rules/firestore.rules) into the rules file of the project: a rules deploy replaces the rules of the project with that file ([manage rules](https://firebase.google.com/docs/rules/manage-deploy)). They let a signed-in user read their own payment, invoice, subscription and customer records, close every other collection and close writes to every client.

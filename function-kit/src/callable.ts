@@ -26,7 +26,7 @@ export function callableSettings(log: (entry: MisconfiguredEntry) => void): Call
   } catch (error) {
     if (!(error instanceof KitSettingError)) throw error;
     log({ code: 'misconfigured', setting: error.setting });
-    throw new HttpsError('failed-precondition', 'misconfigured', { setting: error.setting });
+    throw new HttpsError('failed-precondition', 'misconfigured'); // the caller is not told which setting
   }
 }
 

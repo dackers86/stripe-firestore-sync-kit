@@ -78,17 +78,21 @@ describe('the webhook function of the kit', () => {
     ['SUBSCRIPTION_PRICE_IDS', undefined],
     ['PORTAL_RETURN_URLS', ''],
     ['FUNCTIONS_REGION', 'MARKER9f2c region'],
-  ])('answers the fixed error that names %s, and touches nothing', async (name, value) => {
-    stub({ [name]: value });
-    const { use, logs, database } = deps();
-    const response = fakeResponse();
-    await answerWebhook(signed(), response, use);
-    expect(response.statusCode).toBe(500);
-    expect(response.body).toEqual({ error: 'misconfigured', setting: name });
-    expect(logs).toEqual([{ code: 'misconfigured', setting: name }]);
-    expect(database).not.toHaveBeenCalled();
-    expect(JSON.stringify([response.body, logs])).not.toContain('MARKER');
-  });
+  ])(
+    'answers the fixed error without naming %s, logs its name, and touches nothing',
+    async (name, value) => {
+      stub({ [name]: value });
+      const { use, logs, database } = deps();
+      const response = fakeResponse();
+      await answerWebhook(signed(), response, use);
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toEqual({ error: 'misconfigured' });
+      expect(JSON.stringify(response.body)).not.toContain(name);
+      expect(logs).toEqual([{ code: 'misconfigured', setting: name }]);
+      expect(database).not.toHaveBeenCalled();
+      expect(JSON.stringify([response.body, logs])).not.toContain('MARKER');
+    },
+  );
 
   it('does not call an unexpected failure a wrong setting', async () => {
     vi.resetModules();

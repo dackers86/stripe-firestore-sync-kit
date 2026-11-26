@@ -118,11 +118,17 @@ describe('the portal callable of the kit', () => {
   it.each([
     ['PORTAL_RETURN_URLS', undefined],
     ['PORTAL_CONFIGURATION_ID', 'MARKER9f2c'],
-  ])('answers the fixed error that names %s, and touches nothing', async (name, value) => {
-    stub({ [name]: value });
-    const { deps, database, portal } = await setup();
-    const answer = await refusal(answerPortal(request(null), deps));
-    expect(answer).toEqual(['failed-precondition', 'misconfigured', { setting: name }]);
-    expect([database.mock.calls.length, portal.mock.calls.length]).toEqual([0, 0]);
-  });
+  ])(
+    'answers the fixed error without naming %s, logs its name, and touches nothing',
+    async (name, value) => {
+      stub({ [name]: value });
+      const { deps, database, portal, logs } = await setup();
+      const answer = await refusal(answerPortal(request(null), deps));
+      expect(logs).toEqual([{ code: 'misconfigured', setting: name }]);
+      expect(JSON.stringify([answer, logs])).not.toContain('MARKER');
+      expect(answer).toEqual(['failed-precondition', 'misconfigured', undefined]);
+      expect(JSON.stringify(answer)).not.toContain(name);
+      expect([database.mock.calls.length, portal.mock.calls.length]).toEqual([0, 0]);
+    },
+  );
 });
