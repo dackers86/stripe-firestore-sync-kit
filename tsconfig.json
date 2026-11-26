@@ -14,10 +14,15 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "stripe-firestore-sync-kit": ["./src/index.ts"]
+    }
   },
   "include": [
     "src",
+    "function-kit/src",
+    "function-kit/test/**/*.ts",
     "test/**/*.ts",
     "tsup.config.ts",
     "vitest.config.ts",
