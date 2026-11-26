@@ -63,6 +63,12 @@ export interface CheckoutConfigInput {
    * from 1 to 10000. A price without an entry is sold with a quantity of one. The request cannot set it.
    */
   readonly quantities?: Readonly<Record<string, number>>;
+  /**
+   * Optional. The tax rates of each price, chosen by the server and keyed by price id (a price from the allowlist or from the catalogue): 1 to 10 tax rate
+   * ids (`txr_...`), sent as `tax_rates` on the line item. A request that carries tax rates is refused with `invalid_request`. A price with tax rates
+   * cannot also have `automaticTax`: Stripe refuses manual tax rates when automatic tax is on.
+   */
+  readonly taxRates?: Readonly<Record<string, readonly string[]>>;
   /** Where Stripe may send a customer after paying. The first entry is the default. Exact matches only. */
   readonly successUrls: readonly string[];
   /** Where Stripe may send a customer who backs out. The first entry is the default. Exact matches only. */
@@ -134,6 +140,36 @@ export function checkedUrls(value: unknown, name: string): readonly string[] {
 }
 
 const MAX_QUANTITY = 10_000;
+const TAX_RATE_ID = /^txr_[A-Za-z0-9]{1,200}$/;
+const MAX_TAX_RATES = 10;
+/** Names under which a caller might try to choose tax rates. Only the configuration chooses them. */
+const TAX_RATE_FIELDS = ['taxRates', 'tax_rates', 'taxRate', 'tax_rate'];
+
+function checkedTaxRates(
+  value: unknown,
+  options: Readonly<Record<string, CheckoutPriceOptions>> | undefined,
+): Readonly<Record<string, readonly string[]>> | undefined {
+  if (value === undefined) return undefined;
+  const fail = (): never => {
+    throw new TypeError('taxRates must map price ids to 1 to 10 tax rate ids (txr_...)');
+  };
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail();
+  const out: Record<string, readonly string[]> = {};
+  for (const [priceId, rates] of Object.entries(value)) {
+    if (
+      !PRICE_ID.test(priceId) ||
+      !Array.isArray(rates) ||
+      rates.length < 1 ||
+      rates.length > MAX_TAX_RATES ||
+      !rates.every((rate): rate is string => typeof rate === 'string' && TAX_RATE_ID.test(rate))
+    )
+      return fail();
+    if (options !== undefined && Object.hasOwn(options, priceId) && options[priceId]?.automaticTax)
+      throw new TypeError('a price cannot have both taxRates and automaticTax');
+    out[priceId] = [...rates];
+  }
+  return out;
+}
 
 export function checkedQuantities(value: unknown): Readonly<Record<string, number>> | undefined {
   if (value === undefined) return undefined;
@@ -271,10 +307,12 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
     throw new TypeError('a price with trialDays needs a trials store');
   }
   const quantities = checkedQuantities(input.quantities);
+  const taxRates = checkedTaxRates(input.taxRates, options);
   return {
     ...input,
     ...(options === undefined ? {} : { options }),
     ...(quantities === undefined ? {} : { quantities }),
+    ...(taxRates === undefined ? {} : { taxRates }),
     prices,
     successUrls: checkedUrls(input.successUrls, 'successUrls'),
     cancelUrls: checkedUrls(input.cancelUrls, 'cancelUrls'),
@@ -386,7 +424,8 @@ export function createCheckoutSession(
       typeof priceId !== 'string' ||
       priceId === '' ||
       (successUrl !== undefined && typeof successUrl !== 'string') ||
-      (cancelUrl !== undefined && typeof cancelUrl !== 'string')
+      (cancelUrl !== undefined && typeof cancelUrl !== 'string') ||
+      TAX_RATE_FIELDS.some((field) => Object.hasOwn(request, field))
     ) {
       return refuse('invalid_request');
     }
@@ -439,6 +478,9 @@ export function createCheckoutSession(
               config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
                 ? (config.quantities[priceId] ?? 1)
                 : 1,
+            ...(config.taxRates !== undefined && Object.hasOwn(config.taxRates, priceId)
+              ? { tax_rates: config.taxRates[priceId] ?? [] }
+              : {}),
           },
         ],
         success_url: success,

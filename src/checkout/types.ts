@@ -6,7 +6,12 @@ export interface CheckoutSessionParams {
   readonly mode: CheckoutMode;
   /** The Stripe customer mapped to the signed-in user. */
   readonly customer: string;
-  readonly line_items: readonly { readonly price: string; readonly quantity: number }[];
+  readonly line_items: readonly {
+    readonly price: string;
+    readonly quantity: number;
+    /** Tax rate ids from the kit's own configuration; absent when the price has none. */
+    readonly tax_rates?: readonly string[];
+  }[];
   readonly success_url: string;
   readonly cancel_url: string;
   /** Carries the user id, written by the server only. */
