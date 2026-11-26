@@ -26,7 +26,7 @@ tags: [portal, security]
 What Stripe's pages say (read 26 Nov 2026):
 
 * Choose in the Dashboard what customers may do before you integrate the portal, and configure it separately for sandboxes (test mode) and live mode.[^stripe-portal-integrate]
-* The Dashboard creates and updates the default configuration; other configurations are managed through the API.[^stripe-portal-integrate]
+* The Dashboard supports creating and updating the default configuration; other configurations are managed through the API.[^stripe-portal-integrate]
 * A session made without a `configuration` uses the default configuration.[^stripe-portal-sessions]
 * The integration guide says a session needs a return url unless the Dashboard configuration sets a default one, so the function always sends one.[^stripe-portal-integrate]
 

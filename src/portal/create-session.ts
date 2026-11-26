@@ -30,7 +30,7 @@ export interface PortalConfigInput {
   readonly returnUrls: readonly string[];
   /**
    * Optional. The id of the portal configuration to use (`bpc_...`). It is read from this config only, never from the request. Without it Stripe
-   * uses the default configuration, which the Stripe Dashboard creates and updates.
+   * uses the default configuration; the Stripe Dashboard supports creating and updating it.
    */
   readonly configuration?: string;
   readonly log?: (entry: PortalLogEntry) => void;

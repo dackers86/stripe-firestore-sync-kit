@@ -66,6 +66,10 @@ describe('what is said about the portal configuration', () => {
     expect(setup).toContain('read 26 Nov 2026');
     expect(setup).toContain('Not verified');
     expect(setup).toContain('uses the default configuration');
+    expect(setup).toContain(
+      'The Dashboard supports creating and updating the default configuration',
+    );
+    expect(read('src/portal/create-session.ts')).not.toContain('creates and updates');
   });
 
   it('claims on no page or comment that a saved configuration is required', () => {
