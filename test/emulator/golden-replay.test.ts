@@ -199,6 +199,21 @@ describe('golden events replayed on the Firestore emulator', () => {
     expect(await r.recorded()).toBe(2);
   });
 
+  it.each([
+    'customer.subscription.pending_update_applied',
+    'customer.subscription.pending_update_expired',
+  ])('%s writes the fetched state once, and a repeat delivery changes nothing', async (type) => {
+    const r = rig(() => Promise.resolve(STATE('active')));
+    const event = golden(type);
+    expect((await r.deliver(event)).status).toBe(200);
+    const once = await r.stored();
+    expect(once).toMatchObject({ uid: 'user_test_1', status: 'active' });
+    await r.deliver(event);
+    expect(await r.stored()).toEqual(once);
+    expect(r.calls()).toBe(1);
+    expect(await r.recorded()).toBe(1);
+  });
+
   it('invoice events find the subscription under parent and write the fetched state', async () => {
     let stripe = 'past_due';
     const r = rig(() => Promise.resolve(STATE(stripe)));
