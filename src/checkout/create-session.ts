@@ -7,7 +7,7 @@ import type {
   StripeClient,
   TrialStore,
 } from './types.js';
-import { isTestModeObject } from '../test-key.js';
+import { answerRefusal, clientMode } from '../mode.js';
 import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
@@ -20,7 +20,8 @@ export type CheckoutErrorCode =
   | 'url_not_allowed'
   | 'invalid_price_options'
   | 'upstream_error'
-  | 'live_mode_refused';
+  | 'live_mode_refused'
+  | 'mode_mismatch';
 
 export type CheckoutResult =
   | { readonly ok: true; readonly url: string }
@@ -400,6 +401,7 @@ export function createCheckoutSession(
   input: CheckoutConfigInput,
 ): (request: CheckoutRequest) => Promise<CheckoutResult> {
   const config = defineCheckoutConfig(input);
+  const stripeMode = clientMode(config.stripe);
   const successUrls = new Set(config.successUrls);
   const cancelUrls = new Set(config.cancelUrls);
 
@@ -508,8 +510,8 @@ export function createCheckoutSession(
             }),
         ...optionParams(config.options, priceId),
       });
-      if (!isTestModeObject((session as { livemode?: unknown }).livemode))
-        return refuse('live_mode_refused'); // fail closed: only an explicit false is test mode
+      const refused = answerRefusal((session as { livemode?: unknown }).livemode, stripeMode);
+      if (refused !== undefined) return refuse(refused); // fail closed: only the exact mode of the key
       if (!isHostedPage(session.url)) return refuse('upstream_error');
       say({ code: 'session_created', mode });
       return { ok: true, url: session.url };

@@ -7,6 +7,7 @@ import type {
   SubscriptionSheetSubscription,
 } from './subscription-types.js';
 import { isUserId } from '../user-id.js';
+import { answerRefusal, clientMode } from '../mode.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type SubscriptionSheetErrorCode =
@@ -16,7 +17,8 @@ export type SubscriptionSheetErrorCode =
   | 'price_not_supported'
   | 'already_subscribed'
   | 'upstream_error'
-  | 'live_mode_refused';
+  | 'live_mode_refused'
+  | 'mode_mismatch';
 
 /**
  * What the mobile app receives, and nothing else. `clientSecret` is the secret of the first invoice's payment intent (`intentType` `payment`), or, when the
@@ -165,6 +167,7 @@ export function createSubscriptionSheet(
   input: SubscriptionSheetConfigInput,
 ): (request: SubscriptionSheetRequest) => Promise<SubscriptionSheetResult> {
   const config = defineSubscriptionSheetConfig(input);
+  const stripeMode = clientMode(config.stripe);
   const now = config.now ?? Date.now;
   const sleep =
     config.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -212,7 +215,8 @@ export function createSubscriptionSheet(
     try {
       const price = await config.stripe.prices.retrieve(priceId);
       const priceLive: unknown = price?.livemode;
-      if (price !== null && priceLive !== false) return refuse('live_mode_refused'); // fail closed: only an explicit false is test mode
+      const priceRefused = price === null ? undefined : answerRefusal(priceLive, stripeMode);
+      if (priceRefused !== undefined) return refuse(priceRefused); // fail closed: only the exact mode of the key
       const active: unknown = price?.active;
       if (price === null || active !== true) return refuse('price_not_supported');
       if (price.recurring === null || price.recurring.usage_type === 'metered') {
@@ -284,7 +288,8 @@ export function createSubscriptionSheet(
         claimed = false; // the subscription exists: the trial is used, whatever happens next; a retry reuses this subscription
       }
       const subLive: unknown = subscription.livemode;
-      if (subLive !== false) return refuse('live_mode_refused');
+      const subRefused = answerRefusal(subLive, stripeMode);
+      if (subRefused !== undefined) return refuse(subRefused);
       if (!isOwn(subscription)) return refuse('upstream_error');
       const found = secretOf(subscription);
       if (found === undefined) return refuse('upstream_error');
@@ -294,7 +299,8 @@ export function createSubscriptionSheet(
         { apiVersion: STRIPE_API_VERSION },
       );
       const keyLive: unknown = key.livemode;
-      if (keyLive !== false) return refuse('live_mode_refused');
+      const keyRefused = answerRefusal(keyLive, stripeMode);
+      if (keyRefused !== undefined) return refuse(keyRefused);
       const keySecret: unknown = key.secret;
       if (typeof keySecret !== 'string' || keySecret === '') return refuse('upstream_error');
 

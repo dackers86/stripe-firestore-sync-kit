@@ -50,7 +50,7 @@ The quantity of a line item is chosen by the server and never by the caller. The
 | Recurring, licensed, tiered (`graduated` or `volume`) | Supported with the quantity from `quantities`: Stripe applies the tiers to the quantity.[^stripe-tiered-pricing] |
 | Recurring, metered (usage type `metered`) | Not supported. The kit does not report usage, and Checkout did not accept a quantity for a metered price when this was tried with a test-mode price, which is the quantity the kit always sends.[^stripe-usage-based] |
 
-A metered price is refused in two places. `assertSupportedPrices({ stripe, prices })` checks each allowlisted price against Stripe and rejects with an `UnsupportedPriceError` whose code is `metered_price_not_supported` (also `price_not_found` and `live_price_refused`), so the mistake is found when the app makes the call, for example at start-up, and not when a customer clicks. The app has to call it: it is a separate async function, and neither `defineCheckoutConfig` nor `createCheckoutSession` calls it, because they only check the shape of the config and call nobody. Without it, a metered allowlisted price is sent to Checkout, which does not accept the quantity, and the customer gets `upstream_error`. A price sold from the catalogue is checked at sale time: the catalogue lookup answers `unsupported` for a metered price and the function answers `price_not_supported` before it touches the customer store or Stripe. A catalogue document written before the usage type was kept has none, and is read as not metered until the catalogue is synced again.
+A metered price is refused in two places. `assertSupportedPrices({ stripe, prices })` checks each allowlisted price against Stripe and rejects with an `UnsupportedPriceError` whose code is `metered_price_not_supported` (also `price_not_found`, and `live_price_refused` or `mode_mismatch` for a price that is not in the mode of the key), so the mistake is found when the app makes the call, for example at start-up, and not when a customer clicks. The app has to call it: it is a separate async function, and neither `defineCheckoutConfig` nor `createCheckoutSession` calls it, because they only check the shape of the config and call nobody. Without it, a metered allowlisted price is sent to Checkout, which does not accept the quantity, and the customer gets `upstream_error`. A price sold from the catalogue is checked at sale time: the catalogue lookup answers `unsupported` for a metered price and the function answers `price_not_supported` before it touches the customer store or Stripe. A catalogue document written before the usage type was kept has none, and is read as not metered until the catalogue is synced again.
 
 The catalogue keeps the billing scheme, the usage type, the tiers mode and the tiers of each price, so an application can show them: see [Product and price catalogue](/concepts/catalogue.md). It does not compute a total from the tiers.
 
@@ -91,7 +91,8 @@ Before it claims a trial or creates a session for a subscription price, the func
 | Stripe, the customer store or the trial store failed, or the url is missing or not https | `upstream_error` |
 | `trialDays` on a catalogue price sold in payment mode | `invalid_price_options` |
 | The user already holds a subscription to a subscription price (active, trialing, past due, unpaid or paused) | `already_subscribed` |
-| Stripe answers a live-mode session | `live_mode_refused` |
+| Test-mode key, answer not test mode | `live_mode_refused` |
+| Live-mode key, answer not live mode | `mode_mismatch` |
 
 A refusal carries the code and nothing else. Log lines carry a fixed code (and the mode on success), never a user id, price, customer, url or error message.
 
@@ -105,7 +106,7 @@ The customer can also be created earlier, when the user is created: see [Custome
 
 Most automated tests use a fake Stripe client and an in-memory store, and no request is made to Stripe's API. The Firestore customer store is also checked on the Firestore emulator: one customer and one document for concurrent first writers, a second checkout reusing the customer from a new function instance, and the stored shape.
 
-`scripts/smoke-checkout.mjs` runs the function by hand against the Stripe test sandbox (it is not part of `npm run ci` or any workflow). It creates one test product and one one-off test price, then makes two simultaneous first checkout requests for one throwaway user. A pass means both requests succeed, both return a Checkout url on the host `checkout.stripe.com`, and both use the same customer. Nothing is paid: creating a Checkout Session needs no card. The script covers payment mode only; it does not cover subscription mode or a live-mode key (which the kit refuses).
+`scripts/smoke-checkout.mjs` runs the function by hand against the Stripe test sandbox (it is not part of `npm run ci` or any workflow). It creates one test product and one one-off test price, then makes two simultaneous first checkout requests for one throwaway user. A pass means both requests succeed, both return a Checkout url on the host `checkout.stripe.com`, and both use the same customer. Nothing is paid: creating a Checkout Session needs no card. The script covers payment mode only; it does not cover subscription mode or a live-mode key (the script takes a test-mode key only).
 
 Not verified: the webhook with real subscription events, a real Firestore database.
 

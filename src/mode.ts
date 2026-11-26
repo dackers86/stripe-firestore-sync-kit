@@ -19,6 +19,15 @@ export function modeRefusal(livemode: unknown, mode: StripeKeyMode): ModeRefusal
   return mode === 'test' && livemode === true ? 'live_object' : 'mode_mismatch';
 }
 
+/** The code a function refuses an answer of Stripe with, or undefined when it may be used. */
+export function answerRefusal(
+  livemode: unknown,
+  mode: StripeKeyMode,
+): 'live_mode_refused' | 'mode_mismatch' | undefined {
+  if (isModeObject(livemode, mode)) return undefined;
+  return mode === 'test' ? 'live_mode_refused' : 'mode_mismatch';
+}
+
 function checked(mode: unknown): StripeKeyMode {
   if (mode !== 'live' && mode !== 'test') throw new TypeError('mode must be live or test');
   return mode;

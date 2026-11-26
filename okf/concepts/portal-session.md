@@ -45,13 +45,14 @@ The customer always comes from the store, keyed by the verified user id. A custo
 | Return url not on the allowlist | `url_not_allowed` |
 | The user has no Stripe customer | `no_customer` |
 | Stripe or the store failed, or the url is missing or not https | `upstream_error` |
-| Stripe answers a live-mode session | `live_mode_refused` |
+| Test-mode key, answer not test mode | `live_mode_refused` |
+| Live-mode key, answer not live mode | `mode_mismatch` |
 
 A refusal carries the code and nothing else. Log lines carry a fixed code, never a user id, customer, url or error message.
 
 ## What was tested
 
-The tests use a fake Stripe client and the in-memory customer store, and no request is made to Stripe's API: an authenticated call returns a url for the caller's own customer, an unauthenticated call is refused, a return url that is not on the allowlist is refused before anything else is touched, a user with no customer is refused and nothing is created, and live-mode and non-https answers are refused. The key check is tested with run-time built keys.
+The tests use a fake Stripe client and the in-memory customer store, and no request is made to Stripe's API: an authenticated call returns a url for the caller's own customer, an unauthenticated call is refused, a return url that is not on the allowlist is refused before anything else is touched, a user with no customer is refused and nothing is created, and answers of the other mode and non-https answers are refused. The key check is tested with run-time built keys.
 
 Not verified: a call against Stripe's test sandbox or the emulator, the Dashboard configuration step itself, and a callable function that wraps this one.
 
