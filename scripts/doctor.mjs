@@ -4,7 +4,7 @@
 // It exits 1 when any check fails. It reads environment variable NAMES and tests the SHAPE of a value (a test-mode key, a signing secret)
 // but never prints, logs or stores a value: not the value, not a path taken from a variable, not an error message that might hold one.
 // The quickstart check runs the built webhook handler on 127.0.0.1 with a signing secret made here, so it needs no key and no network.
-// Test mode only. Written from Node's public APIs.
+// It sends nothing to Stripe and changes nothing there, whatever the mode of the key. Written from Node's public APIs.
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { connect as netConnect } from 'node:net';
@@ -18,7 +18,8 @@ export const NODE_MIN = 20;
 const KEY_NAME = 'STRIPE_TEST_SECRET_KEY';
 const SECRET_NAMES = ['STRIPE_WEBHOOK_SECRET', 'SMOKE_WEBHOOK_SECRET'];
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
-const TEST_KEY_SHAPE = /^sk_test_[A-Za-z0-9]{8,200}$/; // the same shape the kit's own key guard accepts: a restricted key is refused there too
+const TEST_KEY_SHAPE = /^sk_test_[A-Za-z0-9]{8,200}$/; // the shape the integration run accepts: a restricted key is refused there too
+const RESTRICTED_TEST_KEY_SHAPE = /^rk_test_/;
 const LIVE_KEY_SHAPE = /^(sk|rk)_live_/;
 const USAGE = 'usage: node scripts/doctor.mjs [--no-integration] [--root <folder>]';
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,8 +74,14 @@ export function checkApiKey(env) {
   }
   if (LIVE_KEY_SHAPE.test(value.trim())) {
     return fail(
-      `${KEY_NAME} holds a live-mode key, which this kit refuses`,
+      `${KEY_NAME} holds a live-mode key; the repository's integration run takes a test-mode secret key only (nothing was sent to Stripe)`,
       'Use a test-mode key: switch the Stripe Dashboard to test mode and copy its secret key',
+    );
+  }
+  if (RESTRICTED_TEST_KEY_SHAPE.test(value.trim())) {
+    return fail(
+      `${KEY_NAME} holds a restricted test-mode key; the repository's integration run takes a secret key (sk_test_) only`,
+      'Copy the secret key from the Stripe Dashboard in test mode',
     );
   }
   if (!TEST_KEY_SHAPE.test(value)) {
@@ -83,7 +90,7 @@ export function checkApiKey(env) {
       'Copy the secret key from the Stripe Dashboard in test mode, with no spaces around it',
     );
   }
-  return pass(`${KEY_NAME} is set (a test-mode key)`);
+  return pass(`${KEY_NAME} is set (a test-mode secret key)`);
 }
 
 export function checkWebhookSecret(env) {
