@@ -503,7 +503,7 @@ Save as `functions/package.json`:
 { "type": "module", "main": "index.js", "engines": { "node": "22" } }
 ```
 
-Put the package file inside `functions/`, the folder that Firebase uploads at deploy time, and install from there, with what the package needs. The Firebase page on dependencies says that local files are deployed alongside the function and that the CLI ignores the local `node_modules` folder (read 26 Nov 2026). It does not say what happens to a file outside the functions folder, so this guide keeps the package file inside it and does not claim a deploy failure for a file outside it. Then copy the rules:
+Put the package file inside `functions/`, and install from there, with what the package needs. The Firebase dependencies page says that a local module is declared with the `file:` prefix, that it should be stored in the function's root directory outside `node_modules`, and that the Firebase CLI ignores the local `node_modules` folder when deploying (read 26 Nov 2026). It does not say what happens to a file outside the functions folder, so this guide keeps the package file inside it and does not claim a deploy failure for a file outside it. Then copy the rules:
 
 ```sh
 cp stripe-firestore-sync-kit-0.0.0.tgz functions/
