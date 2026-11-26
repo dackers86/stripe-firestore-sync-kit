@@ -129,7 +129,7 @@ export const stripeWorker = onTaskDispatched<QueuedEvent>(
 );
 ```
 
-Use the same `handlers` registry as for the inline webhook. The identity that enqueues needs the `cloudtasks.tasks.create` permission and permission to use the task's service account, and the identity that calls the worker needs `cloudfunctions.functions.invoke`; see the troubleshooting part of Firebase's task queue page. [^firebase-task-functions] The sample keeps the default region.
+Use the same `handlers` registry as for the inline webhook. The identity that enqueues needs the `cloudtasks.tasks.create` permission and permission to use the task's service account, and the identity that calls the worker needs `cloudfunctions.functions.invoke`; see [IAM Permissions](https://firebase.google.com/docs/functions/task-functions#iam-permissions) on Firebase's task queue page. [^firebase-task-functions] The sample keeps the default region.
 
 What runs on the emulators: a check of the repository runs this endpoint and worker against the Firestore emulator, with `getFunctions()` replaced by a stand-in that keeps the job and hands it to the worker. The queue itself is not run by that check. Firebase's page says that task queue functions are exposed as HTTP functions in the Local Emulator Suite; it does not say whether the Admin SDK `enqueue` call works there. [^firebase-task-functions]
 
