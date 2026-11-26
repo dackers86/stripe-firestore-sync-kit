@@ -10,6 +10,7 @@ import {
   freePorts,
   lockPath,
   LOCK_NAME,
+  lockIsAbandoned,
   portedConfig,
   processAlive,
   processStart,
@@ -341,5 +342,55 @@ describe('the ported copy of firebase.json', () => {
     );
     remove();
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('a takeover never removes the lock of another run', () => {
+  /** A stale lock of process 777, and an `alive` that lets another run act while the taker is checking it for the second time. */
+  const stale = (meanwhile) => {
+    const dir = join(scratch(), LOCK_NAME);
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'pid'), '777');
+    let checks = 0;
+    const alive = (pid) => {
+      if (pid === 777) {
+        checks += 1;
+        if (checks === 2) meanwhile(dir); // inside the takeover, after the owner's id was read
+        return false;
+      }
+      return true;
+    };
+    return { dir, alive };
+  };
+
+  it('when the stale lock was replaced by a live run between reading its owner and judging it', async () => {
+    const { dir, alive } = stale((lock) => {
+      rmSync(lock, { recursive: true, force: true });
+      mkdirSync(lock);
+      writeFileSync(join(lock, 'pid'), '888'); // a live run holds it now
+    });
+    let clock = 0;
+    await expect(
+      acquireLock({
+        dir,
+        pid: 9,
+        alive,
+        startOf: () => undefined,
+        waitMs: 100,
+        now: () => (clock += 60),
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow(/still held/);
+    expect(readFileSync(join(dir, 'pid'), 'utf8')).toBe('888');
+  });
+
+  it('when the stale lock vanished between reading its owner and judging it, so nothing is left to remove', async () => {
+    const { dir, alive } = stale((lock) => rmSync(lock, { recursive: true, force: true }));
+    expect(lockIsAbandoned(dir, alive)).toBe(true); // the first look: a stale lock
+    expect(lockIsAbandoned(dir, alive)).toBe(false); // it vanished during the second look
+    expect(lockIsAbandoned(dir, alive)).toBe(false); // and there is no lock at all
+    const release = await acquireLock({ dir, pid: 9, alive });
+    expect(readFileSync(join(dir, 'pid'), 'utf8')).toBe('9');
+    release();
   });
 });
