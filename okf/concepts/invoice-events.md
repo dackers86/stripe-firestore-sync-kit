@@ -48,7 +48,7 @@ The subscription id is only a reference. Subscription state is kept by the subsc
 
 ## Where the user id and the subscription id come from
 
-The current API puts the subscription id and a snapshot of the subscription metadata under `parent.subscription_details`.[^stripe-invoice] The checkout function writes the user id into the subscription metadata, so the user id is read from that snapshot. An invoice with no such id (for example one not made by a subscription) is skipped.
+The current API puts the subscription id and a snapshot of the subscription metadata under `parent.subscription_details`.[^stripe-invoice] The checkout function writes the user id into the subscription metadata, so the user id is read from that snapshot. An invoice with no such id (for example one not made by a subscription, or one whose user id is only in the Stripe customer's metadata) is skipped as `no_user_id`; the customer is not read for a user id. The webhook handler or the worker logs the skip when it has a `log` function.
 
 ## Why the invoice is fetched again, order and repeats
 
