@@ -117,7 +117,7 @@ Outside the functions, and therefore manual steps in the guide:
 - **Stripe:** create the webhook endpoint with the library's pinned API version and exactly the event types of the five handler groups (the installation guide lists them); save the portal configuration. A restricted key is recommended ([keys](https://docs.stripe.com/keys)); the permissions it needs are issue #349 and are not yet established.
 - **Rules:** the kit never deploys rules. The guide gives the rules to merge into the project's own file and says that deploying a rules file replaces what is there.
 - **Time-to-live:** one command for `expiresAt` on `stripeEvents`.
-- **Projects:** separate Firebase projects for test and live are recommended; records do not say their mode (#350).
+- **Projects:** separate Firebase projects for test and live are required. Records do not store the mode, so test and live data in one project could not be told apart. The kit does not enforce this.
 
 ## 5. Upgrades and removal
 

@@ -6,7 +6,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Added
 
-- The start of the ready-made function kit (`function-kit/`): its parameters and secrets and the check of their values, which names a missing or wrong setting and never repeats it. It exports no function yet.
+- The start of the ready-made function kit (`function-kit/`): its parameters and secrets and the check of their values, which names a missing or wrong setting and never repeats it. It exports `stripeWebhook`, wired to the handlers for subscriptions, invoices, payments, refund and dispute flags and entitlements.
 - A rule and tools for changes to `main`: pull requests only (stated in the contributing guide and the pull request template), an installable `pre-push` hook that refuses a push to `main` (`npm run hooks:install`, a local convention and not platform enforcement), a local pull request check (`npm run check:pr`), and a merge helper mode for the time the workflows are off that requires a recorded passing local run of the exact head.
 - Checkout tax rates: `taxRates` in the configuration gives a price tax rate ids, sent on its line item. A request that carries tax rates is refused, and a price cannot have both tax rates and automatic tax. The Checkout parameters type gains an optional `tax_rates` on line items.
 - A history mode of the secret scan, `npm run scan:history`: the same patterns over every commit reachable from any branch or tag, so a secret that a later commit removed is still found. It prints the short commit, the file, the line and the pattern name, never the value, and exits non-zero on a finding.
