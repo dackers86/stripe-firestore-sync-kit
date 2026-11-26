@@ -26,6 +26,26 @@ Every collection name below is a default that the caller can change when the sto
 | `stripeSubscriptions`, `stripePayments`, `stripeInvoices`, `stripeCheckoutSessions` | Stripe object | until deleted by the app |
 | `stripeEntitlements`, `stripeProducts`, `stripePrices` | user, product or price | until deleted by the app |
 
+## Fields and document ids
+
+Each collection's document id and the fields it holds. The ids were checked against the store code on 26 Nov 2026 (for example, a customer mapping id is the SHA-256 of the Firebase user id, and an upcoming invoice is `upcoming_` plus the subscription id). The fields are the ones the store functions write.
+
+| Collection (default name) | Document id | Holds | After uninstall |
+|---|---|---|---|
+| `stripeEvents` | the Stripe event id | type, time received, outcome, skip code, `expiresAt`; never the event body | kept; expired records are deleted only while the time-to-live policy is on |
+| `stripeErasedUsers` | an HMAC of the user id under the key you pass in | flag erased or not, time of the last change; no user id | kept; it is what makes the handlers skip a late event of an erased user, so remove it only when you remove the rest |
+| `stripeTrials` | a hash of the user id and the price id | user id, price id, whether the trial is claimed, time of the last change | kept; deleting a record lets that user have that trial again |
+| `stripeCustomers` | a hash of the Firebase user id | user id, Stripe customer id, time recorded | kept, except that the user-deleted handler removes the mapping of a deleted user |
+| `stripeCustomerRecords` | the Stripe customer id | user id, tax-exempt setting, deleted flag, created time, time observed, and the tax ID list (id, type and verification status of each, with the time it was observed); no email, name, address, phone, tax ID value or verified name | kept |
+| `stripeUnlinkedSubscriptions` | the subscription id | customer id, status, price ids, time observed, `expiresAt`; no user id | kept until the subscription is attached to a user; `expiresAt` is a date for an optional time-to-live policy, and without one nothing expires |
+| `stripeSubscriptions` | the subscription id | user id, customer id, status, price ids, items with quantities, pause of payment collection, period end, cancel flag, trial end, creation time, time synced | kept |
+| `stripePayments` | the payment intent id | status, amount, currency, user id, customer id, created time, time observed, failure code, and the flags `refunded`, `fullyRefunded`, `disputed` and `amountRefunded`, and the dispute status with the time it was observed (`disputeStatus`, `disputeObservedAt`) | kept |
+| `stripeCheckoutSessions` | the Checkout session id | status (`expired` or `complete`), mode, user id, created and expiry times, time observed | kept |
+| `stripeInvoices` | the invoice id, or `upcoming_` plus the subscription id | status, amounts, currency, user id, customer id, subscription id, payment action flag, created time, time observed | kept |
+| `stripeEntitlements` | the Firebase user id | customer id, the active feature lookup keys, truncated flag, time observed | kept |
+| `stripeProducts`, `stripePrices` | the product or price id | name, description, image urls, active and deleted flags, default price id, created time, time observed (products); product id, active and deleted flags, currency, amount, type, interval and interval count, lookup key, created time, time observed (prices) | kept |
+| `stripeCatalogueDisplay` (only if you turned on the client-readable catalogue) | the product id | name, description, image urls, default price id, and each shown price (id, amount, currency, type, interval and interval count) | kept; it is public to clients if you deployed the opt-in rules, so delete the documents by hand when you stop using the feature |
+
 ## Retention of event records
 
 Each event record carries `expiresAt`: the time it was received plus `ttlDays`, stored as a Firestore timestamp. The default retention is **30 days**. The record is what makes a repeat delivery safe, so a delivery of the same event after the record was deleted is processed again; Stripe retries a live-mode event for up to three days and a sandbox event three times over a few hours,[^stripe-webhooks] and the backfill reads the last 30 days.
