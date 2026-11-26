@@ -1,7 +1,7 @@
 // One line of JSON for one evaluation run, for a file outside the repository: counts for each task and arm, the task ids, the codes of the rules that
 // a commit broke, and the facts of the run. It never holds what a model said, a commit message, a file name or the text of a violation: the codes are
 // the names of rules and nothing else, and a line with a long text in it is refused.
-import { appendFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { summarise } from './report.mjs';
@@ -107,6 +107,9 @@ export function assertOutsideRepository(path, { repo = repoRoot } = {}) {
   const root = realpathSync(resolve(repo));
   if (file === root || file.startsWith(root + sep))
     throw new Error('results line: the file must be outside the repository');
+  // a link whose target does not exist cannot be followed above, and the line would create the target, wherever it is
+  if (lstatSync(resolve(path), { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(path))
+    throw new Error('results line: the file must not be a link that leads to nothing');
 }
 
 /** Appends the line to a file that must be outside the repository, so a run can never be committed by accident. Links are followed before the check. */

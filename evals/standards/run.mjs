@@ -1,6 +1,6 @@
-// Standards eval runner. node evals/standards/run.mjs --agent reference|sloppy|real [--model-cmd 'COMMAND ARGS'] [--label NAME] [--arm plain|guided|both] [--repeats 3] [--ollama MODEL] [--temperature 0-2] [--results-line FILE] [--cases r1,h2] [--check]
-// reference and sloppy are deterministic and free; real runs the model command line you supply (--model-cmd or EVAL_MODEL_CMD); --check gates the two baselines against baselines/baseline.json (exit 1 on regression).
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+// Standards eval runner. node evals/standards/run.mjs --agent reference|sloppy [--cases r1,h2] | --check | --agent real --ollama MODEL --temperature 0-2 --owner-approved-model-run [--arm plain|guided|both] [--repeats 3] [--results-line FILE] [--save-outputs] [--tag NAME]
+// reference and sloppy are deterministic and free; real asks a model of this machine and is refused without the flag of the repository owner; --check gates the two baselines against baselines/baseline.json (exit 1 on regression).
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -8,12 +8,12 @@ import {
   reference,
   sloppy,
   buildPrompt,
-  modelCommand,
   ollamaAsk,
   guidedGuidance,
   guidanceShas,
 } from './agents.mjs';
 import { ollamaDigest } from '../agent-tasks/lib/agent.mjs';
+import { APPROVAL_FLAG, requireOwnerApproval } from '../agent-tasks/lib/approval.mjs';
 import { appendResultsLine, assertOutsideRepository } from '../agent-tasks/lib/results-line.mjs';
 import { standardsLine } from './results.mjs';
 import { gradeCase } from './grade.mjs';
@@ -73,26 +73,28 @@ if (agent !== 'real') {
   console.log(`${agent}: ${res.filter((r) => r.pass).length}/${res.length} passed`);
   process.exit(0);
 }
-const label = opt('label', 'model');
+const stop = (message) => {
+  console.error(message);
+  process.exit(2);
+};
+try {
+  requireOwnerApproval({ approved: args.includes(APPROVAL_FLAG) }); // before anything is asked or fetched
+} catch (error) {
+  stop(error.message);
+}
 const armOption = opt('arm', 'plain');
 const repeats = Number(opt('repeats', 3));
 const resultsLine = opt('results-line', undefined);
 const ollama = opt('ollama', undefined);
 const temperatureText = opt('temperature', undefined);
-const stop = (message) => {
-  console.error(message);
-  process.exit(2);
-};
+const tag = opt('tag', 'run');
+if (!/^[A-Za-z0-9._-]{1,40}$/.test(tag ?? '')) stop('--tag must be a short plain name');
+if (ollama === undefined) stop('a real run needs --ollama with the name of a model');
 const temperature = temperatureText === undefined ? undefined : Number(temperatureText);
 if (!['plain', 'guided', 'both'].includes(armOption)) stop('--arm must be plain, guided or both');
 if (temperature !== undefined && !(temperature >= 0 && temperature <= 2))
   stop('--temperature must be a number from 0 to 2');
-if (ollama !== undefined && opt('model-cmd', undefined) !== undefined)
-  stop('use --ollama or --model-cmd, not both');
-if (ollama !== undefined && temperature === undefined)
-  stop('--ollama needs --temperature, so that the run states it');
-if (resultsLine !== undefined && temperature === undefined)
-  stop('--results-line needs --temperature, the temperature that the run used');
+if (temperature === undefined) stop('--ollama needs --temperature, so that the run states it');
 if (resultsLine !== undefined) {
   try {
     assertOutsideRepository(resultsLine, { repo: join(here, '..', '..') });
@@ -102,17 +104,15 @@ if (resultsLine !== undefined) {
 }
 let ask;
 try {
-  ask =
-    ollama === undefined
-      ? modelCommand(opt('model-cmd', process.env.EVAL_MODEL_CMD))
-      : ollamaAsk({ model: ollama, temperature });
+  ask = ollamaAsk({ model: ollama, temperature });
 } catch (error) {
   stop(error.message);
 }
-const model = ollama ?? label;
+const model = ollama;
 const guidance = guidedGuidance;
 const fingerprints = armOption === 'plain' ? undefined : guidanceShas();
-const outDir = join(tmpdir(), 'standards-eval-results');
+// a folder of its own for each run, so that nothing that lies in the temporary folder already is written through
+const outDir = mkdtempSync(join(tmpdir(), 'standards-eval-results-'));
 const measured = {};
 for (const arm of armOption === 'both' ? ['guided', 'plain'] : [armOption]) {
   const text = arm === 'guided' ? guidance() : '';
@@ -149,21 +149,21 @@ for (const arm of armOption === 'both' ? ['guided', 'plain'] : [armOption]) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8))
     console.log(`  ${n} x ${r}`);
-  mkdirSync(outDir, { recursive: true });
   const outFile = join(
     outDir,
-    `${model.replace(/[^A-Za-z0-9._-]/g, '-')}-${arm}-${opt('tag', 'run')}-${new Date().toISOString().slice(0, 10)}.json`,
+    `${model.replace(/[^A-Za-z0-9._-]/g, '-')}-${arm}-${tag}-${new Date().toISOString().slice(0, 10)}.json`,
   );
   writeFileSync(
     outFile,
     JSON.stringify({ model, arm, repeats, per, reasonCount, detail }, null, 1),
+    { flag: 'wx' },
   );
   console.log(`saved ${outFile}`);
   measured[arm] = { per, reasonCount, cases: cases.length };
 }
 if (resultsLine !== undefined) {
   try {
-    const modelDigest = ollama === undefined ? 'unknown' : await ollamaDigest({ model: ollama });
+    const modelDigest = await ollamaDigest({ model: ollama });
     appendResultsLine(
       resultsLine,
       standardsLine({

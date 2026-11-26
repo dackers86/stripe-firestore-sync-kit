@@ -9,6 +9,7 @@
 import { execFile } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -50,6 +51,20 @@ function defaultExec(file, args, options) {
 const cut = (text, max) =>
   text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text;
 
+/** True when a part of the path below `root` is a link. A link is refused even when what it points at does not exist yet. */
+function throughLink(root, parts) {
+  let path = root;
+  for (const part of parts) {
+    path = join(path, part);
+    try {
+      if (lstatSync(path).isSymbolicLink()) return true;
+    } catch {
+      return false; // nothing there, so nothing below it either
+    }
+  }
+  return false;
+}
+
 /** The tools for one working copy. `exec(file, args, { cwd, env, timeout })` is injected so that tests start nothing. */
 export function createTools({ dir, exec = defaultExec, sandbox = defaultSandbox() }) {
   const root = realpathSync(dir);
@@ -62,7 +77,9 @@ export function createTools({ dir, exec = defaultExec, sandbox = defaultSandbox(
     const full = resolve(root, rel);
     if (full !== root && !full.startsWith(root + sep)) return undefined;
     const inside = full.slice(root.length + 1).split(sep);
-    if (inside.some((part) => HIDDEN_NAMES.has(part))) return undefined;
+    // the names are compared without case: the file system of a Mac takes `.GIT` for `.git`
+    if (inside.some((part) => HIDDEN_NAMES.has(part.toLowerCase()))) return undefined;
+    if (full !== root && throughLink(root, inside)) return undefined;
     let probe = full; // the nearest folder or file that exists must also be inside after links are followed
     while (!existsSync(probe)) probe = dirname(probe);
     const real = realpathSync(probe);

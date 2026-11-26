@@ -18,13 +18,18 @@ import { noSandbox } from '../evals/agent-tasks/lib/sandbox.mjs';
 function fakeExec(answers = {}) {
   const calls = [];
   const exec = async (file, args) => {
-    const key = `${file.split('/').at(-1)} ${args.join(' ')}`;
+    // every git call of the grader carries the same two safe settings: the keys here are written without them
+    const given = file === 'git' ? args.slice(SAFE.length) : args;
+    if (file === 'git') expect(args.slice(0, SAFE.length)).toEqual(SAFE);
+    const key = `${file.split('/').at(-1)} ${given.join(' ')}`;
     calls.push(key);
     const hit = Object.entries(answers).find(([pattern]) => key.includes(pattern));
     return hit ? hit[1] : { code: 0, output: '' };
   };
   return { exec, calls };
 }
+const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'grade-'));
   const hiddenPath = join(mkdtempSync(join(tmpdir(), 'grade-hidden-')), 'hidden.test.mjs');
