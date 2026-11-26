@@ -95,6 +95,7 @@ Open sessions are checked too (`src/checkout/one-session.ts`). The kit marks eac
 | The user already holds a subscription to a subscription price (active, trialing, past due, unpaid or paused), or paid for one that is processing | `already_subscribed` |
 | Another session of the user for the price was made at the same moment | `session_conflict` |
 | A subscription to the price waits for its first payment | `payment_pending` |
+| The `erased` store, when given, marks the user as erased | `user_erased` |
 | Test-mode key, answer not test mode | `live_mode_refused` |
 | Live-mode key, answer not live mode | `mode_mismatch` |
 
