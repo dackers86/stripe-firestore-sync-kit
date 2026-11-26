@@ -54,6 +54,10 @@ A metered price is refused in two places. `assertSupportedPrices({ stripe, price
 
 The catalogue keeps the billing scheme, the usage type, the tiers mode and the tiers of each price, so an application can show them: see [Product and price catalogue](/concepts/catalogue.md). It does not compute a total from the tiers.
 
+## Tax rates
+
+The config `taxRates` maps a price id to 1 to 10 tax rate ids (`txr_...`), which are sent as `tax_rates` on the line item of that price, in payment and in subscription mode.[^stripe-checkout-create] The ids come from the server-side configuration only. A request that carries `taxRates`, `tax_rates`, `taxRate` or `tax_rate`, whatever its value, is refused with `invalid_request` before the customer store or Stripe is touched. A price cannot have both tax rates and `automaticTax`: a test-mode run showed that Stripe refuses manual tax rates when automatic tax is on, so the config refuses the pair. The upper limit of 10 is the kit's own choice. The kit does not create or check the tax rates themselves: an id that Stripe does not accept gives `upstream_error`.
+
 ## Tax ID collection
 
 The optional config setting `taxIdCollection` asks Checkout to collect a tax ID: `optional` sends `tax_id_collection` enabled and not required, `if_supported` sends it enabled and required when collection is supported for the billing address country.[^stripe-checkout-create] It applies to every session the function creates, comes from the configuration only, and nothing in the request can set or change it. Another value is refused when the config is defined. It is off when absent. The pages read do not say whether an existing customer needs `customer_update` set to collect a tax ID, so that is not checked here; the setting has been exercised with a fake Stripe client only.
@@ -80,7 +84,7 @@ Before it claims a trial or creates a session for a subscription price, the func
 | Situation | Code |
 |---|---|
 | No usable user id | `unauthenticated` |
-| Price or url is not a string | `invalid_request` |
+| Price or url is not a string, or the request carries tax rates | `invalid_request` |
 | Price id not on the allowlist | `price_not_allowed` |
 | A catalogue price that Checkout cannot sell here (a metered price) | `price_not_supported` |
 | Success or cancel url not on the allowlist | `url_not_allowed` |
