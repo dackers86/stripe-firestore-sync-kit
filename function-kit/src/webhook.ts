@@ -1,0 +1,31 @@
+/** One webhook request: the settings are read now, a wrong one answers the fixed error that names it, and the library does the rest. */
+import type { createWebhookFunction, LogEntry } from 'stripe-firestore-sync-kit';
+import { readSettings } from './params.js';
+import { KitSettingError, type KitSettings, type SettingName } from './settings.js';
+import { webhookFunction, type KitClients, type KitDatabase } from './wire.js';
+
+export interface WebhookDeps {
+  /** Called only once the settings are good. */
+  readonly database: () => KitDatabase;
+  readonly clients?: KitClients;
+  readonly log: (entry: LogEntry | { code: 'misconfigured'; setting: SettingName }) => void;
+}
+
+type Wrapped = ReturnType<typeof createWebhookFunction>;
+
+export async function answerWebhook(
+  request: Parameters<Wrapped>[0],
+  response: Parameters<Wrapped>[1],
+  deps: WebhookDeps,
+): Promise<void> {
+  let settings: KitSettings;
+  try {
+    settings = readSettings();
+  } catch (error) {
+    if (!(error instanceof KitSettingError)) throw error;
+    deps.log({ code: 'misconfigured', setting: error.setting });
+    response.status(500).json({ error: 'misconfigured', setting: error.setting });
+    return;
+  }
+  await webhookFunction(settings, deps.database(), deps.clients, deps.log)(request, response);
+}

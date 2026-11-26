@@ -34,7 +34,6 @@ describe('function kit parameters', () => {
       defineInt: define('whole number'),
     }));
     await import('../src/params.js');
-    await import('../src/index.js');
     expect(declared).toEqual([
       ['STRIPE_API_KEY', 'secret', undefined],
       ['STRIPE_WEBHOOK_SECRET', 'secret', undefined],

@@ -1,0 +1,111 @@
+import { getApps } from 'firebase-admin/app';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { answerWebhook } from '../src/webhook.js';
+import { eventBody, FAKE_SECRET, header } from '../../test/support/sign.js';
+import { fakeRequest, fakeResponse } from '../../test/support/fake-function.js';
+import { createFakeDb } from './support/fake-db.js';
+import { createFakeClients } from './support/fake-clients.js';
+
+const env = {
+  STRIPE_API_KEY: ['sk', 'test', 'x'.repeat(24)].join('_'),
+  STRIPE_WEBHOOK_SECRET: FAKE_SECRET,
+  SUBSCRIPTION_PRICE_IDS: 'price_monthly',
+  CHECKOUT_SUCCESS_URLS: 'https://app.example/done',
+  CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
+  PORTAL_RETURN_URLS: 'https://app.example/account',
+  EVENT_RETENTION_DAYS: '30',
+  FUNCTIONS_REGION: 'us-central1',
+};
+const stub = (change: Record<string, string | undefined> = {}) => {
+  for (const [name, value] of Object.entries({ ...env, ...change })) vi.stubEnv(name, value);
+};
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function deps() {
+  const db = createFakeDb();
+  const fake = createFakeClients();
+  const logs: unknown[] = [];
+  const database = vi.fn(() => db);
+  return {
+    db,
+    logs,
+    database,
+    use: { database, clients: fake.clients, log: (entry: unknown) => logs.push(entry) },
+  };
+}
+const signed = () => {
+  const body = eventBody({
+    type: 'payment_intent.succeeded',
+    data: { object: { id: 'pi_test_0001' } },
+  });
+  const signature = header(FAKE_SECRET, Math.floor(Date.now() / 1000), body);
+  return fakeRequest({ headers: { 'stripe-signature': signature }, rawBody: body });
+};
+
+describe('the webhook function of the kit', () => {
+  it('is exported alone, in the configured region, with exactly the two secrets', async () => {
+    const entry = await import('../src/index.js');
+    expect(Object.keys(entry)).toEqual(['stripeWebhook']);
+    const endpoint = (entry.stripeWebhook as unknown as { __endpoint: Record<string, unknown> })
+      .__endpoint;
+    expect(endpoint['httpsTrigger']).toBeDefined();
+    expect(endpoint['secretEnvironmentVariables']).toEqual([
+      { key: 'STRIPE_API_KEY' },
+      { key: 'STRIPE_WEBHOOK_SECRET' },
+    ]);
+    expect(String(endpoint['region'])).toBe('params.FUNCTIONS_REGION');
+    expect(getApps()).toEqual([]);
+  });
+
+  it('reads the settings per request and handles a signed event', async () => {
+    stub();
+    const { db, use } = deps();
+    const response = fakeResponse();
+    await answerWebhook(signed(), response, use);
+    expect(response.body).toMatchObject({ outcome: 'applied' });
+    expect(db.docs.has('stripePayments/pi_test_0001')).toBe(true);
+  });
+
+  it.each([
+    ['STRIPE_API_KEY', undefined],
+    ['STRIPE_WEBHOOK_SECRET', 'MARKER9f2c'],
+    ['SUBSCRIPTION_PRICE_IDS', undefined],
+    ['PORTAL_RETURN_URLS', ''],
+    ['FUNCTIONS_REGION', 'MARKER9f2c region'],
+  ])('answers the fixed error that names %s, and touches nothing', async (name, value) => {
+    stub({ [name]: value });
+    const { use, logs, database } = deps();
+    const response = fakeResponse();
+    await answerWebhook(signed(), response, use);
+    expect(response.statusCode).toBe(500);
+    expect(response.body).toEqual({ error: 'misconfigured', setting: name });
+    expect(logs).toEqual([{ code: 'misconfigured', setting: name }]);
+    expect(database).not.toHaveBeenCalled();
+    expect(JSON.stringify([response.body, logs])).not.toContain('MARKER');
+  });
+
+  it('does not call an unexpected failure a wrong setting', async () => {
+    vi.resetModules();
+    vi.doMock('../src/params.js', () => ({
+      readSettings: () => {
+        throw new RangeError('unexpected');
+      },
+    }));
+    const { answerWebhook: answer } = await import('../src/webhook.js');
+    const { use, logs, database } = deps();
+    await expect(answer(signed(), fakeResponse(), use)).rejects.toThrow(RangeError);
+    expect(logs).toEqual([]);
+    expect(database).not.toHaveBeenCalled();
+    vi.doUnmock('../src/params.js');
+    vi.resetModules();
+  });
+
+  it('passes the library log lines on, with codes only', async () => {
+    stub();
+    const { use, logs } = deps();
+    await answerWebhook(fakeRequest({ headers: {} }), fakeResponse(), use);
+    expect(logs).toEqual([{ code: 'missing_raw_body' }]);
+  });
+});
