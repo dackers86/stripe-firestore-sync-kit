@@ -23,7 +23,14 @@ tags: [portal, security]
 
 ## Set up the portal first
 
-The portal is configured in the Stripe Dashboard before you use it, and separately for sandbox (test) mode and live mode: choose what customers may do and save the configuration.[^stripe-portal-integrate] Configure it in the mode of the key you use. Stripe uses the default configuration unless a session names another one; to use a different configuration pass its id (`bpc_...`) as `configuration` in the function's config. It is read from the config only, never from a request.[^stripe-portal-sessions] The function always sends a return url, because the integration guide says a session needs one unless the Dashboard configuration sets a default.[^stripe-portal-integrate]
+What Stripe's pages say (read 26 Nov 2026):
+
+* Choose in the Dashboard what customers may do before you integrate the portal, and configure it separately for sandboxes (test mode) and live mode.[^stripe-portal-integrate]
+* The Dashboard supports creating and updating the default configuration; other configurations are managed through the API.[^stripe-portal-integrate]
+* A session made without a `configuration` uses the default configuration.[^stripe-portal-sessions]
+* The integration guide says a session needs a return url unless the Dashboard configuration sets a default one, so the function always sends one.[^stripe-portal-integrate]
+
+None of the pages read says that a session is refused when no configuration has been saved, or that Stripe creates a default configuration by itself, in either mode. Not verified: one report from a test-mode run of this project says a session was created while no configuration had been listed before. It has not been repeated, it says nothing about live mode, and it is not documented behaviour, so do not rely on it. Set up the configuration for each mode before use: it decides what your customers can do. To use a configuration other than the default, pass its id (`bpc_...`) as `configuration` in the function's config. It is read from the config only, never from a request.
 
 The session url is short-lived.[^stripe-portal-object] Stripe's pages give no exact time; this kit assumes it can expire within about 5 minutes, so send the user to it at once and create a new session each time. Do not store or log it.
 
@@ -56,6 +63,6 @@ The tests use a fake Stripe client and the in-memory customer store, and no requ
 
 Not verified: a call against Stripe's test sandbox or the emulator, the Dashboard configuration step itself, and a callable function that wraps this one.
 
-[^stripe-portal-sessions]: Create a portal session (Stripe API reference, read 20 Nov 2026).
-[^stripe-portal-integrate]: Integrate the customer portal with the API (Stripe documentation, read 20 Nov 2026).
+[^stripe-portal-sessions]: Create a portal session (Stripe API reference, read 26 Nov 2026).
+[^stripe-portal-integrate]: Integrate the customer portal with the API (Stripe documentation, read 26 Nov 2026).
 [^stripe-portal-object]: The Customer Portal Session object (Stripe API reference, read 20 Nov 2026).
