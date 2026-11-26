@@ -19,11 +19,11 @@ tags: [portal, security]
 ---
 # Customer portal session
 
-`createPortalSession` is a plain function: it takes the signed-in user's id and an optional return url and returns a result. It does not depend on Firebase and is not wired into a callable Cloud Function. The Stripe client it needs is `createPortalStripeClient`, which refuses anything but a test-mode secret key before a client exists.
+`createPortalSession` is a plain function: it takes the signed-in user's id and an optional return url and returns a result. It does not depend on Firebase and is not wired into a callable Cloud Function. The Stripe client it needs is `createPortalStripeClient`, which takes a secret or restricted key of test or live mode and refuses anything else before a client exists.
 
 ## Set up the portal first
 
-The portal is configured in the Stripe Dashboard before you use it, and separately for sandbox (test) mode and live mode: choose what customers may do and save the configuration.[^stripe-portal-integrate] This kit runs in test mode only, so configure the portal in test mode. Stripe uses the default configuration unless a session names another one; to use a different configuration pass its id (`bpc_...`) as `configuration` in the function's config. It is read from the config only, never from a request.[^stripe-portal-sessions] The function always sends a return url, because the integration guide says a session needs one unless the Dashboard configuration sets a default.[^stripe-portal-integrate]
+The portal is configured in the Stripe Dashboard before you use it, and separately for sandbox (test) mode and live mode: choose what customers may do and save the configuration.[^stripe-portal-integrate] Configure it in the mode of the key you use. Stripe uses the default configuration unless a session names another one; to use a different configuration pass its id (`bpc_...`) as `configuration` in the function's config. It is read from the config only, never from a request.[^stripe-portal-sessions] The function always sends a return url, because the integration guide says a session needs one unless the Dashboard configuration sets a default.[^stripe-portal-integrate]
 
 The session url is short-lived.[^stripe-portal-object] Stripe's pages give no exact time; this kit assumes it can expire within about 5 minutes, so send the user to it at once and create a new session each time. Do not store or log it.
 
@@ -32,7 +32,7 @@ The session url is short-lived.[^stripe-portal-object] Stripe's pages give no ex
 1. The user id must be present (1 to 128 characters, no control characters, no `/`, not `.`, `..` or `__name__`: the one rule of `src/user-id.ts`; ids such as `auth0|123` are fine). In a callable function it comes from the platform's verified auth context, never from the request data.
 2. The return url, when the caller sends one, must be a string and an exact entry of the `returnUrls` allowlist in the config (the first entry is the default). There is no prefix or pattern matching, so a lookalike host, a trailing slash or a query string is refused. This check comes before the store or Stripe is touched.
 3. The function reads the Stripe customer mapped to that user id from the customer store. It only reads: it never creates a customer. A user with no mapped customer is refused with `no_customer`.
-4. It creates a billing portal session for that customer with the return url (and the configuration id when one is set) and returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session that is not in test mode is refused.
+4. It creates a billing portal session for that customer with the return url (and the configuration id when one is set) and returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session that is not in the mode of the key is refused.
 
 The customer always comes from the store, keyed by the verified user id. A customer id in the request is ignored.
 
