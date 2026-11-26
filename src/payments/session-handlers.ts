@@ -4,6 +4,7 @@ import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
 import type { TrialStore } from '../checkout/types.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface SessionHandlersInput {
   readonly stripe: SessionStripeClient;
@@ -41,7 +42,7 @@ function objectId(event: WebhookEvent): unknown {
  * The event only says which session expired. The handler fetches the session from Stripe again and records it only when Stripe says its
  * status is `expired`, never because the event body says so. The record holds the id (the document id), the mode, the user id, and
  * the times the session was created and expired; no email, address, link or event body. A session with no user id in its metadata, an
- * object that is not test mode and one that is not the session the event named are skipped with a code and nothing is written.
+ * object that is not in the mode of the client and one that is not the session the event named are skipped with a code and nothing is written.
  * This event is not shared with another handler, so the registry can be passed on its own or through `composeHandlers`.
  */
 export function createSessionHandlers(input: SessionHandlersInput): Record<string, EventHandler> {
@@ -53,13 +54,15 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
     throw new TypeError('sessions must provide apply');
   }
   const now = input.now ?? Date.now;
+  const mode = clientMode(input.stripe);
 
   const onExpired: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !SESSION_ID.test(id)) return { skipped: 'no_session_id' };
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const session = await input.stripe.checkout.sessions.retrieve(id);
-    if (session.livemode) return { skipped: 'live_object' };
+    const refused = modeRefusal(session.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
     if (session.id !== id) return { skipped: 'object_mismatch' };
     if (session.status !== 'expired') return { skipped: 'not_expired' };
     const uid = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
@@ -84,5 +87,5 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
     await input.sessions.apply(id, state);
     return undefined;
   };
-  return { 'checkout.session.expired': onExpired };
+  return withModeOnHandlers(mode, { 'checkout.session.expired': onExpired });
 }

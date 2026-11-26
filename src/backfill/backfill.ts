@@ -1,4 +1,5 @@
 import { parseEventFields, type ProcessResult, type WebhookEvent } from '../webhook/handler.js';
+import { clientMode } from '../mode.js';
 
 /** Stripe keeps events for 30 days and the Events API returns nothing older. */
 export const EVENTS_RETENTION_DAYS = 30;
@@ -50,7 +51,7 @@ export interface BackfillResult {
   readonly skipped: number;
   /** Events that had been recorded before and were left alone. */
   readonly duplicates: number;
-  /** Events refused: live mode or not a usable event. */
+  /** Events refused: another mode than the events client's, or not a usable event. */
   readonly refused: number;
   /** Events whose handler or store failed; nothing was recorded for them. */
   readonly failed: number;
@@ -67,7 +68,7 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 /**
  * Builds a job that recovers missed events. It lists events through the Events API (by default only undelivered ones, from the last 30 days, in
  * pages), puts them in order from the oldest, and runs each through the same processor the webhook uses, so an event that was recorded before is
- * skipped and running the job twice changes nothing the second time. Test mode only: a live-mode event is refused.
+ * skipped and running the job twice changes nothing the second time. An event that is not in the mode of the events client is refused.
  */
 export function createBackfill(options: BackfillOptions): () => Promise<BackfillResult> {
   const now = options.now ?? Date.now;
@@ -78,6 +79,8 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new RangeError('pageSize must be a whole number from 1 to 100');
   if (options.types.length === 0) throw new RangeError('types must list at least one event type');
+
+  const mode = clientMode(options.events);
 
   return async () => {
     const cutoff = Math.floor(now() / 1000) - EVENTS_RETENTION_DAYS * 86_400 + MARGIN_SECONDS;
@@ -132,7 +135,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
     });
     const tally = { applied: 0, skipped: 0, duplicates: 0, refused: 0, failed: 0 };
     for (const raw of ordered) {
-      const parsed = parseEventFields(raw);
+      const parsed = parseEventFields(raw, mode);
       if (parsed.kind !== 'event') {
         tally.refused += 1;
         continue;

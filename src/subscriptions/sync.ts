@@ -4,6 +4,7 @@ import type { UnlinkedStore } from './unlinked-types.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
 import { subscriptionRefOfInvoice } from '../invoices/subscription-ref.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 /** The event types that keep subscription state right: the subscription's own events and the invoice events that change its status. */
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -20,7 +21,7 @@ export const SUBSCRIPTION_EVENT_TYPES = [
 ] as const;
 
 export interface SubscriptionSyncLog {
-  /** `written`, `skipped_older`, `skipped_terminal`, `no_subscription`, `not_found`, `live_refused`, `no_uid` or `user_erased`. */
+  /** `written`, `skipped_older`, `skipped_terminal`, `no_subscription`, `not_found`, `live_refused`, `mode_mismatch`, `no_uid` or `user_erased`. */
   readonly code: string;
   readonly subscriptionId?: string;
   /** On `no_uid`, when an unlinked store is set: how many unlinked subscriptions are kept now, counting at most 100. */
@@ -87,7 +88,7 @@ export function subscriptionIdOf(event: WebhookEvent): string | undefined {
 
 /**
  * Fetches one subscription from Stripe and stores its state, the one path every subscription write takes. Resolves the code that was logged:
- * `written`, `skipped_older`, `skipped_terminal`, `not_found`, `live_refused` or `no_uid`. With an `unlinked` store, a subscription with no user is
+ * `written`, `skipped_older`, `skipped_terminal`, `not_found`, `live_refused`, `mode_mismatch` or `no_uid`. With an `unlinked` store, a subscription with no user is
  * kept there, and the record of one that is stored with a user (or that Stripe does not have) is removed after the write and the hook have succeeded.
  */
 export async function syncSubscription(
@@ -103,10 +104,11 @@ export async function syncSubscription(
     log({ code: 'not_found', subscriptionId });
     return 'not_found';
   }
-  if (snapshot.livemode) {
-    await options.unlinked?.remove(subscriptionId);
-    log({ code: 'live_refused', subscriptionId });
-    return 'live_refused';
+  const refused = modeRefusal(snapshot.livemode, clientMode(options.source));
+  if (refused !== undefined) {
+    const code = refused === 'live_object' ? 'live_refused' : refused;
+    log({ code, subscriptionId });
+    return code; // nothing is written or removed for an object of another mode
   }
   if (snapshot.uid === undefined) {
     if (options.unlinked === undefined) {
@@ -140,7 +142,7 @@ export async function syncSubscription(
 /**
  * Handlers for the webhook handler's `handlers` option. Each one treats the event as a notification: it fetches the subscription from
  * Stripe again and writes that state, so an old event can never put old state in place. The fetch time is taken before the request,
- * and the store keeps newer state (see `decideWrite`). A subscription without a user id, a live-mode subscription, or one Stripe does
+ * and the store keeps newer state (see `decideWrite`). A subscription without a user id, a subscription of another mode than the source's, or one Stripe does
  * not know is skipped without a write, and the event is recorded as skipped with a fixed code; with the `unlinked` option a subscription without a user id is kept so that it can be attached later. A failed fetch or write throws, so the webhook answers 500 and Stripe sends the event again.
  */
 export function createSubscriptionHandlers(
@@ -156,13 +158,14 @@ export function createSubscriptionHandlers(
     if (
       code === 'not_found' ||
       code === 'live_refused' ||
+      code === 'mode_mismatch' ||
       code === 'no_uid' ||
       code === 'user_erased'
     ) {
       return { skipped: code };
     }
   };
-  return {
+  return withModeOnHandlers(clientMode(options.source), {
     'customer.subscription.created': handle,
     'customer.subscription.updated': handle,
     'customer.subscription.deleted': handle,
@@ -173,5 +176,5 @@ export function createSubscriptionHandlers(
     'customer.subscription.pending_update_expired': handle,
     'invoice.paid': handle,
     'invoice.payment_failed': handle,
-  };
+  });
 }

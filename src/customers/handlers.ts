@@ -10,6 +10,7 @@ import type {
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface CustomerRecordHandlersInput {
   readonly stripe: CustomerRecordsStripeClient;
@@ -80,8 +81,8 @@ function customerIdOfTaxId(event: WebhookEvent): unknown {
  * An event only says which customer changed. The handler fetches the customer from Stripe again and writes what Stripe says now, never what the
  * event body says. The user id comes from the customer's `firebaseUid` metadata (written by the checkout function and the Auth handler). Only the
  * user id, the tax-exempt setting, the deleted flag and times are kept: no email, name, phone, address or other metadata. A deleted customer is
- * marked deleted on its stored record and never brought back; one the kit never stored is skipped. A customer with no user id, a live-mode
- * object and one that is not the customer the event named are skipped with a code and nothing is written.
+ * marked deleted on its stored record and never brought back; one the kit never stored is skipped. A customer with no user id, an object of
+ * another mode and one that is not the customer the event named are skipped with a code and nothing is written.
  *
  * When the Stripe client can list tax IDs (`taxIds.list`), `customer.created` and `customer.updated` also list the customer's tax IDs and write the list
  * with the customer fields in one transaction, so a record never depends on which event arrived first; a failed list answers 500 with nothing written.
@@ -108,6 +109,12 @@ export function createCustomerRecordHandlers(
     throw new TypeError('customers must provide apply, markDeleted and applyTaxIds');
   }
   const now = input.now ?? Date.now;
+  const mode = clientMode(input.stripe);
+  /** A deleted customer carries no `livemode`: only a value that is there is compared. */
+  const refusalOf = (customer: { readonly deleted?: boolean; readonly livemode?: unknown }) =>
+    customer.deleted === true && customer.livemode === undefined
+      ? undefined
+      : modeRefusal(customer.livemode, mode);
   const listTaxIds = input.stripe.taxIds?.list.bind(input.stripe.taxIds);
 
   const handler: EventHandler = async (event) => {
@@ -116,7 +123,8 @@ export function createCustomerRecordHandlers(
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const customer = await orGone(() => input.stripe.customers.retrieve(id));
     if (customer === undefined) return { skipped: 'customer_gone' }; // Stripe no longer has it: nothing to retry
-    if (customer.livemode === true) return { skipped: 'live_object' };
+    const refused = refusalOf(customer);
+    if (refused !== undefined) return { skipped: refused };
     if (customer.id !== id) return { skipped: 'object_mismatch' };
     if (customer.deleted === true) {
       const result = await input.customers.markDeleted(id, observedAt);
@@ -159,7 +167,8 @@ export function createCustomerRecordHandlers(
       const observedAt = now();
       const customer = await orGone(() => input.stripe.customers.retrieve(id));
       if (customer === undefined) return { skipped: 'customer_gone' };
-      if (customer.livemode === true) return { skipped: 'live_object' };
+      const refused = refusalOf(customer);
+      if (refused !== undefined) return { skipped: refused };
       if (customer.id !== id) return { skipped: 'object_mismatch' };
       if (customer.deleted === true) return { skipped: 'customer_deleted' };
       const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
@@ -177,5 +186,5 @@ export function createCustomerRecordHandlers(
     handlers['customer.tax_id.updated'] = taxIdHandler;
     handlers['customer.tax_id.deleted'] = taxIdHandler;
   }
-  return handlers;
+  return withModeOnHandlers(mode, handlers);
 }

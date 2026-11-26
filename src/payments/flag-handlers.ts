@@ -3,6 +3,7 @@ import type { PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.j
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface FlagHandlersInput {
   readonly stripe: FlagStripeClient;
@@ -73,10 +74,13 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     throw new TypeError('flags must provide applyFlags');
   }
 
+  const mode = clientMode(input.stripe);
+
   async function flag(paymentId: string, flags: PaymentFlags): Promise<HandlerSkip | undefined> {
     if ((await input.flags.applyFlags(paymentId, flags)) === 'written') return undefined;
     const intent = await input.stripe.paymentIntents.retrieve(paymentId);
-    if (intent.livemode) return { skipped: 'live_object' };
+    const refused = modeRefusal(intent.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
     if (!isUserId(uid)) return flagInvoice(paymentId, flags);
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
@@ -92,7 +96,8 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     if (lookup === undefined || input.invoiceFlags === undefined) return { skipped: 'no_user_id' };
     const invoice = await lookup(paymentId);
     if (invoice === null) return { skipped: 'no_user_id' };
-    if (invoice.livemode) return { skipped: 'live_object' };
+    const refused = modeRefusal(invoice.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
     const uid = (invoice.subscription_metadata as Partial<Record<string, string>> | null)?.[
       'firebaseUid'
     ];
@@ -108,7 +113,8 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   async function flagFromCharge(chargeId: string): Promise<HandlerSkip | undefined> {
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const charge = await input.stripe.charges.retrieve(chargeId);
-    if (charge.livemode) return { skipped: 'live_object' };
+    const refused = modeRefusal(charge.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
     if (charge.id !== chargeId) return { skipped: 'object_mismatch' };
     if (typeof charge.payment_intent !== 'string' || !PAYMENT_ID.test(charge.payment_intent))
       return { skipped: 'no_payment_id' };
@@ -144,12 +150,14 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     if (typeof id !== 'string' || !DISPUTE_ID.test(id)) return { skipped: 'no_dispute_id' };
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const dispute = await input.stripe.disputes.retrieve(id);
-    if (dispute.livemode) return { skipped: 'live_object' };
+    const refused = modeRefusal(dispute.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
     if (dispute.id !== id) return { skipped: 'object_mismatch' };
     let paymentId: string | null = dispute.payment_intent;
     if (paymentId === null && CHARGE_ID.test(dispute.charge)) {
       const charge = await input.stripe.charges.retrieve(dispute.charge);
-      if (charge.livemode) return { skipped: 'live_object' };
+      const chargeRefused = modeRefusal(charge.livemode, mode);
+      if (chargeRefused !== undefined) return { skipped: chargeRefused };
       paymentId = charge.payment_intent;
     }
     if (typeof paymentId !== 'string' || !PAYMENT_ID.test(paymentId))
@@ -168,7 +176,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     });
   };
 
-  return {
+  return withModeOnHandlers(mode, {
     ...(retrieveRefund === undefined
       ? {}
       : {
@@ -181,5 +189,5 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     'charge.dispute.created': onDispute,
     'charge.dispute.updated': onDispute,
     'charge.dispute.closed': onDispute,
-  };
+  });
 }

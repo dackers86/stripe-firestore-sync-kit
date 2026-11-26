@@ -85,7 +85,7 @@ export interface ChargeObject {
   readonly livemode: boolean;
 }
 
-/** The Refund fields the flag handlers read. The amounts are not read from it: the charge is fetched for the current state. A refund has no live-mode flag; the test-mode key guard keeps the client on test objects. */
+/** The Refund fields the flag handlers read. The amounts are not read from it: the charge is fetched for the current state. A refund has no live-mode flag: the mode of its charge is checked. */
 export interface RefundObject {
   readonly id: string;
   /** The charge that was refunded. */

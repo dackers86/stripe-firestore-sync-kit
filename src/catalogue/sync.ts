@@ -1,6 +1,7 @@
 import type { DisplayCatalogue } from './display.js';
 import { priceState, productState } from './mapping.js';
 import type { CatalogueListApi, CatalogueStore } from './types.js';
+import { clientMode, isModeObject } from '../mode.js';
 
 export interface CatalogueSyncOptions {
   readonly stripe: CatalogueListApi;
@@ -8,7 +9,7 @@ export interface CatalogueSyncOptions {
   /** Items per request, 1 to 100 (default 100: Stripe's largest page). */
   readonly pageSize?: number;
   /**
-   * The most products, and the most prices, one run reads (default 1000), counting a live-mode item that it reads but does not write. The run
+   * The most products, and the most prices, one run reads (default 1000), counting an item of another mode that it reads but does not write. The run
    * stops at exactly that many, in the middle of a page if need be, and requests no further page. A later run starts again from the first page and writes the same documents.
    */
   readonly maxItems?: number;
@@ -23,7 +24,7 @@ export interface CatalogueSyncResult {
   readonly products: number;
   /** Active prices read and handled. */
   readonly prices: number;
-  /** Items left out because they are live mode. */
+  /** Items left out because they are not in the mode of the client. */
   readonly refused: number;
   /** `complete` when every active product and price was read, `max_items` when `maxItems` left at least one item unread. */
   readonly stopped: 'complete' | 'max_items';
@@ -34,7 +35,7 @@ export interface CatalogueSyncResult {
  * to 100 and the id of the last item as the cursor). Each page's items carry the time the request for that page was started, so a newer
  * state that an event wrote in the meantime is never replaced, and running the sync again writes the same documents. It lists only active
  * items: an item that was archived or deleted while no event reached the kit is not changed here; recover those with the backfill of missed
- * events. A live-mode item is never written. A failure in a list or a write throws; what was already written stays, and a later run finishes.
+ * events. An item that is not in the mode of the client is never written; it is counted as refused. A failure in a list or a write throws; what was already written stays, and a later run finishes.
  */
 export async function syncCatalogue(options: CatalogueSyncOptions): Promise<CatalogueSyncResult> {
   const stripe = options.stripe as
@@ -54,6 +55,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
   if (!Number.isInteger(maxItems) || maxItems < 1)
     throw new RangeError('maxItems must be a whole number of at least 1');
   const now = options.now ?? Date.now;
+  const mode = clientMode(options.stripe);
 
   const touched = new Set<string>();
   let refused = 0;
@@ -83,7 +85,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
           return handled;
         }
         seen += 1;
-        if (item.livemode) {
+        if (!isModeObject(item.livemode, mode)) {
           refused += 1;
           continue;
         }

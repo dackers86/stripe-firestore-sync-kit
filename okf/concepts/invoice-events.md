@@ -66,7 +66,7 @@ where `invoiceHandlers` is the result of `createInvoiceHandlers` and `subscripti
 
 ## Skipped events
 
-An event is recorded as skipped, and nothing is written, when the invoice has no `firebaseUid` in its subscription metadata (`no_user_id`), the body names no invoice id of the form `in_...` (`no_invoice_id`), the fetched object is not test mode (`live_object`) or is not the invoice named (`object_mismatch`). If the fetch or the write fails, nothing is recorded and the answer is 500, so Stripe delivers the event again.
+An event is recorded as skipped, and nothing is written, when the invoice has no `firebaseUid` in its subscription metadata (`no_user_id`), the body names no invoice id of the form `in_...` (`no_invoice_id`), the fetched object is not in the mode of the key (`live_object` or `mode_mismatch`) or is not the invoice named (`object_mismatch`). If the fetch or the write fails, nothing is recorded and the answer is 500, so Stripe delivers the event again.
 
 The kit records these invoice event types as intentionally skipped: `invoice.overdue`, `invoice.overpaid`, `invoice.will_be_due`, `invoice.payment_attempt_required`, `invoice.finalization_failed` and `invoice_payment.paid`. They are listed on the [Stripe event types page](https://docs.stripe.com/api/events/types). Each is answered 200 and logged as skipped, and no invoice is written. A test keeps this behaviour in place.
 

@@ -7,6 +7,7 @@ import {
 } from './handler.js';
 import type { EventLedger } from './ledger.js';
 import type { EventQueue, QueuedEvent } from './queue.js';
+import type { StripeKeyMode } from '../api-key.js';
 
 export interface QueuedWebhookInput {
   /** The endpoint signing secret (`whsec_...`), supplied from a secret parameter at run time. */
@@ -21,6 +22,8 @@ export interface QueuedWebhookInput {
   readonly maxBodyBytes?: number;
   /** The Stripe API version the kit expects events in (default the pinned one). */
   readonly apiVersion?: string;
+  /** The mode of the events to accept: `stripeKeyMode(key)` with the key the worker's handlers use. Default test. */
+  readonly mode?: StripeKeyMode;
   readonly now?: () => number;
   readonly log?: (entry: LogEntry) => void;
 }

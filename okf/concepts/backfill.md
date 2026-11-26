@@ -30,7 +30,7 @@ A missed event stays missed unless something fetches it. Stripe retries an undel
 3. It puts the events in order from the oldest and runs each through the same processor the webhook uses (`createEventProcessor`): the handler does its work and the event is recorded once. An event that was recorded before is a duplicate and is left alone.
 4. It returns counts only: listed, applied, skipped, duplicates, refused, failed, and why listing stopped.
 
-A live-mode event, or an object that is not a usable event, is refused. A handler or store failure counts as failed, records nothing for that event, and the run goes on; the next run tries it again. A failure of the Events API itself rejects with the fixed message `events_list_failed`, never Stripe's text.
+An event that is not in the mode of the events client, or an object that is not a usable event, is refused. A handler or store failure counts as failed, records nothing for that event, and the run goes on; the next run tries it again. A failure of the Events API itself rejects with the fixed message `events_list_failed`, never Stripe's text.
 
 ## Why running it twice is safe
 

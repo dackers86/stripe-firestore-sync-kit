@@ -10,7 +10,7 @@ export interface AuthCustomerLogEntry {
 }
 
 export interface AuthCustomerOptions {
-  /** Only `customers.create` is used; the client from `createStripeClient` is a test-mode-only one. */
+  /** Only `customers.create` is used; the client from `createStripeClient` works in the mode of its key. */
   readonly stripe: Pick<StripeClient, 'customers'>;
   /** The user-to-customer mapping the checkout function uses, so both read and write the same one. */
   readonly store: CustomerStore;

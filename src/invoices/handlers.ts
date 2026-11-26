@@ -5,6 +5,7 @@ import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
 import { subscriptionRefOfInvoice } from './subscription-ref.js';
 import { orGone } from '../webhook/gone.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface InvoiceHandlersInput {
   readonly stripe: InvoiceStripeClient;
@@ -43,7 +44,7 @@ function subscriptionId(event: WebhookEvent): unknown {
  *
  * An event only says which invoice changed. The handler fetches the invoice from Stripe again and writes what Stripe says now, never
  * what the event body says. The user id comes from the subscription metadata snapshot on the invoice. An invoice with no user id, an
- * object that is not test mode and one that is not the invoice the event named are skipped with a code and nothing is written.
+ * object that is not in the mode of the client and one that is not the invoice the event named are skipped with a code and nothing is written.
  * The invoice link, email and address are never read into the document. The subscription id is stored as a reference only.
  *
  * `invoice.payment_action_required` sets `paymentActionRequired` to true on the invoice document; every other invoice event sets it to false,
@@ -64,6 +65,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
     throw new TypeError('invoices must provide apply');
   }
   const now = input.now ?? Date.now;
+  const mode = clientMode(input.stripe);
 
   const forEvent =
     (paymentActionRequired: boolean): EventHandler =>
@@ -73,7 +75,8 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
       const invoice = await orGone(() => input.stripe.invoices.retrieve(id));
       if (invoice === undefined) return { skipped: 'invoice_gone' }; // Stripe no longer has it: nothing to retry
-      if (invoice.livemode) return { skipped: 'live_object' };
+      const refused = modeRefusal(invoice.livemode, mode);
+      if (refused !== undefined) return { skipped: refused };
       if (invoice.id !== id) return { skipped: 'object_mismatch' };
       const uid = (
         invoice.subscription_metadata as Partial<Record<string, string>> | null | undefined
@@ -115,7 +118,8 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       const observedAt = now();
       const next = await orGone(() => createPreview({ subscription }));
       if (next === undefined) return { skipped: 'subscription_gone' };
-      if (next.livemode) return { skipped: 'live_object' };
+      const refused = modeRefusal(next.livemode, mode);
+      if (refused !== undefined) return { skipped: refused };
       if (next.subscription !== subscription) return { skipped: 'object_mismatch' };
       const uid = (next.subscription_metadata as Partial<Record<string, string>> | null)?.[
         'firebaseUid'
@@ -137,5 +141,5 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       return undefined;
     };
   }
-  return handlers;
+  return withModeOnHandlers(mode, handlers);
 }

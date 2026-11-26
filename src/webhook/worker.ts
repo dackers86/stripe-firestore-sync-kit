@@ -8,6 +8,8 @@ import {
 import { errorClassOf, errorCodeEntry } from './gone.js';
 import type { EventLedger, LedgerOutcome } from './ledger.js';
 import type { QueuedEvent } from './queue.js';
+import { agreedMode } from '../mode.js';
+import type { StripeKeyMode } from '../api-key.js';
 
 function requireMethods(value: unknown, names: readonly string[], what: string): void {
   for (const name of names) {
@@ -21,6 +23,8 @@ export interface EventWorkerInput {
   readonly ledger: EventLedger;
   /** Work to do per event type. A type without a handler is recorded as skipped. */
   readonly handlers?: Readonly<Record<string, EventHandler>>;
+  /** Needed only for handlers of the app, as for the webhook handler. A mode that differs from the handlers' throws. */
+  readonly mode?: StripeKeyMode;
   readonly log?: (entry: LogEntry) => void;
 }
 
@@ -37,7 +41,7 @@ export type WorkerResult =
 /**
  * The worker of the queued flow: it takes one job from the queue, runs the handler for its event type and moves the record from `queued` to
  * `applied` or `skipped` (a handler that answers `{ skipped: code }` skips). A job whose event is already finished is left alone. A job that is not a
- * usable test-mode event is dropped (`invalid_job`) without running anything. When the handler or the ledger fails it throws `processing_failed`
+ * usable event of the worker's mode is dropped (`invalid_job`) without running anything. When the handler or the ledger fails it throws `processing_failed`
  * and leaves the record `queued`, so the queue's retry runs the job again; there is never a second record. Handlers must be safe to run again,
  * and two runs of one job at the same time are possible, as in the inline flow: the first to finish completes the record.
  */
@@ -46,11 +50,12 @@ export function createEventWorker(
 ): (job: QueuedEvent) => Promise<WorkerResult> {
   requireMethods(input.ledger, ['reserve', 'status', 'complete'], 'ledger');
   const log = input.log ?? (() => undefined);
+  const mode = agreedMode(input.handlers ?? {}, input.mode) ?? 'test';
   return async (job) => {
     const fields: unknown = (job as Partial<QueuedEvent> | null | undefined)?.event;
     const parsed =
       typeof fields === 'object' && fields !== null && !Array.isArray(fields)
-        ? parseEventFields(fields as Record<string, unknown>)
+        ? parseEventFields(fields as Record<string, unknown>, mode)
         : undefined;
     if (parsed?.kind !== 'event') {
       log({ code: 'invalid_job' });
