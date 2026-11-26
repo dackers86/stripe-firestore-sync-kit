@@ -20,6 +20,8 @@ export type CheckoutErrorCode =
   | 'already_subscribed'
   /** Another Checkout Session of the user for this price was made at the same time: ask again. */
   | 'session_conflict'
+  /** A subscription to the price waits for its payment in the app's payment sheet: pay it there, or try again after Stripe expired it. */
+  | 'payment_pending'
   | 'url_not_allowed'
   | 'invalid_price_options'
   | 'upstream_error'
