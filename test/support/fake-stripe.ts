@@ -160,6 +160,8 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
     expireCalls,
     updateCalls,
     subscriptionCalls,
+    /** The subscriptions the fake customer holds: a test of both surfaces adds the payment sheet's here. */
+    subscriptions,
     sessions,
     pay,
     open,
