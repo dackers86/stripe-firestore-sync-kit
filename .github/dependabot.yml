@@ -5,6 +5,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # typescript 7 does not work with the lint tool (typescript-eslint accepts versions below 6.1.0) or with the type declaration build.
+      # Check again when both support it, and remove this entry then: issue #430. Minor and patch updates are still proposed.
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: github-actions
     directory: /
     schedule:
