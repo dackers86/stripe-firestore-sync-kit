@@ -145,7 +145,7 @@ Event records carry `expiresAt`. Without a time-to-live policy they are kept for
 gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --enable-ttl --database='(default)' --project=<project id>
 ```
 
-`node scripts/ttl-policy.mjs check --project <project id>` reports whether it is active. See [Data model and retention](../okf/concepts/data-model.md).
+`node scripts/ttl-policy.mjs check --project <project id>`, a script of the kit's repository that is not in the package, reports whether it is active. See [Data model and retention](../okf/concepts/data-model.md).
 
 ## 5. Wiring
 
@@ -394,11 +394,128 @@ Every Stripe client factory takes a secret or restricted key of test or live mod
 
 Stripe lists events from the last 30 days, so a backfill reaches no further back. [^stripe-events-list]
 
-## 8. Check it
+## 8. Run it on the local emulators
 
-1. `npm run ci` and `npm run test:emulator` in the kit's repository pass without a Stripe account.
-2. Deliver one test event to the endpoint (the Stripe CLI can forward events to a local url) and read the `stripeEvents` document: it holds the type, the time received, the outcome and `expiresAt`, never the body.
-3. Run `node scripts/ttl-policy.mjs check --project <project id>`.
+This runs the webhook function of section 5 on your machine with the installed package, signs a test event and reads the record. Nothing is deployed. The steps up to "What needs a real test-mode key" need no Stripe account and send nothing to Stripe. You need Node.js 22, the Firebase CLI, and Java 21 or later for the Firestore emulator. The steps were run on 26 Nov 2026 with a packed package, Node.js 22 and Firebase CLI 15.37.0.
+
+**1. The project.** Take the package file of the kit (`stripe-firestore-sync-kit-<version>.tgz`; the kit has no release, so you get the file from whoever has the repository, where `npm run build && npm pack` makes it). In an empty folder:
+
+```sh
+mkdir functions
+```
+
+Save as `firebase.json` in the folder:
+
+```json
+{
+  "functions": { "source": "functions" },
+  "firestore": { "rules": "firestore.rules" },
+  "emulators": {
+    "functions": { "port": 5001 },
+    "firestore": { "port": 8080 },
+    "singleProjectMode": true
+  }
+}
+```
+
+Save as `functions/package.json`:
+
+```json
+{ "type": "module", "main": "index.js", "engines": { "node": "22" } }
+```
+
+Install the package and what it needs, with the path of your package file, and copy the rules:
+
+```sh
+npm --prefix functions install --no-audit ../stripe-firestore-sync-kit-0.0.0.tgz stripe firebase-admin firebase-functions
+cp functions/node_modules/stripe-firestore-sync-kit/firestore.rules firestore.rules
+```
+
+Copy the sample of section 5 into `functions/index.js`.
+
+**2. The local secrets file.** The Functions emulator reads secret values from `functions/.secret.local`, which overrides the stored secrets. [^firebase-config-env] This writes two made-up values of the right shape:
+
+```sh
+printf 'STRIPE_TEST_KEY=sk_test_%s\nSTRIPE_WEBHOOK_SECRET=whsec_%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 16)" > functions/.secret.local
+```
+
+Keep the file out of version control, above all once it holds a real test key. Never put a live key in it.
+
+**3. Start the emulators.** A project id that starts with `demo-` has no real project behind it. [^firebase-emulator-firestore]
+
+```sh
+firebase emulators:start --only functions,firestore --project demo-kit-local
+```
+
+**4. Sign and send a test event.** Save as `send-test-event.mjs` in the folder. It signs the body as Stripe describes: an HMAC-SHA-256 of the time, a full stop and the body, with the endpoint secret. [^stripe-webhooks] The emulator serves the function at `http://<host>:<port>/<project>/<region>/<name>`. [^firebase-emulator-functions]
+
+```js
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const secrets = readFileSync('functions/.secret.local', 'utf8');
+const secret = /^STRIPE_WEBHOOK_SECRET=(.+)$/m.exec(secrets)[1];
+const url = process.argv[2] ?? 'http://127.0.0.1:5001/demo-kit-local/us-central1/stripeWebhook';
+// A type with no handler in the sample, so nothing is fetched from Stripe.
+const body = JSON.stringify({
+  id: 'evt_local_1',
+  object: 'event',
+  type: 'product.created',
+  livemode: false,
+  data: { object: { id: 'prod_local_1' } },
+});
+const time = Math.floor(Date.now() / 1000);
+const signature = createHmac('sha256', secret).update(`${time}.${body}`).digest('hex');
+const answer = await fetch(url, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'stripe-signature': `t=${time},v1=${signature}` },
+  body,
+});
+console.log(answer.status, await answer.text());
+```
+
+In a second terminal, in the same folder:
+
+```sh
+node send-test-event.mjs
+```
+
+The answer is `200 {"received":true,"outcome":"skipped"}`. Run it again: `200 {"received":true,"duplicate":true}`.
+
+**5. Read the record.** Save as `functions/read-record.mjs`:
+
+```js
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+
+if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('set FIRESTORE_EMULATOR_HOST first');
+initializeApp({ projectId: 'demo-kit-local' });
+const record = await getFirestore().collection('stripeEvents').doc('evt_local_1').get();
+console.log(record.data());
+```
+
+The Admin SDK uses the emulator when `FIRESTORE_EMULATOR_HOST` is set. [^firebase-emulator-firestore]
+
+```sh
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/read-record.mjs
+```
+
+It prints the type, the time received, `expiresAt` and the outcome `skipped`, and no event body. In the run above a `MetadataLookupWarning` was printed first; the record was read all the same.
+
+**What needs a real test-mode key.** Put a test-mode key (`sk_test_`) in `functions/.secret.local` and restart the emulators for any of these. None of them was run for this walkthrough, so treat this part as not verified.
+
+| Part                                                                                  | Why                                                                                                              |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| An event that a handler processes, in this sample the subscription and invoice events | the handler fetches the object from Stripe                                                                       |
+| Checkout, the customer portal, the payment sheets                                     | each call goes to Stripe                                                                                         |
+| The catalogue sync and the backfill                                                   | they list from Stripe                                                                                            |
+| Events forwarded by the Stripe CLI (`stripe listen --forward-to <function url>`)      | the CLI uses your Stripe account; put the signing secret it prints in `STRIPE_WEBHOOK_SECRET` [^stripe-webhooks] |
+
+## 9. Check it
+
+1. The local walkthrough of section 8 answers 200 and the record is there.
+2. After a deployment, deliver one test event to the endpoint and read the `stripeEvents` document: it holds the type, the time received, the outcome and `expiresAt`, never the body.
+3. Check that the time-to-live policy of section 4 is active. The kit's repository has a script for that, `scripts/ttl-policy.mjs`, which is not in the package.
 
 [^stripe-keys]: API keys and test mode (Stripe documentation, read 20 Nov 2026).
 
@@ -413,6 +530,10 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 [^stripe-webhook-create]: Create a webhook endpoint (Stripe API reference, read 20 Nov 2026).
 
 [^stripe-versioning]: Webhook versioning (Stripe documentation, read 20 Nov 2026).
+
+[^firebase-emulator-functions]: Connect your app to the Cloud Functions Emulator (Firebase documentation, read 26 Nov 2026): https://firebase.google.com/docs/emulator-suite/connect_functions
+
+[^firebase-emulator-firestore]: Connect your app to the Cloud Firestore Emulator (Firebase documentation, read 26 Nov 2026): https://firebase.google.com/docs/emulator-suite/connect_firestore
 
 [^firestore-rules]: Get started with Cloud Firestore Security Rules (Firebase documentation, read 20 Nov 2026).
 
