@@ -39,7 +39,7 @@ describe('the local walkthrough of the installation guide', () => {
     const secrets = readFileSync(join(dir, 'functions/.secret.local'), 'utf8');
     const value = (name: string): string =>
       new RegExp(`^${name}=(.+)$`, 'm').exec(secrets)?.[1] ?? '';
-    expect(kit.stripeKeyMode(value('STRIPE_TEST_KEY'))).toBe('test');
+    expect(kit.stripeKeyMode(value('STRIPE_KEY'))).toBe('test');
 
     const handle = kit.createWebhookHandler({
       endpointSecret: value('STRIPE_WEBHOOK_SECRET'),

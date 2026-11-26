@@ -24,7 +24,7 @@ import {
 
 initializeApp();
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 
 /** The allowlist: each price the app may sell, with the Checkout mode it is sold in. A price id that is not listed is refused. */

@@ -22,7 +22,7 @@ This folder is an example in the repository. It is not part of the published pac
 
 Replace the placeholder `price_REPLACE_ME` in `PLANS` with a test-mode price id from the Stripe Dashboard, or remove the `plans` option to use `true` only.
 
-The keys come from two Firebase secrets, and no value belongs in this folder: `STRIPE_TEST_KEY` (a test-mode secret key, starting with `sk_test_`) and `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret, starting with `whsec_`).
+The keys come from two Firebase secrets, and no value belongs in this folder: `STRIPE_KEY` (a test-mode secret key, starting with `sk_test_`) and `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret, starting with `whsec_`).
 
 ## Run it in test mode
 

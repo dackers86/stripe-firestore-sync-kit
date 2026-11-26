@@ -33,7 +33,7 @@ function sampleAfter(text: string, heading: string): string {
 
 // Environment the samples read through the secret parameters, with fake test values only.
 process.env['GCLOUD_PROJECT'] = 'demo-stripe-kit';
-process.env['STRIPE_TEST_KEY'] = 'sk_test_' + 'emulatorfake0000000000';
+process.env['STRIPE_KEY'] = 'sk_test_' + 'emulatorfake0000000000';
 process.env['STRIPE_WEBHOOK_SECRET'] = FAKE_SECRET;
 
 function rewrite(code: string, name: string): string {
