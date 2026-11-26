@@ -1,17 +1,20 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { SessionStripeClient } from './types.js';
 
 /**
- * The Stripe client for the Checkout session handlers. A live key, a restricted key or anything that is not a test-mode secret key throws
- * before a client exists, and the message never contains the value. No request is made here: the client only talks to Stripe when
- * `checkout.sessions.retrieve` is called. Only the fields the handlers read are copied out of the fetched session.
+ * The Stripe client for the Checkout session handlers. A secret or restricted key of test or live mode is accepted and sets the
+ * client's `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here:
+ * the client only talks to Stripe when `checkout.sessions.retrieve` is called. Only the fields the handlers read are copied out of
+ * the fetched session.
  */
-export function createSessionStripeClient(secretKey: unknown): SessionStripeClient {
-  assertTestModeKey(secretKey);
+export function createSessionStripeClient(
+  secretKey: unknown,
+): SessionStripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return {
+  return withKeyMode(secretKey, {
     checkout: {
       sessions: {
         async retrieve(id) {
@@ -28,5 +31,5 @@ export function createSessionStripeClient(secretKey: unknown): SessionStripeClie
         },
       },
     },
-  };
+  });
 }

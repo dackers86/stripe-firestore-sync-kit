@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import { createPaymentStripeClient } from './stripe-client.js';
 import { createInvoiceStripeClient } from '../invoices/stripe-client.js';
 import type { FlagStripeClient } from './types.js';
@@ -9,15 +9,16 @@ const idOf = (value: string | { readonly id: string } | null): string | null =>
   typeof value === 'string' ? value : (value?.id ?? null);
 
 /**
- * The Stripe client for the refund and dispute handlers. A live key, a restricted key or anything that is not a test-mode secret key
- * throws before a client exists, and the message never contains the value. No request is made here: the client only talks to Stripe
- * when a retrieve call is used. Only the fields the handlers read are copied out of each fetched object.
+ * The Stripe client for the refund and dispute handlers. A secret or restricted key of test or live mode is accepted and sets the
+ * client's `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here:
+ * the client only talks to Stripe when a retrieve call is used. Only the fields the handlers read are copied out of each fetched
+ * object.
  */
-export function createFlagStripeClient(secretKey: unknown): FlagStripeClient {
-  assertTestModeKey(secretKey);
+export function createFlagStripeClient(secretKey: unknown): FlagStripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
   const invoiceClient = createInvoiceStripeClient(secretKey);
-  return {
+  return withKeyMode(secretKey, {
     charges: {
       async retrieve(id) {
         const charge = await stripe.charges.retrieve(id);
@@ -65,5 +66,5 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient {
         return invoiceId === null ? null : invoiceClient.invoices.retrieve(invoiceId);
       },
     },
-  };
+  });
 }

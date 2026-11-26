@@ -1,16 +1,18 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { InvoiceObject, InvoiceStripeClient } from './types.js';
 
 /**
- * The Stripe client for the invoice handlers. A live key, a restricted key or anything that is not a test-mode secret key throws
- * before a client exists, and the message never contains the value. No request is made here: the client only talks to Stripe when
- * `invoices.retrieve` is called. Only the fields the handlers read are copied out of the fetched invoice; the subscription id and
- * the subscription metadata snapshot come from `parent.subscription_details`.
+ * The Stripe client for the invoice handlers. A secret or restricted key of test or live mode is accepted and sets the client's
+ * `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here: the
+ * client only talks to Stripe when `invoices.retrieve` is called. Only the fields the handlers read are copied out of the fetched
+ * invoice; the subscription id and the subscription metadata snapshot come from `parent.subscription_details`.
  */
-export function createInvoiceStripeClient(secretKey: unknown): InvoiceStripeClient {
-  assertTestModeKey(secretKey);
+export function createInvoiceStripeClient(
+  secretKey: unknown,
+): InvoiceStripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
   const flatten = (invoice: Stripe.Invoice): InvoiceObject => {
     const details = invoice.parent?.subscription_details;
@@ -29,7 +31,7 @@ export function createInvoiceStripeClient(secretKey: unknown): InvoiceStripeClie
       subscription_metadata: details?.metadata ?? null,
     };
   };
-  return {
+  return withKeyMode(secretKey, {
     invoices: {
       async retrieve(id) {
         return flatten(await stripe.invoices.retrieve(id));
@@ -38,5 +40,5 @@ export function createInvoiceStripeClient(secretKey: unknown): InvoiceStripeClie
         return flatten(await stripe.invoices.createPreview({ subscription: params.subscription }));
       },
     },
-  };
+  });
 }
