@@ -1,0 +1,70 @@
+/**
+ * What the payment sheet does about Checkout: a buyer must not be able to pay an open Checkout Session and the sheet's subscription for the
+ * same price. An open session of the kit for the price is expired, which Stripe documents as no longer payable; a completed one means the
+ * price is bought. Whatever cannot be read or expired rejects, and the sheet then hands out nothing.
+ */
+import type { SubscriptionSheetStripeClient } from './subscription-types.js';
+
+/** A subscription in one of these states is no purchase any more. */
+const ENDED = new Set(['canceled', 'incomplete_expired']);
+
+export interface CloseCheckoutInput {
+  readonly stripe: Pick<SubscriptionSheetStripeClient, 'checkout' | 'subscriptions'>;
+  readonly customer: string;
+  readonly priceId: string;
+  /** True when the sheet is about to make a subscription with the price's trial: a trial of an expired session then stays claimed. */
+  readonly takeTrial: boolean;
+}
+
+export type CloseCheckoutOutcome =
+  | { readonly paid: true }
+  | {
+      readonly paid: false;
+      readonly trialTaken: boolean;
+      /** The subscriptions of the price, as read after the sessions. */
+      readonly subscriptions: readonly { readonly id: string; readonly status: string }[];
+    };
+
+export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseCheckoutOutcome> {
+  const { stripe, customer, priceId } = input;
+  const sessions = async () =>
+    (await stripe.checkout.sessions.list({ customer })).filter(
+      (session) => session.metadata?.['kitPriceId'] === priceId,
+    );
+  // The sessions are read first: a payment that completes between the two reads shows as a completed session without its subscription.
+  const found = await sessions();
+  const subscriptions = await stripe.subscriptions.list({ customer, price: priceId });
+  for (const session of found) {
+    if (session.status !== 'complete') continue;
+    const status = subscriptions.find((s) => s.id === session.subscription)?.status;
+    if (status !== undefined) {
+      if (ENDED.has(status)) continue;
+      return { paid: true };
+    }
+    // The list of the price does not show it: it was moved to another price since, or the list is behind.
+    const read =
+      typeof session.subscription === 'string'
+        ? await stripe.subscriptions.retrieve(session.subscription)
+        : null;
+    if (read === null || (read.priceIds.includes(priceId) && !ENDED.has(read.status))) {
+      return { paid: true };
+    }
+  }
+
+  let trialTaken = false;
+  for (const session of found) {
+    if (session.status !== 'open') continue;
+    if (input.takeTrial && session.metadata?.['trialPriceId'] !== undefined) {
+      await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
+      trialTaken = true;
+    }
+    try {
+      await stripe.checkout.sessions.expire(session.id);
+    } catch (error) {
+      const status = (await sessions()).find((s) => s.id === session.id)?.status;
+      if (status === 'complete') return { paid: true };
+      if (status !== 'expired') throw error;
+    }
+  }
+  return { paid: false, trialTaken, subscriptions };
+}

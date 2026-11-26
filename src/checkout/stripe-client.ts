@@ -12,12 +12,34 @@ export const STRIPE_API_VERSION = '2026-11-18.endive';
 const LIST_LIMIT = 10_000;
 
 /** Every page of a list of the library, as one array. */
-async function everyPage<T>(list: {
+export async function everyPage<T>(list: {
   autoPagingToArray(options: { limit: number }): Promise<T[]>;
 }): Promise<T[]> {
   const found = await list.autoPagingToArray({ limit: LIST_LIMIT });
   if (found.length >= LIST_LIMIT) throw new Error('the list is too long to read in full');
   return found;
+}
+
+/** The calls on the existing Checkout Sessions of a customer, which Checkout and the subscription payment sheet both make. */
+export function checkoutSessionCalls(
+  stripe: Stripe,
+): Pick<StripeClient['checkout']['sessions'], 'list' | 'expire' | 'update'> {
+  return {
+    list: async ({ customer }) =>
+      (await everyPage(stripe.checkout.sessions.list({ customer, limit: 100 }))).map((s) => ({
+        id: s.id,
+        status: s.status,
+        url: s.url,
+        livemode: s.livemode,
+        created: s.created,
+        metadata: s.metadata,
+        subscription:
+          typeof s.subscription === 'string' ? s.subscription : (s.subscription?.id ?? null),
+      })),
+    expire: (id) => stripe.checkout.sessions.expire(id),
+    update: (id, params) =>
+      stripe.checkout.sessions.update(id, { metadata: { ...params.metadata } }),
+  };
 }
 
 /**
@@ -50,20 +72,7 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
             ? stripe.checkout.sessions.create(sent)
             : stripe.checkout.sessions.create(sent, options);
         },
-        list: async ({ customer }) =>
-          (await everyPage(stripe.checkout.sessions.list({ customer, limit: 100 }))).map((s) => ({
-            id: s.id,
-            status: s.status,
-            url: s.url,
-            livemode: s.livemode,
-            created: s.created,
-            metadata: s.metadata,
-            subscription:
-              typeof s.subscription === 'string' ? s.subscription : (s.subscription?.id ?? null),
-          })),
-        expire: (id) => stripe.checkout.sessions.expire(id),
-        update: (id, params) =>
-          stripe.checkout.sessions.update(id, { metadata: { ...params.metadata } }),
+        ...checkoutSessionCalls(stripe),
       },
     },
   });

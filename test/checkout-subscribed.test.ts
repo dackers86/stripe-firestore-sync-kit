@@ -54,8 +54,18 @@ describe('Checkout refuses a second subscription to the same price', () => {
     }
   });
 
-  it('lets a user buy again after a cancelled, an incomplete or an expired attempt', async () => {
-    for (const status of ['canceled', 'incomplete', 'incomplete_expired']) {
+  it('answers payment_pending while a subscription waits for its first payment', async () => {
+    const t = await setup({ subscriptions: [{ status: 'incomplete' }] });
+    expect(await t.checkout({ uid: 'user_1', priceId: SUB })).toEqual({
+      ok: false,
+      code: 'payment_pending',
+    });
+    expect(t.sessionCalls).toHaveLength(0);
+    expect(await t.trials.claim('user_1', SUB)).toBe(true);
+  });
+
+  it('lets a user buy again after a cancelled or an expired attempt', async () => {
+    for (const status of ['canceled', 'incomplete_expired']) {
       const t = await setup({ subscriptions: [{ status }] });
       expect((await t.checkout({ uid: 'user_1', priceId: SUB })).ok, status).toBe(true);
     }

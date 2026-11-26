@@ -1,3 +1,5 @@
+import type { StripeClient } from '../checkout/types.js';
+
 /** The part of a Stripe price that the subscription sheet function reads. */
 export interface SubscriptionSheetPrice {
   readonly id: string;
@@ -58,8 +60,12 @@ export interface SubscriptionSheetStripeClient {
       options: { readonly apiVersion: string },
     ): Promise<{ readonly secret: string | undefined; readonly livemode: boolean }>;
   };
+  /** The customer's Checkout Sessions: an open one for the price is expired, so that it cannot be paid beside the sheet's subscription. */
+  readonly checkout: {
+    readonly sessions: Pick<StripeClient['checkout']['sessions'], 'list' | 'expire' | 'update'>;
+  };
   readonly subscriptions: {
-    /** The customer's subscriptions to this price, in any status, newest first. */
+    /** All the customer's subscriptions to this price, in any status, newest first, every page. */
     list(params: {
       readonly customer: string;
       readonly price: string;

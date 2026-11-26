@@ -116,7 +116,8 @@ describe('createSubscriptionSheet: the same user and price twice', () => {
     fake.seed('cus_fake9', PRICE, 'active', 'sub_other2');
     expect((await sheet({ uid: UID, priceId: PRICE })).ok).toBe(true);
     expect(fake.createCalls).toHaveLength(1);
-    expect(fake.listCalls).toEqual([{ customer: 'cus_fake1', price: PRICE }]);
+    // read for what is held, and again before and after the subscription is made
+    expect(fake.listCalls).toEqual(Array(3).fill({ customer: 'cus_fake1', price: PRICE }));
   });
 
   it('gives two calls in one ten-minute window one idempotency key, and different users, prices and windows different keys', async () => {
