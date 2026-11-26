@@ -475,9 +475,9 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 
 ## 8. Run it on the local emulators
 
-This runs the webhook function of section 5 on your machine with the installed package, signs a test event and reads the record. Nothing is deployed. The steps up to "What needs a real test-mode key" need no Stripe account and send nothing to Stripe. You need Node.js 22, the Firebase CLI, and Java 21 or later for the Firestore emulator. The steps were run on 26 Nov 2026 with a packed package, Node.js 22 and Firebase CLI 15.37.0.
+This runs the webhook function of section 5 on your machine with the installed package, signs a test event and reads the record. Nothing is deployed. The steps up to "What needs a real test-mode key" need no Stripe account and send nothing to Stripe. You need Node.js 22, the Firebase CLI, and Java 21 or later for the Firestore emulator. The steps were run on 26 Nov 2026 with a packed package, Node.js 22 and Firebase CLI 15.37.0. The install line was changed afterwards to keep the package file in `functions/`; that version of the line was not run.
 
-**1. The project.** Take the package file of the kit (`stripe-firestore-sync-kit-<version>.tgz`; the kit has no release, so you get the file from whoever has the repository, where `npm run build && npm pack` makes it). In an empty folder:
+**1. The project.** Take the package file of the kit (`stripe-firestore-sync-kit-<version>.tgz`; the kit has no release, so you get the file from whoever has the repository, where `npm run build && npm pack` makes it). In an empty folder, with the package file next to it:
 
 ```sh
 mkdir functions
@@ -503,10 +503,11 @@ Save as `functions/package.json`:
 { "type": "module", "main": "index.js", "engines": { "node": "22" } }
 ```
 
-Install the package and what it needs, with the path of your package file, and copy the rules:
+Put the package file inside `functions/`, and install from there, with what the package needs. The Firebase dependencies page says that a local module is declared with the `file:` prefix, that it should be stored in the function's root directory outside `node_modules`, and that the Firebase CLI ignores the local `node_modules` folder when deploying (read 26 Nov 2026). It does not say what happens to a file outside the functions folder, so this guide keeps the package file inside it and does not claim a deploy failure for a file outside it. Then copy the rules:
 
 ```sh
-npm --prefix functions install --no-audit ../stripe-firestore-sync-kit-0.0.0.tgz stripe firebase-admin firebase-functions
+cp stripe-firestore-sync-kit-0.0.0.tgz functions/
+(cd functions && npm install --no-audit ./stripe-firestore-sync-kit-0.0.0.tgz stripe firebase-admin firebase-functions)
 cp functions/node_modules/stripe-firestore-sync-kit/firestore.rules firestore.rules
 ```
 
