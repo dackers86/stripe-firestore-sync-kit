@@ -137,7 +137,7 @@ function registeredTypes(): string[] {
     }),
     createEntitlementHandlers({
       stripe: { customers: { retrieve: unused }, entitlements: { listActive: unused } },
-      entitlements: { apply: unused },
+      entitlements: { apply: unused, clearCustomer: unused },
     }),
   ];
   for (const group of groups) for (const type of Object.keys(group)) types.add(type);

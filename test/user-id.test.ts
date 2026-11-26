@@ -116,7 +116,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
         },
         entitlements: { listActive: () => Promise.resolve({ lookupKeys: [], truncated: false }) },
       },
-      entitlements: { apply: ok } as never,
+      entitlements: { apply: ok, clearCustomer: ok } as never,
     });
     const type = 'entitlements.active_entitlement_summary.updated';
     return !skippedNoUser(await handlers[type]?.(asEvent(type, { customer: 'cus_test_1' })));

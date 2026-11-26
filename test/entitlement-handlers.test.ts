@@ -92,7 +92,8 @@ describe('entitlements.active_entitlement_summary.updated', () => {
       t.summary({ entitlements: { data: [{ lookup_key: 'from-the-body' }] } }),
     );
     expect(response).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
-    expect(t.calls).toEqual(['customer:cus_test_1', 'list:cus_test_1']);
+    // the customer is read once more after features were written, in case it was deleted meanwhile
+    expect(t.calls).toEqual(['customer:cus_test_1', 'list:cus_test_1', 'customer:cus_test_1']);
     expect(t.db.docs.get(DOC)).toEqual({
       customerId: 'cus_test_1',
       features: ['export', 'sso'],
@@ -121,7 +122,7 @@ describe('entitlements.active_entitlement_summary.updated', () => {
       received: true,
       duplicate: true,
     });
-    expect(t.calls).toHaveLength(2);
+    expect(t.calls).toHaveLength(3);
     expect(t.db.transactions).toBe(1);
   });
 
@@ -221,19 +222,19 @@ describe('entitlements.active_entitlement_summary.updated', () => {
 });
 
 describe('createEntitlementHandlers', () => {
-  it('registers exactly the one event type, shares none with the other handlers, and refuses an unusable client or store', () => {
+  it('registers its two event types, joins other handlers of them through composition, and refuses an unusable client or store', () => {
     const stripe = {
       customers: { retrieve: () => Promise.reject(new Error('x')) },
       entitlements: { listActive: () => Promise.reject(new Error('x')) },
     };
     const entitlements = createFirestoreEntitlementStore(createFakePaymentDb());
     const handlers = createEntitlementHandlers({ stripe, entitlements });
-    expect(Object.keys(handlers)).toEqual([TYPE]);
+    expect(Object.keys(handlers)).toEqual([TYPE, 'customer.deleted']);
     expect(
       Object.keys(
         composeHandlers(handlers, { 'customer.subscription.updated': () => Promise.resolve() }),
       ).sort(),
-    ).toEqual(['customer.subscription.updated', TYPE]);
+    ).toEqual(['customer.deleted', 'customer.subscription.updated', TYPE]);
     expect(() => createEntitlementHandlers({ stripe: {} as never, entitlements })).toThrow(
       TypeError,
     );

@@ -113,7 +113,7 @@ function lateEvents(erased?: ErasedUserStore) {
       },
       entitlements: { listActive: () => Promise.resolve({ lookupKeys: [], truncated: false }) },
     },
-    entitlements: { apply: entitlements } as never,
+    entitlements: { apply: entitlements, clearCustomer: applied() } as never,
     ...withErased,
   });
   const flagHandlers = createFlagHandlers({
