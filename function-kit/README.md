@@ -16,6 +16,10 @@ Event records carry `expiresAt`. Without a time-to-live policy on that field the
 gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --enable-ttl --database='(default)' --project=PROJECT_ID
 ```
 
+## Erasing a user
+
+The kit has no erasure function. Erasing a user in your app does not cancel their subscriptions: they keep billing, and the billing portal can no longer find the customer. Cancel the subscriptions in your app before or during erasure. The library's erasure page explains the optional deletion of the Stripe customer, which cancels its active subscriptions.
+
 ## Development
 
 Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The package is private. Its dependency on the library is a path to this repository (`file:..`), and no install from a package registry is run for either of the two packages. The registry version of the dependency comes back only at publication.
