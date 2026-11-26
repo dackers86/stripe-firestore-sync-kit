@@ -11,7 +11,7 @@ export interface CallableRequest {
 export type MisconfiguredEntry = { code: 'misconfigured'; setting: SettingName };
 
 export type FunctionsCode =
-  'unauthenticated' | 'invalid-argument' | 'failed-precondition' | 'unavailable';
+  'unauthenticated' | 'invalid-argument' | 'failed-precondition' | 'unavailable' | 'aborted';
 
 /** The user id from the verified sign-in. A caller without one is refused before any setting is read or anything is opened. */
 export function signedIn(request: CallableRequest): string {

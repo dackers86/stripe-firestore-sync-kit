@@ -109,13 +109,15 @@ export async function run({
 
   try {
     const customersUsed = new Set();
+    // the whole client, with the one call that is watched replaced
     const watched = {
-      customers: client.customers,
+      ...client,
       checkout: {
         sessions: {
-          create: (params) => {
+          ...client.checkout.sessions,
+          create: (params, options) => {
             customersUsed.add(params.customer);
-            return client.checkout.sessions.create(params);
+            return client.checkout.sessions.create(params, options);
           },
         },
       },

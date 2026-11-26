@@ -149,6 +149,31 @@ describe('smoke-checkout output', () => {
       expect(r.text).not.toContain(secret);
   });
 
+  it('passes every call of the client on to the kit, so that a subscription price can be sold', async () => {
+    const { kit } = fakeKit();
+    const make = kit.createStripeClient;
+    kit.createStripeClient = (key) => {
+      const client = make(key);
+      client.subscriptions = { list: () => Promise.resolve([]) };
+      client.checkout.sessions.list = () => Promise.resolve([]);
+      return client;
+    };
+    let given;
+    const checkout = kit.createCheckoutSession;
+    kit.createCheckoutSession = (config) => {
+      given = config.stripe;
+      return checkout(config);
+    };
+    await run({
+      args: GOOD_ARGS,
+      env: { STRIPE_SECRET_KEY: TEST_KEY },
+      out: () => undefined,
+      importKit: () => Promise.resolve(kit),
+    });
+    expect(typeof given.subscriptions.list).toBe('function');
+    expect(typeof given.checkout.sessions.list).toBe('function');
+  });
+
   it('prints a fixed failure line and exit 1 when a call fails, never an error message, header or body', async () => {
     const r = await go(GOOD_ARGS, { STRIPE_SECRET_KEY: TEST_KEY }, { failSession: true });
     expect(r.code).toBe(1);

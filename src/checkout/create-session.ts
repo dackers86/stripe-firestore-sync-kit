@@ -8,6 +8,7 @@ import type {
   TrialStore,
 } from './types.js';
 import { answerRefusal, clientMode } from '../mode.js';
+import { oneSession } from './one-session.js';
 import { isUserId } from '../user-id.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
@@ -17,6 +18,8 @@ export type CheckoutErrorCode =
   | 'price_not_allowed'
   | 'price_not_supported'
   | 'already_subscribed'
+  /** Another Checkout Session of the user for this price was made at the same time: ask again. */
+  | 'session_conflict'
   | 'url_not_allowed'
   | 'invalid_price_options'
   | 'upstream_error'
@@ -29,7 +32,7 @@ export type CheckoutResult =
 
 /** A log line: a fixed code and, on success, the mode. Never a user id, price, customer, url or message. */
 export interface CheckoutLogEntry {
-  readonly code: CheckoutErrorCode | 'session_created';
+  readonly code: CheckoutErrorCode | 'session_created' | 'session_reused';
   readonly mode?: CheckoutMode;
 }
 
@@ -87,6 +90,9 @@ export interface CheckoutConfigInput {
   readonly options?: Readonly<Record<string, CheckoutPriceOptions>>;
   /** Required when any price sets `trialDays`: remembers which user has had the trial of which price. */
   readonly trials?: TrialStore;
+  /** The clock in milliseconds, and the pause between two reads of Stripe. Tests replace them. */
+  readonly now?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
   readonly log?: (entry: CheckoutLogEntry) => void;
 }
 
@@ -104,8 +110,7 @@ export interface CheckoutRequest {
 }
 
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
-/** A subscription in one of these states is one the user already has. An incomplete, expired or cancelled one is not. */
-const HELD = new Set(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function checkedUrls(value: unknown, name: string): readonly string[] {
@@ -263,6 +268,19 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   ) {
     throw new TypeError(
       'stripe must provide customers.create, checkout.sessions.create and subscriptions.list',
+    );
+  }
+  const sellsSubscriptions =
+    input.catalogue !== undefined || Object.values(input.prices as object).includes('subscription');
+  const sessions = stripe.checkout.sessions as Partial<StripeClient['checkout']['sessions']>;
+  if (
+    sellsSubscriptions &&
+    (typeof sessions.list !== 'function' ||
+      typeof sessions.expire !== 'function' ||
+      typeof sessions.update !== 'function')
+  ) {
+    throw new TypeError(
+      'to sell a subscription, stripe must also provide checkout.sessions.list, expire and update',
     );
   }
   const store = input.store as Partial<CustomerStore> | undefined;
@@ -456,21 +474,10 @@ export function createCheckoutSession(
     if (success === undefined || cancel === undefined) return refuse('invalid_request');
     if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
 
-    let claimed = false;
     try {
       const { customerId: customer, created } = await ensureCustomer(config, uid);
-      if (mode === 'subscription' && !created) {
-        // The same refusal as the payment sheet: a user who already holds a subscription to this price is not sold a second one. This runs before the trial
-        // is claimed, so a refusal never uses up a trial. A customer created a moment ago holds nothing.
-        const existing = await config.stripe.subscriptions.list({ customer, price: priceId });
-        if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
-      }
       const metadata = { firebaseUid: uid };
-      if (priceOptions?.trialDays !== undefined && config.trials !== undefined) {
-        claimed = await config.trials.claim(uid, priceId);
-      }
-      const trialDays = claimed ? priceOptions?.trialDays : undefined;
-      const session = await config.stripe.checkout.sessions.create({
+      const params: CheckoutSessionParams = {
         mode,
         customer,
         line_items: [
@@ -487,16 +494,10 @@ export function createCheckoutSession(
         ],
         success_url: success,
         cancel_url: cancel,
-        // The session that claimed the trial says so, so that the claim can be given back if the session expires unused (see `createSessionHandlers`).
-        metadata: claimed ? { ...metadata, trialPriceId: priceId } : metadata,
+        metadata,
         ...(mode === 'payment'
           ? { payment_intent_data: { metadata } }
-          : {
-              subscription_data: {
-                metadata,
-                ...(trialDays === undefined ? {} : { trial_period_days: trialDays }),
-              },
-            }),
+          : { subscription_data: { metadata } }),
         ...(config.taxIdCollection === undefined
           ? {}
           : {
@@ -509,14 +510,41 @@ export function createCheckoutSession(
               },
             }),
         ...optionParams(config.options, priceId),
-      });
-      const refused = answerRefusal((session as { livemode?: unknown }).livemode, stripeMode);
+      };
+      let session: { readonly url: string | null; readonly livemode?: unknown };
+      let reused = false;
+      if (mode === 'subscription') {
+        const { trials } = config;
+        const days = priceOptions?.trialDays;
+        const outcome = await oneSession({
+          stripe: config.stripe,
+          customer,
+          newCustomer: created,
+          uid,
+          priceId,
+          params,
+          trial:
+            days === undefined || trials === undefined
+              ? undefined
+              : {
+                  days,
+                  claim: () => trials.claim(uid, priceId),
+                  release: () => trials.release(uid, priceId),
+                },
+          now: config.now ?? Date.now,
+          sleep: config.sleep ?? pause,
+        });
+        if ('refused' in outcome) return refuse(outcome.refused);
+        ({ session, reused } = outcome);
+      } else {
+        session = await config.stripe.checkout.sessions.create(params);
+      }
+      const refused = answerRefusal(session.livemode, stripeMode);
       if (refused !== undefined) return refuse(refused); // fail closed: only the exact mode of the key
       if (!isHostedPage(session.url)) return refuse('upstream_error');
-      say({ code: 'session_created', mode });
+      say({ code: reused ? 'session_reused' : 'session_created', mode });
       return { ok: true, url: session.url };
     } catch {
-      if (claimed) await config.trials?.release(uid, priceId).catch(() => undefined);
       return refuse('upstream_error');
     }
   };
