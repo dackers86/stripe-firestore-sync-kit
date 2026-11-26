@@ -1,12 +1,14 @@
 # Installation and configuration guide
 
-This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It is for test mode only: the kit refuses a live key and has no live-mode path. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
+This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It works with test and live keys, and the mode comes from the key. The sections below use test mode, and each one says where a live key changes the step. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
 
 Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` or `scripts/smoke-checkout.mjs`, are repository files that are not part of the package.
 
 To remove the kit and what it wrote, see [Uninstall and clean up](../okf/playbooks/uninstall-and-clean-up.md).
 
 ## Before you install
+
+Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it. A restricted key is recommended, not required.
 
 | Need                      | Fact                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,7 +34,7 @@ Node.js 26 is in Preview for Cloud Functions deploys. The [Firebase CLI release 
 Store the Stripe test key and the endpoint signing secret as function secrets and read them inside the function:
 
 ```
-firebase functions:secrets:set STRIPE_TEST_KEY
+firebase functions:secrets:set STRIPE_KEY
 firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
 ```
 
@@ -84,7 +86,7 @@ import {
   type QueuedEvent,
 } from 'stripe-firestore-sync-kit';
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 
 initializeApp();
@@ -182,7 +184,7 @@ import {
   createWebhookFunction,
 } from 'stripe-firestore-sync-kit';
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 
 initializeApp();
@@ -223,7 +225,7 @@ import {
   type CheckoutErrorCode,
 } from 'stripe-firestore-sync-kit';
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 
 initializeApp();
 
@@ -297,7 +299,7 @@ import {
   createPortalStripeClient,
 } from 'stripe-firestore-sync-kit';
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 
 initializeApp();
 
@@ -513,7 +515,7 @@ Copy the sample of section 5 into `functions/index.js`.
 **2. The local secrets file.** The Functions emulator reads secret values from `functions/.secret.local`, which overrides the stored secrets. [^firebase-config-env] This writes two made-up values of the right shape:
 
 ```sh
-printf 'STRIPE_TEST_KEY=sk_test_%s\nSTRIPE_WEBHOOK_SECRET=whsec_%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 16)" > functions/.secret.local
+printf 'STRIPE_KEY=sk_test_%s\nSTRIPE_WEBHOOK_SECRET=whsec_%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 16)" > functions/.secret.local
 ```
 
 Keep the file out of version control, above all once it holds a real test key. Never put a live key in it.

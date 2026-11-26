@@ -19,7 +19,7 @@ Replace every `REPLACE_ME` value in `index.ts`:
 
 The keys are read from two Firebase secrets, and no value belongs in this folder:
 
-- `STRIPE_TEST_KEY`: a test-mode secret key (it starts with `sk_test_`). A live or restricted key is refused.
+- `STRIPE_KEY`: a test-mode secret key (it starts with `sk_test_`). A live or restricted key is refused.
 - `STRIPE_WEBHOOK_SECRET`: the signing secret of the webhook endpoint (it starts with `whsec_`).
 
 The billing portal must be configured in the Stripe Dashboard in test mode before `openPortal` can return a link.

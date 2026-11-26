@@ -16,7 +16,7 @@ import {
 
 initializeApp();
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 
 /** The claim the hook owns. An entitled user holds `true`, or the plan name when the price is listed in PLANS. */

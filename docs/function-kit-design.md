@@ -148,4 +148,4 @@ Steps 1 to 4 are #355, one pull request each.
 
 - Two packages, so that the library stays free of parameters and secrets. The second package name is not chosen or checked (#360, #361).
 - The first version includes the refund and dispute flags, because a recorded payment must also show its refund or dispute.
-- The secret holding the API key is `STRIPE_API_KEY` (the library's samples use `STRIPE_TEST_KEY`).
+- The secret holding the API key is `STRIPE_API_KEY` (the library's samples use `STRIPE_KEY`).
