@@ -1,5 +1,6 @@
 import {
   parseEventFields,
+  readHandlerResult,
   type EventHandler,
   type LogEntry,
   type WebhookEvent,
@@ -33,8 +34,6 @@ export type WorkerResult =
   | { readonly status: 'duplicate' }
   | { readonly status: 'invalid_job' };
 
-const SKIP_CODE = /^[a-z_]{1,40}$/;
-
 /**
  * The worker of the queued flow: it takes one job from the queue, runs the handler for its event type and moves the record from `queued` to
  * `applied` or `skipped` (a handler that answers `{ skipped: code }` skips). A job whose event is already finished is left alone. A job that is not a
@@ -66,15 +65,12 @@ export function createEventWorker(
       }
       const handler = input.handlers?.[event.type];
       const result = handler === undefined ? undefined : await handler(event);
-      const skipped = handler === undefined || (result !== undefined && typeof result === 'object');
-      const reason =
-        result !== undefined && typeof result === 'object'
-          ? SKIP_CODE.test(result.skipped)
-            ? result.skipped
-            : 'invalid_reason'
-          : undefined;
-      const outcome = skipped ? 'skipped' : 'applied';
+      const { skip: reason, also } = readHandlerResult(result);
+      const outcome = handler === undefined || reason !== undefined ? 'skipped' : 'applied';
       await input.ledger.complete(event.id, outcome, reason);
+      for (const code of also) {
+        log({ code: 'handler_skipped', reason: code, eventId: event.id, type: event.type });
+      }
       log({
         code: outcome,
         ...(reason === undefined ? {} : { reason }),

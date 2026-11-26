@@ -17,11 +17,25 @@ export interface WebhookEvent {
  */
 export interface HandlerSkip {
   readonly skipped: string;
+  /** Codes of further handlers of the same event that also skipped (see `composeHandlers`). Each is logged as `handler_skipped`. */
+  readonly alsoSkipped?: readonly string[];
 }
 
+/**
+ * What a composed handler answers when the work of one handler was done and another skipped: the event is recorded as applied, and each code is
+ * logged as `handler_skipped`.
+ */
+export interface HandlerPartialSkip {
+  readonly skipped?: undefined;
+  readonly alsoSkipped: readonly string[];
+}
+
+/** What a handler may answer: nothing when the work was done, a skip, or (from a composition) work done with further skips. */
 // A handler that has nothing to report answers void, so the union keeps void on purpose.
 // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
-export type EventHandler = (event: WebhookEvent) => Promise<void | HandlerSkip>;
+export type HandlerResult = void | HandlerSkip | HandlerPartialSkip;
+
+export type EventHandler = (event: WebhookEvent) => Promise<HandlerResult>;
 
 /** A log line: a fixed code and, once the body was verified and checked, the event id and type. Nothing else, ever. */
 export interface LogEntry {
@@ -85,6 +99,19 @@ const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
 const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/;
 const EVENT_TYPE = /^[a-z0-9_.]{1,100}$/;
 const SKIP_CODE = /^[a-z_]{1,40}$/;
+
+/** A handler's answer as the record and the log use it: the skip code of a skipped event, and the further codes to log. Only plain codes pass. */
+export function readHandlerResult(result: HandlerResult): {
+  readonly skip: string | undefined;
+  readonly also: readonly string[];
+} {
+  if (typeof result !== 'object') return { skip: undefined, also: [] };
+  const plain = (code: string): string => (SKIP_CODE.test(code) ? code : 'invalid_reason');
+  const also = (result.alsoSkipped ?? []).map(plain);
+  // An answer with no skip code is work that was done, with the further codes of a composition.
+  if (result.skipped !== undefined) return { skip: plain(result.skipped), also };
+  return { skip: undefined, also };
+}
 const API_VERSION = /^\d{4}-\d{2}-\d{2}(\.[a-z0-9_]{1,40})?$/;
 const DAY_MS = 86_400_000;
 
@@ -230,12 +257,15 @@ function makeProcessor(
       outcome: handler === undefined ? 'skipped' : 'applied',
     };
     let skipReason: string | undefined;
+    let alsoSkipped: readonly string[] = [];
     try {
       const first = await config.store.runOnce(record, async () => {
         const result = handler === undefined ? undefined : await handler(event);
-        if (result !== undefined && typeof result === 'object') {
+        const read = readHandlerResult(result);
+        alsoSkipped = read.also;
+        if (read.skip !== undefined) {
           record.outcome = 'skipped'; // set before the store writes the record, which happens after this work
-          skipReason = SKIP_CODE.test(result.skipped) ? result.skipped : 'invalid_reason';
+          skipReason = read.skip;
           record.skipCode = skipReason; // kept on the record so it can be read later, not only in the log
         }
       });
@@ -253,6 +283,9 @@ function makeProcessor(
       });
       // eslint-disable-next-line preserve-caught-error -- the cause is left off on purpose: its message may carry ids
       throw new Error('processing_failed'); // nothing was recorded: Stripe's retry (or the next replay) runs the work again
+    }
+    for (const reason of alsoSkipped) {
+      log({ code: 'handler_skipped', reason, eventId: event.id, type: event.type });
     }
     log({
       code: record.outcome,

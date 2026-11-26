@@ -17,6 +17,7 @@ export type {
   ParsedEvent,
   ProcessResult,
   HandlerSkip,
+  HandlerPartialSkip,
   LogEntry,
   WebhookConfig,
   WebhookConfigInput,
