@@ -35,7 +35,7 @@ Expected result: all commands exit 0 and print their pass counts. A pull request
 
 ## Advisories and install warnings
 
-Checked on 26 Nov 2026 with `npm audit` after a fresh `npm ci`. None is shipped: the published package has no runtime dependencies, and an install of only its peer packages (`stripe` 23.2.0, `firebase-admin` 14.5.1, `firebase-functions` 7.4.0) audited with no vulnerability. `npm audit --audit-level=high` passes, so a moderate finding does not fail the checks; read the full report with `npm audit`.
+Checked on 26 Nov 2026 with the audit of the package manager after a fresh `npm ci`. None is shipped: the published package has no runtime dependencies, and an install of only its peer packages (`stripe` 23.2.0, `firebase-admin` 14.5.1, `firebase-functions` 7.4.0) audited with no vulnerability. `npm run audit` fails only at high severity and passes, so a moderate finding does not fail the checks; read the full report with `npm run audit -- --audit-level=low`. Never run the audit command of the package manager by itself in this repository: when its first request fails, a second one carries the package name to the registry. `npm run audit` audits a copy under a placeholder name, and `.npmrc` turns the audit during an install off.
 
 Four advisories in `qs` (below 6.16.1) were fixed by an override: `typed-rest-client` pins an older `qs`, and `package.json` makes it use 6.16.2, which other packages here already use. Remove the override when `typed-rest-client` no longer pins it.
 
@@ -46,7 +46,7 @@ Four advisories stay (the audit shows them as 15 moderate entries, counting the 
 * `uuid` 9.0.1 (`firebase-tools`), development only: GHSA-w5hq-g745-h8pq, fixed in 11.1.1.
 * `@opentelemetry/core` 1.30.1 (`firebase-tools`), development only: GHSA-8988-4f7v-96qf, fixed in 2.8.0.
 
-`npm audit fix` changes nothing here, and `npm audit fix --force` would move `firebase-tools` back to an old major version: do not run it.
+The automatic fix of the audit changes nothing here, and its forced form would move `firebase-tools` back to an old major version: run neither.
 
 `npm ci` also warns that four packages are deprecated. `json-ptr`, `uuid` and `glob` come only from `firebase-tools`. `node-domexception` also comes with the peer packages (through `firebase-admin`), so a project that installs the kit can see that one warning.
 
