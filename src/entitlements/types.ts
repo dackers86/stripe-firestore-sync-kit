@@ -32,6 +32,14 @@ export interface EntitlementState {
 
 /** Where entitlement documents live, one per user. */
 export interface EntitlementStore {
-  /** Writes the state unless a newer one is already stored. Resolves `written` or `stale`. */
+  /**
+   * Writes the state unless a newer one is already stored, or the stored record says that this customer was deleted. Resolves
+   * `written` or `stale`.
+   */
   apply(uid: string, state: EntitlementState): Promise<'written' | 'stale'>;
+  /**
+   * Empties the features of every record that names the deleted customer and marks it, so that no later write for that customer
+   * brings them back. Creates nothing. Resolves how many records name the customer.
+   */
+  clearCustomer(customerId: string, observedAt: number): Promise<number>;
 }

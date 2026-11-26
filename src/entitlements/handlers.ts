@@ -36,14 +36,21 @@ function customerIdOf(event: WebhookEvent): unknown {
     : customer;
 }
 
+function deletedIdOf(event: WebhookEvent): unknown {
+  const object = (event.data as { object?: unknown } | null | undefined)?.object;
+  return (object as { id?: unknown } | null | undefined)?.id;
+}
+
 /**
- * The handler for a customer's entitlement summary, to be passed as `handlers` to the webhook handler:
- * `entitlements.active_entitlement_summary.updated`. It is off unless it is created and passed in.
+ * The handlers for a customer's entitlements, to be passed as `handlers` to the webhook handler:
+ * `entitlements.active_entitlement_summary.updated` and `customer.deleted` (join them with other handlers of that type through
+ * `composeHandlers`). They are off unless created and passed in.
  *
  * The event only says which customer's entitlements changed. The handler fetches the customer (for the Firebase user id the checkout
  * function wrote into its metadata) and the customer's active entitlements from Stripe again, and stores the lookup keys, so the event body
- * never decides what a user may use. A revoked entitlement is simply missing from the list. A customer with no user id, a deleted
- * customer, a live-mode object and a customer that is not the one the event named are skipped with a code and nothing is written.
+ * never decides what a user may use. A revoked entitlement is simply missing from the list. A customer with no user id, an object
+ * of another mode and a customer that is not the one the event named are skipped with a code and nothing is written. A deleted
+ * customer has the features of its stored records emptied.
  */
 export function createEntitlementHandlers(
   input: EntitlementHandlersInput,
@@ -56,11 +63,18 @@ export function createEntitlementHandlers(
   ) {
     throw new TypeError('stripe must provide customers.retrieve and entitlements.listActive');
   }
-  if (typeof (input.entitlements as Partial<EntitlementStore> | undefined)?.apply !== 'function') {
-    throw new TypeError('entitlements must provide apply');
+  const store = input.entitlements as Partial<EntitlementStore> | undefined;
+  if (typeof store?.apply !== 'function' || typeof store.clearCustomer !== 'function') {
+    throw new TypeError('entitlements must provide apply and clearCustomer');
   }
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
+
+  /** The customer is deleted: whatever is stored for it grants nothing any more. */
+  const empty = async (id: string) =>
+    (await input.entitlements.clearCustomer(id, now())) > 0
+      ? undefined
+      : { skipped: 'customer_deleted' };
 
   const onSummary: EventHandler = async (event) => {
     const id = customerIdOf(event);
@@ -68,8 +82,8 @@ export function createEntitlementHandlers(
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const customer = await orGone(() => input.stripe.customers.retrieve(id));
     if (customer === undefined) return { skipped: 'customer_gone' };
-    // A deleted customer carries no `livemode`; it is never written.
-    if (customer.deleted === true && customer.id === id) return { skipped: 'customer_deleted' };
+    // A deleted customer carries no `livemode` and no user id; the stored records are found by the customer id.
+    if (customer.deleted === true && customer.id === id) return empty(id);
     const refused = modeRefusal(customer.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
     if (customer.id !== id) return { skipped: 'object_mismatch' };
@@ -87,7 +101,27 @@ export function createEntitlementHandlers(
       observedAt,
     };
     await input.entitlements.apply(uid, state);
+    if (state.features.length > 0) {
+      // The customer may have been deleted since it was read, and the deletion handled before there was a record: look once more.
+      const later = await orGone(() => input.stripe.customers.retrieve(id));
+      if (later === undefined || (later.deleted === true && later.id === id)) await empty(id);
+    }
     return undefined;
   };
-  return withModeOnHandlers(mode, { [ENTITLEMENT_EVENT_TYPE]: onSummary });
+
+  const onDeleted: EventHandler = async (event) => {
+    const id = deletedIdOf(event);
+    if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
+    // Stripe is asked, not the event body. A customer it no longer has at all is deleted too.
+    const customer = await orGone(() => input.stripe.customers.retrieve(id));
+    if (customer !== undefined) {
+      if (customer.id !== id) return { skipped: 'object_mismatch' };
+      if (customer.deleted !== true) return { skipped: 'customer_not_deleted' };
+    }
+    return empty(id);
+  };
+  return withModeOnHandlers(mode, {
+    [ENTITLEMENT_EVENT_TYPE]: onSummary,
+    'customer.deleted': onDeleted,
+  });
 }
