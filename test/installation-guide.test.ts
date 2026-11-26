@@ -248,6 +248,53 @@ describe('the installation guide matches the code', () => {
     expect(guide).toContain('`invalid_price_options`');
   });
 
+  it('documents trialDays, quantities and the trials store as the code enforces them', () => {
+    const base = {
+      stripe: {
+        customers: { create: noop },
+        checkout: { sessions: { create: noop } },
+        subscriptions: { list: noop },
+      },
+      store: kit.createMemoryCustomerStore(),
+      prices: { price_pay: 'payment' as const, price_sub: 'subscription' as const },
+      successUrls: ['https://app.example.test/done'],
+      cancelUrls: ['https://app.example.test/back'],
+      trials: { claim: noop, release: noop },
+    };
+    const accepted = (config: Record<string, unknown>): boolean => {
+      try {
+        kit.defineCheckoutConfig({ ...base, ...config });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const trialDays = (days: unknown, priceId = 'price_sub'): boolean =>
+      accepted({ options: { [priceId]: { trialDays: days } } });
+    for (const days of [1, 730]) expect(trialDays(days), `trialDays ${String(days)}`).toBe(true);
+    for (const days of [0, 731, 1.5, '7'])
+      expect(trialDays(days), `trialDays ${String(days)}`).toBe(false);
+    expect(trialDays(7, 'price_pay'), 'trialDays on a payment price').toBe(false);
+    expect(accepted({ trials: undefined, options: { price_sub: { trialDays: 7 } } })).toBe(false);
+    expect(row('`trialDays`')?.join(' ') ?? '').toContain('730');
+    expect(row('`trialDays`')?.join(' ') ?? '').toContain('subscription');
+
+    for (const quantity of [1, 10000]) {
+      expect(
+        accepted({ quantities: { price_pay: quantity } }),
+        `quantity ${String(quantity)}`,
+      ).toBe(true);
+    }
+    for (const quantity of [0, 10001, 1.5]) {
+      expect(
+        accepted({ quantities: { price_pay: quantity } }),
+        `quantity ${String(quantity)}`,
+      ).toBe(false);
+    }
+    expect(row('`quantities`')?.join(' ') ?? '').toContain('10000');
+    expect(row('`trials`')).toBeDefined();
+  });
+
   it('documents the queued webhook as the code defines it', () => {
     const ledger = kit.createMemoryEventLedger();
     const queue = kit.createMemoryEventQueue();
