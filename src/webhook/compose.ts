@@ -6,7 +6,8 @@ import type { EventHandler } from './handler.js';
  *
  * For a type that more than one registry has, the handlers run one after another in the order the registries were given. The event is
  * still recorded once, by the webhook handler. A handler that skips does not stop the others; if every handler skipped, the event is
- * skipped with the first code, otherwise it counts as applied. If a handler fails, the others still run, then the first error is thrown,
+ * skipped with the first code, otherwise it counts as applied. No skip is lost: the further codes, or every code when the event counts as applied,
+ * are answered as `alsoSkipped`, and the webhook handler and the queue worker log each as `handler_skipped`. If a handler fails, the others still run, then the first error is thrown,
  * so nothing is recorded, the response is 500 and Stripe delivers the event again. Handlers must therefore be safe to run again.
  */
 export function composeHandlers(
@@ -28,19 +29,26 @@ export function composeHandlers(
     merged[type] = async (event) => {
       let failure: { readonly error: unknown } | undefined;
       let applied = false;
-      let firstSkip: string | undefined;
+      const skips: string[] = [];
       for (const handler of list) {
         try {
           const result = await handler(event);
           if (result === undefined || typeof result !== 'object') applied = true;
-          else firstSkip ??= result.skipped;
+          else {
+            // a composition inside this one may have done its work and still carry codes
+            if (result.skipped === undefined) applied = true;
+            else skips.push(result.skipped);
+            skips.push(...(result.alsoSkipped ?? []));
+          }
         } catch (error) {
           failure ??= { error };
         }
       }
       if (failure !== undefined) throw failure.error;
-      if (!applied && firstSkip !== undefined) return { skipped: firstSkip };
-      return undefined;
+      const [first, ...rest] = skips;
+      if (first === undefined) return undefined;
+      if (applied) return { alsoSkipped: skips };
+      return rest.length === 0 ? { skipped: first } : { skipped: first, alsoSkipped: rest };
     };
   }
   return merged;
