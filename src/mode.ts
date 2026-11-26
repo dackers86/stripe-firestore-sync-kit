@@ -1,7 +1,7 @@
 /**
  * The one rule for live and test mode: an event or a Stripe object is used only when its `livemode` matches the mode of the key. The mode
  * comes from the client (`client.mode`, set from the key); the kit's handlers carry it, so the webhook handler, the worker and a composition
- * learn it from the same key and refuse to be joined with another. A client or handler that names no mode is a test one.
+ * learn it from the same key and refuse to be joined with another. A client or handler that names no mode counts as a test one; see `clientMode`.
  */
 import type { StripeKeyMode } from './api-key.js';
 
@@ -33,7 +33,10 @@ function checked(mode: unknown): StripeKeyMode {
   return mode;
 }
 
-/** The mode of a Stripe client; a client that names none is a test one. */
+/**
+ * The mode of a Stripe client. A client that names none counts as test: it refuses live objects, and it accepts test objects even when its key is
+ * live, so a caller-built client must carry its mode (see the installation guide).
+ */
 export function clientMode(client: unknown): StripeKeyMode {
   const mode = (client as { readonly mode?: unknown } | null | undefined)?.mode;
   return mode === undefined ? 'test' : checked(mode);
