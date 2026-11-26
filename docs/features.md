@@ -1,6 +1,6 @@
 # Features
 
-What each part of the kit does, and the limits that matter when you rely on it. Every part that needs Stripe works in test mode only: a live key or a live-mode event is refused. The configuration of each part is in the [installation guide](installation-guide.md), and each part has a page in the knowledge bundle under `okf/concepts/`.
+What each part of the kit does, and the limits that matter when you rely on it. Every part that needs Stripe reads the mode from its key and uses only events and objects in that mode; a mismatch is refused. The configuration of each part is in the [installation guide](installation-guide.md), and each part has a page in the knowledge bundle under `okf/concepts/`.
 
 ## Webhook handler
 

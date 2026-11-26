@@ -4,7 +4,7 @@ Security rules, recovering missed events, watching upstream changes and removing
 
 ## Security rules
 
-The kit is for Stripe test mode and the Firebase emulators only: it uses no live keys and no live accounts, and card numbers must never reach this code, its logs or its storage. A live key, a restricted key, a live-mode event and a live-mode session are refused.
+The kit accepts Stripe test and live keys, secret and restricted, and reads the mode from each key. Card numbers must never reach this code, its logs or its storage. Development and the repository's tests use Stripe test mode and the Firebase emulators only. An event or session is used only when its mode matches the key's.
 
 `firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents, and no client may write anything. The kit writes from the server, which bypasses the rules. To deploy, reference the file from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and run `firebase deploy --only firestore`. A list query must filter on the owner field. The rules use the default collection names. They are checked on the Firestore emulator by `npm run test:emulator` and are not tested against a deployed project. See `okf/concepts/security-rules.md`.
 

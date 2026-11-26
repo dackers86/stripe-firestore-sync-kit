@@ -1,10 +1,10 @@
 # Deployment checklist
 
-What to settle before you run the kit on a real Firebase project, and for each item what shows it, and whether it has been checked on a real project or only on the emulator and with fake clients. The kit works in Stripe test mode only, so this list is for a project that uses a Stripe sandbox. For the conditions for a 1.0 release see [production-readiness.md](production-readiness.md); this page is for the person who installs the kit.
+What to settle before you run the kit on a real Firebase project, and for each item what shows it, and whether it has been checked on a real project or only on the emulator and with fake clients. The kit works with Stripe test and live keys, and the mode comes from each key. This list is written for a first project in a Stripe sandbox. For the conditions for a 1.0 release see [production-readiness.md](production-readiness.md); this page is for the person who installs the kit.
 
-## Test mode only
+## Modes and projects
 
-The kit refuses a live-mode event and a live-mode session, and has no setting that turns that off. Nothing on this page makes the kit fit for live payments, and no step here moves a project to live mode. See [operations.md](operations.md) and [the test-mode-only concept](../okf/concepts/test-mode-only.md).
+The kit reads the mode from each key and uses only events and sessions in that mode, and it has no setting that turns that off. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it. Nothing on this page makes the kit fit for live payments, and no step here moves a project to live mode. See [operations.md](operations.md) and [the test-mode-only concept](../okf/concepts/test-mode-only.md).
 
 ## 1. Keys
 

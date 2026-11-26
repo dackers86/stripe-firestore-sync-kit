@@ -1,10 +1,10 @@
 # stripe-firestore-sync-kit
 
-A Firebase function kit: an npm package that exports Cloud Functions factories which keep Stripe and Firestore in sync, in test mode only. It holds the webhook handler, the checkout session and billing portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, a test-mode key guard, and the build and quality checks.
+A Firebase function kit: an npm package that exports Cloud Functions factories which keep Stripe and Firestore in sync, for test and live Stripe keys, with the mode read from each key. It holds the webhook handler, the checkout session and billing portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, a key guard that reads the mode of each key, and the build and quality checks.
 
 **Status:** pre-release, private, not published.
 
-The kit works in test mode only.
+The kit works with Stripe test and live keys. Each client reads the mode from its key, and an event or object is used only in that mode. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 
 Not affiliated with or endorsed by Stripe or Google.
 
@@ -12,7 +12,7 @@ Not affiliated with or endorsed by Stripe or Google.
 
 | Supported                                                                             | Not supported                                      |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Stripe in test mode (sandbox keys starting `sk_test_`)                                | Live keys, live-mode events and live accounts      |
+| Stripe test and live keys, secret and restricted, with the mode read from each key    | Events and objects in a mode other than the key's  |
 | Firestore as the store, with a memory store for tests                                 | Other databases                                    |
 | Cloud Functions for Firebase (`firebase-functions` 7.4 or later), Node.js 22 or later | Other hosting platforms                            |
 | Stripe API version `2026-11-18.endive` (`STRIPE_API_VERSION`)                         | Events in another API version (logged, not fixed)  |
@@ -44,7 +44,7 @@ import {
   createWebhookFunction,
 } from 'stripe-firestore-sync-kit';
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 
 initializeApp();
@@ -89,4 +89,4 @@ A miss on any gate fails the run. `npm run test:emulator` runs the store and syn
 
 ## Security and licence
 
-Test mode only: no live keys, no accounts and no card data. See `SECURITY.md` in the repository to report a problem. Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Tests and checks use Stripe test mode only: no live keys, no accounts and no card data. See `SECURITY.md` in the repository to report a problem. Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

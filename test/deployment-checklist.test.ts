@@ -14,7 +14,7 @@ describe('docs/deployment-checklist.md', () => {
   it('exists and has one section for each thing a user checks before deploying', () => {
     expect(doc.length).toBeGreaterThan(1000);
     for (const heading of [
-      '## Test mode only',
+      '## Modes and projects',
       '## 1. Keys',
       '## 2. The webhook signing secret',
       '## 3. Restricted keys',
@@ -55,7 +55,7 @@ describe('docs/deployment-checklist.md', () => {
   });
 
   it('claims nothing the kit does not do: no live mode, no restricted key scopes, no shipped alerting', () => {
-    expect(doc).toContain('refuses a live-mode event');
+    expect(doc).toContain('uses only events and sessions in that mode');
     expect(doc).toContain('names no scopes');
     expect(doc).toMatch(/ships no (alerts|alerting)/);
     expect(doc).not.toMatch(
