@@ -17,7 +17,31 @@ The design adds a ready-made function kit beside the library. The library's publ
 | A rules deploy overwrites the project's existing rules                                                                                                                                                                | [manage rules](https://firebase.google.com/docs/rules/manage-deploy)                                                                                    |
 | One time-to-live field per collection group, set in the console or with `gcloud`                                                                                                                                      | [time-to-live](https://firebase.google.com/docs/firestore/ttl)                                                                                          |
 
-Not found in the pages read: the exact `firebase.json` entry the install command writes, whether two instances of a kit share or separate their secrets, whether the emulators run an installed kit, and what lifecycle hooks may do. Step 0 below settles them by trying them.
+Not found in the pages read: the `firebase.json` entry the install command writes, whether two instances share their secrets, whether the emulators run an installed kit, and what lifecycle hooks may do. Section 1a answers all but the last.
+
+## 1a. Observed locally with `firebase-tools` 15.37.0
+
+Functions emulator, a demo project, a throwaway kit and made-up values; nobody signed in and nothing deployed.
+
+- **The install command is unproven.** `firebase functions:kits:install --directory <path>` stops with `Failed to authenticate` when nobody is signed in, also for a demo project. It has not been run.
+- A kit configured by hand runs in the emulator. The shape below is taken from the source of `firebase-tools` 15.37.0, the version this repository pins, and is to be checked again when the pin moves and against what the install command writes once it has run:
+
+```json
+{
+  "functions": [
+    {
+      "kit": "<kit-name>",
+      "source": "function-kits/<kit-name>/source",
+      "instances": { "<instance-id>": "function-kits/<kit-name>/config-<instance-id>" }
+    }
+  ]
+}
+```
+
+- Two instances load side by side. Function names are prefixed `kit-<instance-id>-`, `FIREBASE_KIT_INSTANCE_ID` is set, each instance reads `config-<instance-id>/.env.<project>`, and the emulator writes missing values to `config-<instance-id>/.env.local`.
+- A text parameter sets the region of a function.
+- **Secrets:** the emulator asks for one secret per instance, named `kit-<instance-id>-<NAME>`; this is the naming the same source applies to a deployment, which has not been tried. The local override `.secret.local` is read from the kit's **source** folder, not from the instance's configuration folder, so all instances share it locally.
+- **Lists:** a list parameter with an empty list as its default and no value was written as an empty value, and reading it threw (HTTP 500). A text parameter with an empty default and no value reads as an empty string.
 
 ## 2. Layout and shared code
 
@@ -72,17 +96,19 @@ Event types: `charge.refunded`, `charge.dispute.created`, `charge.dispute.update
 
 Names are permanent once released.
 
-| Name                                            | Kind         | Default       | Rule                                                                                           |
-| ----------------------------------------------- | ------------ | ------------- | ---------------------------------------------------------------------------------------------- |
-| `STRIPE_API_KEY`                                | secret       | none          | secret or restricted key; its mode is the kit's mode; refused if publishable or malformed      |
-| `STRIPE_WEBHOOK_SECRET`                         | secret       | none          | the signing secret of this endpoint                                                            |
-| `SUBSCRIPTION_PRICE_IDS`                        | list         | empty         | price ids sold as subscriptions                                                                |
-| `PAYMENT_PRICE_IDS`                             | list         | empty         | price ids sold as one-off payments; the two lists together need at least one id and share none |
-| `CHECKOUT_SUCCESS_URLS`, `CHECKOUT_CANCEL_URLS` | list         | none          | the library's rule: exact https addresses (http for localhost only)                            |
-| `PORTAL_RETURN_URLS`                            | list         | none          | same rule                                                                                      |
-| `PORTAL_CONFIGURATION_ID`                       | text         | empty         | empty uses the Dashboard's default                                                             |
-| `EVENT_RETENTION_DAYS`                          | whole number | 30            | the library's `ttlDays` range                                                                  |
-| `FUNCTIONS_REGION`                              | text         | `us-central1` | region of all three functions (step 0 confirms a parameter may set it)                         |
+| Name                                            | Kind         | Default       | Rule                                                                                                                   |
+| ----------------------------------------------- | ------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `STRIPE_API_KEY`                                | secret       | none          | secret or restricted key; its mode is the kit's mode; refused if publishable or malformed                              |
+| `STRIPE_WEBHOOK_SECRET`                         | secret       | none          | the signing secret of this endpoint                                                                                    |
+| `SUBSCRIPTION_PRICE_IDS`                        | text         | empty         | price ids sold as subscriptions, separated by spaces                                                                   |
+| `PAYMENT_PRICE_IDS`                             | text         | empty         | price ids sold as one-off payments, separated by spaces; the two settings together need at least one id and share none |
+| `CHECKOUT_SUCCESS_URLS`, `CHECKOUT_CANCEL_URLS` | text         | empty         | addresses separated by spaces, at least one each; the library's rule: exact https addresses (http for localhost only)  |
+| `PORTAL_RETURN_URLS`                            | text         | empty         | same rule                                                                                                              |
+| `PORTAL_CONFIGURATION_ID`                       | text         | empty         | empty uses the Dashboard's default                                                                                     |
+| `EVENT_RETENTION_DAYS`                          | whole number | 30            | the library's `ttlDays` range                                                                                          |
+| `FUNCTIONS_REGION`                              | text         | `us-central1` | region of all three functions                                                                                          |
+
+Settings that hold several values are text parameters, not list parameters, so that an unset one is read as empty and refused with the fixed error instead of failing while it is read.
 
 Collection names are fixed, because the rules depend on them. Values are read per request. A wrong value makes every function answer a fixed error that names the parameter, never its value; no key or secret is logged.
 
@@ -99,22 +125,22 @@ The user updates the npm package in `function-kits/<kit>/source` and deploys aga
 
 ## 6. Test plan (test mode only)
 
-1. **Unit:** the exported names and their secret bindings; each parameter rule, including empty and overlapping price lists; wrong values answer the fixed error with no value in it; no read at load time; the rules copy equals the library's.
+1. **Unit:** the exported names and their secret bindings; each parameter rule, including overlapping price settings; every setting with several values, left unset or empty, answers the fixed error and never throws while it is read; wrong values answer the fixed error with no value in it; no read at load time; the rules copy equals the library's.
 2. **Wiring:** `wire.ts` with fake Stripe clients and made-up key-shaped strings built at run time: a signed event reaches every handler of its type once; the webhook's event types equal the listed ones; each refund and dispute type flags a payment record and a subscription invoice record, skips without a user id and fails the delivery while the record is missing; entitlement and subscription records are untouched by those events; a repeat is not applied twice; mode mismatches write nothing (needs #345 and #346).
-3. **Emulators, demo project:** from an empty folder, install from the packed directory, set made-up values in `.env.local` and `.secret.local`, start the emulators, send locally signed events, call both callables signed in and signed out. Calls to Stripe are not made here.
+3. **Emulators, demo project:** in an empty folder, copy the packed kit to `function-kits/<kit-name>/source`, write the `firebase.json` entry of section 1a by hand, set made-up values in the instance's `.env.local` and the source folder's `.secret.local`, start the emulators with one setting left unset and see the fixed error, then send locally signed events and call both callables signed in and signed out. Calls to Stripe are not made here.
 4. **Stripe test mode:** on a maintainer's machine only, with a sandbox key: checkout and portal addresses come back and a real test event is applied. No live key or object.
-5. **Not covered:** a deployed project, live behaviour, restricted-key permissions, upgrade from an earlier kit version (none exists).
+5. **Not covered:** a deployed project, live behaviour, restricted-key permissions, upgrade from an earlier kit version (none exists), and the install command itself, which stays unproven until someone who is signed in runs it.
 
 ## 7. Build steps
 
-| Step | Change                                                                                                                                                                                                                                                           | Needs     |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| 0    | Try the install command with a local directory on the emulators; record the `firebase.json` entry, secret naming with two instances, emulator support and the region parameter; correct this page. If kits cannot run locally, revisit this design before step 1 | this page |
-| 1    | Package skeleton, parameters, validation, unit tests                                                                                                                                                                                                             | 0, #344   |
-| 2    | Webhook wiring and its tests                                                                                                                                                                                                                                     | 1, #345   |
-| 3    | Checkout and portal callables and their tests                                                                                                                                                                                                                    | 1, #346   |
-| 4    | Rules copy, time-to-live step, pack and engine checks in `npm run ci`                                                                                                                                                                                            | 2, 3      |
-| 5    | Guide proved from an empty folder (#356)                                                                                                                                                                                                                         | 4         |
+| Step | Change                                                                                                                             | Needs     |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 0    | Local trial of a kit configured by hand (section 1a); the install command is not covered                                           | this page |
+| 1    | Package skeleton, parameters, validation, unit tests                                                                               | 0, #344   |
+| 2    | Webhook wiring and its tests                                                                                                       | 1, #345   |
+| 3    | Checkout and portal callables and their tests                                                                                      | 1, #346   |
+| 4    | Rules copy, time-to-live step, pack and engine checks in `npm run ci`                                                              | 2, 3      |
+| 5    | Guide proved from an empty folder (#356); it states that the install command is unproven until someone who is signed in has run it | 4         |
 
 Steps 1 to 4 are #355, one pull request each.
 
