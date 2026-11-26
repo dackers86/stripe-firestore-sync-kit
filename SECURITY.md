@@ -1,7 +1,9 @@
 # Security policy
 
-This repository is private work in progress and has no supported releases.
+This is alpha release 0.0.1. Only the latest alpha receives fixes. There is no response time and no production guarantee.
 
-To report a vulnerability, use GitHub's private vulnerability reporting: open the **Security** tab of the repository and choose **Report a vulnerability**. Please do not open a public issue for a security problem, and never include real keys, tokens or card data in a report.
+The kit is not proven in production. Live use is at your own risk: check the setup in test mode first, and keep test and live data in separate Firebase projects, as the installation guide says.
 
-The kit accepts Stripe test and live keys and reads the mode from each key. Never include a key, card data or a customer's data in a report.
+To report a vulnerability, do not open a public issue. Use the private reporting channel: to be set before publication.
+
+Never include a key, card data or a customer's data in a report.
