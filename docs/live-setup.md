@@ -1,0 +1,88 @@
+# What a live setup needs
+
+What to settle before the kit runs with live keys, besides the [deployment checklist](deployment-checklist.md). Nothing here makes the kit fit for live payments, and none of it has been run in live mode: the kit is developed and tested in Stripe test mode only. Stripe and Firebase pages were read on 26 Nov 2026.
+
+## Separate projects
+
+Use one Firebase project for test and another for live, each with its own Stripe key and its own webhook signing secrets. Stored records do not say which mode they came from, so one project must never receive both.
+
+The kit does not enforce this. It refuses events and objects whose mode differs from the key it was given, and nothing more.
+
+## Restricted key permissions
+
+A restricted key gets `None`, `Read` or `Write` for each resource, the default is `None`, `Write` includes `Read`, and reading calls need `Read` while calls that create, change or delete need `Write` ([restricted keys](https://docs.stripe.com/keys/restricted-api-keys)). The calls below are read from the kit's code. The access column applies that rule to them; no restricted key has been tried with the kit, and the names the Dashboard uses for the resources were not checked.
+
+Give a key only the rows of the parts you use. A function that uses several parts needs all their rows.
+
+| Part and client                                                                    | Calls the kit makes                                                                                                                             | Access to give                                                                                     | Checked      |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------ |
+| Checkout, and the customer made on sign-up: `createStripeClient`                   | `customers.create`, `subscriptions.list`, `checkout.sessions.create`                                                                            | Customers write; Subscriptions read; Checkout Sessions write                                       | Not verified |
+| Price check (`assertSupportedPrices`) and catalogue: `createCatalogueStripeClient` | `products.retrieve`, `products.list`, `prices.retrieve`, `prices.list`                                                                          | Products read; Prices read                                                                         | Not verified |
+| Customer portal: `createPortalStripeClient`                                        | `billingPortal.sessions.create`                                                                                                                 | Customer portal write                                                                              | Not verified |
+| Payment sheet: `createPaymentSheetStripeClient`                                    | `customers.create`, `prices.retrieve`, `ephemeralKeys.create`, `paymentIntents.create`                                                          | Customers write; Prices read; Ephemeral keys write; PaymentIntents write                           | Not verified |
+| Subscription sheet: `createSubscriptionSheetStripeClient`                          | `customers.create`, `prices.retrieve`, `ephemeralKeys.create`, `subscriptions.list`, `subscriptions.retrieve`, `subscriptions.create`           | Customers write; Prices read; Ephemeral keys write; Subscriptions write                            | Not verified |
+| Subscription sync: `createStripeSubscriptionSource`                                | `subscriptions.retrieve`, with the customer expanded                                                                                            | Subscriptions read; Customers read                                                                 | Not verified |
+| Payments: `createPaymentStripeClient`                                              | `paymentIntents.retrieve`                                                                                                                       | PaymentIntents read                                                                                | Not verified |
+| Checkout session events: `createSessionStripeClient`                               | `checkout.sessions.retrieve`                                                                                                                    | Checkout Sessions read                                                                             | Not verified |
+| Refunds and disputes: `createFlagStripeClient`                                     | `charges.retrieve`, `refunds.retrieve`, `disputes.retrieve`, `invoicePayments.list`, and the payment and invoice reads of the two rows for them | Charges read; Refunds read; Disputes read; Invoices read; PaymentIntents read                      | Not verified |
+| Invoices: `createInvoiceStripeClient`                                              | `invoices.retrieve`, `invoices.createPreview`                                                                                                   | Invoices write if you subscribe to `invoice.upcoming` (the preview sends data), else Invoices read | Not verified |
+| Entitlements: `createEntitlementsStripeClient`                                     | `customers.retrieve`, `entitlements.activeEntitlements.list`                                                                                    | Customers read; Entitlements read                                                                  | Not verified |
+| Customer records: `createCustomerRecordsStripeClient`                              | `customers.retrieve`, `customers.listTaxIds`                                                                                                    | Customers read, tax IDs included                                                                   | Not verified |
+| Backfill: `createStripeEventsApi`                                                  | `events.list`                                                                                                                                   | Events read                                                                                        | Not verified |
+| Optional customer deletion: `createErasureStripeClient`                            | `customers.del`                                                                                                                                 | Customers write                                                                                    | Not verified |
+
+When a permission is missing, Stripe answers with an error that says which one to add ([restricted keys](https://docs.stripe.com/keys/restricted-api-keys)). The kit does not log that message: a function answers `upstream_error`, and a webhook logs `processing_failed` with the class and code of the error. Try each part in a sandbox with the restricted key before using the same permissions live.
+
+## Rotate keys and signing secrets
+
+An API key ([Stripe API keys](https://docs.stripe.com/keys)):
+
+1. Rotate the key in the Dashboard and choose when the old one expires. Both keys work during that time, for up to 7 days; choosing now deletes the old key at once.
+2. Set the new value: `firebase functions:secrets:set <name>`.
+3. Deploy again every function that lists the secret; a function picks the new value up only then ([configure your environment](https://firebase.google.com/docs/functions/config-env)).
+4. Check that events are processed and a function call works, then let the old key expire and destroy the old secret version (`firebase functions:secrets:destroy <name>@<version>`). A function that uses a destroyed value fails without a message.
+
+A webhook signing secret ([webhooks](https://docs.stripe.com/webhooks)):
+
+1. Roll the secret of the endpoint and delay the expiry of the old one (up to 7 days). Stripe signs with both during that time, and the kit accepts a request when any signature matches the one secret it holds.
+2. Set the new value and deploy as above before the old secret expires. After that, a function still holding the old one answers `no_match`.
+
+Each endpoint has its own secret; the inline and the queued endpoint do not share one.
+
+The kit does not rotate anything, hold two secrets, or notice that a key is about to expire. A rotation of a key or a secret with the kit has not been tried.
+
+## Watch for failed and queued events
+
+Watch the function logs ([logs](https://firebase.google.com/docs/functions/writing-and-viewing-logs) describes logs-based metrics and alerts on them) for:
+
+- `processing_failed`: a handler or the store failed. `misconfigured`: a secret is missing or malformed. `no_match` more than once: a wrong or rolled signing secret.
+- `enqueue_failed` and `invalid_job` in the queued flow.
+- `live_event_refused`, `test_event_refused` or `mode_mismatch`: an endpoint, key or client of the wrong mode.
+- Records in `stripeEvents` whose `outcome` stays `queued`. Query for them on a schedule.
+
+Stripe shows each delivery as delivered, pending or failed in the Dashboard ([manage webhook endpoints](https://docs.stripe.com/events/manage-webhook-endpoints)). The meaning of each code is in [troubleshooting.md](troubleshooting.md).
+
+The kit does not send alerts, keep metrics or sweep records that stay queued.
+
+## Replay events
+
+- Stripe retries a failed delivery for up to three days in live mode, and three times over a few hours in a sandbox ([webhooks](https://docs.stripe.com/webhooks)).
+- You can resend one event from the Dashboard for up to 15 days, or with `stripe events resend <event_id> --webhook-endpoint=<endpoint_id>` for up to 30 days ([webhooks](https://docs.stripe.com/webhooks)).
+- `createBackfill` lists undelivered events of the last 30 days and runs them through the processor; see "Recover missed events" in [operations.md](operations.md).
+- A record that stays `queued`: resend the event to the queued endpoint, which puts the job on the queue again. The backfill's processor leaves an event that already has a record alone.
+
+An event recorded as `skipped`, for example for a missing user id, is not run again by a resend or a backfill: it is a duplicate. The kit does not offer a way to run a recorded event again. Replays have not been run in live mode.
+
+## Expiry and backups
+
+- Create the time-to-live policy for `expiresAt` on each event collection you use; see section 4 of the [deployment checklist](deployment-checklist.md). It removes event records only.
+- Firestore can take daily and weekly backups, kept for up to 14 weeks, and a restore writes to a new database; a backup does not include time-to-live policies, so create them again ([backups](https://firebase.google.com/docs/firestore/backups)). Point-in-time recovery reaches back up to 7 days ([point-in-time recovery](https://firebase.google.com/docs/firestore/pitr)).
+- After a restore, records are as old as the copy. Bring them up to date with a backfill, as far back as Stripe still lists events.
+
+The kit does not back anything up or restore it, and a restore of its records has not been tried.
+
+## Rate limiting
+
+The functions that a user can call (Checkout, the portal, the payment sheets) create things in Stripe each time they are asked. Limit them per user in the function that calls them. App Check rejects requests to callable functions without a valid attestation once enforced ([App Check](https://firebase.google.com/docs/app-check)); it is not a limit per user. A maximum number of instances caps load, and requests beyond it can be refused with 429 ([manage functions](https://firebase.google.com/docs/functions/manage-functions)), so set it with care on the webhook.
+
+The kit does not limit any rate.
