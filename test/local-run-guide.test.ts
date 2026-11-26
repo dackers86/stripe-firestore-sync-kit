@@ -85,6 +85,6 @@ describe('"Check it"', () => {
     for (const [, script = ''] of guide.matchAll(/`(?:node )?(scripts\/[\w-]+\.mjs)[^`]*`/g)) {
       expect(pkg.files).not.toContain(script);
     }
-    expect(check).toMatch(/`scripts\/ttl-policy\.mjs`, which is not in the package/);
+    expect(check).toMatch(/`scripts\/ttl-policy\.mjs` \(in the repository, not in the package\)/);
   });
 });

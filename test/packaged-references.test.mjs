@@ -27,6 +27,7 @@ const READER_FILES = new Set([
   'functions/read-record.mjs',
   'send-test-event.mjs',
 ]);
+const NOTE = ' (in the repository, not in the package)';
 const PACKAGED_PAGES = ['README.md', ...DOCUMENTS];
 const REFERENCE =
   /`((?:docs|okf|scripts|test|src|examples|\.github|reports)\/[^`\s]+|[A-Za-z0-9_.-]+\.(?:md|mjs|ts|yml|json|rules|cjs|js))`/g;
@@ -41,12 +42,13 @@ describe('the packaged pages name repository files only as repository files', ()
     it(`${page} names no repository file that is not shipped, unless the line says it is in the repository`, () => {
       const offending = [];
       for (const line of readFileSync(join(root, page), 'utf8').split('\n')) {
-        if (/repository/i.test(line)) continue;
         for (const match of line.matchAll(REFERENCE)) {
           const name = match[1];
           if (SHIPPED.has(name) || READER_FILES.has(name) || name.startsWith('node_modules/'))
             continue;
-          offending.push(name);
+          // the note must follow this name directly, so a note elsewhere on the line does not excuse it
+          const after = line.slice(match.index + match[0].length);
+          if (!after.startsWith(NOTE)) offending.push(name);
         }
       }
       expect(offending, page).toEqual([]);
