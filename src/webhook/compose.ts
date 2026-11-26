@@ -1,4 +1,5 @@
 import type { EventHandler } from './handler.js';
+import { agreedMode, withModeOnHandlers } from '../mode.js';
 
 /**
  * The webhook handler takes one handler per event type. Several parts of a kit can need the same type (for example both one-off payments
@@ -9,10 +10,13 @@ import type { EventHandler } from './handler.js';
  * skipped with the first code, otherwise it counts as applied. No skip is lost: the further codes, or every code when the event counts as applied,
  * are answered as `alsoSkipped`, and the webhook handler and the queue worker log each as `handler_skipped`. If a handler fails, the others still run, then the first error is thrown,
  * so nothing is recorded, the response is 500 and Stripe delivers the event again. Handlers must therefore be safe to run again.
+ * Registries made for different modes (live and test) cannot be joined: a `TypeError` is thrown.
  */
 export function composeHandlers(
   ...registries: readonly Readonly<Record<string, EventHandler>>[]
 ): Record<string, EventHandler> {
+  // throws when the registries were made for different modes
+  agreedMode(registries.flatMap((registry) => Object.values(registry)));
   const byType = new Map<string, EventHandler[]>();
   for (const registry of registries) {
     for (const [type, handler] of Object.entries(registry)) {
@@ -50,6 +54,8 @@ export function composeHandlers(
       if (applied) return { alsoSkipped: skips };
       return rest.length === 0 ? { skipped: first } : { skipped: first, alsoSkipped: rest };
     };
+    const own = agreedMode(list);
+    if (own !== undefined) withModeOnHandlers(own, { [type]: merged[type] });
   }
   return merged;
 }

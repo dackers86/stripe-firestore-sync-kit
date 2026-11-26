@@ -2,12 +2,14 @@ import { verifySignature } from './signature.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { EventRecord, EventStore } from './store.js';
 import { errorClassOf, errorCodeEntry } from './gone.js';
+import { agreedMode, isModeObject } from '../mode.js';
+import type { StripeKeyMode } from '../api-key.js';
 
-/** The part of a verified Stripe event that handlers receive. Only test-mode events ever reach a handler. */
+/** The part of a verified Stripe event that handlers receive. Only events in the mode of the wiring ever reach a handler. */
 export interface WebhookEvent {
   readonly id: string;
   readonly type: string;
-  readonly livemode: false;
+  readonly livemode: boolean;
   readonly data: unknown;
 }
 
@@ -71,6 +73,11 @@ export interface WebhookConfigInput {
   readonly maxBodyBytes?: number;
   /** Work to do per event type. A type without a handler is recorded as skipped. */
   readonly handlers?: Readonly<Record<string, EventHandler>>;
+  /**
+   * The mode of the events to accept. The kit's handlers carry the mode of their client's key, so this is needed only for handlers of the
+   * app (`stripeKeyMode(key)`). A mode that differs from the handlers' throws. Without either, test mode.
+   */
+  readonly mode?: StripeKeyMode;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
   readonly log?: (entry: LogEntry) => void;
@@ -81,6 +88,7 @@ export interface WebhookConfig extends WebhookConfigInput {
   readonly ttlDays: number;
   readonly maxBodyBytes: number;
   readonly apiVersion: string;
+  readonly mode: StripeKeyMode;
 }
 
 export interface WebhookRequest {
@@ -136,6 +144,7 @@ export function defineDeliveryConfig(input: {
   readonly ttlDays?: number | undefined;
   readonly maxBodyBytes?: number | undefined;
   readonly apiVersion?: string | undefined;
+  readonly mode?: StripeKeyMode | undefined;
 }): DeliveryConfig & { readonly ttlDays: number } {
   if (typeof input.endpointSecret !== 'string' || !SECRET_SHAPE.test(input.endpointSecret)) {
     throw new TypeError('endpointSecret is not a webhook signing secret');
@@ -147,6 +156,7 @@ export function defineDeliveryConfig(input: {
   return {
     endpointSecret: input.endpointSecret,
     apiVersion,
+    mode: agreedMode({}, input.mode) ?? 'test',
     toleranceSeconds: integerInRange(input.toleranceSeconds, 300, 1, 3600, 'toleranceSeconds'),
     ttlDays: integerInRange(input.ttlDays, 30, 1, 365, 'ttlDays'),
     maxBodyBytes: integerInRange(input.maxBodyBytes, 1_048_576, 1, 16_777_216, 'maxBodyBytes'),
@@ -155,7 +165,8 @@ export function defineDeliveryConfig(input: {
 
 /** Checks the config and fills in the defaults. Error messages never contain the secret. */
 export function defineWebhookConfig(input: WebhookConfigInput): WebhookConfig {
-  const delivery = defineDeliveryConfig(input);
+  const mode = agreedMode(input.handlers ?? {}, input.mode);
+  const delivery = defineDeliveryConfig({ ...input, mode });
   if (typeof (input.store as Partial<EventStore> | undefined)?.runOnce !== 'function') {
     throw new TypeError('store must provide runOnce');
   }
@@ -178,12 +189,12 @@ function signatureHeader(headers: WebhookRequest['headers']): string | undefined
 export type ParsedEvent =
   | { readonly kind: 'event'; readonly event: WebhookEvent; readonly apiVersion?: unknown }
   | {
-      readonly kind: 'invalid_body' | 'invalid_event' | 'live_event_refused';
+      readonly kind: 'invalid_body' | 'invalid_event' | 'live_event_refused' | 'test_event_refused';
       readonly eventId?: string;
       readonly type?: string;
     };
 
-function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
+function parseEvent(rawBody: string | Uint8Array, mode: StripeKeyMode): ParsedEvent {
   let text: string;
   try {
     text =
@@ -202,7 +213,7 @@ function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
     return { kind: 'invalid_body' };
   const fields = parsed as Record<string, unknown>;
-  const result = parseEventFields(fields);
+  const result = parseEventFields(fields, mode);
   const carried = fields['api_version'];
   return result.kind === 'event' && carried !== undefined && carried !== null
     ? { ...result, apiVersion: carried }
@@ -210,15 +221,21 @@ function parseEvent(rawBody: string | Uint8Array): ParsedEvent {
 }
 
 /** Checks the fields of an event object that has already been read (from a signed request, or from the Events API): id, type and mode. */
-export function parseEventFields(fields: Record<string, unknown>): ParsedEvent {
+export function parseEventFields(
+  fields: Record<string, unknown>,
+  mode: StripeKeyMode = 'test',
+): ParsedEvent {
   const id = fields['id'];
   const type = fields['type'];
   const livemode = fields['livemode'];
   if (typeof id !== 'string' || !EVENT_ID.test(id)) return { kind: 'invalid_event' };
   if (typeof type !== 'string' || !EVENT_TYPE.test(type)) return { kind: 'invalid_event' };
   if (typeof livemode !== 'boolean') return { kind: 'invalid_event' };
-  if (livemode) return { kind: 'live_event_refused', eventId: id, type };
-  return { kind: 'event', event: { id, type, livemode: false, data: fields['data'] } };
+  if (!isModeObject(livemode, mode)) {
+    const kind = livemode ? 'live_event_refused' : 'test_event_refused';
+    return { kind, eventId: id, type };
+  }
+  return { kind: 'event', event: { id, type, livemode, data: fields['data'] } };
 }
 
 /** What processing one event came to: it was recorded now with this outcome, or it had been recorded before. */
@@ -248,6 +265,10 @@ function makeProcessor(
   const now = config.now ?? Date.now;
   const log = config.log ?? (() => undefined);
   return async (event, receivedMs = now()) => {
+    if (!isModeObject(event.livemode, config.mode)) {
+      log({ code: 'mode_mismatch', eventId: event.id, type: event.type });
+      throw new Error('mode_mismatch'); // nothing runs and nothing is recorded
+    }
     const handler = config.handlers?.[event.type];
     const record: { -readonly [K in keyof EventRecord]: EventRecord[K] } = {
       id: event.id,
@@ -307,6 +328,7 @@ export interface DeliveryConfig {
   readonly toleranceSeconds: number;
   readonly maxBodyBytes: number;
   readonly apiVersion: string;
+  readonly mode: StripeKeyMode;
 }
 
 export type VerifiedDelivery =
@@ -359,7 +381,7 @@ export function verifyDelivery(
     return refuse(400, verdict.reason);
   }
 
-  const parsed = parseEvent(request.rawBody);
+  const parsed = parseEvent(request.rawBody, config.mode);
   if (parsed.kind !== 'event') {
     log({
       code: parsed.kind,

@@ -50,6 +50,8 @@ export type {
 } from './webhook/signature.js';
 export type { EventRecord, EventStore } from './webhook/store.js';
 export { assertTestModeKey } from './test-key.js';
+export { isModeObject } from './mode.js';
+export type { ModeRefusal } from './mode.js';
 export { assertStripeApiKey, stripeKeyMode } from './api-key.js';
 export type { KeyedStripeClient, StripeKeyMode } from './api-key.js';
 export {
