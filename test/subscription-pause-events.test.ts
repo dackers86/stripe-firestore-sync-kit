@@ -192,3 +192,55 @@ describe('toSnapshot and the trial end', () => {
     expect(toSnapshot(retrieved()).trialEnd).toBeNull();
   });
 });
+
+const PENDING = [
+  'customer.subscription.pending_update_applied',
+  'customer.subscription.pending_update_expired',
+] as const;
+
+describe.each(['memory', 'firestore'] as const)(
+  'the pending update events with the %s store',
+  (kind) => {
+    for (const type of PENDING) {
+      it(`${type} writes the state fetched from Stripe, not the event body`, async () => {
+        const t = setup(kind);
+        t.state.answer = snapshot({ priceIds: ['price_test_2'] });
+        const response = await t.deliver('evt_test_u1', type);
+        expect(response.body).toEqual({ received: true, outcome: 'applied' });
+        expect(t.stored()).toMatchObject({ status: 'active', priceIds: ['price_test_2'] });
+      });
+
+      it(`${type} is repeat-safe: a repeat delivery fetches and writes nothing more`, async () => {
+        const t = setup(kind);
+        await t.deliver('evt_test_u1', type);
+        const once = { ...(t.stored() as object) };
+        expect((await t.deliver('evt_test_u1', type)).body).toEqual({
+          received: true,
+          duplicate: true,
+        });
+        expect(t.state.fetched).toBe(1);
+        expect(t.stored()).toEqual(once);
+      });
+
+      it(`${type} keeps the newer state when it is processed late (out of order)`, async () => {
+        const t = setup(kind);
+        t.state.answer = snapshot({ priceIds: ['price_test_2'] });
+        await t.deliver('evt_test_new', 'customer.subscription.updated');
+        t.state.answer = snapshot({ priceIds: ['price_test_1'] });
+        t.clock.ms -= 5_000; // the late delivery's fetch began before the stored one
+        await t.deliver('evt_test_late', type);
+        expect(t.stored()).toMatchObject({ priceIds: ['price_test_2'] });
+      });
+
+      it(`${type} does not undo a cancellation`, async () => {
+        const t = setup(kind);
+        t.state.answer = snapshot({ status: 'canceled' });
+        await t.deliver('evt_test_d1', 'customer.subscription.deleted');
+        t.state.answer = snapshot({ status: 'active' });
+        t.clock.ms += 1_000;
+        await t.deliver('evt_test_u1', type);
+        expect(t.stored()).toMatchObject({ status: 'canceled' });
+      });
+    }
+  },
+);
