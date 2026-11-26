@@ -144,6 +144,7 @@ describe('a block study', () => {
     });
     expect(facts).toEqual({
       model: 'm',
+      modelDigest: 'unknown',
       repeats: 5,
       temperature: 0.7,
       tasks: [task.id],
