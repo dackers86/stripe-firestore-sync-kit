@@ -36,7 +36,8 @@ export interface UserCreatedEvent {
  *
  * The trigger is in Preview and is delivered at least once; an event is not sent when a user first signs in with a custom token, and by default an
  * invocation that fails is not retried. None of that matters for correctness: the checkout function still creates the customer on first use.
- * A failure rejects, so a platform that retries delivers the event again, and the retry is safe. An event with no usable user id is skipped.
+ * A failure rejects with a new error that says only `customer creation failed` (nothing of the Stripe or store error goes with it), so a platform that
+ * retries delivers the event again, and the retry is safe. An event with no usable user id is skipped.
  */
 export function createCustomerOnUserCreated(
   options: AuthCustomerOptions,
@@ -73,9 +74,10 @@ export function createCustomerOnUserCreated(
         uid,
       );
       say({ code: created ? 'customer_created' : 'customer_exists' });
-    } catch (error) {
+    } catch {
       say({ code: 'upstream_error' });
-      throw error;
+      // A new error with a fixed message and no cause: the platform logs what is thrown, and a Stripe error carries details that do not belong there.
+      throw new Error('customer creation failed');
     }
   };
 }
