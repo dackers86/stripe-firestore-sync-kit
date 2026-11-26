@@ -62,6 +62,7 @@
     "scorecard": "node scripts/scorecard.mjs",
     "digest": "node scripts/weekly-digest.mjs",
     "check:pr": "node scripts/pr-checks.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs",
     "check:changelog": "node scripts/check-changelog.mjs",
     "test:changelog": "node --test scripts/check-changelog.test.mjs",
     "standards:check": "node scripts/standards-check.mjs",
