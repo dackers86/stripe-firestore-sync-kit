@@ -40,6 +40,8 @@ firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
 
 Bind each secret to the functions that use it with the `secrets` option and call `.value()` only inside the function. After changing a secret, deploy the functions that use it again. [^firebase-config-env] Never put either value in source, in a log, or in a file in the repository.
 
+**A Stripe client you build yourself must carry its mode.** Build clients with the kit's factories (`createStripeClient` and the other `create...StripeClient` functions): they set the mode from the key. A client that names no mode counts as test mode. It refuses live-mode events and answers (the webhook answers 400 `live_event_refused`, and Checkout, the portal and the payment sheets refuse a live answer with `live_mode_refused`). But it accepts test-mode events and answers even when the key behind it is live. So do not use a client without a mode with a live key.
+
 ## 3. The webhook endpoint
 
 The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open the Webhooks tab in Workbench, choose **Create an event destination**, choose **Your account**, choose the **Snapshot** payload (the kit reads snapshot events, not thin events), select the event types below, choose **Webhook endpoint** as the destination type and enter the function's url. [^stripe-webhooks] The signing secret is shown on the endpoint's page.
