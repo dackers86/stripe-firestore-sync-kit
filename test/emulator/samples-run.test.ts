@@ -2,8 +2,20 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deleteApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { FAKE_SECRET, eventBody, header } from '../support/sign.js';
+
+/** What the queued sample enqueued, by queue name. The Cloud Tasks queue is replaced by this stand-in. */
+const enqueued = vi.hoisted((): { queue: string; data: unknown }[] => []);
+vi.mock('firebase-admin/functions', () => ({
+  getFunctions: () => ({
+    taskQueue: (queue: string) => ({
+      // as a queue does, it keeps a JSON copy of the data
+      enqueue: (data: unknown) =>
+        Promise.resolve(void enqueued.push({ queue, data: JSON.parse(JSON.stringify(data)) })),
+    }),
+  }),
+}));
 
 // Each webhook sample from the README and the installation guide runs against the Firestore emulator: a signed request goes through
 // the sample's own function, and the event record must be written to the emulator. Nothing reaches Stripe: the event type has no handler.
@@ -30,14 +42,19 @@ function rewrite(code: string, name: string): string {
     .replace(/\/\/ name:.*$/m, `// ${name}`);
 }
 
-async function runSample(name: string, code: string) {
+async function loadSample(name: string, code: string) {
   for (const app of getApps()) await deleteApp(app);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${name}.ts`);
   writeFileSync(file, rewrite(code, name));
-  const mod = (await import(/* @vite-ignore */ file)) as {
+  return (await import(/* @vite-ignore */ file)) as {
     stripeWebhook: (req: unknown, res: unknown) => unknown;
+    stripeWorker?: { run(request: { data: unknown }): Promise<void> };
   };
+}
+
+/** Sends one signed event, of a type with no handler, to the endpoint of a loaded sample, and reads its record. */
+async function deliver(name: string, mod: Awaited<ReturnType<typeof loadSample>>) {
   const id = `evt_sample_${name.replace(/\W/g, '_')}`;
   const body = eventBody({ id, type: 'some.future.event' });
   const headers = { 'stripe-signature': header(FAKE_SECRET, Math.floor(Date.now() / 1000), body) };
@@ -63,8 +80,12 @@ async function runSample(name: string, code: string) {
     { method: 'POST', headers, rawBody: Buffer.from(body), body: undefined },
     res,
   );
+  return { status: reply.status, body: reply.body, outcome: () => outcomeOf(id) };
+}
+
+async function outcomeOf(id: string) {
   const record = await getFirestore().collection('stripeEvents').doc(id).get();
-  return { status: reply.status, outcome: record.data()?.['outcome'] as string | undefined };
+  return record.data()?.['outcome'] as string | undefined;
 }
 
 const SAMPLES = {
@@ -75,11 +96,27 @@ const SAMPLES = {
 describe('the webhook samples against the Firestore emulator', () => {
   for (const [name, code] of Object.entries(SAMPLES)) {
     it(`${name} answers a signed event and writes its record`, { timeout: 60_000 }, async () => {
-      const result = await runSample(name, code);
+      const result = await deliver(name, await loadSample(name, code));
       expect(result.status).toBe(200);
-      expect(result.outcome).toBe('skipped');
+      expect(await result.outcome()).toBe('skipped');
     });
   }
+
+  it(
+    'guide-queued records the event as queued, enqueues one job, and its worker finishes it',
+    { timeout: 60_000 },
+    async () => {
+      const sample = sampleAfter(guide, '**Queued processing sample.**');
+      const mod = await loadSample('guide-queued', sample);
+      const result = await deliver('guide-queued', mod);
+      expect(result).toMatchObject({ status: 200, body: { received: true, queued: true } });
+      expect(await result.outcome()).toBe('queued');
+      expect(enqueued).toHaveLength(1);
+      expect(enqueued[0]?.queue).toBe('stripeWorker');
+      await mod.stripeWorker?.run({ data: enqueued[0]?.data });
+      expect(await result.outcome()).toBe('skipped');
+    },
+  );
 
   afterAll(async () => {
     for (const app of getApps()) await deleteApp(app);

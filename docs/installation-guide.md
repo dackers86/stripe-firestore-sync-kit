@@ -64,6 +64,75 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 
 With the queued flow the endpoint answers before any handler runs, and a worker function takes the job from your queue. Firebase's Cloud Tasks integration can be that queue (`onTaskDispatched` from `firebase-functions/tasks` for the worker, `getFunctions().taskQueue(name).enqueue(data)` from `firebase-admin/functions`); retry settings are set per queue. [^firebase-task-functions] Set them on the worker (`retryConfig` of `onTaskDispatched`, for example `{ maxAttempts: 6, minBackoffSeconds: 10, maxBackoffSeconds: 300, maxDoublings: 3 }`): on the deployed test project a queue on its defaults (3 attempts, minimum backoff 0.1 seconds) ran all three attempts of a failing job within about one second, so a fault that lasts a few seconds left the record `queued` for good. Google's pages give "Maximum task size 1 MiB" (quotas) and "The maximum task size is 100KB" (creating a task), which conflict, and say that a task name deduplicates for up to 24 hours after the task is deleted. [^cloud-tasks-quotas] Limits of the queued flow: handler effects are at least once (a crash after the handler and before the record is completed runs the handler again on the retry, and Cloud Tasks itself can run a task twice), so handlers must be safe to run again; and a job that the queue loses after the endpoint answered 200 is not redelivered by Stripe, so the queue must be durable. The kit has no sweep for records stuck in `queued`: the app's own sweep reads the `stripeEvents` documents whose outcome is `queued`.
 
+**Queued processing sample.** The endpoint, the queue and the worker together. The function name in `taskQueue(...)` is the name of the worker export:
+
+```ts
+import { onRequest } from 'firebase-functions/v2/https';
+import { onTaskDispatched } from 'firebase-functions/tasks';
+import { defineSecret } from 'firebase-functions/params';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getFunctions } from 'firebase-admin/functions';
+import {
+  createEventWorker,
+  createFirestoreEventLedger,
+  createFirestoreSubscriptionStore,
+  createQueuedWebhookHandler,
+  createStripeSubscriptionSource,
+  createSubscriptionHandlers,
+  stripeKeyMode,
+  type QueuedEvent,
+} from 'stripe-firestore-sync-kit';
+
+const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+
+initializeApp();
+
+export const stripeWebhook = onRequest(
+  { secrets: [stripeKey, webhookSecret] },
+  async (req, res) => {
+    const endpoint = createQueuedWebhookHandler({
+      endpointSecret: webhookSecret.value(),
+      mode: stripeKeyMode(stripeKey.value()),
+      ledger: createFirestoreEventLedger(getFirestore()),
+      queue: {
+        enqueue: (job) => getFunctions().taskQueue('stripeWorker').enqueue(job),
+      },
+    });
+    // The signature is checked over the unmodified bytes: pass `rawBody`, never `body`.
+    const answer = await endpoint({
+      method: req.method,
+      headers: req.headers,
+      rawBody: req.rawBody,
+    });
+    res.status(answer.status).json(answer.body);
+  },
+);
+
+export const stripeWorker = onTaskDispatched<QueuedEvent>(
+  {
+    secrets: [stripeKey],
+    retryConfig: { maxAttempts: 6, minBackoffSeconds: 10, maxBackoffSeconds: 300, maxDoublings: 3 },
+  },
+  async (request) => {
+    const db = getFirestore();
+    const worker = createEventWorker({
+      ledger: createFirestoreEventLedger(db),
+      handlers: createSubscriptionHandlers({
+        source: createStripeSubscriptionSource(stripeKey.value()),
+        store: createFirestoreSubscriptionStore(db),
+      }),
+    });
+    await worker(request.data); // a throw makes the queue run the job again
+  },
+);
+```
+
+Use the same `handlers` registry as for the inline webhook. The identity that enqueues needs the `cloudtasks.tasks.create` permission and permission to use the task's service account, and the identity that calls the worker needs `cloudfunctions.functions.invoke`; see [IAM Permissions](https://firebase.google.com/docs/functions/task-functions#iam-permissions) on Firebase's task queue page. [^firebase-task-functions] The sample keeps the default region.
+
+What runs on the emulators: a check of the repository runs this endpoint and worker against the Firestore emulator, with `getFunctions()` replaced by a stand-in that keeps the job and hands it to the worker. The queue itself is not run by that check. Firebase's page says that task queue functions are exposed as HTTP functions in the Local Emulator Suite; it does not say whether the Admin SDK `enqueue` call works there. [^firebase-task-functions]
+
 The webhook function needs the unmodified request body as `rawBody` on the request. A request without it is refused with 400 (`missing_raw_body`). The Firebase pages read for this guide do not mention `rawBody`; check that your runtime provides it.
 
 ## 4. Firestore rules and the time-to-live policy
