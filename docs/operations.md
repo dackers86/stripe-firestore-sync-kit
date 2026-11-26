@@ -15,7 +15,7 @@ A missed event stays missed unless something fetches it. `createBackfill` lists 
 ```ts
 const process = createEventProcessor({ endpointSecret, store, handlers });
 const run = createBackfill({
-  events: createStripeEventsApi(testSecretKey), // a test-mode key only
+  events: createStripeEventsApi(secretKey), // the key whose mode the handlers use
   process,
   types: Object.keys(handlers),
 });

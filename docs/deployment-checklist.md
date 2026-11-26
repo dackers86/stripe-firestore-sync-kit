@@ -4,7 +4,7 @@ What to settle before you run the kit on a real Firebase project, and for each i
 
 ## Modes and projects
 
-The kit reads the mode from each key and uses only events and sessions in that mode, and it has no setting that turns that off. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it. Nothing on this page makes the kit fit for live payments, and no step here moves a project to live mode. See [operations.md](operations.md) and [the test-mode-only concept](../okf/concepts/test-mode-only.md).
+The kit reads the mode from each key and uses only events and sessions in that mode, and it has no setting that turns that off. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it. Nothing on this page makes the kit fit for live payments, and no step here moves a project to live mode. For key permissions, rotation, alerting, replay, backups and rate limits see [what a live setup needs](live-setup.md). See [operations.md](operations.md) and [the test-mode-only concept](../okf/concepts/test-mode-only.md).
 
 ## 1. Keys
 
