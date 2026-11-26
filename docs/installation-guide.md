@@ -18,6 +18,8 @@ To remove the kit and what it wrote, see [Uninstall and clean up](../okf/playboo
 
 Node.js 26 is in Preview for Cloud Functions deploys. The [Firebase CLI release notes](https://firebase.google.com/support/release-notes/cli) say, under version 15.37.0 (18 Nov 2026): "Added support for the Node.js 26 runtime (Preview) for Cloud Functions". The kit's checks run on Node 22 only; the kit does not test Node 26.
 
+**Warm functions.** A minimum number of instances keeps a function's instances ready, which reduces cold starts: "Setting a minimum number of instances reduces cold starts of your application." The [Firebase functions tips page](https://firebase.google.com/docs/functions/tips), says so. The [Firebase functions documentation](https://firebase.google.com/docs/functions/manage-functions), also says: "A minimum number of instances kept running incur billing costs at idle rates." The kit does not set a minimum on any function; set it in your own function options if you want warm instances, and check the cost first.
+
 ## 1. Stripe Dashboard
 
 1. Switch the Dashboard to the sandbox (test mode) and find the test secret key on the API keys page (https://dashboard.stripe.com/apikeys). Keys in a sandbox start with `sk_test_`. [^stripe-keys]
