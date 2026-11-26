@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
   mergeIfCleared,
   clearanceFor,
+  localRunFor,
   outsideRepo,
   GUIDANCE_CONFIG,
   CHECK_NAME,
@@ -435,4 +436,98 @@ test('an exact changed-file list of non-guidance files merges, however many page
     ghOpts: { checkRuns: [] },
   });
   assert.equal(r.merged, true, r.reasons.join('; '));
+});
+
+const PASS = `PR 7 sha ${SHA} local-run pass\n`;
+const noChecks = () => PR({ statusCheckRollup: [] });
+const offAttempt = (over = {}) =>
+  attempt({ pr: noChecks(), ciOff: true, localRunsText: PASS, ...over });
+
+test('with the checks off, a merge needs a recorded passing local run of this exact head', async () => {
+  const ok = await offAttempt();
+  assert.equal(ok.merged, true, ok.reasons.join('; '));
+  assert.equal(ok.gh.merges().length, 1);
+  for (const localRunsText of [
+    '',
+    `PR 7 sha ${OTHER} local-run pass\n`,
+    `PR 8 sha ${SHA} local-run pass\n`,
+    `PR 7 sha ${SHA} local-run fail\n`,
+    `${PASS}PR 7 sha ${SHA} local-run fail\n`,
+    `PR 7 sha ${SHA} reviewed\n`,
+    undefined,
+  ]) {
+    const r = await offAttempt({ localRunsText });
+    assert.equal(r.merged, false, String(localRunsText));
+    assert.ok(
+      r.reasons.some((x) => /local run/.test(x)),
+      r.reasons.join('; '),
+    );
+    assert.equal(r.gh.merges().length, 0);
+  }
+});
+
+test('with the checks off, a check that is reported and not green still refuses', async () => {
+  const r = await offAttempt({
+    pr: PR({
+      statusCheckRollup: [
+        { __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' },
+      ],
+    }),
+  });
+  assert.equal(r.merged, false);
+  assert.ok(
+    r.reasons.some((x) => /not green/.test(x)),
+    r.reasons.join('; '),
+  );
+});
+
+test('a local run never replaces missing checks unless the checks are declared off', async () => {
+  const r = await attempt({ pr: noChecks(), localRunsText: PASS });
+  assert.equal(r.merged, false);
+  assert.ok(
+    r.reasons.some((x) => /no checks/.test(x)),
+    r.reasons.join('; '),
+  );
+});
+
+test('with the checks off, the clearance is still required, and a local run line is not a clearance', async () => {
+  assert.equal(clearanceFor(PASS, 7), null);
+  for (const clearancesText of ['', PASS, `PR 7 sha ${OTHER}\n`]) {
+    const r = await offAttempt({ clearancesText });
+    assert.equal(r.merged, false, clearancesText);
+    assert.equal(r.gh.merges().length, 0);
+  }
+});
+
+test('an override cannot skip a missing local run', async () => {
+  const r = await offAttempt({
+    localRunsText: '',
+    override: { reason: 'a reason of a sufficient length' },
+  });
+  assert.equal(r.merged, false);
+  assert.equal(r.gh.merges().length, 0);
+});
+
+test('a local run record is read per pull request and head, and the last line for the pull request wins', () => {
+  assert.equal(localRunFor(PASS, 7, SHA), 'pass');
+  assert.equal(localRunFor(PASS, 7, OTHER), null);
+  assert.equal(localRunFor(`${PASS}PR 7 sha ${OTHER} local-run pass\n`, 7, SHA), null);
+  assert.equal(localRunFor(`PR 7 sha ${SHA} local-run passed\n`, 7, SHA), null);
+});
+
+test('a guidance pull request with no evaluation app configured refuses, and only an override merges it', async () => {
+  const pr = PR({ files: [{ path: 'AGENTS.md' }], statusCheckRollup: [] });
+  const no = await offAttempt({ pr, appId: undefined });
+  assert.equal(no.merged, false);
+  assert.ok(
+    no.reasons.some((x) => /no evaluation app/.test(x)),
+    no.reasons.join('; '),
+  );
+  const yes = await offAttempt({
+    pr,
+    appId: undefined,
+    override: { reason: 'local evaluation verdict read by hand' },
+  });
+  assert.equal(yes.merged, true, yes.reasons.join('; '));
+  assert.match(yes.logText, /no evaluation app/);
 });

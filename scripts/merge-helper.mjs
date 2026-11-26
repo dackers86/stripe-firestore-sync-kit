@@ -1,5 +1,6 @@
 // Merge helper (standard library only): merges a pull request only when every gate agrees. It refuses on a missing clearance for this exact head,
-// red, pending or missing checks, unticked acceptance boxes and co-author trailers. A pull request that touches the guidance paths also needs a
+// red, pending or missing checks, unticked acceptance boxes and co-author trailers. While the workflows are switched off (--ci-off) a recorded passing
+// local run of this exact head takes the place of the missing checks; a check that is reported must still be green. A pull request that touches the guidance paths also needs a
 // check run named evals-gate, created by the pinned GitHub App, on this exact head, completed with success, for the current base, harness and
 // baseline. Commit statuses and other apps' checks are never the outcome. The guidance paths are read from main with git.
 import { execFileSync } from 'node:child_process';
@@ -19,12 +20,27 @@ const GREEN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 export function clearanceFor(text, number) {
   let found = null;
   for (const line of String(text ?? '').split('\n')) {
+    if (/\blocal-run\b/i.test(line)) continue; // a record of a test run is not a clearance
     const m = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\b/i.exec(line);
     if (!m || Number(m[1]) !== number) continue;
     const sha = /\b([0-9a-f]{40})\b/.exec(line);
     if (sha && SHA40.test(sha[1])) found = sha[1];
   }
   return found;
+}
+
+/**
+ * 'pass' or 'fail' from the last local run line for this pull request, when that line names this head; otherwise null. A line reads
+ * `PR <number> sha <40 hex> local-run pass` (or `fail`).
+ */
+export function localRunFor(text, number, head) {
+  let last = null;
+  for (const line of String(text ?? '').split('\n')) {
+    const m =
+      /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\s+sha\s+([0-9a-f]{40})\s+local-run\s+(pass|fail)\b/i.exec(line);
+    if (m && Number(m[1]) === number) last = { sha: m[2], result: m[3].toLowerCase() };
+  }
+  return last && last.sha === head ? last.result : null;
 }
 
 /** True when a path is outside the repository root, so a clearance file or the log must not be kept inside the repository. */
@@ -160,6 +176,8 @@ export async function mergeIfCleared({
   override = null,
   log,
   now = () => new Date(),
+  ciOff = false,
+  localRunsText,
 }) {
   let pr;
   try {
@@ -182,7 +200,12 @@ export async function mergeIfCleared({
   const clearance = clearanceFor(clearancesText, number);
   if (clearance === null) hard.push('no clearance for this pull request');
   else if (clearance !== pr.headRefOid) hard.push('the clearance is for a different head');
-  hard.push(...checkProblems(pr.statusCheckRollup));
+  const reported = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.length : 0;
+  if (!ciOff || reported > 0) hard.push(...checkProblems(pr.statusCheckRollup));
+  if (ciOff && localRunFor(localRunsText, number, pr.headRefOid) !== 'pass')
+    hard.push(
+      'no recorded passing local run for this head, which is required while the checks are off',
+    );
   const boxes = acceptanceBoxes(pr.body);
   if (boxes.unticked > 0) hard.push(`${String(boxes.unticked)} acceptance box(es) unticked`);
   if (boxes.total === 0) hard.push('no acceptance boxes in the pull request body');
@@ -216,7 +239,11 @@ export async function mergeIfCleared({
           list,
         )
       )
-        soft.push(...(await checkRunProblems({ gh, repo, number, pr, appId, expected })));
+        soft.push(
+          ...(Number.isInteger(appId)
+            ? await checkRunProblems({ gh, repo, number, pr, appId, expected })
+            : [`no evaluation app is configured, so no ${CHECK_NAME} check run can be required`]),
+        );
     }
   }
 
@@ -271,7 +298,10 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   const number = Number(opt('--pr'));
   const clearances = opt('--clearances') ?? env.KIT_CLEARANCES;
   const logPath = opt('--log') ?? env.KIT_MERGE_LOG;
-  const appId = Number(opt('--app-id') ?? env.KIT_EVALS_APP_ID);
+  const appText = opt('--app-id') ?? env.KIT_EVALS_APP_ID;
+  const appId = appText === undefined || appText === '' ? undefined : Number(appText);
+  const ciOff = argv.includes('--ci-off');
+  const localRuns = opt('--local-runs') ?? env.KIT_LOCAL_RUNS;
   const harness = opt('--harness');
   const baseline = opt('--baseline');
   if (
@@ -279,16 +309,15 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     !Number.isInteger(number) ||
     !clearances ||
     !logPath ||
-    !Number.isInteger(appId) ||
-    !harness ||
-    !baseline
+    (appId !== undefined && (!Number.isInteger(appId) || !harness || !baseline)) ||
+    (ciOff && !localRuns)
   ) {
     console.error(
-      'usage: merge-helper --pr N --repo OWNER/NAME --app-id ID --clearances FILE --harness SHA --baseline SHA --log FILE [--override-reason TEXT]',
+      'usage: merge-helper --pr N --repo OWNER/NAME --clearances FILE --log FILE [--ci-off --local-runs FILE] [--app-id ID --harness SHA --baseline SHA] [--override-reason TEXT]',
     );
     return 2;
   }
-  for (const p of [clearances, logPath])
+  for (const p of [clearances, logPath, ...(ciOff ? [localRuns] : [])])
     if (!outsideRepo(p, root)) {
       console.error(`refused: ${p} is inside the repository`);
       return 2;
@@ -306,6 +335,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     git,
     log: logPath,
     override: opt('--override-reason') ? { reason: opt('--override-reason') } : null,
+    ciOff,
+    localRunsText: ciOff ? readFileSync(localRuns, 'utf8') : undefined,
   });
   if (!result.merged) {
     for (const r of result.reasons) console.error(`refused: ${r}`);
