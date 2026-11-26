@@ -5,6 +5,8 @@
 //       Runs a local model (served by Ollama on this machine) on the tasks, with the guidance in the working copy (guided) and without it (plain), and
 //       writes results.json and table.md into DIR (default: a folder under evals/agent-tasks/results/, which is not committed).
 //       No model is started without --owner-approved-model-run, which the owner of the repository gives for a run.
+//   --blocks (with --check or --agent) is a block study: the arms are guided, plain and one `minus-bNN` for each block of AGENTS.md (that block
+//       removed in the working copy), and every arm leaves the same tests out of its suite check. `--arm` can then name one of these arms.
 //   --tasks-dir DIR (with --check or --agent) uses the tasks in DIR, which must be outside the repository (a held-out set), instead of the ones here.
 //   node evals/agent-tasks/run.mjs --summarise results.json
 //       Prints the table of a saved run.
@@ -17,17 +19,18 @@ import { nullAgent, reference } from './lib/agents.mjs';
 import { ollamaChat, ollamaDigest, runAgent } from './lib/agent.mjs';
 import { APPROVAL_FLAG, requireOwnerApproval } from './lib/approval.mjs';
 import { grade } from './lib/grade.mjs';
+import { blockOfArm, parseBlocks } from './lib/blocks.mjs';
 import { defaultSandbox, noSandbox, sandboxAvailable } from './lib/sandbox.mjs';
 import { formatTable } from './lib/report.mjs';
 import { loadTasks } from './lib/tasks.mjs';
 import { createTools } from './lib/tools.mjs';
 import { appendResultsLine, resultsLine } from './lib/results-line.mjs';
-import { createWorkdir, readTrustedChecker } from './lib/workdir.mjs';
+import { createWorkdir, readGuidance, readTrustedChecker } from './lib/workdir.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..');
 const USAGE =
-  'usage: run.mjs --check | --agent local --model <name> --owner-approved-model-run [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] [--guidance-from <commit>] [--temperature 0-2] [--results-line FILE] | --summarise <results.json>';
+  'usage: run.mjs --check | --agent local --model <name> --owner-approved-model-run [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] [--guidance-from <commit>] [--temperature 0-2] [--results-line FILE] [--blocks [--arm minus-bNN]] | --summarise <results.json>';
 const MAX_ERRORS_IN_A_ROW = 3;
 
 /** A model run executes code that a model wrote, so it needs the operating system sandbox and is refused without it. */
@@ -65,7 +68,10 @@ export function resolveTasksDir(given, { repo = repoRoot, fallback = join(here, 
 const VALUE_OPTIONS = {
   '--agent': ['agent', (v) => (v === 'local' ? v : undefined)],
   '--model': ['model', (v) => v],
-  '--arm': ['arm', (v) => (['both', 'guided', 'plain'].includes(v) ? v : undefined)],
+  '--arm': [
+    'arm',
+    (v) => (['both', 'guided', 'plain'].includes(v) || blockOfArm(v) !== undefined ? v : undefined),
+  ],
   '--tasks': ['tasks', (v) => v.split(',').filter(Boolean)],
   '--repeats': ['repeats', (v) => (/^[1-5]$/.test(v) ? Number(v) : undefined)],
   '--time-limit-min': [
@@ -92,6 +98,8 @@ export function parseArgs(argv) {
     const a = argv[i];
     if (a === '--check') {
       out.check = true;
+    } else if (a === '--blocks') {
+      out.blocks = true;
     } else if (a === APPROVAL_FLAG) {
       out.approved = true;
     } else if (Object.hasOwn(VALUE_OPTIONS, a)) {
@@ -108,7 +116,34 @@ export function parseArgs(argv) {
   const modes = [out.check, out.agent, out.summarise].filter(Boolean).length;
   if (modes !== 1) fail();
   if (out.agent && !out.model) fail();
+  if (blockOfArm(out.arm) !== undefined && !out.blocks) fail(); // such an arm only means something in a block study
   return out;
+}
+
+/**
+ * The blocks of the AGENTS.md that a study removes one at a time: the one of the guidance commit, or of the starting commit of the tasks, which then
+ * must all start from the same one.
+ */
+export async function studyBlocks({ tasks, guidanceFrom, repo = repoRoot, read = readGuidance }) {
+  const commits =
+    guidanceFrom === undefined ? [...new Set(tasks.map((t) => t.start))] : [guidanceFrom];
+  if (commits.length !== 1) {
+    throw new Error(
+      'a block study needs one AGENTS.md: give --guidance-from, or tasks with one start',
+    );
+  }
+  const [file] = await read({ repoRoot: repo, sha: commits[0], paths: ['AGENTS.md'] });
+  const blocks = file === undefined ? [] : parseBlocks(file.data.toString('utf8'));
+  if (blocks.length === 0) throw new Error('there is no AGENTS.md with blocks at that commit');
+  return { commit: commits[0], blocks };
+}
+
+/** The arms of a run: those asked for, out of guided and plain, and in a block study one arm for each block too. */
+export function armsFor({ arm, blocks }) {
+  const all = ['guided', 'plain', ...(blocks ?? []).map((b) => `minus-${b.id}`)];
+  if (arm === 'both') return all;
+  if (!all.includes(arm)) throw new Error('there is no such arm: AGENTS.md has no such block');
+  return [arm];
 }
 
 /** One run of one task in one arm: a fresh working copy, the agent, the grade, and the working copy removed again. */
@@ -122,6 +157,7 @@ export async function runOne(
     now = Date.now,
     guidanceFrom,
     trustedFiles,
+    suiteAs,
   },
 ) {
   const work = await make({
@@ -147,6 +183,7 @@ export async function runOne(
       base: work.base,
       commitMessage: done.commitMessage,
       arm,
+      ...(suiteAs === undefined ? {} : { suiteAs }),
       ...(trustedFiles === undefined ? {} : { trustedFiles }),
     });
     return {
@@ -219,6 +256,7 @@ export async function check({
   log = () => {},
   guidanceFrom,
   trustedFiles,
+  suiteAs,
 }) {
   const problems = [];
   for (const task of tasks) {
@@ -238,6 +276,7 @@ export async function check({
           base: work.base,
           commitMessage: done.commitMessage,
           arm,
+          ...(suiteAs === undefined ? {} : { suiteAs }),
           ...(trustedFiles === undefined ? {} : { trustedFiles }),
         });
         if (name === 'null' && g.hidden)
@@ -246,7 +285,7 @@ export async function check({
           for (const key of ['hidden', 'suite', 'standards', 'scope'])
             if (!g[key]) {
               problems.push(
-                `${task.id}: the reference fix fails the ${key} check${arm === 'plain' ? ' in the plain arm' : ''}`,
+                `${task.id}: the reference fix fails the ${key} check${arm === 'guided' ? '' : ` in the ${arm} arm`}`,
               );
             }
         }
@@ -261,9 +300,31 @@ export async function check({
   return problems;
 }
 
+/** The offline gate of a block study: the null agent once, and the reference agent in every arm of the study. */
+export const studyAgents = (arms) => [
+  ['null', nullAgent, 'guided'],
+  ...arms.map((arm) => [arm === 'guided' ? 'reference' : `reference-${arm}`, reference, arm]),
+];
+
 /** The commit of the harness: the checkout that this script runs from. */
 function harnessCommit() {
   return execFileSync('git', ['-C', repoRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+}
+
+/** What a saved run says about itself, so that runs are only ever counted together when their settings are the same. */
+export function runFacts({ options, tasks, arms, study, harness }) {
+  return {
+    model: options.model,
+    repeats: options.repeats,
+    temperature: options.temperature,
+    tasks: tasks.map((t) => t.id),
+    arms,
+    harnessSha: harness,
+    guidanceSha: options.guidanceFrom ?? null,
+    ...(study === undefined
+      ? {}
+      : { study: { kind: 'blocks', commit: study.commit, blocks: study.blocks } }),
+  };
 }
 
 /** Appends the line for a finished model run to the file asked for with `--results-line`; does nothing without one. Counts only, never a reply. */
@@ -324,6 +385,18 @@ async function main(argv) {
     console.error('no such task');
     return 2;
   }
+  let study;
+  let arms;
+  try {
+    if (options.blocks)
+      study = await studyBlocks({ tasks: all, guidanceFrom: options.guidanceFrom });
+    arms = armsFor({ arm: options.arm, blocks: study?.blocks });
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  // in a block study every arm is graded alike, so that removing text cannot fail a test by itself
+  const graded = study === undefined ? {} : { suiteAs: 'plain' };
   if (options.check) {
     // The reference fixes are this repository's own code, so the check also runs where there is no sandbox; with one, it uses it.
     const sandbox = sandboxAvailable() ? defaultSandbox() : noSandbox;
@@ -331,6 +404,8 @@ async function main(argv) {
       tasks,
       gradeRun: (job) => grade({ ...job, sandbox }),
       log: console.log,
+      ...graded,
+      ...(study === undefined ? {} : { agents: studyAgents(arms) }),
       ...(options.guidanceFrom === undefined
         ? {}
         : { guidanceFrom: options.guidanceFrom, trustedFiles: readTrustedChecker(repoRoot) }),
@@ -351,7 +426,6 @@ async function main(argv) {
   }
   const chat = ollamaChat({ model: options.model, temperature: options.temperature });
   const agent = ({ task, arm, dir }) => runAgent({ task, arm, tools: createTools({ dir }), chat });
-  const arms = options.arm === 'both' ? ['guided', 'plain'] : [options.arm];
   const { results, stopped } = await runEvaluation({
     tasks,
     arms,
@@ -360,6 +434,7 @@ async function main(argv) {
     run: (job) =>
       runOne(job, {
         agent,
+        ...graded,
         ...(options.guidanceFrom === undefined
           ? {}
           : { guidanceFrom: options.guidanceFrom, trustedFiles: readTrustedChecker(repoRoot) }),
@@ -377,7 +452,7 @@ async function main(argv) {
   const table = formatTable(results);
   writeFileSync(
     join(out, 'results.json'),
-    `${JSON.stringify({ model: options.model, repeats: options.repeats, stopped: stopped ?? null, results }, null, 2)}\n`,
+    `${JSON.stringify({ ...runFacts({ options, tasks, arms, study, harness: harnessCommit() }), stopped: stopped ?? null, results }, null, 2)}\n`,
   );
   writeFileSync(join(out, 'table.md'), `${table}\n`);
   try {
