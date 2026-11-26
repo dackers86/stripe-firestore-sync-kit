@@ -89,7 +89,7 @@ Event types: `charge.refunded`, `charge.dispute.created`, `charge.dispute.update
 
 ### What the kit's README states
 
-- **Entitlements after a refund or dispute:** the kit changes nothing in them. The flag handlers write only the refund and dispute fields on payment and invoice records, and decide nothing about money or access. The entitlement record changes only when Stripe sends `entitlements.active_entitlement_summary.updated`, and then holds the active list fetched from Stripe. Subscription records likewise follow only the state Stripe reports. An application that must remove access after a refund or dispute does that itself, from the flags.
+- **Entitlements after a refund or dispute:** the kit changes nothing in them. The flag handlers write only the refund and dispute fields on payment and invoice records, and decide nothing about money or access. The entitlement record changes only when Stripe sends `entitlements.active_entitlement_summary.updated`, and then holds the active list fetched from Stripe, or when the customer is deleted (`customer.deleted`), which empties it. Subscription records likewise follow only the state Stripe reports. An application that must remove access after a refund or dispute does that itself, from the flags.
 - An invoice with no user id in its subscription metadata is not stored.
 
 ## 4. Configuration and secrets
