@@ -66,6 +66,7 @@ Notable changes to this repository, newest first. The kit has no release yet, so
 
 ### Changed
 
+- The Auth user-created handler throws a new error with the fixed message `customer creation failed` when creating the customer fails, so that nothing of the Stripe error reaches the platform logs. It still fails, so a retry runs.
 - `refund.created` and `refund.updated` are handled like `refund.failed` and `charge.refund.updated` (when the Stripe client can fetch a refund): the refund flags are written from the charge as Stripe says it now. Add the two events to the webhook endpoint to receive them.
 - The subscription sync also handles `customer.subscription.pending_update_applied` and `customer.subscription.pending_update_expired`: the subscription is fetched again and stored under the same ordering rules. Add the two events to the webhook endpoint to receive them.
 - The subscription document also keeps `items` (the price id and quantity of each item) and `pauseCollection` (the behaviour and resume date of a paused payment collection, or null), both from the fetched subscription object. A document stored earlier gets them at its next sync.
