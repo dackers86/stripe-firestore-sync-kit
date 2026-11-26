@@ -53,7 +53,7 @@ describe('the Firestore trial store on the emulator', () => {
     expect(again.filter(Boolean)).toHaveLength(1);
   });
 
-  it('gives the trial to one of two checkouts for one user from two function instances', async () => {
+  it('gives two checkouts for one user from two function instances one session, with the trial', async () => {
     const db = emulatorDb();
     const collection = uniqueCollection('trials');
     const fake = createFakeStripe();
@@ -67,12 +67,12 @@ describe('the Firestore trial store on the emulator', () => {
         successUrls: ['https://app.example.test/done'],
         cancelUrls: ['https://app.example.test/back'],
       });
-    await Promise.all([
+    const [first, second] = await Promise.all([
       make()({ uid: 'uid-fake-001', priceId: SUB }),
       make()({ uid: 'uid-fake-001', priceId: SUB }),
     ]);
-    const days = fake.sessionCalls.map((c) => c.subscription_data?.trial_period_days);
-    expect(days.filter((d) => d === 14)).toHaveLength(1);
-    expect(days.filter((d) => d === undefined)).toHaveLength(1);
+    expect(fake.sessionCalls.map((c) => c.subscription_data?.trial_period_days)).toEqual([14]);
+    expect(first.ok).toBe(true);
+    expect(second).toEqual(first);
   });
 });
