@@ -250,7 +250,7 @@ export type ProcessResult =
 /**
  * Runs the handler for one event and records it, once: the same step the webhook handler takes after it has verified a delivery, and the one a
  * replay of a missed event takes. It does not verify anything: the caller must hold an event that came from Stripe. Rejects, recording nothing, when
- * the work or the store fails. Logs fixed codes only.
+ * the work or the store fails. Logs carry fixed codes and the Stripe event id and type, never a key, a secret or personal data; see the operations page for the list.
  */
 export function createEventProcessor(
   input: WebhookConfigInput,

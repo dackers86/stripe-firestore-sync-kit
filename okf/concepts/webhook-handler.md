@@ -72,7 +72,7 @@ The handler checks the signature on the raw body before it reads anything else.[
 
 The mode is the mode of the key: the kit's handlers carry the mode of their Stripe client (`client.mode`), and the webhook handler, the processor, the worker and `composeHandlers` take it from them and throw a `TypeError` when two differ. `mode` sets it for handlers of the app and for the queued endpoint; without either it is test. An event is used only when `livemode` is exactly the boolean of that mode (`isModeObject`); a missing or malformed value is `invalid_event`.
 
-Answers and log lines carry fixed codes only. The event id and type appear in the log after the body was verified and checked; the secret, a signature and the body never do.
+Answers carry fixed codes only. Log lines carry fixed codes and, after the body was verified and checked, the Stripe event id and type; subscription sync also logs the Stripe subscription id. The secret, a signature, the body and personal data never appear.
 
 ## The endpoint API version
 

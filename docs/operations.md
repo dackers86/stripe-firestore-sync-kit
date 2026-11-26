@@ -43,6 +43,12 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 
 The review log at the end gives, for the scorecard, the upstream watch and the mutation survivor count, the date each last produced output. An input that has produced none for more than four weeks is flagged `review: unused`; the digest only flags and never removes anything. `--previous <file>` reads an earlier digest so that an input that gave nothing this week keeps its last date. Tested with fake `gh` answers and fake files.
 
+## Logs
+
+The kit's logs carry fixed codes (for example `duplicate`, `handler_skipped`, `processing_failed`, `invalid_job`, or a signature refusal) and the following Stripe identifiers: the event id and the event type on webhook, queued and worker log lines, and the subscription id on subscription sync log lines. Subscription sync also logs how many unlinked subscriptions it kept. The Stripe API version the event carries and the version the kit expects are logged on a version mismatch, and the error class and code of a failure are logged when the error carries them. No key, secret, signature, request body, email, name or card data is logged.
+
+Stripe's identifiers are not secrets, but they identify customers' Stripe objects. Keep the logs access-controlled: only the people and services that run the kit should read them, and keep them no longer than your own retention rules allow.
+
 ## Uninstall and clean up
 
 The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler, the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it, and the optional erasure function (`createUserErasure`, off unless you wire it), which removes the records of a user you name from the collections listed in [user-erasure.md](user-erasure.md) and, only when `deleteStripeCustomer` is set, that user's Stripe customer; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
