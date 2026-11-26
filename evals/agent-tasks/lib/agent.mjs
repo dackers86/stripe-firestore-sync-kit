@@ -105,10 +105,13 @@ export function ollamaChat({
     throw new Error('the temperature must be a number from 0 to 2');
   if (typeof model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(model))
     throw new Error('not a model name');
+  // a name that ends like this is served from somewhere else: the server on this machine would send the messages on
+  if (/[:-]cloud$/i.test(model)) throw new Error('the model must run on this machine');
   const base = host.includes(':') ? `[${host}]` : host;
   return async (messages) => {
     const response = await fetchImpl(`http://${base}:${String(port)}/api/chat`, {
       method: 'POST',
+      redirect: 'error', // the messages go to the server on this machine and nowhere it points to
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         model,
@@ -143,6 +146,7 @@ export async function ollamaDigest({
   const base = host.includes(':') ? `[${host}]` : host;
   try {
     const response = await fetchImpl(`http://${base}:${String(port)}/api/tags`, {
+      redirect: 'error',
       signal: globalThis.AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) return 'unknown';

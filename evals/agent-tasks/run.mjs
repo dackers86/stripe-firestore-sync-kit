@@ -1,9 +1,10 @@
 // The agent task evaluation. Usage:
 //   node evals/agent-tasks/run.mjs --check
 //       No model. Proves the tasks and the grader: the reference agent must pass every check of every task and the null agent must fail every hidden test.
-//   node evals/agent-tasks/run.mjs --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats N] [--time-limit-min N] [--out DIR]
+//   node evals/agent-tasks/run.mjs --agent local --model <name> --owner-approved-model-run [--arm both|guided|plain] [--tasks id,id] [--repeats N] [--time-limit-min N] [--out DIR]
 //       Runs a local model (served by Ollama on this machine) on the tasks, with the guidance in the working copy (guided) and without it (plain), and
 //       writes results.json and table.md into DIR (default: a folder under evals/agent-tasks/results/, which is not committed).
+//       No model is started without --owner-approved-model-run, which the owner of the repository gives for a run.
 //   --tasks-dir DIR (with --check or --agent) uses the tasks in DIR, which must be outside the repository (a held-out set), instead of the ones here.
 //   node evals/agent-tasks/run.mjs --summarise results.json
 //       Prints the table of a saved run.
@@ -25,7 +26,7 @@ import { createWorkdir, readTrustedChecker } from './lib/workdir.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..');
 const USAGE =
-  'usage: run.mjs --check | --agent local --model <name> [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] [--guidance-from <commit>] [--temperature 0-2] [--results-line FILE] | --summarise <results.json>';
+  'usage: run.mjs --check | --agent local --model <name> --owner-approved-model-run [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] [--guidance-from <commit>] [--temperature 0-2] [--results-line FILE] | --summarise <results.json>';
 const MAX_ERRORS_IN_A_ROW = 3;
 
 /** A model run executes code that a model wrote, so it needs the operating system sandbox and is refused without it. */
@@ -33,6 +34,17 @@ export function requireSandbox(available = sandboxAvailable()) {
   if (!available) {
     throw new Error(
       'a model run needs the operating system sandbox (macOS sandbox-exec), which is not available here; refusing to run model-written code',
+    );
+  }
+}
+
+export const APPROVAL_FLAG = '--owner-approved-model-run';
+
+/** No model, on this machine or anywhere else, is started unless the run says that the owner approved it. */
+export function requireOwnerApproval(options) {
+  if (options.approved !== true) {
+    throw new Error(
+      `a model run needs the approval of the repository owner: it is refused without ${APPROVAL_FLAG}`,
     );
   }
 }
@@ -88,6 +100,8 @@ export function parseArgs(argv) {
     const a = argv[i];
     if (a === '--check') {
       out.check = true;
+    } else if (a === APPROVAL_FLAG) {
+      out.approved = true;
     } else if (Object.hasOwn(VALUE_OPTIONS, a)) {
       const next = argv[i + 1];
       const [key, read] = VALUE_OPTIONS[a];
@@ -293,6 +307,14 @@ async function main(argv) {
   } catch (error) {
     console.error(error.message);
     return 2;
+  }
+  if (options.agent) {
+    try {
+      requireOwnerApproval(options); // before anything is read, made or contacted
+    } catch (error) {
+      console.error(error.message);
+      return 2;
+    }
   }
   if (options.summarise) {
     console.log(formatTable(JSON.parse(readFileSync(options.summarise, 'utf8')).results));
