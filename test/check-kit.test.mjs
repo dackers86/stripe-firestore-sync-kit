@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FUNCTIONS,
+  evaluateExports,
+  evaluateKitEngines,
+  evaluateKitImports,
+  evaluateKitManifest,
+  evaluateKitPack,
+  evaluateLibraryImport,
+} from '../scripts/check-kit.mjs';
+
+const PACKED = ['README.md', 'package.json', 'rules/firestore.rules', 'lib/index.js'];
+const kit = {
+  private: true,
+  main: 'lib/index.js',
+  engines: { node: '22' },
+  dependencies: { 'firebase-admin': '^14.2.0', 'stripe-firestore-sync-kit': 'file:..' },
+};
+const library = { name: 'stripe-firestore-sync-kit', engines: { node: '>=22' } };
+
+describe('contents of the packed function kit', () => {
+  it('accepts the built entry, the rules, the guide and the manifest', () => {
+    expect(evaluateKitPack(PACKED)).toEqual([]);
+  });
+
+  it('names a file that does not belong, and each one that is missing', () => {
+    expect(evaluateKitPack([...PACKED, 'src/index.ts', '.secret.local'])).toEqual([
+      'unexpected file in the kit package: src/index.ts',
+      'unexpected file in the kit package: .secret.local',
+    ]);
+    expect(evaluateKitPack([])).toEqual(PACKED.map((p) => `missing from the kit package: ${p}`));
+  });
+});
+
+describe('manifest of the function kit', () => {
+  it('accepts the private package that depends on the library by path', () => {
+    expect(evaluateKitManifest(kit, library)).toEqual([]);
+  });
+
+  it('refuses a publishable package, another entry, a registry dependency and install scripts', () => {
+    const problems = evaluateKitManifest(
+      {
+        main: 'index.js',
+        dependencies: { 'stripe-firestore-sync-kit': '^1.0.0' },
+        scripts: { postinstall: 'node x.js' },
+        publishConfig: {},
+      },
+      library,
+    );
+    expect(problems).toEqual([
+      'the kit package must be private until publication',
+      'main must be lib/index.js',
+      'stripe-firestore-sync-kit must be a path to this repository (file:..)',
+      'the script postinstall runs when the package is installed or published',
+      'publishConfig must not be set',
+    ]);
+  });
+});
+
+describe('Node engine of the function kit', () => {
+  const deps = {
+    'firebase-admin': { node: '>=22' },
+    stripe: { node: '>=20.1.0' },
+    other: undefined,
+  };
+
+  it('accepts one exact major that the library and every dependency admit', () => {
+    expect(evaluateKitEngines(kit, library, deps)).toEqual([]);
+  });
+
+  it.each(['>=22', '22.x', '^22', '', undefined])('refuses the engine %s', (node) => {
+    expect(evaluateKitEngines({ engines: { node } }, library, deps)).toEqual([
+      'engines.node of the kit must be one exact major such as "22"',
+    ]);
+  });
+
+  it('names whoever does not admit that major', () => {
+    expect(
+      evaluateKitEngines({ engines: { node: '20' } }, library, {
+        'firebase-admin': { node: '>=22' },
+      }),
+    ).toEqual([
+      'the library asks for Node >=22, the kit runs on 20',
+      'firebase-admin asks for Node >=22, the kit runs on 20',
+    ]);
+  });
+
+  it('refuses a range that it cannot read', () => {
+    expect(evaluateKitEngines(kit, library, { x: { node: '^20 || ^22' } })).toEqual([
+      'x has a Node range this check cannot read: ^20 || ^22',
+    ]);
+    expect(evaluateKitEngines(kit, { name: 'l' }, {})).toEqual(['the library names no Node range']);
+  });
+});
+
+describe('imports of the built kit', () => {
+  it('accepts Node modules, relative files and declared dependencies with their subpaths', () => {
+    const source = `import { a } from 'firebase-admin/app';\nimport 'node:fs';\nimport b from './b.js';`;
+    expect(evaluateKitImports('lib/index.js', source, kit.dependencies)).toEqual([]);
+  });
+
+  it('names a package that the kit does not declare', () => {
+    const source = `import x from 'left-pad';\nconst y = await import('@scope/pkg/sub');`;
+    expect(evaluateKitImports('lib/index.js', source, kit.dependencies)).toEqual([
+      'lib/index.js imports left-pad, which the kit does not declare',
+      'lib/index.js imports @scope/pkg/sub, which the kit does not declare',
+    ]);
+  });
+
+  it('asks for the library to stay an import, so that its code is not copied in', () => {
+    expect(evaluateLibraryImport(['import { a } from "lib";'], 'lib')).toEqual([]);
+    expect(evaluateLibraryImport(["import { a } from './lib.js';"], 'lib')).toEqual([
+      'the built kit does not import lib: its code was copied in',
+    ]);
+  });
+
+  it('accepts exactly the three functions that a deployment creates', () => {
+    expect(evaluateExports([...FUNCTIONS])).toEqual([]);
+    expect(evaluateExports(['stripeWebhook', 'extra'])).toEqual([
+      'the packed kit exports extra, stripeWebhook; expected createCheckoutSession, createPortalSession, stripeWebhook',
+    ]);
+  });
+});

@@ -1,5 +1,6 @@
 node_modules
 dist/
+function-kit/lib/
 coverage/
 .env
 .env.*
