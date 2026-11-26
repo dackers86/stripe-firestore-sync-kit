@@ -12,6 +12,6 @@ tags: [safety]
 * Only Stripe test mode keys are ever used. A live key is a defect, wherever it appears.
 * Tests run against the Firebase emulators and signed test fixtures, with no deployment and no billing account.
 * No real card data, customer data or secrets are stored in the repository, its tests, its logs or its issues.
-* The kit's Stripe clients accept secret and restricted keys of either mode and refuse anything else (`assertStripeApiKey`); live-mode events and sessions are still refused. The repository's integration tests accept a test-mode secret key only (`assertTestModeKey`).
+* The kit's Stripe clients accept secret and restricted keys of either mode and refuse anything else (`assertStripeApiKey`); events and objects are used only in the mode of the key, and the Checkout, portal and payment sheet functions still refuse live-mode answers. The repository's integration tests accept a test-mode secret key only (`assertTestModeKey`).
 
 Related: [Raise an issue or a pull request](/playbooks/raise-an-issue-or-pull-request.md).

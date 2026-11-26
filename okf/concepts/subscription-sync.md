@@ -38,7 +38,7 @@ One document per subscription, `stripeSubscriptions/{subscriptionId}`: the user 
 
 Which fields are kept: beyond those the claims and ordering need, the record keeps the items with their price ids and quantities, and the pause of payment collection, so an application can show what is subscribed and whether collection is paused. Each comes from the subscription object (`items` and `pause_collection`) and no field outside that object is stored.[^stripe-sub-object] The items are those the retrieved object lists; a longer list is not read page by page. A pause of collection leaves the status as Stripe reports it, and is separate from the status `paused`. A document stored before these fields were kept has neither until its next sync.
 
-The user id is the `firebaseUid` that the checkout function writes into the subscription's metadata and its customer's metadata. The fetch expands the customer, which the object reference marks as expandable.[^stripe-sub-object] A subscription without a user id, a live-mode subscription, or one Stripe does not know is skipped without a write.
+The user id is the `firebaseUid` that the checkout function writes into the subscription's metadata and its customer's metadata. The fetch expands the customer, which the object reference marks as expandable.[^stripe-sub-object] A subscription without a user id, a subscription whose `livemode` is not the mode of the source's key (`live_refused` or `mode_mismatch`), or one Stripe does not know is skipped without a write.
 
 ## Keeping state in order
 
@@ -67,7 +67,7 @@ handlers: composeHandlers(paymentHandlers, subscriptionHandlers)
 
 where `subscriptionHandlers` is the result of `createSubscriptionHandlers`. The sync handles `customer.subscription.*`, `invoice.paid` and `invoice.payment_failed`; it does not handle `checkout.session.completed`, because the new subscription arrives as `customer.subscription.created`. When another part of the kit handles the same invoice types, `composeHandlers` runs each handler in turn and records the event once; if one fails, the others still run, then the event answers 500 and Stripe sends it again. The sync is safe to run twice: it fetches the current state and a second write of the same fetch leaves the same document. See [Webhook handler](/concepts/webhook-handler.md).
 
-A subscription that is skipped (no subscription id, not found, live mode, no user id) is recorded as skipped with a fixed code: `no_subscription`, `not_found`, `live_refused` or `no_uid`. The attach handlers skip with `no_customer_id`, `no_unlinked` (the customer has none) or `still_unlinked` (it has some, and none could be attached).
+A subscription that is skipped (no subscription id, not found, another mode, no user id) is recorded as skipped with a fixed code: `no_subscription`, `not_found`, `live_refused`, `mode_mismatch` or `no_uid`. The attach handlers skip with `no_customer_id`, `no_unlinked` (the customer has none) or `still_unlinked` (it has some, and none could be attached).
 
 ## Verified and not verified
 

@@ -64,10 +64,13 @@ The handler checks the signature on the raw body before it reads anything else.[
 | Signature does not match | 400 | `no_match` |
 | Genuine signature, too old or too far ahead | 400 | `stale` |
 | Body is not a usable event | 400 | `invalid_body`, `invalid_event` |
-| Live-mode event | 400 | `live_event_refused` |
+| Live-mode event, test-mode wiring | 400 | `live_event_refused` |
+| Test-mode event, live-mode wiring | 400 | `test_event_refused` |
 | First delivery, recorded | 200 | `outcome` is `applied` or `skipped` |
 | Repeat delivery | 200 | `duplicate` |
 | The work or the store failed | 500 | `processing_failed` |
+
+The mode is the mode of the key: the kit's handlers carry the mode of their Stripe client (`client.mode`), and the webhook handler, the processor, the worker and `composeHandlers` take it from them and throw a `TypeError` when two differ. `mode` sets it for handlers of the app and for the queued endpoint; without either it is test. An event is used only when `livemode` is exactly the boolean of that mode (`isModeObject`); a missing or malformed value is `invalid_event`.
 
 Answers and log lines carry fixed codes only. The event id and type appear in the log after the body was verified and checked; the secret, a signature and the body never do.
 
