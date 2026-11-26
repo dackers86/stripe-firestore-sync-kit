@@ -54,3 +54,28 @@ describe('the customer portal in the installation guide', () => {
     }
   });
 });
+
+describe('what is said about the portal configuration', () => {
+  const concept = read('okf/concepts/portal-session.md');
+  const setup = concept.slice(
+    concept.indexOf('## Set up the portal first'),
+    concept.indexOf('## What one call does'),
+  );
+
+  it('separates what Stripe documents from what was only reported, with the date read', () => {
+    expect(setup).toContain('read 26 Nov 2026');
+    expect(setup).toContain('Not verified');
+    expect(setup).toContain('uses the default configuration');
+  });
+
+  it('claims on no page or comment that a saved configuration is required', () => {
+    for (const page of [
+      'docs/installation-guide.md',
+      'docs/features.md',
+      'okf/concepts/portal-session.md',
+      'src/portal/create-session.ts',
+    ]) {
+      expect(read(page), page).not.toMatch(/must (have been saved|be configured)|First save/);
+    }
+  });
+});
