@@ -22,6 +22,7 @@ const SAMPLES = {
   'installation guide wiring': sampleAfter(guide, '## 5. Wiring'),
   'installation guide customer portal': sampleAfter(guide, '**Customer portal.**'),
   'installation guide queued processing': sampleAfter(guide, '**Queued processing sample.**'),
+  'installation guide checkout function': sampleAfter(guide, '**Checkout function sample.**'),
 };
 
 describe('the samples', () => {

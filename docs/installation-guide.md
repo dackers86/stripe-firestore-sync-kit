@@ -209,6 +209,64 @@ export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, 
 
 The checkout function calls `createCheckoutSession` with the signed-in user's id from the platform's verified auth context, never from the request data. The Auth trigger and the optional parts follow in step 6.
 
+**Checkout function sample.** The function below takes the user id from the verified sign-in and the price, a return url and the user's own cancel url from the request. It answers each refusal of `createCheckoutSession` with a Firebase error code, and on success it returns only the Checkout url. The function does no rate limiting.
+
+```ts
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import {
+  createCheckoutSession,
+  createFirestoreCustomerStore,
+  createStripeClient,
+  type CheckoutErrorCode,
+} from 'stripe-firestore-sync-kit';
+
+const stripeKey = defineSecret('STRIPE_TEST_KEY');
+
+initializeApp();
+
+type FunctionsCode = 'unauthenticated' | 'invalid-argument' | 'failed-precondition' | 'unavailable';
+
+/** How each refusal of the kit is answered. The Record makes the compiler check that every refusal has an answer. */
+const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
+  unauthenticated: 'unauthenticated',
+  invalid_request: 'invalid-argument',
+  url_not_allowed: 'invalid-argument',
+  price_not_allowed: 'failed-precondition',
+  price_not_supported: 'failed-precondition',
+  already_subscribed: 'failed-precondition',
+  invalid_price_options: 'failed-precondition',
+  live_mode_refused: 'failed-precondition',
+  mode_mismatch: 'failed-precondition',
+  upstream_error: 'unavailable',
+};
+
+export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) => {
+  const data = request.data as {
+    priceId?: unknown;
+    successUrl?: unknown;
+    cancelUrl?: unknown;
+  } | null;
+  const checkout = createCheckoutSession({
+    stripe: createStripeClient(stripeKey.value()),
+    store: createFirestoreCustomerStore(getFirestore()),
+    prices: { price_REPLACE_ME: 'subscription' },
+    successUrls: ['https://app.example.com/checkout/done'],
+    cancelUrls: ['https://app.example.com/checkout/cancel'],
+  });
+  const result = await checkout({
+    uid: request.auth?.uid,
+    priceId: data?.priceId,
+    successUrl: data?.successUrl,
+    cancelUrl: data?.cancelUrl,
+  });
+  if (!result.ok) throw new HttpsError(ANSWER[result.code], result.code);
+  return { url: result.url };
+});
+```
+
 ## 6. Optional parts
 
 | Part                                                  | Passed in as                                                                                                                                                                                                                                                                                                                                                                       | Off unless                                    |
