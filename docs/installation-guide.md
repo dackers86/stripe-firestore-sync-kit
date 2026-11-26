@@ -225,7 +225,7 @@ import {
   type CheckoutErrorCode,
 } from 'stripe-firestore-sync-kit';
 
-const stripeKey = defineSecret('STRIPE_TEST_KEY');
+const stripeKey = defineSecret('STRIPE_KEY');
 
 initializeApp();
 

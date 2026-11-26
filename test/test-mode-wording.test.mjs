@@ -19,6 +19,28 @@ const OLD = /test[- ]mode[- ]only|only in test mode|works in test mode|in test m
 const ABOUT_TESTS =
   /\btests?\b|testing|\bchecks?\b|\bCI\b|repository's|the project's|emulator|test plan/i;
 
+// The secret name a sample reads is STRIPE_KEY, the same for both modes. The old name must not come back in a product page or a sample.
+const SAMPLE_FILES = [
+  'README.md',
+  'SECURITY.md',
+  '.env.example',
+  ...readdirSync(join(root, 'docs'))
+    .filter((name) => name.endsWith('.md') && name !== 'deployed-run.md')
+    .map((name) => `docs/${name}`),
+  ...['checkout-and-portal', 'entitlement-claims'].flatMap((dir) => [
+    `examples/${dir}/README.md`,
+    `examples/${dir}/index.ts`,
+  ]),
+];
+
+describe('the samples and product pages use one secret name for both modes', () => {
+  for (const file of SAMPLE_FILES) {
+    it(`${file} does not name the old test-only secret`, () => {
+      expect(readFileSync(join(root, file), 'utf8'), file).not.toContain('STRIPE_TEST_KEY');
+    });
+  }
+});
+
 describe('the product pages do not say the kit is test mode only', () => {
   for (const page of pages) {
     it(`${page} keeps the old wording out, except about the tests and checks`, () => {
