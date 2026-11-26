@@ -2,6 +2,7 @@ import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore, TrialStore } from '../checkout/types.js';
 import { subscriptionIdempotencyKey } from './subscription-key.js';
+import { closeCheckout } from './close-checkout.js';
 import type {
   SubscriptionSheetStripeClient,
   SubscriptionSheetSubscription,
@@ -99,6 +100,14 @@ export function defineSubscriptionSheetConfig(
     throw new TypeError(
       'stripe must provide customers.create, prices.retrieve, ephemeralKeys.create and subscriptions.list, retrieve and create',
     );
+  }
+  const sessions = stripe.checkout?.sessions;
+  if (
+    typeof sessions?.list !== 'function' ||
+    typeof sessions.expire !== 'function' ||
+    typeof sessions.update !== 'function'
+  ) {
+    throw new TypeError('stripe must also provide checkout.sessions.list, expire and update');
   }
   const store = input.store as Partial<CustomerStore> | undefined;
   if (typeof store?.get !== 'function' || typeof store.putIfAbsent !== 'function') {
@@ -231,6 +240,16 @@ export function createSubscriptionSheet(
       let existing = await listed();
       if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
 
+      // No Checkout Session of the price may stay payable beside the subscription of this sheet.
+      const forPrice = { stripe: config.stripe, customer: customerId, priceId };
+      const makesNew = !existing.some((s) => s.status === 'incomplete' || s.status === 'trialing');
+      const before = await closeCheckout({
+        ...forPrice,
+        takeTrial: makesNew && trialDays !== undefined && config.trials !== undefined,
+      });
+      if (before.paid) return refuse('already_subscribed');
+      claimed = before.trialTaken; // the claim of the expired session is now this call's
+
       // Reuse a subscription still waiting for a payment method: an incomplete one, or a trialing one with a pending setup intent. A trialing one without it is held.
       const waiting = async (
         list: typeof existing,
@@ -245,7 +264,12 @@ export function createSubscriptionSheet(
         return undefined;
       };
       let reusable = await waiting(existing);
-      if (reusable === undefined && trialDays !== undefined && config.trials !== undefined) {
+      if (
+        !claimed &&
+        reusable === undefined &&
+        trialDays !== undefined &&
+        config.trials !== undefined
+      ) {
         claimed = await config.trials.claim(uid, priceId);
         // A refused claim with no subscription of the user yet means that a first call (a double tap) holds the claim and is creating the subscription right
         // now, or that the trial went with a Checkout session that never finished. Look again a few times: reusing the first call's subscription keeps a double
@@ -293,6 +317,11 @@ export function createSubscriptionSheet(
       if (!isOwn(subscription)) return refuse('upstream_error');
       const found = secretOf(subscription);
       if (found === undefined) return refuse('upstream_error');
+      // Look again: a Checkout Session may have been made, or paid, while this subscription was.
+      const after = await closeCheckout({ ...forPrice, takeTrial: false });
+      const another = (s: { readonly id: string; readonly status: string }) =>
+        s.id !== subscription.id && HELD.has(s.status);
+      if (after.paid || after.subscriptions.some(another)) return refuse('already_subscribed');
 
       const key = await config.stripe.ephemeralKeys.create(
         { customer: customerId },
