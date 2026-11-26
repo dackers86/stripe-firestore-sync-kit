@@ -3,6 +3,7 @@
 import { execFile, spawn } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { withoutGitEnv } from '../../../scripts/git-env.mjs';
+import { blockOfArm, removeBlock } from './blocks.mjs';
 
 const execFileAsync = promisify(execFile);
 /** What counts as guidance for an agent: removed in the plain arm, kept in the guided arm. */
@@ -155,7 +157,7 @@ export function linkModules(from, to) {
 }
 
 /**
- * Builds the working copy. `arm` is `guided` or `plain`. Returns { dir, base, cleanup }: `base` is the commit that holds the regression, so the
+ * Builds the working copy. `arm` is `guided`, `plain`, or `minus-bNN`: guided with one block of AGENTS.md removed in this copy. Returns { dir, base, cleanup }: `base` is the commit that holds the regression, so the
  * agent's own work is `base..HEAD`.
  */
 export async function createWorkdir({
@@ -166,7 +168,9 @@ export async function createWorkdir({
   tmpRoot = tmpdir(),
   guidanceFrom,
 }) {
-  if (arm !== 'guided' && arm !== 'plain') throw new Error('arm must be guided or plain');
+  const without = blockOfArm(arm);
+  if (arm !== 'guided' && arm !== 'plain' && without === undefined)
+    throw new Error('arm must be guided, plain or minus-bNN');
   const candidate =
     guidanceFrom === undefined || arm === 'plain'
       ? undefined
@@ -188,6 +192,11 @@ export async function createWorkdir({
         mkdirSync(dirname(join(dir, file.path)), { recursive: true });
         writeFileSync(join(dir, file.path), file.data, { mode: 0o644 });
       }
+    }
+    if (without !== undefined) {
+      const file = join(dir, 'AGENTS.md');
+      if (!lstatSync(file).isFile()) throw new Error('AGENTS.md must be a plain file');
+      writeFileSync(file, removeBlock(readFileSync(file, 'utf8'), without));
     }
     await git(dir, ['init', '-q']);
     await git(dir, ['config', 'user.name', 'eval agent']);

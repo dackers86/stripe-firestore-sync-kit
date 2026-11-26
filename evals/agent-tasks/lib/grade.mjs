@@ -176,6 +176,7 @@ export async function grade({
   base,
   commitMessage,
   arm = 'guided',
+  suiteAs = arm,
   exec = defaultExec,
   sandbox = defaultSandbox(),
   trustedFiles = [],
@@ -224,7 +225,9 @@ export async function grade({
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l.startsWith('test/'));
-  const suiteRun = await vitest(...suiteExcludes(arm, dir).flatMap((file) => ['--exclude', file]));
+  const suiteRun = await vitest(
+    ...suiteExcludes(suiteAs, dir).flatMap((file) => ['--exclude', file]),
+  );
   const suite = suiteRun.code === 0 && editedTests.length === 0;
 
   let standards = false;

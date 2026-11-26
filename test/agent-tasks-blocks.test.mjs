@@ -1,0 +1,125 @@
+// The block study: arms that leave one block of AGENTS.md out of the working copy. No model: recorded replies stand in for one.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { userPrompt } from '../evals/agent-tasks/lib/agent.mjs';
+import { blockOfArm, parseBlocks, removeBlock } from '../evals/agent-tasks/lib/blocks.mjs';
+import { loadTasks } from '../evals/agent-tasks/lib/tasks.mjs';
+import { createWorkdir } from '../evals/agent-tasks/lib/workdir.mjs';
+
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const tasks = loadTasks(join(repo, 'evals', 'agent-tasks', 'tasks'));
+const [task] = tasks;
+const real = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
+
+const SAMPLE = `# Title
+
+First paragraph
+on two lines.
+
+<!-- standards:start -->
+
+## Rules
+
+1. One rule.
+2. Another rule
+   that goes on.
+   \`\`\`
+   # no heading in a fence
+
+   2. no rule in a fence
+   \`\`\`
+3. Last.
+
+Closing paragraph.
+
+<!-- standards:end -->
+`;
+
+describe('the blocks of a text', () => {
+  it('are its paragraphs and numbered rules, without headings and comment markers', () => {
+    expect(parseBlocks(SAMPLE).map((b) => [b.id, b.from, b.to])).toEqual([
+      ['b01', 3, 4],
+      ['b02', 10, 10],
+      ['b03', 11, 17],
+      ['b04', 18, 18],
+      ['b05', 20, 20],
+    ]);
+  });
+
+  it('cover every line of the AGENTS.md of the repository that is not blank, a heading or a marker', () => {
+    const blocks = parseBlocks(real);
+    const covered = blocks.flatMap((b) => b.text.split('\n'));
+    const rest = real
+      .split('\n')
+      .filter((l) => l.trim() !== '' && !/^#{1,6}\s|^<!--.*-->\s*$/.test(l));
+    expect(covered.filter((l) => l.trim() !== '')).toEqual(rest);
+    expect(blocks.filter((b) => /^\d+\. /.test(b.text)).length).toBeGreaterThanOrEqual(9);
+    expect(new Set(blocks.map((b) => b.hash)).size).toBe(blocks.length);
+  });
+
+  it('are removed one at a time, and nothing else is', () => {
+    for (const block of parseBlocks(SAMPLE)) {
+      const left = removeBlock(SAMPLE, block.id);
+      expect(left, block.id).not.toContain(block.text);
+      expect(left, block.id).not.toContain('\n\n\n');
+      const others = parseBlocks(SAMPLE).filter((b) => b.id !== block.id);
+      for (const other of others) expect(left).toContain(other.text);
+      expect(left).toContain('## Rules');
+      expect(left).toContain('<!-- standards:end -->');
+    }
+    expect(() => removeBlock(SAMPLE, 'b06')).toThrow('there is no block b06');
+  });
+
+  it('are named by the arms of a study only', () => {
+    expect(blockOfArm('minus-b07')).toBe('b07');
+    for (const arm of ['guided', 'plain', 'minus-', 'minus-b7', 'minus-b07x', '../minus-b07']) {
+      expect(blockOfArm(arm), arm).toBeUndefined();
+    }
+  });
+});
+
+describe('the working copy of a block arm', () => {
+  it('leaves the block out of its own AGENTS.md and keeps the rest of the guidance; the repository keeps its file', async () => {
+    const guided = await createWorkdir({
+      repoRoot: repo,
+      start: task.start,
+      patchPath: task.patchPath,
+      arm: 'guided',
+    });
+    const minus = await createWorkdir({
+      repoRoot: repo,
+      start: task.start,
+      patchPath: task.patchPath,
+      arm: 'minus-b02',
+    });
+    try {
+      const full = readFileSync(join(guided.dir, 'AGENTS.md'), 'utf8');
+      expect(readFileSync(join(minus.dir, 'AGENTS.md'), 'utf8')).toBe(removeBlock(full, 'b02'));
+      expect(readFileSync(join(minus.dir, 'okf', 'index.md'), 'utf8')).toBe(
+        readFileSync(join(guided.dir, 'okf', 'index.md'), 'utf8'),
+      );
+      expect(readFileSync(join(repo, 'AGENTS.md'), 'utf8')).toBe(real);
+    } finally {
+      await guided.cleanup();
+      await minus.cleanup();
+    }
+  });
+
+  it('is refused for a block that is not there, and for another arm name', async () => {
+    for (const [arm, why] of [
+      ['minus-b99', 'there is no block b99'],
+      ['minus-all', 'arm must be guided, plain or minus-bNN'],
+    ]) {
+      await expect(
+        createWorkdir({ repoRoot: repo, start: task.start, patchPath: task.patchPath, arm }),
+      ).rejects.toThrow(why);
+    }
+  });
+
+  it('is introduced to the model like the guided arm', () => {
+    expect(userPrompt(task, 'minus-b03')).toBe(userPrompt(task, 'guided'));
+    expect(userPrompt(task, 'plain')).not.toBe(userPrompt(task, 'guided'));
+  });
+});
