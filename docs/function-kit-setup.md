@@ -71,4 +71,4 @@ Settings and secrets are read when a request arrives. A missing or wrong value m
 
 - Test and live use separate Firebase projects. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 - The kit has no rate limiting and no App Check.
-- Refunds and disputes do not change entitlements. The kit writes the refund and dispute fields on the payment or invoice record. An entitlement changes only when Stripe sends `entitlements.active_entitlement_summary.updated`.
+- Refunds and disputes do not change entitlements. The kit writes the refund and dispute fields on the payment or invoice record. An entitlement changes only when Stripe sends `entitlements.active_entitlement_summary.updated`, or when the customer is deleted (`customer.deleted`), which empties its stored features.

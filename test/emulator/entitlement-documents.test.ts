@@ -51,4 +51,35 @@ describe('entitlement documents on the emulator', () => {
       features: ['sso'],
     });
   });
+
+  it('empties the records of a deleted customer, found by the customer id, and no later write brings the features back', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('entitlements');
+    const store = createFirestoreEntitlementStore(db, { collection });
+    await store.apply('user_1', STATE);
+    await store.apply('user_2', { ...STATE, customerId: 'cus_test_2' });
+    expect(await store.clearCustomer('cus_test_1', 2_000)).toBe(1);
+    const read = async (uid: string) => (await db.collection(collection).doc(uid).get()).data();
+    expect(await read('user_1')).toMatchObject({ features: [], customerDeleted: true });
+    expect((await read('user_2'))?.['features']).toEqual(['export', 'sso']);
+    expect(await store.apply('user_1', { ...STATE, observedAt: 9_000 })).toBe('stale');
+    expect(await store.apply('user_1', { ...STATE, customerId: 'cus_test_3' })).toBe('written');
+    expect(await read('user_1')).toMatchObject({ customerDeleted: false });
+    expect(await store.clearCustomer('cus_test_none', 3_000)).toBe(0);
+    expect((await db.collection(collection).get()).size).toBe(2);
+  });
+
+  it('empties more records of one customer than one batch holds', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('entitlements');
+    const store = createFirestoreEntitlementStore(db, { collection });
+    const batch = db.batch();
+    for (let i = 0; i < 250; i += 1) {
+      batch.set(db.collection(collection).doc(`user_${String(i)}`), STATE);
+    }
+    await batch.commit();
+    expect(await store.clearCustomer('cus_test_1', 2_000)).toBe(250);
+    const left = await db.collection(collection).where('features', '!=', []).get();
+    expect(left.size).toBe(0);
+  }, 60_000);
 });

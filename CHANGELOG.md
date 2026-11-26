@@ -6,6 +6,7 @@ Notable changes to this repository, newest first. Version 0.0.1 is prepared and 
 
 ### Fixed
 
+- Entitlements stayed after a customer was deleted in Stripe. The entitlement handlers now handle `customer.deleted`: on it, and on a summary event for a deleted customer, the stored features of that customer are emptied and cannot come back. Add the event to the webhook endpoint. A custom entitlement store must now provide `clearCustomer`; join the handlers with `composeHandlers` when another part handles `customer.deleted`. Customers deleted earlier keep their record until such an event arrives.
 - Two open Checkout sessions could buy the same subscription twice. A subscription price now keeps one payable session per user: an open one is handed out again, one for a different request is expired and replaced (while a session less than a minute old is not the single one asked for, the answer is `session_conflict` and the app retries after a short wait), a paid or processing one refuses, and calls that race get the same session or a refusal. A custom Stripe client for subscription prices must now provide `checkout.sessions.list`, `expire` and `update`, and `subscriptions.list` must give each id; a restricted key needs to read and write Checkout Sessions. Still possible: a session that Stripe's list does not show yet, sessions made before this change or outside the kit (payable up to 24 hours), Checkout together with the payment sheet, and two prices of one product.
 
 ## [0.0.1] - not yet released

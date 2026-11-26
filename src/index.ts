@@ -264,6 +264,7 @@ export type {
 } from './claims/subscription-claims.js';
 export type { ClaimsAuth } from './claims/types.js';
 export { createFirestoreEntitlementStore } from './entitlements/firestore-entitlement-store.js';
+export type { EntitlementDatabase } from './entitlements/firestore-entitlement-store.js';
 export type {
   ActiveEntitlements,
   CustomerObject,

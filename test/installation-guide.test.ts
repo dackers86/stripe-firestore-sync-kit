@@ -74,7 +74,7 @@ describe('the installation guide matches the code', () => {
       'Entitlements (`createEntitlementHandlers`)': Object.keys(
         kit.createEntitlementHandlers({
           stripe: { customers: { retrieve: noop }, entitlements: { listActive: noop } },
-          entitlements: { apply: noop },
+          entitlements: { apply: noop, clearCustomer: noop },
         }),
       ),
       'Customer records (`createCustomerRecordHandlers`)': Object.keys(

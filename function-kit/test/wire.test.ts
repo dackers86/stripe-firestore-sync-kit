@@ -54,6 +54,8 @@ const REFUND = ['charge.refunded', 'refund.created', 'refund.updated', 'refund.f
 );
 const DISPUTE = ['created', 'updated', 'closed'].map((name) => `charge.dispute.${name}`);
 const ENTITLEMENT = 'entitlements.active_entitlement_summary.updated';
+/** The entitlement handlers also hear that a customer was deleted. */
+const CUSTOMER_DELETED = 'customer.deleted';
 
 function setup(options: Parameters<typeof createFakeClients>[0] = {}) {
   const db = createFakeDb();
@@ -84,6 +86,7 @@ describe('function kit webhook wiring', () => {
   it('handles exactly the event types of the five handler groups', () => {
     const types = Object.keys(webhookHandlers(key, createFakeDb())).sort();
     const expected = [...SUBSCRIPTION, ...INVOICE, ...PAYMENT, ...REFUND, ...DISPUTE, ENTITLEMENT];
+    expected.push(CUSTOMER_DELETED);
     expect(types).toEqual(expected.sort());
   });
 
