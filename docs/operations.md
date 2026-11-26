@@ -6,7 +6,7 @@ Security rules, recovering missed events, watching upstream changes and removing
 
 The kit accepts Stripe test and live keys, secret and restricted, and reads the mode from each key. Card numbers must never reach this code, its logs or its storage. Development and the repository's tests use Stripe test mode and the Firebase emulators only. An event or session is used only when its mode matches the key's.
 
-`firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents, and no client may write anything. The kit writes from the server, which bypasses the rules. To deploy, reference the file from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and run `firebase deploy --only firestore`. A list query must filter on the owner field. The rules use the default collection names. They are checked on the Firestore emulator by `npm run test:emulator` and are not tested against a deployed project. See `okf/concepts/security-rules.md`.
+`firestore.rules` ships with the package: a signed-in client may read its own payment, invoice, subscription and customer record documents, and no client may write anything. The kit writes from the server, which bypasses the rules. To deploy, reference the file from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and run `firebase deploy --only firestore`. A list query must filter on the owner field. The rules use the default collection names. They are checked on the Firestore emulator by `npm run test:emulator` and are not tested against a deployed project. See `okf/concepts/security-rules.md` (in the repository, not in the package).
 
 ## Recover missed events
 
@@ -22,11 +22,11 @@ const run = createBackfill({
 const result = await run(); // counts: listed, applied, skipped, duplicates, refused, failed
 ```
 
-Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md`.
+Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md` (in the repository, not in the package).
 
 ## Watch upstream changes
 
-`scripts/upstream-watch.mjs` reads ten public sources and opens one GitHub issue, labelled `upstream-change`, for each new change: the release feeds of stripe-node, firebase-functions, firebase-tools and firebase-admin, the Firebase blog feed, the Stripe API changelog and upgrade notes, the Firestore release notes, the Firebase release notes and the Firebase Extensions docs index. Each issue says what changed, links the source, names the part of the kit it may affect and gives the date it was read. See `okf/concepts/upstream-watcher.md`.
+`scripts/upstream-watch.mjs` (in the repository, not in the package) reads ten public sources and opens one GitHub issue, labelled `upstream-change`, for each new change: the release feeds of stripe-node, firebase-functions, firebase-tools and firebase-admin, the Firebase blog feed, the Stripe API changelog and upgrade notes, the Firestore release notes, the Firebase release notes and the Firebase Extensions docs index. Each issue says what changed, links the source, names the part of the kit it may affect and gives the date it was read. See `okf/concepts/upstream-watcher.md`.
 
 - Try it without writing anything: `node scripts/upstream-watch.mjs --dry-run`. It reads the public pages and, through the `gh` command you are signed in with, the existing issues (read only), and prints what it would open.
 - A real run (`node scripts/upstream-watch.mjs`) needs `gh` signed in with permission to write issues. It creates the `upstream-change` label if it is missing and opens at most five issues per run.

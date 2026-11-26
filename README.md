@@ -88,7 +88,7 @@ npm ci && npm run ci
 | Tests                      | none failed                                             |
 | Dependency audit           | no high or critical advisory                            |
 
-A miss on any gate fails the run. `npm run test:emulator` runs the store and sync tests against the Firestore emulator (it needs a Java runtime; see `okf/playbooks/run-the-tests.md`). It is not part of `npm run ci`.
+A miss on any gate fails the run. `npm run test:emulator` runs the store and sync tests against the Firestore emulator (it needs a Java runtime; see `okf/playbooks/run-the-tests.md` (in the repository, not in the package)). It is not part of `npm run ci`.
 
 ## Security and licence
 
