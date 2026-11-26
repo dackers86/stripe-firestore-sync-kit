@@ -135,6 +135,22 @@ What runs on the emulators: a check of the repository runs this endpoint and wor
 
 The webhook function needs the unmodified request body as `rawBody` on the request. A request without it is refused with 400 (`missing_raw_body`). The Firebase pages read for this guide do not mention `rawBody`; check that your runtime provides it.
 
+### Linking Stripe objects to a user
+
+Each Stripe object that the kit stores for a user carries the user's Firebase Auth id in its metadata, under `firebaseUid`. Without it the kit cannot tell whose object it is, so it records nothing for that object and still answers 200, with the skip code shown below.
+
+| Object           | Who sets `firebaseUid`                                                                                   | Without it                                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Customer         | The kit: the checkout function sets it on the customer it creates                                        | The customer event is skipped with `no_user_id`                                                               |
+| Checkout session | The kit: the checkout function sets it on the session metadata                                           | The expired-session record is skipped with `no_user_id`                                                       |
+| PaymentIntent    | The kit: the payment sheet sets it on the intent                                                         | The payment record is skipped with `no_user_id`; refund and dispute flags are read from the intent's metadata |
+| Subscription     | The kit: the subscription sheet sets it; the sync reads it from the subscription, then from its customer | The subscription is skipped with `no_uid`                                                                     |
+| Invoice          | Not set by the kit. The invoice handler reads it from the subscription metadata on the invoice only      | The invoice is skipped with `no_user_id` (see the note above)                                                 |
+
+Objects created outside the kit, for example in the Stripe Dashboard, need `firebaseUid` set by you: on the object itself, or for a subscription on its customer. The kit does not set it on invoices or on objects it did not create.
+
+Not verified: whether Stripe copies a subscription's metadata onto its invoices. The kit reads only the subscription metadata that is present on the invoice, and it does not check that copy.
+
 ## 4. Firestore rules and the time-to-live policy
 
 Copy the entries of `firestore.rules` (shipped with the package) into your rules and deploy them. [^firestore-rules] A signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing; the event records and the customer mapping are closed to clients; everything else is denied. The kit writes with the Admin SDK, which bypasses the rules. The collections `stripeCheckoutSessions`, `stripeEntitlements`, `stripeProducts` and `stripePrices` fall under the final deny.
