@@ -43,6 +43,14 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 
 The review log at the end gives, for the scorecard, the upstream watch and the mutation survivor count, the date each last produced output. An input that has produced none for more than four weeks is flagged `review: unused`; the digest only flags and never removes anything. `--previous <file>` reads an earlier digest so that an input that gave nothing this week keeps its last date. Tested with fake `gh` answers and fake files.
 
+## Errors from Stripe
+
+An error that the Stripe library raises keeps Stripe's message, body and headers as Stripe sent them. Stripe's [error reference](https://docs.stripe.com/error-handling) lists the fields (`code`, `doc_url`, `message`, `param`, `request_log_url` and `type`); it does not say whether a message can repeat a key, so the kit does not assume it cannot.
+
+The kit's own boundaries do not carry that text out. The webhook answers with and logs only fixed codes, the error class and the error code, never the message. The function kit's callables answer with fixed codes.
+
+Some functions rethrow a Stripe error to your own code unchanged, for example a sync or a payment-sheet call. Do not log such an error whole, and never log a key. Removing key text from those errors would change the error shape the kit gives its callers, so it is an accepted limit.
+
 ## Logs
 
 The kit's logs carry fixed codes (for example `duplicate`, `handler_skipped`, `processing_failed`, `invalid_job`, or a signature refusal) and the following Stripe identifiers: the event id and the event type on webhook, queued and worker log lines, and the subscription id on subscription sync log lines. Subscription sync also logs how many unlinked subscriptions it kept. The Stripe API version the event carries and the version the kit expects are logged on a version mismatch, and the error class and code of a failure are logged when the error carries them. No key, secret, signature, request body, email, name or card data is logged.
