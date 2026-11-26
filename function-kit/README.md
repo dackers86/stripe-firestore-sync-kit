@@ -18,4 +18,4 @@ gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --
 
 ## Development
 
-Run its tests from the repository root with `npm test`. The package is private. Its dependency on the library is a path to this repository (`file:..`), and no install from a package registry is run for either of the two packages. The registry version of the dependency comes back only at publication.
+Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The package is private. Its dependency on the library is a path to this repository (`file:..`), and no install from a package registry is run for either of the two packages. The registry version of the dependency comes back only at publication.
