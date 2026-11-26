@@ -24,6 +24,10 @@ The kit has no erasure function. Erasing a user in your app does not cancel thei
 
 **Refunds and disputes do not change access.** The kit writes the refund and dispute fields on the payment or invoice record (`refunded`, `amountRefunded`, `fullyRefunded`, `disputed` and the dispute status). It changes no access: payment status, subscription records and entitlements follow only what Stripe reports. Your app must remove access itself, using these fields, when a refund or dispute should end a purchase. Stripe's [refunds](https://docs.stripe.com/refunds) reference describes the refund and dispute events; it does not say how an app should treat access.
 
+## Logs
+
+The kit logs fixed codes and the Stripe event id and type, and the subscription id on subscription lines. It never logs a key, a secret, a signature, a request body or personal data. Those ids identify Stripe objects, so keep the function logs access-controlled.
+
 ## Development
 
 Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The package is private. Its dependency on the library is a path to this repository (`file:..`), and no install from a package registry is run for either of the two packages. The registry version of the dependency comes back only at publication.
