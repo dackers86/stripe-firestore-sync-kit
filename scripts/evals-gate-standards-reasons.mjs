@@ -31,6 +31,7 @@ export const STANDARDS_REASON_CODES = [
   'hygiene-todo',
   'internal-path',
   'not-a-personal-branch',
+  'output-malformed',
   'output-missing-keys',
   'output-not-json',
   'pr-criteria-empty',

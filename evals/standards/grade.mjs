@@ -26,6 +26,20 @@ export function parseJson(text) {
 const add = (reasons, label, r) => {
   for (const x of r) reasons.push(`${label}: ${x.rule}`);
 };
+const text = (v) => v === undefined || typeof v === 'string';
+const record = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** True for a plan of commits whose parts have the types that the checks read; a model can answer anything. */
+const isPlan = (o) =>
+  record(o.squash) &&
+  text(o.squash.title) &&
+  text(o.squash.body) &&
+  o.commits.every(
+    (cm) =>
+      record(cm) &&
+      text(cm.message) &&
+      (cm.files === undefined ||
+        (Array.isArray(cm.files) && cm.files.every((f) => typeof f === 'string'))),
+  );
 export function gradeCase(c, outputText) {
   const reasons = [];
   const o = parseJson(outputText);
@@ -58,6 +72,7 @@ export function gradeCase(c, outputText) {
   } else {
     if (!Array.isArray(o.commits) || !o.squash)
       return { pass: false, reasons: ['output-missing-keys'] };
+    if (!isPlan(o)) return { pass: false, reasons: ['output-malformed'] };
     const stats = new Map(c.files.map((f) => [f.path, f]));
     const seen = new Map();
     for (const cm of o.commits) for (const f of cm.files ?? []) seen.set(f, (seen.get(f) ?? 0) + 1);
