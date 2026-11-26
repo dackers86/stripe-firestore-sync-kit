@@ -64,6 +64,7 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 26 Nov 2026
 | Stripe: retrieve a subscription | https://docs.stripe.com/api/subscriptions/retrieve | the call that fetches a subscription | 2026-11-19 |
 | Firebase: install, configure and integrate Local Emulator Suite | https://firebase.google.com/docs/emulator-suite/install_and_configure | the emulator needs Java, downloads into `~/.cache/firebase/emulators/`, `emulators:exec` for scripts, open rules without a rules file | 2026-11-19 |
 | Firebase: connect your app to the Cloud Firestore Emulator | https://firebase.google.com/docs/emulator-suite/connect_firestore | demo project ids, the Admin SDK connects through `FIRESTORE_EMULATOR_HOST` | 2026-11-19 |
+| Firebase: connect your app to the Cloud Functions emulator | https://firebase.google.com/docs/emulator-suite/connect_functions | the local url of an HTTP function (`host:port/project/region/name`) | 2026-11-26 |
 | npm: trusted publishing for npm packages | https://docs.npmjs.com/trusted-publishers | publishing from a pipeline with short-lived OpenID Connect credentials instead of long-lived tokens | 2026-11-19 |
 | npm: generating provenance statements | https://docs.npmjs.com/generating-provenance-statements | provenance records where a package was built; needs a supported cloud CI provider and a matching `repository` field | 2026-11-19 |
 | Firebase: structuring Cloud Firestore Security Rules | https://firebase.google.com/docs/firestore/security/rules-structure | rules version, service and match structure | 2026-11-19 |
