@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { EventsApi, EventsListParams, EventsPage } from './backfill.js';
 
 /** The one Stripe call the events source makes: any client with `events.list` fits. */
@@ -35,15 +35,17 @@ export function createEventsApi(client: EventsListClient): EventsApi {
 }
 
 /**
- * The events source over the real Stripe API. Like the checkout client it takes a test-mode secret key only, throws before a client exists for
- * anything else, and makes no request until `list` is called.
+ * The events source over the real Stripe API. Like the checkout client it takes a secret or restricted key, whose mode becomes `mode`, throws before a client exists for anything else, and makes no request until `list` is called.
  */
-export function createStripeEventsApi(secretKey: unknown): EventsApi {
-  assertTestModeKey(secretKey);
+export function createStripeEventsApi(secretKey: unknown): EventsApi & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return createEventsApi({
-    events: {
-      list: (params) => stripe.events.list(params),
-    },
-  });
+  return withKeyMode(
+    secretKey,
+    createEventsApi({
+      events: {
+        list: (params) => stripe.events.list(params),
+      },
+    }),
+  );
 }

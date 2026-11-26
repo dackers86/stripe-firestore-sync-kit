@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { CustomerRecordsStripeClient } from './types.js';
 
 /** The most tax IDs one list call asks for: Stripe's largest page for this call. */
@@ -68,16 +68,21 @@ export function createCustomerRecordsClient(api: CustomerRecordsApi): CustomerRe
 }
 
 /**
- * The Stripe client for the customer record handlers. A live key, a restricted key or anything that is not a test-mode secret key throws before a
+ * The Stripe client for the customer record handlers. A secret or restricted key of test or live mode is accepted and sets the client's `mode`; anything else throws before a
  * client exists, and the message never contains the value. No request is made until a call is used.
  */
-export function createCustomerRecordsStripeClient(secretKey: unknown): CustomerRecordsStripeClient {
-  assertTestModeKey(secretKey);
+export function createCustomerRecordsStripeClient(
+  secretKey: unknown,
+): CustomerRecordsStripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return createCustomerRecordsClient({
-    customers: {
-      retrieve: (id) => stripe.customers.retrieve(id),
-      listTaxIds: (id, params) => stripe.customers.listTaxIds(id, params),
-    },
-  });
+  return withKeyMode(
+    secretKey,
+    createCustomerRecordsClient({
+      customers: {
+        retrieve: (id) => stripe.customers.retrieve(id),
+        listTaxIds: (id, params) => stripe.customers.listTaxIds(id, params),
+      },
+    }),
+  );
 }

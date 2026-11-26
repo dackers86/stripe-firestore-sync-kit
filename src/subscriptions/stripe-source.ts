@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { SubscriptionSnapshot, SubscriptionSource } from './types.js';
 import { isUserId } from '../user-id.js';
 
@@ -112,27 +112,31 @@ export function createSubscriptionSource(api: SubscriptionsApi): SubscriptionSou
 }
 
 /**
- * The source over the real Stripe API. Like the checkout client it takes a test-mode secret key only, throws before a client exists
- * for anything else, and makes no request until `retrieve` is called.
+ * The source over the real Stripe API. Like the checkout client it takes a secret or restricted key, whose mode becomes `mode`, throws before a client exists for anything else, and makes no request until `retrieve` is called.
  */
-export function createStripeSubscriptionSource(secretKey: unknown): SubscriptionSource {
-  assertTestModeKey(secretKey);
+export function createStripeSubscriptionSource(
+  secretKey: unknown,
+): SubscriptionSource & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return createSubscriptionSource({
-    subscriptions: {
-      async retrieve(id, params) {
-        const found = await stripe.subscriptions.retrieve(id, params);
-        const customer = found.customer;
-        return {
-          ...found,
-          customer:
-            typeof customer === 'string'
-              ? customer
-              : customer.deleted === true
-                ? { id: customer.id, deleted: true }
-                : { id: customer.id, metadata: customer.metadata },
-        };
+  return withKeyMode(
+    secretKey,
+    createSubscriptionSource({
+      subscriptions: {
+        async retrieve(id, params) {
+          const found = await stripe.subscriptions.retrieve(id, params);
+          const customer = found.customer;
+          return {
+            ...found,
+            customer:
+              typeof customer === 'string'
+                ? customer
+                : customer.deleted === true
+                  ? { id: customer.id, deleted: true }
+                  : { id: customer.id, metadata: customer.metadata },
+          };
+        },
       },
-    },
-  });
+    }),
+  );
 }

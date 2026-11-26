@@ -7,7 +7,7 @@ import {
 } from '../src/subscriptions/stripe-source.js';
 
 const TEST_KEY = 'sk_' + 'test_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
-const LIVE_KEY = 'sk_' + 'live_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
+const PUBLISHABLE_KEY = 'pk_' + 'live_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
 
 const sub = (over: Partial<RetrievedSubscription> = {}): RetrievedSubscription => ({
   id: 'sub_test_1',
@@ -118,15 +118,15 @@ describe('createSubscriptionSource', () => {
 });
 
 describe('createStripeSubscriptionSource', () => {
-  it('refuses a live or malformed key without echoing it, and accepts a test key without any request', () => {
-    for (const key of [LIVE_KEY, '', undefined, 42]) {
+  it('refuses a publishable or malformed key without echoing it, and accepts a test key without any request', () => {
+    for (const key of [PUBLISHABLE_KEY, '', undefined, 42]) {
       let message = '';
       try {
         createStripeSubscriptionSource(key);
       } catch (e) {
         message = e instanceof Error ? e.message : '';
       }
-      expect(message, String(key)).toContain('test-mode secret key');
+      expect(message, String(key)).toContain('secret or restricted key');
       if (typeof key === 'string' && key.length > 8) expect(message).not.toContain(key);
     }
     expect(typeof createStripeSubscriptionSource(TEST_KEY).retrieve).toBe('function');

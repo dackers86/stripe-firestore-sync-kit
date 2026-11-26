@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type {
   CatalogueListApi,
   CatalogueStripeClient,
@@ -73,17 +73,17 @@ export function isMissing(error: unknown): boolean {
 }
 
 /**
- * The Stripe client for the catalogue: the retrieve calls of the event handlers and the list calls of the one-off sync. A live key, a restricted
- * key or anything that is not a test-mode secret key throws before a client exists, and the message never contains the value. No request is made
- * here. An object that no longer exists (a deleted product, or a `resource_missing` error) is reported as `null`. Only the fields the kit reads are
- * copied out.
+ * The Stripe client for the catalogue: the retrieve calls of the event handlers and the list calls of the one-off sync. A secret or
+ * restricted key of test or live mode is accepted and sets the client's `mode`; anything else throws before a client exists, and
+ * the message never contains the value. No request is made here. An object that no longer exists (a deleted product, or a
+ * `resource_missing` error) is reported as `null`. Only the fields the kit reads are copied out.
  */
 export function createCatalogueStripeClient(
   secretKey: unknown,
-): CatalogueStripeClient & CatalogueListApi {
-  assertTestModeKey(secretKey);
+): CatalogueStripeClient & CatalogueListApi & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return {
+  return withKeyMode(secretKey, {
     products: {
       async retrieve(id) {
         try {
@@ -115,5 +115,5 @@ export function createCatalogueStripeClient(
         return { data: page.data.map(toPriceObject), has_more: page.has_more };
       },
     },
-  };
+  });
 }

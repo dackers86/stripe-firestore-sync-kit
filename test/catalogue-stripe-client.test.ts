@@ -8,19 +8,19 @@ import {
 
 // Key-shaped values are built at run time so that no file contains one.
 const TEST_KEY = 'sk_' + 'test_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
-const LIVE_KEY = 'sk_' + 'live_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
+const PUBLISHABLE_KEY = 'pk_' + 'live_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
 
 describe('createCatalogueStripeClient', () => {
-  it('refuses a live key, without echoing it', () => {
+  it('refuses a publishable key, without echoing it', () => {
     let message = '';
     try {
-      createCatalogueStripeClient(LIVE_KEY);
+      createCatalogueStripeClient(PUBLISHABLE_KEY);
     } catch (e) {
       message = e instanceof Error ? e.message : '';
     }
-    expect(message).toContain('test-mode secret key');
-    expect(message).not.toContain(LIVE_KEY);
-    expect(() => createCatalogueStripeClient(undefined)).toThrow('test-mode secret key');
+    expect(message).toContain('secret or restricted key');
+    expect(message).not.toContain(PUBLISHABLE_KEY);
+    expect(() => createCatalogueStripeClient(undefined)).toThrow('secret or restricted key');
   });
 
   it('accepts a test-mode key and returns the four calls the catalogue uses, with no network call', () => {
