@@ -4,6 +4,7 @@ import type { EntitlementState, EntitlementStore, EntitlementsStripeClient } fro
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface EntitlementHandlersInput {
   readonly stripe: EntitlementsStripeClient;
@@ -59,6 +60,7 @@ export function createEntitlementHandlers(
     throw new TypeError('entitlements must provide apply');
   }
   const now = input.now ?? Date.now;
+  const mode = clientMode(input.stripe);
 
   const onSummary: EventHandler = async (event) => {
     const id = customerIdOf(event);
@@ -66,9 +68,11 @@ export function createEntitlementHandlers(
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const customer = await orGone(() => input.stripe.customers.retrieve(id));
     if (customer === undefined) return { skipped: 'customer_gone' };
-    if (customer.livemode) return { skipped: 'live_object' };
+    // A deleted customer carries no `livemode`; it is never written.
+    if (customer.deleted === true && customer.id === id) return { skipped: 'customer_deleted' };
+    const refused = modeRefusal(customer.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
     if (customer.id !== id) return { skipped: 'object_mismatch' };
-    if (customer.deleted === true) return { skipped: 'customer_deleted' };
     const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
       'firebaseUid'
     ];
@@ -85,5 +89,5 @@ export function createEntitlementHandlers(
     await input.entitlements.apply(uid, state);
     return undefined;
   };
-  return { [ENTITLEMENT_EVENT_TYPE]: onSummary };
+  return withModeOnHandlers(mode, { [ENTITLEMENT_EVENT_TYPE]: onSummary });
 }

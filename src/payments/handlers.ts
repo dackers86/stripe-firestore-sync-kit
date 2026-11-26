@@ -3,6 +3,7 @@ import type { PaymentState, PaymentStore, PaymentStripeClient } from './types.js
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface PaymentHandlersInput {
   readonly stripe: PaymentStripeClient;
@@ -35,7 +36,7 @@ function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
  *
  * An event only says which payment changed. The handler fetches the PaymentIntent from Stripe again and writes what Stripe says now,
  * never what the event body says, so a stale, replayed or forged body cannot set a status. A payment with no user id in its metadata
- * is skipped (nothing is written); a fetched object that is not test mode, or not the payment the event named, is skipped too.
+ * is skipped (nothing is written); a fetched object that is not in the mode of the client, or not the payment the event named, is skipped too.
  *
  * The three Checkout events are shared with subscription sessions: this handler skips those with the code `not_a_payment`, so a
  * caller that also handles subscriptions should call both handlers for that event type. A delayed payment method settles after the
@@ -52,12 +53,14 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     throw new TypeError('payments must provide apply');
   }
   const now = input.now ?? Date.now;
+  const mode = clientMode(input.stripe);
 
   async function syncPayment(id: unknown) {
     if (typeof id !== 'string' || !PAYMENT_ID.test(id)) return { skipped: 'no_payment_id' };
     const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const intent = await input.stripe.paymentIntents.retrieve(id);
-    if (intent.livemode) return { skipped: 'live_object' };
+    const refused = modeRefusal(intent.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
     if (intent.id !== id) return { skipped: 'object_mismatch' };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
@@ -83,12 +86,12 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     if (session?.['mode'] !== 'payment') return Promise.resolve({ skipped: 'not_a_payment' });
     return syncPayment(session['payment_intent']);
   };
-  return {
+  return withModeOnHandlers(mode, {
     'payment_intent.succeeded': onPaymentIntent,
     'payment_intent.payment_failed': onPaymentIntent,
     'payment_intent.canceled': onPaymentIntent,
     'checkout.session.completed': onCheckoutSession,
     'checkout.session.async_payment_succeeded': onCheckoutSession,
     'checkout.session.async_payment_failed': onCheckoutSession,
-  };
+  });
 }

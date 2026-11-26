@@ -3,13 +3,12 @@ import { subscriptionIdOf } from '../src/subscriptions/sync.js';
 import { subscriptionRefOfInvoice } from '../src/invoices/subscription-ref.js';
 import type { WebhookEvent } from '../src/webhook/handler.js';
 
-const invoiceEvent = (object: Record<string, unknown>): WebhookEvent =>
-  ({
-    id: 'evt_test_1',
-    type: 'invoice.paid',
-    livemode: false,
-    data: { object },
-  }) as unknown as WebhookEvent;
+const invoiceEvent = (object: Record<string, unknown>): WebhookEvent => ({
+  id: 'evt_test_1',
+  type: 'invoice.paid',
+  livemode: false,
+  data: { object },
+});
 
 const NEW_SHAPE = {
   id: 'in_test_1',

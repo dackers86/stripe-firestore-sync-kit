@@ -1,6 +1,7 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import { syncSubscription, type SubscriptionSyncOptions } from './sync.js';
 import type { UnlinkedStore } from './unlinked-types.js';
+import { clientMode, withModeOnHandlers } from '../mode.js';
 
 export interface UnlinkedAttachOptions extends SubscriptionSyncOptions {
   /** Where unlinked subscriptions are kept. The same store as the sync's `unlinked` option. */
@@ -22,7 +23,7 @@ const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
 /**
  * Attaches the unlinked subscriptions of one customer. Each one is fetched from Stripe again and goes through the normal subscription sync (the
  * same write, the same hook, so the claim is recomputed); when it is stored with a user its record is removed. A subscription whose customer
- * still has no user id stays as it is. Running it twice changes nothing the second time, and a newer stored state is kept, as for any write.
+ * still has no user id, or that is not in the mode of the source, stays as it is. Running it twice changes nothing the second time, and a newer stored state is kept, as for any write.
  * A failure throws and the record stays, so a retry attaches it.
  */
 export async function attachUnlinkedSubscriptions(
@@ -35,7 +36,8 @@ export async function attachUnlinkedSubscriptions(
   let remaining = 0;
   for (const record of records) {
     const code = await syncSubscription(options, record.id);
-    if (code === 'no_uid') remaining += 1;
+    // an object of another mode is left as it is, like one with no user
+    if (code === 'no_uid' || code === 'live_refused' || code === 'mode_mismatch') remaining += 1;
     else attached += 1;
   }
   return { attached, remaining, truncated };
@@ -84,5 +86,8 @@ export function createUnlinkedAttachHandlers(
     if (result.attached === 0 && result.remaining === 0) return { skipped: 'no_unlinked' };
     if (result.attached === 0) return { skipped: 'still_unlinked' };
   };
-  return { 'customer.created': handle, 'customer.updated': handle };
+  return withModeOnHandlers(clientMode(options.source), {
+    'customer.created': handle,
+    'customer.updated': handle,
+  });
 }

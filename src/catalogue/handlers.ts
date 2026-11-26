@@ -2,6 +2,7 @@ import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { DisplayCatalogue } from './display.js';
 import { priceState, productState } from './mapping.js';
 import type { CatalogueStore, CatalogueStripeClient, Tombstone } from './types.js';
+import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface CatalogueHandlersInput {
   readonly stripe: CatalogueStripeClient;
@@ -31,7 +32,7 @@ function objectId(event: WebhookEvent): unknown {
  * An event only says which product or price changed. The handler fetches the object from Stripe again and writes what Stripe says now, never what
  * the event body says, so a stale or replayed body cannot set a name, an amount or an active flag. An archived object is written as inactive. An
  * object Stripe no longer has is written as a tombstone (inactive and deleted) over the fields it had, and a deleted object is never revived. A
- * live-mode object and an object that is not the one the event named are skipped with a code and nothing is written.
+ * object of another mode and an object that is not the one the event named are skipped with a code and nothing is written.
  */
 export function createCatalogueHandlers(
   input: CatalogueHandlersInput,
@@ -49,6 +50,7 @@ export function createCatalogueHandlers(
     throw new TypeError('catalogue must provide applyProduct and applyPrice');
   }
   const now = input.now ?? Date.now;
+  const mode = clientMode(input.stripe);
   const gone = (observedAt: number): Tombstone => ({ active: false, deleted: true, observedAt });
 
   const onProduct: EventHandler = async (event) => {
@@ -58,7 +60,8 @@ export function createCatalogueHandlers(
     const product = await input.stripe.products.retrieve(id);
     if (product === null) await input.catalogue.applyProduct(id, gone(observedAt));
     else {
-      if (product.livemode) return { skipped: 'live_object' };
+      const refused = modeRefusal(product.livemode, mode);
+      if (refused !== undefined) return { skipped: refused };
       if (product.id !== id) return { skipped: 'object_mismatch' };
       await input.catalogue.applyProduct(id, productState(product, observedAt));
     }
@@ -73,7 +76,8 @@ export function createCatalogueHandlers(
     const price = await input.stripe.prices.retrieve(id);
     if (price === null) await input.catalogue.applyPrice(id, gone(observedAt));
     else {
-      if (price.livemode) return { skipped: 'live_object' };
+      const refused = modeRefusal(price.livemode, mode);
+      if (refused !== undefined) return { skipped: refused };
       if (price.id !== id) return { skipped: 'object_mismatch' };
       await input.catalogue.applyPrice(id, priceState(price, observedAt));
     }
@@ -85,12 +89,12 @@ export function createCatalogueHandlers(
     return undefined;
   };
 
-  return {
+  return withModeOnHandlers(mode, {
     'product.created': onProduct,
     'product.updated': onProduct,
     'product.deleted': onProduct,
     'price.created': onPrice,
     'price.updated': onPrice,
     'price.deleted': onPrice,
-  };
+  });
 }
