@@ -52,6 +52,7 @@ tags: [webhook, payments, firestore]
 | `checkout.session.expired` | The session is fetched and recorded under `stripeCheckoutSessions/{id}` (see below). |
 
 | `charge.refunded` | The charge is fetched and the payment document gets refund flags (see below). Stripe sends it for partial refunds too.[^stripe-event-types] |
+| `refund.created`, `refund.updated`, `refund.failed`, `charge.refund.updated` | With a client that can fetch a refund: the refund is fetched, then its charge, and the document gets the refund flags as the charge shows them now.[^stripe-event-types] |
 | `charge.dispute.created` | The dispute is fetched and the payment document gets `disputed: true`. |
 
 The payment document holds `status`, `amount`, `currency`, `firebaseUid`, `customerId` (when the payment has a customer), `created`, `observedAt` and `failureCode` (null when there is none). It holds no card data, email, address or event body. Price and product ids are not stored.
@@ -69,7 +70,7 @@ Stripe does not guarantee the order of events and may send one more than once.[^
 
 ## Refund and dispute flags
 
-`createFlagHandlers({ stripe, flags })` sets flags on the payment document and decides nothing about money.
+`createFlagHandlers({ stripe, flags })` sets flags on the payment document and decides nothing about money. `refund.created` and `refund.updated` set the same refund flags as `refund.failed` and `charge.refund.updated`: the event names the refund, and the flags and the amount are written from its charge as Stripe says it now, so a failed or reduced refund brings them back down and a repeat delivery changes nothing.
 
 | Field | Meaning |
 | --- | --- |

@@ -62,7 +62,7 @@ describe('golden webhook-event fixtures', () => {
   });
 
   it('covers the checkout, payment, refund and dispute types', () => {
-    expect(PAYMENT_EVENT_TYPES).toHaveLength(13);
+    expect(PAYMENT_EVENT_TYPES).toHaveLength(15);
     expect(PAYMENT_EVENT_TYPES).toContain('charge.refunded');
     expect(PAYMENT_EVENT_TYPES).toContain('checkout.session.expired');
   });
@@ -118,7 +118,7 @@ describe('golden webhook-event fixtures', () => {
         expect(object['id']).toMatch(/^cs_[A-Za-z0-9_]{1,200}$/);
         expect(object['mode']).toBe('payment');
         expect(object['payment_intent']).toBe('pi_test_0001');
-      } else if (type === 'refund.failed' || type === 'charge.refund.updated') {
+      } else if (type.startsWith('refund.') || type === 'charge.refund.updated') {
         expect(object['id']).toMatch(/^(re|pyr)_[A-Za-z0-9_]{1,200}$/);
         expect(object['charge']).toBe('ch_test_0001');
         expect(object['payment_intent']).toBe('pi_test_0001');

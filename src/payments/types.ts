@@ -109,7 +109,7 @@ export interface FlagStripeClient {
   readonly charges: { retrieve(id: string): Promise<ChargeObject> };
   readonly disputes: { retrieve(id: string): Promise<DisputeObject> };
   readonly paymentIntents: PaymentStripeClient['paymentIntents'];
-  /** Optional. Fetches a refund. Without it `refund.failed` and `charge.refund.updated` are not handled. */
+  /** Optional. Fetches a refund. Without it `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated` are not handled. */
   readonly refunds?: { retrieve(id: string): Promise<RefundObject> };
   /**
    * Optional. Finds the invoice that a payment intent paid, or null when there is none. With it (and `invoiceFlags`) a refund or dispute on a

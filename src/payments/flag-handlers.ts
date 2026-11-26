@@ -50,7 +50,7 @@ function objectId(event: WebhookEvent): unknown {
 
 /**
  * The handlers for refunds and disputes, to be passed as `handlers` to the webhook handler: `charge.refunded`, `charge.dispute.created`,
- * `charge.dispute.updated` and `charge.dispute.closed`. A dispute event also records the dispute's status word (`disputeStatus`, with the time of the fetch). They set flags on the payment document that the payment handlers write and decide nothing about money.
+ * `charge.dispute.updated` and `charge.dispute.closed`, and, when the client can fetch a refund, `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`. A dispute event also records the dispute's status word (`disputeStatus`, with the time of the fetch). They set flags on the payment document that the payment handlers write and decide nothing about money.
  *
  * An event only says which charge or dispute changed. The handler fetches it from Stripe again and flags what Stripe says now.
  * `charge.refunded` also covers partial refunds, so `refunded` means "some amount was refunded" and `fullyRefunded` is Stripe's own flag.
@@ -171,7 +171,12 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   return {
     ...(retrieveRefund === undefined
       ? {}
-      : { 'refund.failed': onRefundEvent, 'charge.refund.updated': onRefundEvent }),
+      : {
+          'refund.created': onRefundEvent,
+          'refund.updated': onRefundEvent,
+          'refund.failed': onRefundEvent,
+          'charge.refund.updated': onRefundEvent,
+        }),
     'charge.refunded': onRefund,
     'charge.dispute.created': onDispute,
     'charge.dispute.updated': onDispute,

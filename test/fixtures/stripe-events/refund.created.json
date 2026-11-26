@@ -1,0 +1,25 @@
+{
+  "id": "evt_test_golden_refund_created",
+  "object": "event",
+  "api_version": "2026-11-18.endive",
+  "created": 1798790102,
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "refund.created",
+  "data": {
+    "object": {
+      "id": "re_test_0001",
+      "object": "refund",
+      "amount": 500,
+      "currency": "gbp",
+      "status": "succeeded",
+      "charge": "ch_test_0001",
+      "payment_intent": "pi_test_0001",
+      "created": 1798790100
+    }
+  }
+}
