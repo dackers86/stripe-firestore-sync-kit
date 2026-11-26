@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { StripeClient } from './types.js';
 
 /**
@@ -9,14 +9,14 @@ import type { StripeClient } from './types.js';
 export const STRIPE_API_VERSION = '2026-11-18.endive';
 
 /**
- * The one place the kit reads a Stripe API key. A live key, a restricted key or anything that is not a test-mode
- * secret key throws before a client exists, and the message never contains the value.
- * No request is made here: the client only talks to Stripe when one of its two calls is used.
+ * The one place the kit reads a Stripe API key. A secret or restricted key of test or live mode is accepted and sets the client's
+ * `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here: the
+ * client only talks to Stripe when one of its two calls is used.
  */
-export function createStripeClient(secretKey: unknown): StripeClient {
-  assertTestModeKey(secretKey);
+export function createStripeClient(secretKey: unknown): StripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return {
+  return withKeyMode(secretKey, {
     subscriptions: {
       list: async (params) =>
         (await stripe.subscriptions.list({ ...params, status: 'all', limit: 100 })).data.map(
@@ -36,5 +36,5 @@ export function createStripeClient(secretKey: unknown): StripeClient {
           }),
       },
     },
-  };
+  });
 }

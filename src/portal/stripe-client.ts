@@ -1,17 +1,20 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { PortalStripeClient } from './types.js';
 
 /**
- * The Stripe client for the portal function. A live key, a restricted key or anything that is not a test-mode secret key throws before a client
- * exists, and the message never contains the value. No request is made here: the client only talks to Stripe when its one call is used. Only the
- * fields the function reads are copied out: the session id, its url and its mode.
+ * The Stripe client for the portal function. A secret or restricted key of test or live mode is accepted and sets the client's
+ * `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here: the
+ * client only talks to Stripe when its one call is used. Only the fields the function reads are copied out: the session id, its url
+ * and its mode.
  */
-export function createPortalStripeClient(secretKey: unknown): PortalStripeClient {
-  assertTestModeKey(secretKey);
+export function createPortalStripeClient(
+  secretKey: unknown,
+): PortalStripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return {
+  return withKeyMode(secretKey, {
     billingPortal: {
       sessions: {
         async create(params) {
@@ -24,5 +27,5 @@ export function createPortalStripeClient(secretKey: unknown): PortalStripeClient
         },
       },
     },
-  };
+  });
 }

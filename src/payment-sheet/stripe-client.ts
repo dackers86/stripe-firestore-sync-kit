@@ -1,18 +1,20 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { isMissing } from '../catalogue/stripe-client.js';
-import { assertTestModeKey } from '../test-key.js';
+import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { PaymentSheetStripeClient } from './types.js';
 
 /**
- * The Stripe client for the payment sheet function. A live key, a restricted key or anything that is not a test-mode secret key throws before a client
- * exists, and the message never contains the value. No request is made here: the client only talks to Stripe when one of its calls is used. Only the
- * fields the function reads are copied out of each answer.
+ * The Stripe client for the payment sheet function. A secret or restricted key of test or live mode is accepted and sets the
+ * client's `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here:
+ * the client only talks to Stripe when one of its calls is used. Only the fields the function reads are copied out of each answer.
  */
-export function createPaymentSheetStripeClient(secretKey: unknown): PaymentSheetStripeClient {
-  assertTestModeKey(secretKey);
+export function createPaymentSheetStripeClient(
+  secretKey: unknown,
+): PaymentSheetStripeClient & KeyedStripeClient {
+  assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return {
+  return withKeyMode(secretKey, {
     customers: { create: (params, options) => stripe.customers.create(params, options) },
     prices: {
       async retrieve(id) {
@@ -50,5 +52,5 @@ export function createPaymentSheetStripeClient(secretKey: unknown): PaymentSheet
         return { id: intent.id, client_secret: intent.client_secret, livemode: intent.livemode };
       },
     },
-  };
+  });
 }
