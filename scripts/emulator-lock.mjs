@@ -61,25 +61,20 @@ function ownerOf(dir) {
 
 /**
  * True when the lock folder belongs to a process that is gone, or whose id now belongs to a process that started after the lock was made (the id was
- * reused), or never got a process id file and is old. An owner whose start time cannot be read counts as a real owner.
+ * reused), or never got a process id file and is old. An owner whose start time cannot be read counts as a real owner. A lock that is not there,
+ * or that changed hands while it was looked at, is not abandoned: there is nothing that may be removed, and the next attempt looks again.
  */
-function abandoned(dir, alive, startOf, now) {
+export function lockIsAbandoned(dir, alive = processAlive, startOf = processStart, now = Date.now) {
   const pid = ownerOf(dir);
-  if (pid !== undefined) {
-    if (!alive(pid)) return true;
-    try {
-      const stats = statSync(dir);
-      const made = stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs;
-      const began = startOf(pid);
-      return began !== undefined && began > made + START_SLACK_MS;
-    } catch {
-      return true; // the folder vanished
-    }
-  }
   try {
-    return now() - statSync(dir).mtimeMs > PID_GRACE_MS;
+    if (pid === undefined) return now() - statSync(dir).mtimeMs > PID_GRACE_MS;
+    if (!alive(pid)) return ownerOf(dir) === pid; // a run that is gone cannot release it: if it still holds it, it is left behind
+    const stats = statSync(dir);
+    const made = stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs;
+    const began = startOf(pid);
+    return began !== undefined && began > made + START_SLACK_MS && ownerOf(dir) === pid;
   } catch {
-    return true; // the folder vanished: nothing holds it
+    return false; // the folder vanished: another run may be making its own lock in its place
   }
 }
 
@@ -103,7 +98,7 @@ function takeOver(dir, alive, startOf, now) {
     return; // another run is taking over: look again
   }
   try {
-    if (abandoned(dir, alive, startOf, now)) rmSync(dir, { recursive: true, force: true });
+    if (lockIsAbandoned(dir, alive, startOf, now)) rmSync(dir, { recursive: true, force: true });
   } finally {
     rmSync(guard, { recursive: true, force: true });
   }
@@ -134,7 +129,7 @@ export async function acquireLock({
       break;
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
-      if (abandoned(dir, alive, startOf, now)) {
+      if (lockIsAbandoned(dir, alive, startOf, now)) {
         takeOver(dir, alive, startOf, now);
         await sleep(Math.min(pollMs, 10)); // a short pause, so that runs that lost the takeover do not spin
         continue;
