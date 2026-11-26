@@ -44,6 +44,14 @@ export function createFakeClients(options: FakeObjects = {}) {
     customer: 'cus_test_1',
     metadata: user(paymentUid),
   });
+  const charge = (id: string) => ({
+    id,
+    payment_intent: 'pi_test_0001',
+    amount: 1900,
+    amount_refunded: 500,
+    refunded: false,
+    livemode,
+  });
   const keyed = <Client extends object>(key: unknown, client: Client) => ({
     ...client,
     mode: stripeKeyMode(key),
@@ -73,6 +81,31 @@ export function createFakeClients(options: FakeObjects = {}) {
     payments: (key) =>
       keyed(key, {
         paymentIntents: { retrieve: (id: string) => got(`payment ${id}`, payment(id)) },
+      }),
+    flags: (key) =>
+      keyed(key, {
+        charges: { retrieve: (id: string) => got(`charge ${id}`, charge(id)) },
+        refunds: {
+          retrieve: (id: string) =>
+            got(`refund ${id}`, {
+              id,
+              charge: 'ch_test_0001',
+              payment_intent: 'pi_test_0001',
+              status: 'succeeded',
+            }),
+        },
+        disputes: {
+          retrieve: (id: string) =>
+            got(`dispute ${id}`, {
+              id,
+              charge: 'ch_test_0001',
+              payment_intent: 'pi_test_0001',
+              livemode,
+              status: 'needs_response',
+            }),
+        },
+        paymentIntents: { retrieve: (id: string) => got(`payment ${id}`, payment(id)) },
+        invoices: { forPayment: () => got('invoice for payment', invoice('in_test_0001')) },
       }),
     entitlements: (key) =>
       keyed(key, {

@@ -49,6 +49,10 @@ const PAYMENT = [
   'checkout.session.async_payment_succeeded',
   'checkout.session.async_payment_failed',
 ];
+const REFUND = ['charge.refunded', 'refund.created', 'refund.updated', 'refund.failed'].concat(
+  'charge.refund.updated',
+);
+const DISPUTE = ['created', 'updated', 'closed'].map((name) => `charge.dispute.${name}`);
 const ENTITLEMENT = 'entitlements.active_entitlement_summary.updated';
 
 function setup(options: Parameters<typeof createFakeClients>[0] = {}) {
@@ -71,10 +75,15 @@ function setup(options: Parameters<typeof createFakeClients>[0] = {}) {
 
 const PAYMENT_DOC = 'stripePayments/pi_test_0001';
 const INVOICE_DOC = 'stripeInvoices/in_test_0001';
+const refundObjects = (type: string) =>
+  type.startsWith('refund.') || type === 'charge.refund.updated'
+    ? { id: 're_test_0001' }
+    : { id: type.startsWith('charge.dispute') ? 'dp_test_0001' : 'ch_test_0001' };
+
 describe('function kit webhook wiring', () => {
-  it('handles exactly the event types of its handler groups', () => {
+  it('handles exactly the event types of the five handler groups', () => {
     const types = Object.keys(webhookHandlers(key, createFakeDb())).sort();
-    const expected = [...SUBSCRIPTION, ...INVOICE, ...PAYMENT, ENTITLEMENT];
+    const expected = [...SUBSCRIPTION, ...INVOICE, ...PAYMENT, ...REFUND, ...DISPUTE, ENTITLEMENT];
     expect(types).toEqual(expected.sort());
   });
 
@@ -102,6 +111,46 @@ describe('function kit webhook wiring', () => {
     expect((await send(type, object)).body).toMatchObject({ outcome: 'applied' });
     expect(records()).toEqual([path]);
   });
+
+  it.each([...REFUND, ...DISPUTE])(
+    'flags a payment record for %s and nothing else',
+    async (type) => {
+      const { db, send, records } = setup();
+      db.docs.set(PAYMENT_DOC, { firebaseUid: 'user_test_1' });
+      expect((await send(type, refundObjects(type))).body).toMatchObject({ outcome: 'applied' });
+      const flag = type.startsWith('charge.dispute') ? 'disputed' : 'refunded';
+      expect(db.docs.get(PAYMENT_DOC)).toMatchObject({ [flag]: true });
+      expect(records()).toEqual([PAYMENT_DOC]);
+    },
+  );
+
+  it.each([...REFUND, ...DISPUTE])(
+    'flags a subscription invoice record for %s and nothing else',
+    async (type) => {
+      const { db, send, records } = setup({ paymentUid: undefined });
+      db.docs.set(INVOICE_DOC, { firebaseUid: 'user_test_1' });
+      expect((await send(type, refundObjects(type))).body).toMatchObject({ outcome: 'applied' });
+      const flag = type.startsWith('charge.dispute') ? 'disputed' : 'refunded';
+      expect(db.docs.get(INVOICE_DOC)).toMatchObject({ [flag]: true });
+      expect(records()).toEqual([INVOICE_DOC]);
+    },
+  );
+
+  it('skips a refund with no user id and writes nothing', async () => {
+    const { send, records } = setup({ paymentUid: undefined, invoiceUid: undefined });
+    const answer = await send('charge.refunded', { id: 'ch_test_0001' });
+    expect(answer.body).toMatchObject({ outcome: 'skipped' });
+    expect(records()).toEqual([]);
+  });
+
+  it.each([[{}], [{ paymentUid: undefined }]])(
+    'fails the delivery while the record to flag is missing, so it is sent again',
+    async (options) => {
+      const { db, send } = setup(options);
+      expect((await send('charge.refunded', { id: 'ch_test_0001' })).status).toBe(500);
+      expect([...db.docs.keys()]).toEqual([]);
+    },
+  );
 
   it('writes nothing for a live event or a live object under a test key', async () => {
     const live = setup();
