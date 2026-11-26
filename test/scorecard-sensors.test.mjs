@@ -107,7 +107,10 @@ const GOOD = {
     code: 0,
     output: 'licence:check: 9 packages, 0 failure(s), 1 exception(s)',
   },
-  'npm audit': { code: 0, output: JSON.stringify({ metadata: { vulnerabilities: { total: 0 } } }) },
+  'node scripts/audit.mjs': {
+    code: 0,
+    output: JSON.stringify({ metadata: { vulnerabilities: { total: 0 } } }),
+  },
   'gh issue list': { code: 0, output: JSON.stringify([{ number: 12, createdAt: day(50) }]) },
   'gh pr list': { code: 0, output: '[]' },
 };
@@ -143,7 +146,7 @@ describe('readSensors', () => {
       'node scripts/standards-check.mjs commits origin/main..HEAD',
       'node scripts/standards-check.mjs hygiene .',
       'node scripts/check-licences.mjs',
-      'npm audit --omit=dev --json',
+      'node scripts/audit.mjs --omit=dev --json',
       'gh issue list --state open --limit 500 --json number,createdAt',
       'gh pr list --state open --limit 500 --json number,createdAt',
     ]);
@@ -191,7 +194,10 @@ describe('readSensors', () => {
 
   it('gives unknown for the audit when the network is down, and for gh when it is not signed in or fails', async () => {
     const { readings } = await read({
-      'npm audit': { code: 1, output: JSON.stringify({ error: { code: 'ENOTFOUND' } }) },
+      'node scripts/audit.mjs': {
+        code: 1,
+        output: JSON.stringify({ error: { code: 'ENOTFOUND' } }),
+      },
       'gh issue list': { code: 1, output: 'gh: not signed in' },
       'gh pr list': new Error('not installed'),
     });

@@ -53,7 +53,7 @@
     "build": "tsup",
     "pack:check": "node scripts/check-pack.mjs",
     "pack:install": "node scripts/check-install.mjs",
-    "audit": "npm audit --audit-level=high",
+    "audit": "node scripts/audit.mjs --audit-level=high",
     "licence:check": "node scripts/check-licences.mjs",
     "scan:secrets": "node scripts/scan-secrets.mjs",
     "scan:history": "node scripts/scan-secrets.mjs --history",

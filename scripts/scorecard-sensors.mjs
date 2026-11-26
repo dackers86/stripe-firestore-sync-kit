@@ -1,5 +1,5 @@
 // The sensors of the scorecard: each one reads an existing source (a file that the test run wrote, or the output of a check that the repository already
-// has, or `gh` and `npm audit`) and gives `{ ok: true, value, note? }`, or `{ ok: false, reason }` when it cannot read its source. A sensor never invents
+// has, or `gh` and the audit script) and gives `{ ok: true, value, note? }`, or `{ ok: false, reason }` when it cannot read its source. A sensor never invents
 // a value: no file, no output that can be understood, a command that could not start, and `--offline` all give `ok: false`. `run(file, args)` and
 // `readText(path)` are injected, so the tests start nothing and read no real file.
 import { parseCoverage, parseJunit } from './health-report.mjs';
@@ -21,7 +21,7 @@ export function parseLicenceFailures(output) {
   return all.length === 0 ? undefined : Number(all.at(-1)[1]);
 }
 
-/** The total of vulnerabilities in the JSON of `npm audit`, or undefined when it is not an audit report (for example an error because the network is down). */
+/** The total of vulnerabilities in the JSON of an audit report, or undefined when it is not an audit report (for example an error because the network is down). */
 export function parseAudit(text) {
   let data;
   try {
@@ -139,7 +139,7 @@ export async function readSensors({ run, readText, now = Date.now(), offline = f
     return readings;
   }
 
-  const audit = await attempt(run, 'npm', ['audit', '--omit=dev', '--json']);
+  const audit = await attempt(run, 'node', ['scripts/audit.mjs', '--omit=dev', '--json']);
   const total = audit === undefined ? undefined : parseAudit(audit.output);
   readings['audit'] =
     total === undefined

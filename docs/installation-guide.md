@@ -507,7 +507,7 @@ Put the package file inside `functions/`, and install from there, with what the 
 
 ```sh
 cp stripe-firestore-sync-kit-0.0.0.tgz functions/
-(cd functions && npm install --no-audit ./stripe-firestore-sync-kit-0.0.0.tgz stripe firebase-admin firebase-functions)
+(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.0.tgz stripe firebase-admin firebase-functions)
 cp functions/node_modules/stripe-firestore-sync-kit/firestore.rules firestore.rules
 ```
 

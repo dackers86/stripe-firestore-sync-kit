@@ -27,7 +27,7 @@ The package is private and is not on a registry. Build it, put the tarball insid
 ```sh
 npm ci && npm run build && npm pack
 cp stripe-firestore-sync-kit-0.0.0.tgz functions/
-(cd functions && npm install ./stripe-firestore-sync-kit-0.0.0.tgz)
+(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.0.tgz)
 ```
 
 `stripe` 23.2.0 or later below 24 is a required peer dependency. `firebase-admin` and `firebase-functions` are optional peers. The full setup is in the [installation guide](docs/installation-guide.md).
@@ -79,7 +79,7 @@ Every parameter, its default and the Stripe and Firebase steps are in the [insta
 npm ci && npm run ci
 ```
 
-`npm run ci` runs lint, the format check, the type check, the knowledge bundle check and its tests, the unit tests with a coverage gate, the build, the package contents and install checks, `npm audit --audit-level=high`, the dependency licence check, the secret scan, the empty-file check and the standards checks.
+`npm run ci` runs lint, the format check, the type check, the knowledge bundle check and its tests, the unit tests with a coverage gate, the build, the package contents and install checks, the security audit (`npm run audit`), the dependency licence check, the secret scan, the empty-file check and the standards checks.
 
 | Gate                       | Threshold                                               |
 | -------------------------- | ------------------------------------------------------- |

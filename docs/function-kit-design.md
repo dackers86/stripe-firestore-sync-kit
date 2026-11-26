@@ -57,7 +57,7 @@ function-kit/
   test/
 ```
 
-The kit holds wiring only. It imports the library's public exports and nothing from its internals, depends on exactly the same library version, and declares `firebase-admin`, `firebase-functions` (7.4.0 or newer) and `stripe` (the library's range) as dependencies. A bug fix is made once, in the library; both packages are versioned and released together.
+The kit holds wiring only. It imports the library's public exports and nothing from its internals, depends on the library of the same repository (a `file:` path until publication, when it becomes exactly the same version), and declares `firebase-admin`, `firebase-functions` (7.4.0 or newer) and `stripe` (the library's range) as dependencies. A bug fix is made once, in the library; both packages are versioned and released together.
 
 Until anything is published, tests pack the library with `npm pack` and point a throwaway copy of the kit at that file, so no package registry is asked for either of these two names.
 

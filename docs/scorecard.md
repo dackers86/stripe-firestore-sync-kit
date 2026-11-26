@@ -17,7 +17,7 @@ node scripts/scorecard.mjs --offline   # does not start the audit or GitHub (sho
 | Commit standards         | `node scripts/standards-check.mjs commits origin/main..HEAD`      | 0 violations      | the violations out of 10                     |
 | Repository hygiene       | `node scripts/standards-check.mjs hygiene .`                      | 0 violations      | the violations out of 10                     |
 | Licence check            | `node scripts/check-licences.mjs`                                 | 0 failures        | the failures out of 5                        |
-| Dependency audit         | `npm audit --omit=dev` (what the package ships)                   | 0 vulnerabilities | the vulnerabilities out of 5                 |
+| Dependency audit         | `npm run audit -- --omit=dev` (what the package ships)            | 0 vulnerabilities | the vulnerabilities out of 5                 |
 | Oldest open issue        | `gh issue list`                                                   | 30 days or fewer  | the days over the target as a fraction of it |
 | Oldest open pull request | `gh pr list`                                                      | 7 days or fewer   | the days over the target as a fraction of it |
 
