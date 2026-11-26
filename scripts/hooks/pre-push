@@ -1,0 +1,18 @@
+#!/bin/sh
+# kit-main-guard: refuses a push to main from this clone. Installed by `npm run hooks:install`.
+# It is a local convention, not protection by the hosting platform: `git push --no-verify`, a clone without it, the web interface or the API skip it.
+input=$(cat)
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pre-push: refused: a push to main. Push a branch and open a pull request." >&2
+    exit 1
+  fi
+done <<REFS
+$input
+REFS
+# a hook that was here before still runs, with the same input and arguments
+previous="$(dirname "$0")/pre-push.previous"
+if [ -x "$previous" ] && [ -n "$input" ]; then
+  printf '%s\n' "$input" | "$previous" "$@" || exit $?
+fi
+exit 0
