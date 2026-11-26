@@ -10,6 +10,8 @@
 //   --tasks-dir DIR (with --check or --agent) uses the tasks in DIR, which must be outside the repository (a held-out set), instead of the ones here.
 //   node evals/agent-tasks/run.mjs --summarise results.json
 //       Prints the table of a saved run.
+//   node evals/agent-tasks/run.mjs --verdict results.json[,more.json]
+//       No model. Says which blocks of AGENTS.md the saved runs of a block study make candidates for removal, or why they give no list.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -22,6 +24,7 @@ import { grade } from './lib/grade.mjs';
 import { blockOfArm, parseBlocks } from './lib/blocks.mjs';
 import { defaultSandbox, noSandbox, sandboxAvailable } from './lib/sandbox.mjs';
 import { formatTable } from './lib/report.mjs';
+import { formatVerdict, verdict } from './lib/verdict.mjs';
 import { loadTasks } from './lib/tasks.mjs';
 import { createTools } from './lib/tools.mjs';
 import { appendResultsLine, resultsLine } from './lib/results-line.mjs';
@@ -30,7 +33,7 @@ import { createWorkdir, readGuidance, readTrustedChecker } from './lib/workdir.m
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..');
 const USAGE =
-  'usage: run.mjs --check | --agent local --model <name> --owner-approved-model-run [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] [--guidance-from <commit>] [--temperature 0-2] [--results-line FILE] [--blocks [--arm minus-bNN]] | --summarise <results.json>';
+  'usage: run.mjs --check | --agent local --model <name> --owner-approved-model-run [--arm both|guided|plain] [--tasks id,id] [--repeats 1-5] [--time-limit-min 1-240] [--out DIR] [--tasks-dir DIR] [--guidance-from <commit>] [--temperature 0-2] [--results-line FILE] [--blocks [--arm minus-bNN]] | --summarise <results.json> | --verdict <results.json,..>';
 const MAX_ERRORS_IN_A_ROW = 3;
 
 /** A model run executes code that a model wrote, so it needs the operating system sandbox and is refused without it. */
@@ -87,6 +90,7 @@ const VALUE_OPTIONS = {
   ],
   '--results-line': ['resultsLine', (v) => v],
   '--summarise': ['summarise', (v) => v],
+  '--verdict': ['verdict', (v) => v.split(',').filter(Boolean)],
 };
 
 export function parseArgs(argv) {
@@ -113,7 +117,7 @@ export function parseArgs(argv) {
       fail();
     }
   }
-  const modes = [out.check, out.agent, out.summarise].filter(Boolean).length;
+  const modes = [out.check, out.agent, out.summarise, out.verdict].filter(Boolean).length;
   if (modes !== 1) fail();
   if (out.agent && !out.model) fail();
   if (blockOfArm(out.arm) !== undefined && !out.blocks) fail(); // such an arm only means something in a block study
@@ -312,9 +316,10 @@ function harnessCommit() {
 }
 
 /** What a saved run says about itself, so that runs are only ever counted together when their settings are the same. */
-export function runFacts({ options, tasks, arms, study, harness }) {
+export function runFacts({ options, tasks, arms, study, harness, digest = 'unknown' }) {
   return {
     model: options.model,
+    modelDigest: digest, // the same name can later stand for another model
     repeats: options.repeats,
     temperature: options.temperature,
     tasks: tasks.map((t) => t.id),
@@ -372,6 +377,17 @@ async function main(argv) {
   if (options.summarise) {
     console.log(formatTable(JSON.parse(readFileSync(options.summarise, 'utf8')).results));
     return 0;
+  }
+  if (options.verdict) {
+    try {
+      const files = options.verdict.map((path) => JSON.parse(readFileSync(path, 'utf8')));
+      const tasks = loadTasks(resolveTasksDir(options.tasksDir)).map((t) => t.id);
+      console.log(formatVerdict(verdict({ files, tasks })));
+      return 0;
+    } catch (error) {
+      console.error(error.message);
+      return 2;
+    }
   }
   let all;
   try {
@@ -448,11 +464,12 @@ async function main(argv) {
       'results',
       `${options.model.replace(/[^A-Za-z0-9._-]/g, '-')}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`,
     );
+  const digest = await ollamaDigest({ model: options.model });
   mkdirSync(out, { recursive: true });
   const table = formatTable(results);
   writeFileSync(
     join(out, 'results.json'),
-    `${JSON.stringify({ ...runFacts({ options, tasks, arms, study, harness: harnessCommit() }), stopped: stopped ?? null, results }, null, 2)}\n`,
+    `${JSON.stringify({ ...runFacts({ options, tasks, arms, study, harness: harnessCommit(), digest }), stopped: stopped ?? null, results }, null, 2)}\n`,
   );
   writeFileSync(join(out, 'table.md'), `${table}\n`);
   try {
