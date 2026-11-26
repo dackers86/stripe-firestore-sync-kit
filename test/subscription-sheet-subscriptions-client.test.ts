@@ -30,13 +30,12 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
     ...over,
   });
 
-  it('lists the customer’s subscriptions to the price in every status, and answers the id and status only', async () => {
-    const list = vi.fn().mockResolvedValue({
-      data: [
-        { id: 'sub_a', status: 'active', customer: 'cus_fake1', metadata: { x: 'y' } },
-        { id: 'sub_b', status: 'canceled' },
-      ],
-    });
+  it('lists the customer’s subscriptions to the price in every status and page, and answers the id and status only', async () => {
+    const autoPagingToArray = vi.fn().mockResolvedValue([
+      { id: 'sub_a', status: 'active', customer: 'cus_fake1', metadata: { x: 'y' } },
+      { id: 'sub_b', status: 'canceled' },
+    ]);
+    const list = vi.fn(() => ({ autoPagingToArray }));
     sdk.resources['subscriptions'] = { list };
     const client = createSubscriptionSheetStripeClient(TEST_KEY);
     expect(
@@ -51,6 +50,23 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
       status: 'all',
       limit: 100,
     });
+    expect(autoPagingToArray).toHaveBeenCalledWith({ limit: 10_000 });
+  });
+
+  it('lists, expires and changes the Checkout Sessions of the customer as the Checkout client does', async () => {
+    const sessions = {
+      list: vi.fn(() => ({ autoPagingToArray: () => Promise.resolve([]) })),
+      expire: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
+    };
+    sdk.resources['checkout'] = { sessions };
+    const client = createSubscriptionSheetStripeClient(TEST_KEY);
+    expect(await client.checkout.sessions.list({ customer: 'cus_fake1' })).toEqual([]);
+    await client.checkout.sessions.expire('cs_test_1');
+    await client.checkout.sessions.update('cs_test_1', { metadata: { trialPriceId: '' } });
+    expect(sessions.list).toHaveBeenCalledWith({ customer: 'cus_fake1', limit: 100 });
+    expect(sessions.expire).toHaveBeenCalledWith('cs_test_1');
+    expect(sessions.update).toHaveBeenCalledWith('cs_test_1', { metadata: { trialPriceId: '' } });
   });
 
   it('retrieves a subscription with the two client secrets expanded and copies only what the function reads', async () => {

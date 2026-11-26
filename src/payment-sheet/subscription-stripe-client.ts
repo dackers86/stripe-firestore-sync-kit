@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { isMissing } from '../catalogue/stripe-client.js';
-import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { STRIPE_API_VERSION, checkoutSessionCalls, everyPage } from '../checkout/stripe-client.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type {
   SubscriptionSheetStripeClient,
@@ -73,15 +73,18 @@ export function createSubscriptionSheetStripeClient(
         return { secret: key.secret, livemode: key.livemode };
       },
     },
+    checkout: { sessions: checkoutSessionCalls(stripe) },
     subscriptions: {
       async list(params) {
-        const page = await stripe.subscriptions.list({
-          customer: params.customer,
-          price: params.price,
-          status: 'all',
-          limit: 100,
-        });
-        return page.data.map((s) => ({ id: s.id, status: s.status }));
+        const found = await everyPage(
+          stripe.subscriptions.list({
+            customer: params.customer,
+            price: params.price,
+            status: 'all',
+            limit: 100,
+          }),
+        );
+        return found.map((s) => ({ id: s.id, status: s.status }));
       },
       async retrieve(id) {
         try {

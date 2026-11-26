@@ -47,6 +47,14 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
   let nextSubscription = 1;
   const prices = options.prices ?? { price_recurring1: PRICE_RECURRING };
   const client: SubscriptionSheetStripeClient = {
+    // no Checkout Session exists beside the sheet here: `two-surfaces.test.ts` covers both together
+    checkout: {
+      sessions: {
+        list: () => Promise.resolve([]),
+        expire: () => Promise.resolve({}),
+        update: () => Promise.resolve({}),
+      },
+    },
     customers: {
       create(params, requestOptions) {
         customerCalls.push({ params, idempotencyKey: requestOptions.idempotencyKey });
