@@ -243,6 +243,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   price_not_supported: 'failed-precondition',
   already_subscribed: 'failed-precondition',
   session_conflict: 'aborted',
+  payment_pending: 'failed-precondition',
   invalid_price_options: 'failed-precondition',
   live_mode_refused: 'failed-precondition',
   mode_mismatch: 'failed-precondition',
@@ -394,17 +395,25 @@ Each takes the database and an options object. The collection name must start wi
 | `quantities`                | Quantities per price | Whole number of each line item, keyed by price id, chosen by the server. A price without an entry is one. The request cannot set it.                                                                 | whole number from 1 to 10000 per price id                                                                                                        | one                   |
 | `trials`                    | Trial store          | Remembers which user has had the trial of which price. Needed when a price sets `trialDays`.                                                                                                         | must provide `claim` and `release`; a `trialDays` option without it is a `TypeError`                                                             | none                  |
 
-The request carries `uid` (from the verified auth context; 1 to 128 characters, no control characters, no `/`, not `.`, `..` or `__name__`), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `already_subscribed`, `url_not_allowed`, `invalid_price_options`, `session_conflict`, `upstream_error`, `live_mode_refused` and `mode_mismatch`.
+The request carries `uid` (from the verified auth context; 1 to 128 characters, no control characters, no `/`, not `.`, `..` or `__name__`), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `already_subscribed`, `url_not_allowed`, `invalid_price_options`, `session_conflict`, `payment_pending`, `upstream_error`, `live_mode_refused` and `mode_mismatch`.
 
 **One payable session per user and subscription price.** For a subscription price the function reads the user's sessions and subscriptions in Stripe before it makes a session ([list sessions](https://docs.stripe.com/api/checkout/sessions/list), [expire a session](https://docs.stripe.com/api/checkout/sessions/expire), read 26 Nov 2026). An open session for the same request is handed out again. An open session for another request (other return urls or other settings) is expired and replaced, and takes its trial with it. While an open session of the price is less than a minute old and is not the single one asked for, nothing is expired and nothing is handed out: the answer is `session_conflict`. The app should then wait a short while and call again (after a minute the older session is replaced); it should not treat the answer as a failed purchase. A user who holds the subscription, or whose payment for it is still processing, gets `already_subscribed`. Calls that arrive together get the one same session or a refusal. If Stripe cannot be read or a session cannot be expired, the answer is `upstream_error` and no new session is handed out. A session that was made just before such a failed read is left open and is not handed out; the next call finds it. Every page of both lists is read, and a customer with 10,000 or more of either is refused with `upstream_error`. The Stripe client needs `checkout.sessions.list`, `expire` and `update`, and a new session takes about a second longer.
 
 The one-minute rule compares the clock of your function with the time Stripe stamps on a session. A wrong clock does not lead to a second payable session. A clock that is behind refuses a changed request (`session_conflict`) for longer, by as long as it is behind. A clock that is ahead by more than a minute replaces a session that was only just handed out, whose page then shows that it expired.
 
+**Checkout and the subscription payment sheet** do not sell the same price beside each other ([subscription statuses](https://docs.stripe.com/billing/subscriptions/overview), [cancel a subscription](https://docs.stripe.com/api/subscriptions/cancel), read 26 Nov 2026):
+
+- The sheet expires an open Checkout session of the price before and after it makes or reuses its subscription, so a Checkout page handed out a moment earlier then shows that it expired. A session that was paid, or whose payment is processing, answers `already_subscribed`, unless its subscription has ended or was since moved to another price.
+- Checkout answers `payment_pending` while a subscription of the price waits for its first payment. **After a payment in the app that was started and left, that lasts until Stripe expires the subscription, up to 23 hours.** The app should offer the payment sheet again, which reuses that subscription, and say so rather than show a failed purchase. The kit does not cancel the unpaid subscription: Stripe's pages say cancelling does not void its invoice.
+- If the two are called at the same moment, at most one of them hands out something that can be paid; both may refuse.
+- A trial that is still `trialing` with a payment method outstanding answers Checkout with `already_subscribed`, as before.
+
 What can still happen, so that a buyer pays twice:
 
 - Stripe's pages do not say that a list shows a session at once. A session made by another call and not yet listed is not seen.
 - Sessions made by an earlier version of the kit, or outside the kit, are not recognised. An earlier session stays payable until it expires, by default after 24 hours.
-- A Checkout session and a subscription from the payment sheet for the same price are not checked against each other.
+- A subscription made outside the kit, or by the payment sheet while Stripe's lists do not yet show a session, is not seen.
+- If the sheet takes over the trial of a Checkout session and then cannot expire that session, the trial stays claimed and the buyer's next subscription from the sheet has none.
 - Two different prices of one product are two subscriptions.
 
 ### Checkout options per price (`options[priceId]`)
