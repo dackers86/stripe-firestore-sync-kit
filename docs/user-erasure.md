@@ -85,7 +85,7 @@ Set `deleteStripeCustomer: true` and pass `stripe: createErasureStripeClient(tes
 
 - Stripe's reference says deleting a customer "Permanently deletes a customer. It cannot be undone." and "Also immediately cancels any active subscriptions on the customer." It also says it removes the customer's saved card details and prevents further operations on the customer.
 - Stripe's page says that deleted customers "can still be retrieved through the API in order to be able to track their history". It does not say what else Stripe keeps, for how long, or how to make a data deletion request, and nothing here claims that the data is gone from Stripe. Ask Stripe about your own legal duties.
-- The client accepts a test-mode secret key only. A customer that Stripe no longer has counts as deleted, so a repeat is harmless.
+- The client takes a secret or restricted key of test or live mode. A customer that Stripe no longer has counts as deleted, so a repeat is harmless.
 - The kit's customer handler marks an existing customer record deleted when Stripe sends `customer.deleted`; the erasure has already removed that record, so no record is written.
 
 ## Checked

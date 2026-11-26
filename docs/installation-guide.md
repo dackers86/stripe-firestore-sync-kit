@@ -139,7 +139,39 @@ The checkout function calls `createCheckoutSession` with the signed-in user's id
 | Backfill                                              | `createBackfill({ events: createStripeEventsApi(key), process: createEventProcessor(webhookConfig), types })`, run by a function of yours                                                                                                                                                                                                                                          | you run it                                    |
 | Refund and dispute flags, checkout sessions, payments | `createFlagHandlers`, `createSessionHandlers`, `createPaymentHandlers`, each with its Stripe client (`createFlagStripeClient`, `createSessionStripeClient`, `createPaymentStripeClient`) and Firestore store                                                                                                                                                                       | you add them                                  |
 | Queued processing                                     | `createQueuedWebhookHandler({ endpointSecret, ledger: createFirestoreEventLedger(db), queue })` as the endpoint and `createEventWorker({ ledger, handlers })` inside the queue's function, with the same `handlers` registry                                                                                                                                                       | you wire it                                   |
-| Customer portal                                       | not part of the kit                                                                                                                                                                                                                                                                                                                                                                |                                               |
+| Customer portal                                       | `createPortalSession({ stripe: createPortalStripeClient(key), store, returnUrls })`, in a function of yours (sample below)                                                                                                                                                                                                                                                         | you create it                                 |
+
+**Customer portal.** `createPortalSession` gives a signed-in user a link to the Stripe billing portal for their own customer. It reads the customer from the store and never creates one, so a user who has not been through Checkout or a payment sheet is refused with `no_customer`. First save the portal configuration in the Stripe Dashboard, for test mode and live mode separately ([Integrate the customer portal](https://docs.stripe.com/customer-management/integrate-customer-portal)). The user id comes from the verified sign-in, never from the request data:
+
+```ts
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import {
+  createFirestoreCustomerStore,
+  createPortalSession,
+  createPortalStripeClient,
+} from 'stripe-firestore-sync-kit';
+
+const stripeKey = defineSecret('STRIPE_TEST_KEY');
+
+initializeApp();
+
+export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
+  const data = request.data as { returnUrl?: unknown } | null;
+  const portal = createPortalSession({
+    stripe: createPortalStripeClient(stripeKey.value()),
+    store: createFirestoreCustomerStore(getFirestore()),
+    returnUrls: ['https://app.example.com/account'],
+  });
+  const result = await portal({ uid: request.auth?.uid, returnUrl: data?.returnUrl });
+  if (!result.ok) throw new HttpsError('failed-precondition', result.code);
+  return { url: result.url };
+});
+```
+
+The session link is short-lived: send the user to it at once, and do not store or log it. The function does no rate limiting.
 
 The trigger functions are imported from `firebase-functions/identity`, the path in the code sample of Firebase's Authentication triggers page; its text calls the same subpackage `firebase-functions/v2/identity`, so use the path that matches your `firebase-functions` version. The kit itself imports nothing from `firebase-functions`.
 
@@ -219,6 +251,18 @@ The request carries `uid` (from the verified auth context; 1 to 128 characters, 
 | `saveAddressToCustomer`    | Save address to customer | Sent as `customer_update` with `address` set to `auto`: Checkout decides whether to update the customer's address in Stripe with details from the session. | `true` or `false`    | off                                  |
 | `allowPromotionCodes`      | Promotion codes          | Sent as `allow_promotion_codes`.                                                                                                                           | `true` or `false`    | off                                  |
 | `billingAddressCollection` | Billing address          | Sent as `billing_address_collection`.                                                                                                                      | `auto` or `required` | off (Checkout's own default applies) |
+
+### Customer portal (`createPortalSession`)
+
+| Option          | Label                | Description                                                                    | Validation                                                                                                 | Default                                                             |
+| --------------- | -------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `stripe`        | Stripe client        | From `createPortalStripeClient(secretKey)`.                                    | must provide `billingPortal.sessions.create`; a publishable or malformed key throws                        | none                                                                |
+| `store`         | Customer store       | The user-to-customer mapping, read only.                                       | must provide `get`                                                                                         | none                                                                |
+| `returnUrls`    | Return pages         | Exact urls the portal may send the customer back to. The first is the default. | non-empty list; `https` (`http` only for `localhost`, `127.0.0.1` or `[::1]`); no credentials, no fragment | none                                                                |
+| `configuration` | Portal configuration | The id of the portal configuration to use, from this config only.              | `bpc_` plus 1 to 200 characters of `A-Za-z0-9_`                                                            | none (Stripe uses the default configuration saved in the Dashboard) |
+| `log`           | Log                  | Receives a fixed code for each answer.                                         | a function                                                                                                 | none                                                                |
+
+The request carries `uid` (from the verified auth context, with the same rule as Checkout) and an optional `returnUrl`. Refusals are `unauthenticated`, `invalid_request`, `url_not_allowed`, `no_customer`, `upstream_error`, `live_mode_refused` and `mode_mismatch`.
 
 ### Customer on user creation (`createCustomerOnUserCreated`)
 

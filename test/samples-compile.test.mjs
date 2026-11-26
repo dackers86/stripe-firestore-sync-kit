@@ -20,6 +20,7 @@ function sampleAfter(text, heading) {
 const SAMPLES = {
   'README usage': sampleAfter(readme, '## Usage'),
   'installation guide wiring': sampleAfter(guide, '## 5. Wiring'),
+  'installation guide customer portal': sampleAfter(guide, '**Customer portal.**'),
 };
 
 describe('the samples', () => {

@@ -39,7 +39,7 @@ Every event goes through the event record first. The webhook handler and the bac
 ## What is not covered
 
 * Events older than 30 days cannot be listed; they are lost for this job.
-* The processor does not verify a signature: the events come from the Events API with a test-mode key, not from a request. `createStripeEventsApi` refuses any key that is not a test-mode secret key.
+* The processor does not verify a signature: the events come from the Events API with the configured key, not from a request. `createStripeEventsApi` takes a secret or restricted key of test or live mode and refuses anything else.
 * No event is deleted or changed at Stripe, and nothing is resent.
 
 ## Verified and not verified
