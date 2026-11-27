@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   checkAuthors,
   checkBoxes,
+  checkStateTable,
   checkPaths,
   checkTrailers,
   parseArgs,
@@ -141,6 +142,48 @@ describe('parseArgs', () => {
     ]) {
       expect(() => parseArgs(bad), bad.join(' ')).toThrow(/usage/);
     }
+  });
+});
+
+describe('checkStateTable', () => {
+  const entry = (path) => [{ path, mode: '100644' }];
+  const table = (rows) =>
+    `${body('- [x] one')}\n## State table\n\n| Subscription or payment state | Proven with |\n| --- | --- |\n${rows}\n`;
+  const money = entry('src/erasure/erase-user.ts');
+
+  it('asks nothing of a change outside money and erasure', () => {
+    for (const path of ['README.md', 'src/catalogue/sync.ts', 'test/checkout.test.ts'])
+      expect(checkStateTable(body('- [x] one'), entry(path)), path).toEqual([]);
+  });
+
+  it('refuses a missing or empty table on each money or erasure path, also for a removed file', () => {
+    for (const path of [
+      'src/checkout/a.ts',
+      'src/payment-sheet/a.ts',
+      'src/payments/a.ts',
+      'src/subscriptions/a.ts',
+      'src/invoices/a.ts',
+      'src/erasure/a.ts',
+      'src/auth/a.ts',
+      'function-kit/src/checkout.ts',
+      'function-kit/src/wire.ts',
+    ]) {
+      for (const text of [body('- [x] one'), table(''), table('<!-- | a | simulated client | -->')])
+        expect(checkStateTable(text, entry(path)), path).toEqual([
+          expect.stringContaining('state-table-missing'),
+        ]);
+    }
+    expect(checkStateTable(undefined, [{ path: 'src/auth/a.ts', mode: '000000' }])).toHaveLength(1);
+  });
+
+  it('takes rows that say how each state was proven, and names a row that does not', () => {
+    const rows =
+      '| active | Stripe test clock |\n| past due | simulated client |\n| unpaid | not proven |';
+    expect(checkStateTable(table(rows), money)).toEqual([]);
+    for (const bad of ['| active | |', '| active | yes |', '| | simulated client |'])
+      expect(checkStateTable(table(`${rows}\n${bad}`), money), bad).toEqual([
+        expect.stringContaining('state-table-row'),
+      ]);
   });
 });
 

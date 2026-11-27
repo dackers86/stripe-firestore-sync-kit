@@ -1,4 +1,5 @@
-// Checks that only a pull request can be held to, for the pull request job of the workflow: no acceptance box left unticked in the description, every commit
+// Checks that only a pull request can be held to, for the pull request job of the workflow: no acceptance box left unticked in the description, a filled
+// state table for a change of money or erasure behaviour, every commit
 // by the expected author, no trailer on any commit message (any line such as a co-author line), and no symbolic link and no path under node_modules or dist in the
 // diff. It reads the commits and the diff with git, takes the description and the expected author from the environment (never from an argument, so a
 // description cannot reach a shell), writes nothing, and prints a plain reason for each violation, never an address or the description.
@@ -25,6 +26,44 @@ export function checkBoxes(body) {
     ? []
     : [
         `pr-box-unticked: ${String(open)} ${open === 1 ? 'acceptance box is' : 'acceptance boxes are'} not ticked`,
+      ];
+}
+
+/** The files whose change is a change of money or erasure behaviour. */
+const MONEY_OR_ERASURE =
+  /^(?:src\/(?:checkout|payment-sheet|payments|subscriptions|invoices|erasure|auth)\/|function-kit\/src\/(?:checkout|wire)\.ts$)/;
+const PROOF = /^(?:simulated client|stripe test clock|not proven)$/i;
+
+/**
+ * For a change of money or erasure behaviour, the description needs a `## State table`: one row for each subscription or payment state, with how it
+ * was proven (`simulated client`, `Stripe test clock` or `not proven`). A missing or empty table, and a row that does not say, are violations.
+ */
+export function checkStateTable(body, entries) {
+  if (!(entries ?? []).some((entry) => MONEY_OR_ERASURE.test(entry.path))) return [];
+  const text = typeof body === 'string' ? body.replace(/<!--[\s\S]*?-->/g, '') : '';
+  const start = /^##\s+State table\s*$/im.exec(text);
+  const rest = start === null ? '' : text.slice(start.index + start[0].length);
+  const end = /^##\s/m.exec(rest);
+  const rows = (end === null ? rest : rest.slice(0, end.index))
+    .split('\n')
+    .filter((line) => line.trim().startsWith('|'))
+    .slice(2) // the header and the line under it
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^\||\|$/g, '')
+        .split('|')
+        .map((cell) => cell.trim()),
+    );
+  if (rows.length === 0)
+    return [
+      'state-table-missing: a change of money or erasure behaviour needs a "## State table" with at least one state',
+    ];
+  const bad = rows.filter((cells) => cells[0] === '' || !PROOF.test(cells[1] ?? '')).length;
+  return bad === 0
+    ? []
+    : [
+        `state-table-row: ${String(bad)} row(s) of the state table do not name a state and "simulated client", "Stripe test clock" or "not proven"`,
       ];
 }
 
@@ -137,6 +176,7 @@ export async function run(
     log('pr-checks: author check skipped: EXPECTED_AUTHOR is not set');
   const violations = [
     ...checkBoxes(env['PR_BODY']),
+    ...checkStateTable(env['PR_BODY'], entries),
     ...checkAuthors(commits, expected),
     ...checkTrailers(commits),
     ...checkPaths(entries),
