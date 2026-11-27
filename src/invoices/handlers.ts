@@ -2,7 +2,7 @@ import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { InvoiceState, InvoiceStore, InvoiceStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
-import { isErased } from '../erasure/is-erased.js';
+import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { subscriptionRefOfInvoice } from './subscription-ref.js';
 import { errorCodeOf, orGone } from '../webhook/gone.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
@@ -13,10 +13,10 @@ export interface InvoiceHandlersInput {
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
   /**
-   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
-   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   * Required. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Pass `false` only if no user is ever erased: events then write those records again.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased: ErasedUserStore | false;
 }
 
 const INVOICE_ID = /^in_[A-Za-z0-9_]{1,200}$/;
@@ -65,6 +65,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
   if (typeof (input.invoices as Partial<InvoiceStore> | undefined)?.apply !== 'function') {
     throw new TypeError('invoices must provide apply');
   }
+  assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 

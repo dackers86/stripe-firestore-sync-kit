@@ -9,7 +9,7 @@ import type {
 } from './types.js';
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
-import { isErased } from '../erasure/is-erased.js';
+import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface CustomerRecordHandlersInput {
@@ -18,10 +18,10 @@ export interface CustomerRecordHandlersInput {
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
   /**
-   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
-   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   * Required. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Pass `false` only if no user is ever erased: events then write those records again.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased: ErasedUserStore | false;
 }
 
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
@@ -108,6 +108,7 @@ export function createCustomerRecordHandlers(
   ) {
     throw new TypeError('customers must provide apply, markDeleted and applyTaxIds');
   }
+  assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
   /** A deleted customer carries no `livemode`: only a value that is there is compared. */

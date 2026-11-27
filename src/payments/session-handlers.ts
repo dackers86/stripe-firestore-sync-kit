@@ -2,7 +2,7 @@ import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SessionState, SessionStore, SessionStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
-import { isErased } from '../erasure/is-erased.js';
+import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import type { TrialStore } from '../checkout/types.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
@@ -12,10 +12,10 @@ export interface SessionHandlersInput {
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
   /**
-   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
-   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   * Required. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Pass `false` only if no user is ever erased: events then write those records again.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased: ErasedUserStore | false;
   /**
    * Optional. The trial store of the checkout function. A session that claimed a trial and expired unused gives the claim back, so the user is offered the
    * trial again. The session says which price it claimed in its metadata (`trialPriceId`); a session without it, or an expired session of an erased user,
@@ -53,6 +53,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   if (typeof (input.sessions as Partial<SessionStore> | undefined)?.apply !== 'function') {
     throw new TypeError('sessions must provide apply');
   }
+  assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 

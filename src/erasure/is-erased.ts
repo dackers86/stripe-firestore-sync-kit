@@ -1,8 +1,25 @@
 import type { ErasedUserStore } from './erased-types.js';
 
-/** True when an erased-user store was given and it says the user was erased. Without a store nothing is ever erased: the handlers behave as before. */
-export async function isErased(store: ErasedUserStore | undefined, uid: string): Promise<boolean> {
-  return store !== undefined && (await store.isErased(uid));
+/** True when an erased-user store was given and it says the user was erased. Without a store (`false`, or none where it is optional) no user counts as erased. */
+export async function isErased(
+  store: ErasedUserStore | false | undefined,
+  uid: string,
+): Promise<boolean> {
+  if (store === undefined || store === false) return false;
+  return store.isErased(uid);
+}
+
+/**
+ * For the parts that write records from Stripe data: the choice must be made. Throws a TypeError unless `erased` is a store that can be asked, or `false`,
+ * so that leaving the option out cannot silently let the records of an erased user come back.
+ */
+export function assertErasedChoice(value: unknown): void {
+  if (value === false) return;
+  if (typeof (value as Partial<ErasedUserStore> | null | undefined)?.isErased !== 'function') {
+    throw new TypeError(
+      'erased is required: pass the erased-user store that createUserErasure writes to, or false to let events write the records of an erased user again',
+    );
+  }
 }
 
 /** Throws a TypeError for an `erased` option that cannot be asked, so a function never runs without the check it was given. */

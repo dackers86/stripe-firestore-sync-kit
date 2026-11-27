@@ -1,6 +1,7 @@
 import type { RemovableCustomerStore } from '../checkout/types.js';
 import type { ClaimsAuth } from '../claims/types.js';
 import type { ErasedUserStore } from './erased-types.js';
+import { assertErasedChoice } from './is-erased.js';
 import {
   NOTHING_ENDED,
   assertBillingClient,
@@ -47,11 +48,11 @@ export interface UserErasureOptions {
   /** Optional. Clears the claim the claims hook owns (default `subscription`) and leaves the user's other claims alone. */
   readonly claims?: { readonly auth: ClaimsAuth; readonly claimName?: string };
   /**
-   * Optional. Marks the user as erased before anything is removed, so that a late webhook event for the user is skipped (`user_erased`) by the handlers that
-   * were given the same store, and does not write the records again. The mark is kept. If it cannot be written the records are still removed, and the run ends
-   * with the step `marker` failed.
+   * Required. Marks the user as erased before anything is removed or canceled, so that a webhook event for the user, also one the cancellation itself
+   * causes, is skipped (`user_erased`) by the handlers that were given the same store, and does not write the records again. The mark is kept. If it cannot
+   * be written the records are still removed, and the run ends with the step `marker` failed. Pass `false` only if events must be allowed to write them.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased: ErasedUserStore | false;
   /** Needed unless `cancelSubscriptions` is false: see `createErasureStripeClient`. */
   readonly stripe?: ErasureStripeClient;
   /**
@@ -152,7 +153,9 @@ export function createUserErasure(
     }
     names[key as keyof ErasureCollections] = value;
   }
-  const marker = options.erased as Partial<ErasedUserStore> | undefined;
+  assertErasedChoice(options.erased);
+  const marker =
+    options.erased === false ? undefined : (options.erased as Partial<ErasedUserStore>);
   if (marker !== undefined && typeof marker.mark !== 'function') {
     throw new TypeError('erased must provide mark');
   }
