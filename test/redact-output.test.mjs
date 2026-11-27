@@ -53,7 +53,7 @@ describe('the output of an integration run holds no key or part of one', () => {
 describe('runRedacted', () => {
   it('passes both streams through the redaction, also for a value split between two writes, and gives the exit code', async () => {
     const script = `
-      const k = process.env.MADE_UP;
+      const k = process.argv[1];
       process.stdout.write('one ' + k.slice(0, 9));
       setTimeout(() => {
         process.stdout.write(k.slice(9) + ' two\\nlast ' + k);
@@ -63,8 +63,8 @@ describe('runRedacted', () => {
     const seen = { out: '', err: '' };
     const code = await runRedacted(
       process.execPath,
-      ['-e', script],
-      { env: { ...process.env, MADE_UP: KEY } },
+      ['-e', script, KEY],
+      {},
       { secrets: [KEY], out: (t) => (seen.out += t), err: (t) => (seen.err += t) },
     );
     expect(code).toBe(3);
