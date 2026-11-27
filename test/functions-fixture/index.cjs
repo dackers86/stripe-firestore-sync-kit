@@ -20,7 +20,18 @@ initializeApp();
 const runId = process.env.KIT_IT_RUN_ID ?? 'local';
 const customerCollection = `fixtureCustomers_${runId}`;
 const store = createFirestoreCustomerStore(getFirestore(), { collection: customerCollection });
-const onUserDeleted = createCustomerOnUserDeleted({ store });
+// The handler cancels subscriptions before it removes the mapping: a fake Stripe in this process has a customer with nothing to cancel, so no network
+// call is made.
+const nothing = { list: () => Promise.resolve([]), cancel: () => Promise.resolve() };
+const onUserDeleted = createCustomerOnUserDeleted({
+  store,
+  stripe: {
+    customers: { retrieve: () => Promise.resolve({ deleted: false }) },
+    checkout: { sessions: { list: () => Promise.resolve([]), expire: () => Promise.resolve() } },
+    subscriptionSchedules: nothing,
+    subscriptions: nothing,
+  },
+});
 
 exports.onUserDeleted = functions.auth.user().onDelete(async (user) => {
   await onUserDeleted({ data: { uid: user.uid } });

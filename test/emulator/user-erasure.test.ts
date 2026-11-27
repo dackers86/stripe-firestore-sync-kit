@@ -10,6 +10,7 @@ import { createFirestoreSessionStore } from '../../src/payments/firestore-sessio
 import { createFirestoreSubscriptionStore } from '../../src/subscriptions/firestore-store.js';
 import { createFirestoreUnlinkedStore } from '../../src/subscriptions/unlinked-firestore-store.js';
 import { emulatorDb, uniqueCollection } from './support.js';
+import { createFakeBillingStripe } from '../support/fake-billing-stripe.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -157,7 +158,10 @@ describe('user erasure on the Firestore emulator', () => {
     await fill('user_keep_1', 'cus_keep1', 'b');
     expect(Object.values(await sizes()).every((n) => n === 2)).toBe(true);
 
-    const erase = createUserErasure({ db, store, collections: names });
+    const billing = createFakeBillingStripe();
+    billing.add('subscription', 'sub_erase1', 'cus_erase1', 'active');
+    billing.add('subscription', 'sub_keep1', 'cus_keep1', 'active');
+    const erase = createUserErasure({ db, store, collections: names, stripe: billing.client });
     const summary = await erase({ data: { uid: 'user_erase_1' } });
     expect(summary).toMatchObject({
       removed: {
@@ -171,7 +175,10 @@ describe('user erasure on the Firestore emulator', () => {
         trials: 1,
       },
       mappingRemoved: true,
+      subscriptionsCanceled: 1,
     });
+    expect(billing.status('sub_erase1')).toBe('canceled');
+    expect(billing.status('sub_keep1')).toBe('active');
     expect(Object.values(await sizes()).every((n) => n === 1)).toBe(true);
     expect(await store.get('user_erase_1')).toBeUndefined();
     expect(await store.get('user_keep_1')).toBe('cus_keep1');
