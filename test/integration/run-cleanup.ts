@@ -1,7 +1,9 @@
-// What one integration run left in the Stripe account, and its removal. An object belongs to a run when a metadata value, or the name of a test
-// clock, holds the run's tag. Stripe's API deletes customers, test clocks and webhook endpoints, and a product that has no price; a Checkout
+// What one integration run left in the Stripe account, and its removal. An object belongs to a run when it carries the key `kit_integration` with a
+// tag of the run, or, for a test clock, such a tag as its name; nothing else is touched. An object that only names the run elsewhere in its
+// metadata, such as one the kit made for a test's user id, is listed and left. Stripe's API deletes customers, test clocks and webhook endpoints, and a product that has no price; a Checkout
 // Session is expired, an unfinished PaymentIntent canceled and a price, or a product with prices, archived. Everything else stays.
 import type Stripe from 'stripe';
+import { TAG_KEY, isOfRun } from './support.js';
 
 /** The ids of the run's objects that can still be removed, ended or archived, by kind. */
 export interface RunObjects {
@@ -32,9 +34,7 @@ const all = <T>(list: { autoPagingToArray(options: { limit: number }): Promise<T
 
 /** Lists what the run with this id left among the objects made since `sinceS` (seconds). */
 export async function runObjects(stripe: Stripe, id: string, sinceS: number): Promise<RunObjects> {
-  const mark = `kit-it-${id}`;
-  const mine = (object: Tagged): boolean =>
-    Object.values(object.metadata ?? {}).some((value) => value.includes(mark));
+  const mine = (object: Tagged): boolean => isOfRun(object.metadata?.[TAG_KEY], id);
   const created = { gte: sinceS };
   const ids = (objects: readonly Tagged[]) => objects.filter(mine).map((object) => object.id);
   return {
@@ -48,12 +48,40 @@ export async function runObjects(stripe: Stripe, id: string, sinceS: number): Pr
     ),
     endpoints: ids(await all(stripe.webhookEndpoints.list({ limit: 100 }))),
     clocks: (await all(stripe.testHelpers.testClocks.list({ limit: 100 })))
-      .filter((clock) => clock.name?.startsWith(mark) === true)
+      .filter((clock) => isOfRun(clock.name, id))
       .map((clock) => clock.id),
     customers: ids(await all(stripe.customers.list({ created, limit: 100 }))),
     prices: ids(await all(stripe.prices.list({ created, active: true, limit: 100 }))),
     products: ids(await all(stripe.products.list({ created, active: true, limit: 100 }))),
   };
+}
+
+/**
+ * Ids of customers, open sessions, unfinished payment intents, active prices and active products that name the run in their metadata and do not
+ * carry its tag, such as objects the kit made for a test's user id. They are left as they are.
+ */
+export async function untaggedMentions(
+  stripe: Stripe,
+  id: string,
+  sinceS: number,
+): Promise<string[]> {
+  const created = { gte: sinceS };
+  const named = (object: Tagged): boolean =>
+    object.metadata?.[TAG_KEY] === undefined &&
+    Object.values(object.metadata ?? {}).some((value) => value.includes(`kit-it-${id}`));
+  const lists: Tagged[][] = [
+    await all(stripe.checkout.sessions.list({ created, status: 'open', limit: 100 })),
+    (await all(stripe.paymentIntents.list({ created, limit: 100 }))).filter((intent) =>
+      OPEN_INTENT.has(intent.status),
+    ),
+    await all(stripe.customers.list({ created, limit: 100 })),
+    await all(stripe.prices.list({ created, active: true, limit: 100 })),
+    await all(stripe.products.list({ created, active: true, limit: 100 })),
+  ];
+  return lists
+    .flat()
+    .filter(named)
+    .map((object) => object.id);
 }
 
 /**
@@ -64,7 +92,7 @@ export async function removeRun(
   stripe: Stripe,
   id: string,
   sinceS: number,
-): Promise<{ acted: number; left: RunObjects }> {
+): Promise<{ acted: number; left: RunObjects; untagged: string[] }> {
   const found = await runObjects(stripe, id, sinceS);
   let acted = 0;
   const each = async (ids: readonly string[], step: (one: string) => Promise<unknown>) => {
@@ -91,7 +119,11 @@ export async function removeRun(
       await stripe.products.update(one, { active: false }); // it has prices
     }
   });
-  return { acted, left: await runObjects(stripe, id, sinceS) };
+  return {
+    acted,
+    left: await runObjects(stripe, id, sinceS),
+    untagged: await untaggedMentions(stripe, id, sinceS),
+  };
 }
 
 /** `kind id id; kind id` for what is still there, or an empty text. */
