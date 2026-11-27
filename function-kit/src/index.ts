@@ -8,6 +8,7 @@ import { answerCheckout } from './checkout.js';
 import { answerPortal } from './portal.js';
 import {
   callableMaxInstances,
+  erasedMarkKey,
   functionsRegion,
   stripeApiKey,
   stripeWebhookSecret,
@@ -20,7 +21,7 @@ function database() {
 }
 
 export const stripeWebhook = onRequest(
-  { region: functionsRegion, secrets: [stripeApiKey, stripeWebhookSecret] },
+  { region: functionsRegion, secrets: [stripeApiKey, stripeWebhookSecret, erasedMarkKey] },
   (request, response) =>
     answerWebhook(request, response, {
       database,

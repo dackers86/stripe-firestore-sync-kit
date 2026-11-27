@@ -9,6 +9,7 @@ import { createFakeClients } from './support/fake-clients.js';
 const env = {
   STRIPE_API_KEY: ['sk', 'test', 'x'.repeat(24)].join('_'),
   STRIPE_WEBHOOK_SECRET: FAKE_SECRET,
+  ERASED_MARK_KEY: 'made-up-erasure-key-for-tests',
   SUBSCRIPTION_PRICE_IDS: 'price_monthly',
   CHECKOUT_SUCCESS_URLS: 'https://app.example/done',
   CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
@@ -45,7 +46,7 @@ const signed = () => {
 };
 
 describe('the webhook function of the kit', () => {
-  it('is exported in the configured region, with exactly the two secrets', async () => {
+  it('is exported in the configured region, with exactly the three secrets', async () => {
     const entry = await import('../src/index.js');
     expect(Object.keys(entry).sort()).toEqual([
       'createCheckoutSession',
@@ -58,6 +59,7 @@ describe('the webhook function of the kit', () => {
     expect(endpoint['secretEnvironmentVariables']).toEqual([
       { key: 'STRIPE_API_KEY' },
       { key: 'STRIPE_WEBHOOK_SECRET' },
+      { key: 'ERASED_MARK_KEY' },
     ]);
     expect(String(endpoint['region'])).toBe('params.FUNCTIONS_REGION');
     expect(getApps()).toEqual([]);
@@ -75,6 +77,7 @@ describe('the webhook function of the kit', () => {
   it.each([
     ['STRIPE_API_KEY', undefined],
     ['STRIPE_WEBHOOK_SECRET', 'MARKER9f2c'],
+    ['ERASED_MARK_KEY', 'MARKER9f2c'],
     ['SUBSCRIPTION_PRICE_IDS', undefined],
     ['PORTAL_RETURN_URLS', ''],
     ['FUNCTIONS_REGION', 'MARKER9f2c region'],
