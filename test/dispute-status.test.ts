@@ -65,6 +65,7 @@ function setup(first: DisputeObject = dispute(), withDoc = true) {
     endpointSecret: FAKE_SECRET,
     store: createMemoryEventStore(),
     handlers: createFlagHandlers({
+      erased: false,
       stripe,
       flags: createFirestorePaymentFlagStore(db),
       now: () => clock.ms,
@@ -210,6 +211,7 @@ describe('the dispute status over time', () => {
       throw new Error('x');
     };
     const handlers = createFlagHandlers({
+      erased: false,
       stripe: {
         charges: { retrieve: noop },
         disputes: { retrieve: noop },

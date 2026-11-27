@@ -20,6 +20,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 
 // The real customer record handler set, with a fake Stripe client and store: the set's keys are what the webhook handles.
 const handlers = createCustomerRecordHandlers({
+  erased: false,
   stripe: {
     customers: { retrieve: () => Promise.resolve(null) },
     taxIds: { list: () => Promise.resolve({ data: [] }) },

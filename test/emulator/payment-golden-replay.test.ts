@@ -129,16 +129,19 @@ function rig(world: Partial<World> = {}, pause?: (n: number) => Promise<void>) {
     now: () => NOW_MS,
     handlers: composeHandlers(
       createPaymentHandlers({
+        erased: false,
         stripe: fake,
         payments: createFirestorePaymentStore(db, { collection: payments }),
         now,
       }),
       createSessionHandlers({
+        erased: false,
         stripe: fake,
         sessions: createFirestoreSessionStore(db, { collection: sessions }),
         now,
       }),
       createFlagHandlers({
+        erased: false,
         stripe: fake,
         flags: createFirestorePaymentFlagStore(db, { collection: payments }),
         now,

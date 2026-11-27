@@ -41,6 +41,7 @@ function setup(answer: CustomerRecordObject | Error = customer()) {
     endpointSecret: FAKE_SECRET,
     store: createMemoryEventStore(),
     handlers: createCustomerRecordHandlers({
+      erased: false,
       stripe: client,
       customers: createFirestoreCustomerRecordStore(db),
       now: () => clock.ms,
@@ -66,6 +67,7 @@ function setup(answer: CustomerRecordObject | Error = customer()) {
 describe('customer events', () => {
   it('registers exactly the three customer events', () => {
     const handlers = createCustomerRecordHandlers({
+      erased: false,
       stripe: { customers: { retrieve: () => Promise.resolve(customer()) } },
       customers: createFirestoreCustomerRecordStore(createFakePaymentDb()),
     });
@@ -228,10 +230,12 @@ describe('customer events', () => {
       customers: createFirestoreCustomerRecordStore(createFakePaymentDb()),
       stripe: { customers: { retrieve: () => Promise.resolve(customer()) } },
     };
-    expect(() => createCustomerRecordHandlers({ ...ok, stripe: {} as never })).toThrow(TypeError);
-    expect(() => createCustomerRecordHandlers({ ...ok, customers: {} as never })).toThrow(
-      TypeError,
-    );
+    expect(() =>
+      createCustomerRecordHandlers({ erased: false, ...ok, stripe: {} as never }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createCustomerRecordHandlers({ erased: false, ...ok, customers: {} as never }),
+    ).toThrow(TypeError);
     expect(() => createFirestoreCustomerRecordStore({} as never)).toThrow(TypeError);
     expect(() =>
       createFirestoreCustomerRecordStore(createFakePaymentDb(), { collection: 'a/b' }),

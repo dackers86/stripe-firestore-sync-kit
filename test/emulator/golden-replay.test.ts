@@ -52,6 +52,7 @@ function rig(
     store: createFirestoreEventStore(db, { collection: events }),
     now: () => NOW_MS,
     handlers: createSubscriptionHandlers({
+      erased: false,
       source: fake,
       store: createFirestoreSubscriptionStore(db, { collection: subs }),
       now: clock ?? (() => (tick += 1)),

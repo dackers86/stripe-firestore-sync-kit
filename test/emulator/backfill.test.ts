@@ -41,6 +41,7 @@ describe('backfill on the emulator', () => {
       store: createFirestoreEventStore(db, { collection: events }),
       now: () => NOW,
       handlers: createSubscriptionHandlers({
+        erased: false,
         source: { retrieve: (id) => Promise.resolve(snapshot(Number(id.split('_').pop()))) },
         store: createFirestoreSubscriptionStore(db, { collection: subs }),
         now: () => NOW,
@@ -98,6 +99,7 @@ describe('backfill on the emulator', () => {
       store: createFirestoreEventStore(db, { collection: events }),
       now: () => NOW,
       handlers: createSubscriptionHandlers({
+        erased: false,
         source: {
           retrieve: () =>
             fail ? Promise.reject(new Error('network')) : Promise.resolve(snapshot(1)),
