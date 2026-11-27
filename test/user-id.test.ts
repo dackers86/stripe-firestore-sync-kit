@@ -36,6 +36,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
   },
   async 'payment handler'(uid) {
     const handlers = createPaymentHandlers({
+      erased: false,
       stripe: {
         paymentIntents: {
           retrieve: () =>
@@ -60,6 +61,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
   },
   async 'session handler'(uid) {
     const handlers = createSessionHandlers({
+      erased: false,
       stripe: {
         checkout: {
           sessions: {
@@ -86,6 +88,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
   },
   async 'invoice handler'(uid) {
     const handlers = createInvoiceHandlers({
+      erased: false,
       stripe: {
         invoices: {
           retrieve: () =>
@@ -109,6 +112,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
   },
   async 'entitlement handler'(uid) {
     const handlers = createEntitlementHandlers({
+      erased: false,
       stripe: {
         customers: {
           retrieve: () =>
@@ -123,6 +127,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
   },
   async 'customer record handler'(uid) {
     const handlers = createCustomerRecordHandlers({
+      erased: false,
       stripe: {
         customers: {
           retrieve: () =>

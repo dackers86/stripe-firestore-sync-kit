@@ -59,6 +59,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
   },
   async erasure(uid) {
     const erase = createUserErasure({
+      erased: false,
       db: createFakeErasureDb(),
       store: createMemoryCustomerStore(),
       cancelSubscriptions: false,

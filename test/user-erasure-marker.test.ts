@@ -23,6 +23,7 @@ function setup(erased: ErasedUserStore | undefined, order: string[] = []) {
           },
         };
   const erase = createUserErasure({
+    erased: false,
     db,
     store,
     cancelSubscriptions: false,

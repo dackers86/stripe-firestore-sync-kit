@@ -46,7 +46,13 @@ function setup(source: SubscriptionSource, clock: () => number = () => NOW_MS) {
     endpointSecret: FAKE_SECRET,
     store: events,
     now: () => NOW_MS,
-    handlers: createSubscriptionHandlers({ source, store, now: clock, log: (e) => logs.push(e) }),
+    handlers: createSubscriptionHandlers({
+      erased: false,
+      source,
+      store,
+      now: clock,
+      log: (e) => logs.push(e),
+    }),
   });
   const deliver = (overrides: Record<string, unknown>) => {
     const body = eventBody(overrides);
@@ -67,7 +73,11 @@ const subscriptionEvent = (id: string, type: string, status = 'active') => ({
 describe('subscription sync', () => {
   it('handles the subscription and invoice events and no others', () => {
     const { source } = fakeSource(() => Promise.resolve(null));
-    const handlers = createSubscriptionHandlers({ source, store: createMemorySubscriptionStore() });
+    const handlers = createSubscriptionHandlers({
+      erased: false,
+      source,
+      store: createMemorySubscriptionStore(),
+    });
     expect(Object.keys(handlers).sort()).toEqual([...SUBSCRIPTION_EVENT_TYPES].sort());
   });
 
@@ -203,7 +213,7 @@ describe('sync next to another handler for the same event type', () => {
     const events = createMemoryEventStore();
     const other: string[] = [];
     const handlers = composeHandlers(
-      createSubscriptionHandlers({ source, store, now: () => NOW_MS }),
+      createSubscriptionHandlers({ erased: false, source, store, now: () => NOW_MS }),
       {
         'invoice.paid': () => {
           other.push('document');

@@ -43,6 +43,7 @@ export function setup() {
   const hooked: string[] = [];
   const clock = { ms: 1_000 };
   const options = {
+    erased: false as const,
     source,
     store,
     unlinked,
