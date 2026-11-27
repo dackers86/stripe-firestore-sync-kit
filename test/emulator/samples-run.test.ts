@@ -153,10 +153,7 @@ const RUNS: Record<SampleId, () => Promise<void>> = {
     expect(await call(mod, 'readAccess', {})).toEqual({ entitled: false, plan: null });
   },
   'docs/user-erasure.md#0': async () => {
-    const mod = await load(
-      'docs/user-erasure.md#0',
-      "import { initializeApp } from 'firebase-admin/app';\ninitializeApp();",
-    );
+    const mod = await load('docs/user-erasure.md#0'); // the sample starts the app itself
     const uid = `erase_${String(Date.now())}`;
     await app().collection('stripeSubscriptions').doc(`sub_${uid}`).set({ uid });
     await (mod['eraseOnUserDeleted'] as Callable).run({ data: { uid } });
