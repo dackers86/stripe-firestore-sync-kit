@@ -121,6 +121,7 @@ A marked user is refused with `user_erased` before the customer store or Stripe 
 What remains possible:
 
 - A page url or client secret handed out before the erasure stays usable until Stripe expires it. A payment made with it is taken, and handlers with the store write no record of it.
+- A user-created event delivered again after the erasure, which can happen when retries are on for that trigger, clears the mark and makes a customer: run the erasure again.
 - A call that was already running when the mark was written can leave a customer, a customer mapping, a session or a subscription behind, although it hands out nothing. Running the erasure again removes the records the kit keeps.
 - The function kit has no erasure and passes no store.
 
