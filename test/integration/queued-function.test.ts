@@ -11,6 +11,7 @@ import { createQueuedWebhookHandler } from '../../src/webhook/queued.js';
 import { createEventWorker } from '../../src/webhook/worker.js';
 import { emulatorDb, uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, startFlow, waitFor } from './support.js';
+import { ifOwned } from './own.js';
 
 const key = integrationKey();
 const EVENTS = ['payment_intent.succeeded'];
@@ -72,7 +73,9 @@ describe.skipIf(key === undefined)(
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
       customer = created.id;
-      cleanup.add('delete customer', () => stripe.customers.del(customer));
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer, (one) => stripe.customers.del(one)),
+      );
       const db = emulatorDb();
       const ledger = createFirestoreEventLedger(db, { collection: events });
       const paymentHandlers = createPaymentHandlers({

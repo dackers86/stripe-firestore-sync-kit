@@ -12,6 +12,7 @@ import { createWebhookHandler } from '../../src/webhook/handler.js';
 import { createMemoryEventStore } from '../../src/webhook/memory-store.js';
 import { emulatorDb, uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, startFlow, waitFor } from './support.js';
+import { belongsTo, claim, ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 const EVENTS = [
@@ -77,13 +78,19 @@ describe.skipIf(key === undefined)(
         frozen_time: Math.floor(Date.now() / 1000),
         name: tag,
       });
-      cleanup.add('delete test clock', () => stripe.testHelpers.testClocks.del(clock.id));
+      cleanup.add('delete test clock', () =>
+        ifOwned(stripe.testHelpers.testClocks, clock.id, (one) =>
+          stripe.testHelpers.testClocks.del(one),
+        ),
+      );
       const customer = await stripe.customers.create({
         test_clock: clock.id,
         metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
-      const method = await stripe.paymentMethods.attach(card, { customer: customer.id });
-      await stripe.customers.update(customer.id, {
+      const method = await stripe.paymentMethods.attach(card, {
+        customer: await owned(stripe.customers, customer.id),
+      });
+      await stripe.customers.update(await owned(stripe.customers, customer.id), {
         invoice_settings: { default_payment_method: method.id },
       });
       return customer.id;
@@ -96,7 +103,7 @@ describe.skipIf(key === undefined)(
         items: [{ price }],
         payment_behavior: 'allow_incomplete',
         expand: ['latest_invoice'],
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
       const invoice = sub.latest_invoice;
       if (invoice === null || typeof invoice === 'string') throw new Error('no first invoice');
@@ -160,7 +167,11 @@ describe.skipIf(key === undefined)(
         name: `Kit test ${tag}`,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+      cleanup.add('archive product', () =>
+        ifOwned(stripe.products, product.id, (one) =>
+          stripe.products.update(one, { active: false }),
+        ),
+      );
       const created = await stripe.prices.create({
         product: product.id,
         currency: 'gbp',
@@ -168,7 +179,9 @@ describe.skipIf(key === undefined)(
         recurring: { interval: 'month' },
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive price', () => stripe.prices.update(created.id, { active: false }));
+      cleanup.add('archive price', () =>
+        ifOwned(stripe.prices, created.id, (one) => stripe.prices.update(one, { active: false })),
+      );
       price = created.id;
     }, 120_000);
 
@@ -233,8 +246,12 @@ describe.skipIf(key === undefined)(
       const customer = await newCustomer('pm_card_chargeCustomerFail');
       const { sub, invoice } = await subscribe(customer);
       await read(invoices, invoice.id, (d) => d['status'] === 'open', 'the open invoice');
-      const good = await stripe.paymentMethods.attach('pm_card_visa', { customer });
-      await stripe.invoices.pay(invoice.id, { payment_method: good.id });
+      const good = await stripe.paymentMethods.attach('pm_card_visa', {
+        customer: await owned(stripe.customers, customer),
+      });
+      await stripe.invoices.pay(await claim(stripe.invoices, invoice.id, belongsTo(customer)), {
+        payment_method: good.id,
+      });
       expect(
         await read(invoices, invoice.id, (d) => d['status'] === 'paid', 'the paid invoice'),
       ).toMatchObject({ status: 'paid', amountPaid: 1000, subscriptionId: sub.id });
@@ -251,7 +268,10 @@ describe.skipIf(key === undefined)(
     it('writes a void invoice after an open invoice is voided', async () => {
       const { sub, invoice } = await subscribe(await newCustomer('pm_card_chargeCustomerFail'));
       await read(invoices, invoice.id, (d) => d['status'] === 'open', 'the open invoice');
-      await stripe.invoices.voidInvoice(invoice.id);
+      const billed = typeof invoice.customer === 'string' ? invoice.customer : '';
+      await stripe.invoices.voidInvoice(
+        await claim(stripe.invoices, invoice.id, belongsTo(await owned(stripe.customers, billed))),
+      );
       expect(
         await read(invoices, invoice.id, (d) => d['status'] === 'void', 'the void invoice'),
       ).toMatchObject({ status: 'void', amountPaid: 0, subscriptionId: sub.id });
@@ -264,8 +284,12 @@ describe.skipIf(key === undefined)(
       gate.arm();
       const { sub, invoice } = await subscribe(customer);
       await gate.held;
-      const good = await stripe.paymentMethods.attach('pm_card_visa', { customer });
-      await stripe.invoices.pay(invoice.id, { payment_method: good.id });
+      const good = await stripe.paymentMethods.attach('pm_card_visa', {
+        customer: await owned(stripe.customers, customer),
+      });
+      await stripe.invoices.pay(await claim(stripe.invoices, invoice.id, belongsTo(customer)), {
+        payment_method: good.id,
+      });
       await read(invoices, invoice.id, (d) => d['status'] === 'paid', 'the paid invoice');
       gate.release();
       await waitFor(

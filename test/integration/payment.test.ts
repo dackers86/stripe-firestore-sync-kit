@@ -16,6 +16,7 @@ import {
   startWebhookServer,
   waitFor,
 } from './support.js';
+import { ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 const EVENTS = [
@@ -60,7 +61,9 @@ describe.skipIf(key === undefined)(
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
       customer = created.id;
-      cleanup.add('delete customer', () => stripe.customers.del(customer));
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer, (one) => stripe.customers.del(one)),
+      );
     });
 
     afterAll(async () => {
@@ -121,7 +124,7 @@ describe.skipIf(key === undefined)(
         customer,
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
-      await stripe.paymentIntents.cancel(intent.id);
+      await stripe.paymentIntents.cancel(await owned(stripe.paymentIntents, intent.id));
       expect(await documentOf(intent.id, 'the canceled payment document')).toMatchObject({
         status: 'canceled',
         amount: 1700,

@@ -21,6 +21,7 @@ import {
   findSession,
   waitFor,
 } from './support.js';
+import { ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 // Only the two Checkout events are forwarded: the payment document of the completed session must come from checkout.session.completed itself.
@@ -73,14 +74,20 @@ describe.skipIf(key === undefined)(
         name: `Kit test ${tag}`,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+      cleanup.add('archive product', () =>
+        ifOwned(stripe.products, product.id, (one) =>
+          stripe.products.update(one, { active: false }),
+        ),
+      );
       const price = await stripe.prices.create({
         product: product.id,
         currency: 'gbp',
         unit_amount: 1000,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+      cleanup.add('archive price', () =>
+        ifOwned(stripe.prices, price.id, (one) => stripe.prices.update(one, { active: false })),
+      );
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         line_items: [{ quantity: 1, price: price.id }],
@@ -89,7 +96,7 @@ describe.skipIf(key === undefined)(
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
       expect(session.status, 'a new session is open: nothing is stored for it').toBe('open');
-      await stripe.checkout.sessions.expire(session.id);
+      await stripe.checkout.sessions.expire(await owned(stripe.checkout.sessions, session.id));
       const doc = await waitFor(
         async () => {
           const snap = await emulatorDb().collection(sessions).doc(session.id).get();
@@ -150,7 +157,9 @@ describe.skipIf(key === undefined)(
             const product = item.price?.product;
             if (typeof product === 'object' && !('deleted' in product)) {
               cleanup.add('archive product', () =>
-                stripe.products.update(product.id, { active: false }),
+                ifOwned(stripe.products, product.id, (one) =>
+                  stripe.products.update(one, { active: false }),
+                ),
               );
             }
           }

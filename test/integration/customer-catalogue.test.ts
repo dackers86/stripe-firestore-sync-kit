@@ -12,6 +12,7 @@ import { createWebhookHandler } from '../../src/webhook/handler.js';
 import { createMemoryEventStore } from '../../src/webhook/memory-store.js';
 import { emulatorDb, uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, startFlow, waitFor } from './support.js';
+import { ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 const EVENTS = [
@@ -92,17 +93,21 @@ describe.skipIf(key === undefined)(
       const customer = await stripe.customers.create({
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
-      cleanup.add('delete customer', () => stripe.customers.del(customer.id));
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer.id, (one) => stripe.customers.del(one)),
+      );
       expect(await doc(customers, customer.id, () => true, 'the customer record')).toMatchObject({
         firebaseUid: uid,
         deleted: false,
         taxExempt: 'none',
       });
-      await stripe.customers.update(customer.id, { tax_exempt: 'exempt' });
+      await stripe.customers.update(await owned(stripe.customers, customer.id), {
+        tax_exempt: 'exempt',
+      });
       expect(
         await doc(customers, customer.id, (d) => d['taxExempt'] === 'exempt', 'the tax exemption'),
       ).toMatchObject({ taxExempt: 'exempt', deleted: false });
-      const taxId = await stripe.customers.createTaxId(customer.id, {
+      const taxId = await stripe.customers.createTaxId(await owned(stripe.customers, customer.id), {
         type: 'gb_vat',
         value: 'GB123456789',
       });
@@ -113,7 +118,7 @@ describe.skipIf(key === undefined)(
         'the tax id',
       );
       expect((withTaxId['taxIds'] as { type: string }[])[0]?.type).toBe('gb_vat');
-      await stripe.customers.deleteTaxId(customer.id, taxId.id);
+      await stripe.customers.deleteTaxId(await owned(stripe.customers, customer.id), taxId.id);
       expect(
         await doc(
           customers,
@@ -129,7 +134,7 @@ describe.skipIf(key === undefined)(
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
       await doc(customers, customer.id, () => true, 'the customer record');
-      await stripe.customers.del(customer.id);
+      await stripe.customers.del(await owned(stripe.customers, customer.id));
       expect(
         await doc(customers, customer.id, (d) => d['deleted'] === true, 'the deletion'),
       ).toMatchObject({
@@ -143,13 +148,19 @@ describe.skipIf(key === undefined)(
         description: 'A test product',
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+      cleanup.add('archive product', () =>
+        ifOwned(stripe.products, product.id, (one) =>
+          stripe.products.update(one, { active: false }),
+        ),
+      );
       expect(await doc(products, product.id, () => true, 'the product document')).toMatchObject({
         name: `Kit test ${tag}`,
         active: true,
         deleted: false,
       });
-      await stripe.products.update(product.id, { name: `Kit test renamed ${tag}` });
+      await stripe.products.update(await owned(stripe.products, product.id), {
+        name: `Kit test renamed ${tag}`,
+      });
       expect(
         await doc(
           products,
@@ -166,7 +177,9 @@ describe.skipIf(key === undefined)(
         lookup_key: `kit-${tag}`,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+      cleanup.add('archive price', () =>
+        ifOwned(stripe.prices, price.id, (one) => stripe.prices.update(one, { active: false })),
+      );
       expect(await doc(prices, price.id, () => true, 'the price document')).toMatchObject({
         productId: product.id,
         currency: 'gbp',
@@ -176,7 +189,7 @@ describe.skipIf(key === undefined)(
         lookupKey: `kit-${tag}`,
         active: true,
       });
-      await stripe.prices.update(price.id, { active: false });
+      await stripe.prices.update(await owned(stripe.prices, price.id), { active: false });
       expect(
         await doc(prices, price.id, (d) => d['active'] === false, 'the archived price'),
       ).toMatchObject({
@@ -188,7 +201,7 @@ describe.skipIf(key === undefined)(
         metadata: { [TAG_KEY]: tag },
       });
       await doc(products, gone.id, () => true, 'the second product document');
-      await stripe.products.del(gone.id);
+      await stripe.products.del(await owned(stripe.products, gone.id));
       expect(
         await doc(products, gone.id, (d) => d['deleted'] === true, 'the product tombstone'),
       ).toMatchObject({

@@ -11,6 +11,7 @@ import { createMemoryEventStore } from '../../src/webhook/memory-store.js';
 import { FAKE_SECRET } from '../support/sign.js';
 import { emulatorDb, uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, waitFor } from './support.js';
+import { ifOwned } from './own.js';
 
 const key = integrationKey();
 const TYPES = ['payment_intent.succeeded'];
@@ -34,7 +35,9 @@ describe.skipIf(key === undefined)(
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
       customer = created.id;
-      cleanup.add('delete customer', () => stripe.customers.del(customer));
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer, (one) => stripe.customers.del(one)),
+      );
     }, 120_000);
 
     afterAll(async () => {

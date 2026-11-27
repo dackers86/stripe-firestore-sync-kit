@@ -8,6 +8,7 @@ import { createSubscriptionClaims } from '../../src/claims/subscription-claims.j
 import { createFirestoreSubscriptionStore } from '../../src/subscriptions/firestore-store.js';
 import { uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
+import { owned } from './own.js';
 
 const key = integrationKey();
 const emulators = process.env['FIREBASE_AUTH_EMULATOR_HOST'] !== undefined;
@@ -32,7 +33,8 @@ describe.skipIf(key === undefined)('uninstall: Stripe webhook endpoint (test API
     const customer = await stripe.customers.create({ metadata: { [TAG_KEY]: tag } });
     cleanup.add('delete customer', async () => {
       const now = await stripe.customers.retrieve(customer.id);
-      if (!('deleted' in now)) await stripe.customers.del(customer.id);
+      if (!('deleted' in now))
+        await stripe.customers.del(await owned(stripe.customers, customer.id));
     });
     const endpoint = await stripe.webhookEndpoints.create({
       url: `https://uninstall-${tag}.invalid/stripe-webhook`,
@@ -41,7 +43,7 @@ describe.skipIf(key === undefined)('uninstall: Stripe webhook endpoint (test API
     });
     cleanup.add('delete webhook endpoint', async () => {
       try {
-        await stripe.webhookEndpoints.del(endpoint.id);
+        await stripe.webhookEndpoints.del(await owned(stripe.webhookEndpoints, endpoint.id));
       } catch (error) {
         if ((error as { code?: unknown }).code !== 'resource_missing') throw error;
       }
@@ -50,7 +52,9 @@ describe.skipIf(key === undefined)('uninstall: Stripe webhook endpoint (test API
       (await stripe.webhookEndpoints.list({ limit: 100 })).data.some((e) => e.id === endpoint.id);
     expect(await listed(), 'the endpoint exists before the uninstall').toBe(true);
 
-    const result = await stripe.webhookEndpoints.del(endpoint.id);
+    const result = await stripe.webhookEndpoints.del(
+      await owned(stripe.webhookEndpoints, endpoint.id),
+    );
     expect(result).toMatchObject({ id: endpoint.id, deleted: true });
 
     expect(await listed(), 'the endpoint is gone from the account').toBe(false);

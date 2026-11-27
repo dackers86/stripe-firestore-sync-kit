@@ -8,6 +8,7 @@ import { createMemoryCustomerStore } from '../../src/checkout/memory-store.js';
 import { createMemoryTrialStore } from '../../src/checkout/memory-trial-store.js';
 import { STRIPE_API_VERSION, createStripeClient } from '../../src/checkout/stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
+import { ifOwned } from './own.js';
 
 const key = integrationKey();
 const DONE = 'https://example.test/done';
@@ -27,7 +28,11 @@ describe.skipIf(key === undefined)(
         name: `Kit test ${tag}`,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+      cleanup.add('archive product', () =>
+        ifOwned(stripe.products, product.id, (one) =>
+          stripe.products.update(one, { active: false }),
+        ),
+      );
       const made = await stripe.prices.create({
         product: product.id,
         currency: 'gbp',
@@ -35,7 +40,9 @@ describe.skipIf(key === undefined)(
         recurring: { interval: 'month' },
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive price', () => stripe.prices.update(made.id, { active: false }));
+      cleanup.add('archive price', () =>
+        ifOwned(stripe.prices, made.id, (one) => stripe.prices.update(one, { active: false })),
+      );
       price = made.id;
     }, 120_000);
 
@@ -49,7 +56,9 @@ describe.skipIf(key === undefined)(
       const customer = await stripe.customers.create({
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
-      cleanup.add('delete customer', () => stripe.customers.del(customer.id));
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer.id, (one) => stripe.customers.del(one)),
+      );
       const store = createMemoryCustomerStore();
       await store.putIfAbsent(uid, customer.id);
       let ahead = 0;
