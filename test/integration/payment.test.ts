@@ -46,6 +46,7 @@ describe.skipIf(key === undefined)(
         endpointSecret: forwarding.secret,
         store: createMemoryEventStore(),
         handlers: createPaymentHandlers({
+          erased: false,
           stripe: createPaymentStripeClient(key),
           payments: createFirestorePaymentStore(db, { collection }),
         }),

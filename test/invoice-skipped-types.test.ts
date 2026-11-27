@@ -23,6 +23,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 
 // The real invoice handler set, with fake Stripe and store objects: the handler set's keys are what the webhook handles.
 const handlers = createInvoiceHandlers({
+  erased: false,
   stripe: { invoices: { retrieve: () => Promise.resolve(null) } },
   invoices: { apply: () => Promise.resolve(undefined) },
 } as never);

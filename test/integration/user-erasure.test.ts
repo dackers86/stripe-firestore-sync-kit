@@ -53,13 +53,18 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     db.put(`stripeCustomerRecords/${onCustomer}`, { firebaseUid: withOption });
 
     const base = { db, store };
-    const keepStripe = await createUserErasure({ ...base, cancelSubscriptions: false })({
+    const keepStripe = await createUserErasure({
+      erased: false,
+      ...base,
+      cancelSubscriptions: false,
+    })({
       data: { uid: off },
     });
     expect(keepStripe).toMatchObject({ stripeCustomersDeleted: 0, mappingRemoved: true });
     expect(await isDeleted(offCustomer)).toBe(false); // told to leave the subscriptions: Stripe is untouched
 
     const erase = createUserErasure({
+      erased: false,
       ...base,
       stripe: createErasureStripeClient(key),
       deleteStripeCustomer: true,
@@ -81,6 +86,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     const customer = await makeCustomer(uid);
     db.put(`stripeCustomerRecords/${customer}`, { firebaseUid: uid });
     const erase = createUserErasure({
+      erased: false,
       db,
       store: createMemoryCustomerStore(),
       stripe: createErasureStripeClient(key),
@@ -101,6 +107,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     db.put(`stripeCustomerRecords/${other}`, { firebaseUid: `user_other_${tag}` });
     db.put('stripeSubscriptions/sub_test_x', { uid, customerId: other }); // a record that points at someone else's customer
     const erase = createUserErasure({
+      erased: false,
       db,
       store,
       stripe: createErasureStripeClient(key),
@@ -121,6 +128,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     await store.putIfAbsent(uid, customer);
     await stripe.customers.del(customer); // deleted by someone else before the erasure runs
     const erase = createUserErasure({
+      erased: false,
       db,
       store,
       stripe: createErasureStripeClient(key),
@@ -205,7 +213,12 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     const store = createMemoryCustomerStore();
     await store.putIfAbsent(uid, customer);
     db.put(`stripeCustomerRecords/${customer}`, { firebaseUid: uid });
-    const erase = createUserErasure({ db, store, stripe: createErasureStripeClient(key) });
+    const erase = createUserErasure({
+      erased: false,
+      db,
+      store,
+      stripe: createErasureStripeClient(key),
+    });
     expect(await erase({ data: { uid } })).toMatchObject({
       sessionsExpired: 1,
       schedulesCanceled: 2,
@@ -272,7 +285,13 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     const store = createMemoryCustomerStore();
     await store.putIfAbsent(uid, customer);
     const client = createErasureStripeClient(key);
-    const erase = createUserErasure({ db, store, stripe: client, deleteStripeCustomer: true });
+    const erase = createUserErasure({
+      erased: false,
+      db,
+      store,
+      stripe: client,
+      deleteStripeCustomer: true,
+    });
     expect(await erase({ data: { uid } })).toMatchObject({
       sessionsExpired: 1,
       subscriptionsCanceled: 1,
@@ -283,7 +302,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
 
     // the default erasure, finding the customer deleted, still reads its subscriptions
     await store.putIfAbsent(uid, customer);
-    const again = createUserErasure({ db, store, stripe: client });
+    const again = createUserErasure({ erased: false, db, store, stripe: client });
     expect(await again({ data: { uid } })).toMatchObject({
       subscriptionsCanceled: 0,
       mappingRemoved: true,

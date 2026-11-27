@@ -43,6 +43,7 @@ function setup(first: InvoiceObject = invoice()) {
     endpointSecret: FAKE_SECRET,
     store: createMemoryEventStore(),
     handlers: createInvoiceHandlers({
+      erased: false,
       stripe: client,
       invoices: createFirestoreInvoiceStore(db),
       now: () => clock.ms,
@@ -169,6 +170,7 @@ describe('the closing states', () => {
       throw new Error('x');
     };
     const handlers = createInvoiceHandlers({
+      erased: false,
       stripe: { invoices: { retrieve: noop } },
       invoices: { apply: noop },
     });

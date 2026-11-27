@@ -117,6 +117,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'pi_1' },
     handlers: (mode, livemode, writes) =>
       kit.createPaymentHandlers({
+        erased: false,
         stripe: { mode, paymentIntents: { retrieve: resolved(intent(livemode)) } } as never,
         payments: recorder(writes),
       }),
@@ -126,6 +127,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'cs_test_1' },
     handlers: (mode, livemode, writes) =>
       kit.createSessionHandlers({
+        erased: false,
         stripe: {
           mode,
           checkout: {
@@ -150,6 +152,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'ch_1' },
     handlers: (mode, livemode, writes) =>
       kit.createFlagHandlers({
+        erased: false,
         stripe: {
           mode,
           charges: { retrieve: resolved(charge(livemode)) },
@@ -164,6 +167,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'dp_1' },
     handlers: (mode, livemode, writes) =>
       kit.createFlagHandlers({
+        erased: false,
         stripe: {
           mode,
           charges: { retrieve: resolved(charge(livemode)) },
@@ -180,6 +184,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'in_1' },
     handlers: (mode, livemode, writes) =>
       kit.createInvoiceHandlers({
+        erased: false,
         stripe: { mode, invoices: { retrieve: resolved(invoice(livemode)) } } as never,
         invoices: recorder(writes),
       }),
@@ -189,6 +194,7 @@ const CASES: Record<string, Case> = {
     object: { parent: { subscription_details: { subscription: 'sub_1' } } },
     handlers: (mode, livemode, writes) =>
       kit.createInvoiceHandlers({
+        erased: false,
         stripe: {
           mode,
           invoices: {
@@ -259,6 +265,7 @@ const CASES: Record<string, Case> = {
     object: { customer: 'cus_1' },
     handlers: (mode, livemode, writes) =>
       kit.createEntitlementHandlers({
+        erased: false,
         stripe: {
           mode,
           customers: { retrieve: resolved({ id: 'cus_1', livemode, metadata: meta }) },
@@ -272,6 +279,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'cus_1' },
     handlers: (mode, livemode, writes) =>
       kit.createCustomerRecordHandlers({
+        erased: false,
         stripe: {
           mode,
           customers: { retrieve: resolved({ id: 'cus_1', livemode, metadata: meta }) },
@@ -284,6 +292,7 @@ const CASES: Record<string, Case> = {
     object: { customer: 'cus_1' },
     handlers: (mode, livemode, writes) =>
       kit.createCustomerRecordHandlers({
+        erased: false,
         stripe: {
           mode,
           customers: { retrieve: resolved({ id: 'cus_1', livemode, metadata: meta }) },
@@ -297,6 +306,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'sub_1' },
     handlers: (mode, livemode, writes) =>
       kit.createSubscriptionHandlers({
+        erased: false,
         source: subscriptionSource(mode, livemode),
         store: recorder(writes),
         unlinked: recorder(writes),
@@ -307,6 +317,7 @@ const CASES: Record<string, Case> = {
     object: { id: 'cus_1' },
     handlers: (mode, livemode, writes) =>
       kit.createUnlinkedAttachHandlers({
+        erased: false,
         source: subscriptionSource(mode, livemode),
         store: recorder(writes),
         unlinked: recorder(writes),

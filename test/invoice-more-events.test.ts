@@ -58,6 +58,7 @@ function setup(options: { retrieved?: InvoiceObject; previewed?: InvoiceObject |
     endpointSecret: FAKE_SECRET,
     store: createMemoryEventStore(),
     handlers: createInvoiceHandlers({
+      erased: false,
       stripe: client,
       invoices: createFirestoreInvoiceStore(db),
       now: () => clock.ms,
@@ -274,6 +275,7 @@ describe('invoice.upcoming', () => {
       invoices: { retrieve: () => Promise.resolve(invoice()) },
     };
     const handlers = createInvoiceHandlers({
+      erased: false,
       stripe: client,
       invoices: createFirestoreInvoiceStore(createFakePaymentDb()),
     });

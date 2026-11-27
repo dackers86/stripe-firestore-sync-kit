@@ -76,6 +76,7 @@ describe.skipIf(key === undefined)(
       const db = emulatorDb();
       const ledger = createFirestoreEventLedger(db, { collection: events });
       const paymentHandlers = createPaymentHandlers({
+        erased: false,
         stripe: createPaymentStripeClient(key),
         payments: createFirestorePaymentStore(db, { collection: payments }),
       });

@@ -90,6 +90,7 @@ describe.skipIf(key === undefined)(
           endpointSecret: flow.secret,
           store: createMemoryEventStore(),
           handlers: createSubscriptionHandlers({
+            erased: false,
             source: createStripeSubscriptionSource(key),
             store: createFirestoreSubscriptionStore(emulatorDb(), { collection }),
           }),
