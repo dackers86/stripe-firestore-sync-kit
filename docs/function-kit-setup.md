@@ -15,7 +15,7 @@ The steps below were run locally: an empty folder outside the repository, the Fi
 Not proven:
 
 - The install command `firebase functions:kits:install`. It stops with `Failed to authenticate` unless someone is signed in, so it has not been run.
-- `npm install` of the packed kit. The kit depends on the library through `file:..`, which resolves only inside this repository, so a clean install is not covered.
+- A plain install of the packed kit. The kit depends on the library through `file:..`, which resolves only inside this repository. Step 2 repoints it; that way of installing was used on the emulators with made-up keys, not in a deploy.
 - A deploy, a signed-in user, checkout or the portal with a Stripe key, refunds and disputes.
 - The check of a real App Check token, and the cap on instances: the emulator does not verify tokens and does not apply the cap.
 
@@ -24,7 +24,16 @@ Not proven:
 The kit is not installable from a registry yet. Install it with a local file dependency and `--no-audit --no-fund`, and do not look up any package name in a registry.
 
 1. In this repository, run `npm ci && npm run build && npm pack` for the library, and `npm pack` inside `function-kit/`.
-2. In an empty folder, unpack the kit's tarball into `function-kits/stripe/source`. Its dependencies must be available to that folder: the proof linked them from this repository's `node_modules`, and a project that installs them is not covered.
+2. In an empty folder, unpack the kit's tarball into `function-kits/stripe/source`, copy the library's tarball into that folder, and install there:
+
+   ```sh
+   npm pkg set dependencies.stripe-firestore-sync-kit=file:./stripe-firestore-sync-kit-0.0.1.tgz
+   printf 'audit=false\nfund=false\n' > .npmrc
+   npm install --no-audit --no-fund
+   ```
+
+   Keep the `.npmrc`: a later plain `npm install` there would otherwise send an audit request.
+
 3. Write `firebase.json` with the kit entry. The shape comes from the Firebase CLI version this repository pins (15.37.0):
 
 ```json
