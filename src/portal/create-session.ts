@@ -41,7 +41,7 @@ export interface PortalConfigInput {
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot open the portal. Without it nobody is refused for this.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased?: ErasedUserStore | false;
   readonly log?: (entry: PortalLogEntry) => void;
 }
 
