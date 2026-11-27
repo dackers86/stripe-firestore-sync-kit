@@ -1,11 +1,13 @@
-/** What the callable functions share: the signed-in user first, then the settings, each refusal with a fixed code. */
+/** What the callable functions share: the signed-in user first, then App Check, then the settings, each refusal with a fixed code. */
 import { HttpsError } from 'firebase-functions/v2/https';
-import { readCallableSettings } from './params.js';
+import { readAppCheckEnforced, readCallableSettings, readInstanceCap } from './params.js';
 import { KitSettingError, type CallableSettings, type SettingName } from './settings.js';
 
 export interface CallableRequest {
   readonly data: unknown;
   readonly auth?: { readonly uid: string } | undefined;
+  /** Set by Firebase only when the App Check token of the call was verified. */
+  readonly app?: object | undefined;
 }
 
 export type MisconfiguredEntry = { code: 'misconfigured'; setting: SettingName };
@@ -14,20 +16,43 @@ export type FunctionsCode =
   'unauthenticated' | 'invalid-argument' | 'failed-precondition' | 'unavailable' | 'aborted';
 
 /** The user id from the verified sign-in. A caller without one is refused before any setting is read or anything is opened. */
-export function signedIn(request: CallableRequest): string {
+function signedIn(request: CallableRequest): string {
   const uid = request.auth?.uid;
   if (uid === undefined || uid === '') throw new HttpsError('unauthenticated', 'unauthenticated');
   return uid;
 }
 
-export function callableSettings(log: (entry: MisconfiguredEntry) => void): CallableSettings {
+export type AppCheckEntry = { code: 'app_check_refused' };
+
+function orMisconfigured<Value>(log: (entry: MisconfiguredEntry) => void, run: () => Value): Value {
   try {
-    return readCallableSettings();
+    return run();
   } catch (error) {
     if (!(error instanceof KitSettingError)) throw error;
     log({ code: 'misconfigured', setting: error.setting });
     throw new HttpsError('failed-precondition', 'misconfigured'); // the caller is not told which setting
   }
+}
+
+/**
+ * -> the user id of a call that may go on. With App Check on, a call whose token is missing or was not verified is refused. The setting is
+ * read here, on each call, and not given to `onCall` as `enforceAppCheck`: that is read while the function loads, and takes a wrong value for off.
+ */
+export function admit(
+  request: CallableRequest,
+  log: (entry: MisconfiguredEntry | AppCheckEntry) => void,
+): string {
+  const uid = signedIn(request);
+  if (orMisconfigured(log, readAppCheckEnforced) && request.app === undefined) {
+    log({ code: 'app_check_refused' });
+    throw new HttpsError('unauthenticated', 'unauthenticated');
+  }
+  orMisconfigured(log, readInstanceCap);
+  return uid;
+}
+
+export function callableSettings(log: (entry: MisconfiguredEntry) => void): CallableSettings {
+  return orMisconfigured(log, readCallableSettings);
 }
 
 /** The request data as an object, or nothing to read from. */

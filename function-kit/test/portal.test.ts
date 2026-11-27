@@ -104,6 +104,19 @@ describe('the portal callable of the kit', () => {
     expect(JSON.stringify(logs)).not.toContain('MARKER');
   });
 
+  it('with App Check on, refuses a call without a token and touches nothing; with one, answers', async () => {
+    stub({ ENFORCE_APP_CHECK: 'on' });
+    const { deps, database, portal } = await setup();
+    expect(await refusal(answerPortal(request(null), deps))).toEqual([
+      'unauthenticated',
+      'unauthenticated',
+      undefined,
+    ]);
+    expect([database.mock.calls.length, portal.mock.calls.length]).toEqual([0, 0]);
+    const verified = { ...request(null), app: { appId: 'made-up' } };
+    await expect(answerPortal(verified, deps)).resolves.toHaveProperty('url');
+  });
+
   it('refuses a caller who is not signed in before anything is read or opened', async () => {
     stub({ STRIPE_API_KEY: undefined });
     const { deps, database, portal } = await setup();

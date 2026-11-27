@@ -15,6 +15,11 @@ afterEach(() => {
   vi.resetModules();
 });
 
+interface Options {
+  secrets: { name: string }[];
+  maxInstances: { name: string };
+}
+
 interface Deps {
   database: () => unknown;
   log: (entry: unknown) => void;
@@ -32,7 +37,8 @@ describe('the entry of the kit', () => {
     vi.doMock('firebase-admin/firestore', () => ({ getFirestore: () => db }));
     vi.doMock('firebase-functions/logger', () => ({ info }));
     vi.doMock('firebase-functions/v2/https', () => ({
-      onRequest: (_options: unknown, handler: unknown) => handler,
+      onRequest: (options: unknown, handler: unknown) =>
+        Object.assign(handler as object, { options }),
       onCall: (options: unknown, handler: unknown) => Object.assign(handler as object, { options }),
     }));
     const answerCheckout = vi.fn<(request: unknown, deps: Deps) => unknown>();
@@ -44,6 +50,7 @@ describe('the entry of the kit', () => {
     const handler = entry.stripeWebhook as unknown as (request: object, response: object) => void;
     const request = {};
     const response = {};
+    expect(entry.stripeWebhook).not.toHaveProperty('options.maxInstances');
     handler(request, response);
     expect(answerWebhook).toHaveBeenCalledWith(request, response, expect.anything());
     expect(initializeApp).not.toHaveBeenCalled();
@@ -54,8 +61,10 @@ describe('the entry of the kit', () => {
     deps.log({ code: 'misconfigured' });
     expect(info).toHaveBeenCalledWith({ code: 'misconfigured' });
     const callable = entry.createCheckoutSession as unknown as ((request: object) => void) & {
-      options: { secrets: { name: string }[] };
+      options: Options;
     };
+    expect(callable.options.maxInstances.name).toBe('CALLABLE_MAX_INSTANCES');
+    expect(callable.options).not.toHaveProperty('enforceAppCheck');
     expect(callable.options.secrets.map((secret) => secret.name)).toEqual(['STRIPE_API_KEY']);
     callable(request);
     const checkoutDeps = answerCheckout.mock.calls[0]?.[1] as Deps;
@@ -63,13 +72,26 @@ describe('the entry of the kit', () => {
     checkoutDeps.log({ code: 'session_created' });
     expect(info).toHaveBeenCalledWith({ code: 'session_created' });
     const portal = entry.createPortalSession as unknown as ((request: object) => void) & {
-      options: { secrets: { name: string }[] };
+      options: Options;
     };
+    expect(portal.options.maxInstances.name).toBe('CALLABLE_MAX_INSTANCES');
     expect(portal.options.secrets.map((secret) => secret.name)).toEqual(['STRIPE_API_KEY']);
     portal(request);
     const portalDeps = answerPortal.mock.calls[0]?.[1] as Deps;
     expect(portalDeps.database()).toBe(db);
     portalDeps.log({ code: 'no_customer' });
     expect(info).toHaveBeenCalledWith({ code: 'no_customer' });
+  });
+});
+
+describe('what a deployment of the kit is told', () => {
+  it('caps the instances of both callable functions with the setting, and not those of the webhook', async () => {
+    vi.resetModules();
+    const entry = await import('../src/index.js');
+    const cap = (fn: unknown) =>
+      String((fn as { __endpoint: { maxInstances?: unknown } }).__endpoint.maxInstances);
+    expect(cap(entry.createCheckoutSession)).toBe('params.CALLABLE_MAX_INSTANCES');
+    expect(cap(entry.createPortalSession)).toBe('params.CALLABLE_MAX_INSTANCES');
+    expect(cap(entry.stripeWebhook)).not.toContain('CALLABLE_MAX_INSTANCES');
   });
 });

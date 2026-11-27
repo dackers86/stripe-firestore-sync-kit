@@ -24,7 +24,8 @@ export interface RawSettings {
   readonly FUNCTIONS_REGION: string;
 }
 
-export type SettingName = keyof RawSettings;
+/** The last two decide who a callable function lets in and how far it scales; the webhook reads neither. */
+export type SettingName = keyof RawSettings | 'ENFORCE_APP_CHECK' | 'CALLABLE_MAX_INSTANCES';
 
 export interface KitSettings {
   readonly apiKey: string;
@@ -73,7 +74,7 @@ function check(setting: SettingName, run: () => unknown): void {
   }
 }
 
-function text(raw: Partial<RawSettings>, setting: SettingName): string {
+function text(raw: Partial<RawSettings>, setting: keyof RawSettings): string {
   const value: unknown = raw[setting];
   if (typeof value !== 'string') throw new KitSettingError(setting);
   return value;
@@ -85,7 +86,7 @@ function checkoutAccepts(prices: KitSettings['prices'], successUrls: readonly st
   defineCheckoutConfig({ stripe, store, prices, successUrls, cancelUrls: [PAGE] });
 }
 
-function priceIds(raw: Partial<RawSettings>, setting: SettingName): string[] {
+function priceIds(raw: Partial<RawSettings>, setting: keyof RawSettings): string[] {
   const ids = words(text(raw, setting));
   for (const id of ids)
     check(setting, () => {
@@ -94,7 +95,7 @@ function priceIds(raw: Partial<RawSettings>, setting: SettingName): string[] {
   return ids;
 }
 
-function pages(raw: Partial<RawSettings>, setting: SettingName): string[] {
+function pages(raw: Partial<RawSettings>, setting: keyof RawSettings): string[] {
   const urls = words(text(raw, setting));
   check(setting, () => definePortalConfig({ stripe, store, returnUrls: urls }));
   return urls;
@@ -116,6 +117,21 @@ export function parseSettings(raw: RawSettings): KitSettings {
     defineWebhookConfig({ endpointSecret: webhookSecret, store }),
   );
   return { ...parseCallableSettings(raw), webhookSecret };
+}
+
+const INSTANCES = /^[1-9][0-9]{0,2}$/;
+
+/** -> whether App Check is enforced. Only "on" turns it on and only "off" or nothing leaves it off; anything else is refused. */
+export function appCheckEnforced(value: string): boolean {
+  if (value !== 'on' && value !== 'off' && value !== '')
+    throw new KitSettingError('ENFORCE_APP_CHECK');
+  return value === 'on';
+}
+
+/** Refuses a cap on instances that is set and is not a whole number from 1 to 999. */
+export function checkInstanceCap(value: string | undefined): void {
+  if (value !== undefined && !INSTANCES.test(value))
+    throw new KitSettingError('CALLABLE_MAX_INSTANCES');
 }
 
 export function parseCallableSettings(

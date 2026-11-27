@@ -5,6 +5,8 @@
  */
 import { defineInt, defineSecret, defineString } from 'firebase-functions/params';
 import {
+  appCheckEnforced,
+  checkInstanceCap,
   KitSettingError,
   parseCallableSettings,
   parseSettings,
@@ -23,6 +25,17 @@ const portalReturnUrls = defineString('PORTAL_RETURN_URLS', { default: '' });
 const portalConfigurationId = defineString('PORTAL_CONFIGURATION_ID', { default: '' });
 const eventRetentionDays = defineInt('EVENT_RETENTION_DAYS', { default: 30 });
 export const functionsRegion = defineString('FUNCTIONS_REGION', { default: 'us-central1' });
+const enforceAppCheck = defineString('ENFORCE_APP_CHECK', {
+  default: 'off',
+  description:
+    'Require a Firebase App Check token on the callable functions. Turn on before going live.',
+  input: { select: { options: [{ value: 'off' }, { value: 'on' }] } },
+});
+export const callableMaxInstances = defineInt('CALLABLE_MAX_INSTANCES', {
+  default: 10,
+  description: 'The most instances that each callable function runs, from 1 to 999.',
+  input: { text: { validationRegex: '^[1-9][0-9]{0,2}$' } },
+});
 
 function read<Value>(setting: SettingName, parameter: { value(): Value }): Value {
   try {
@@ -56,4 +69,14 @@ export function readSettings(): KitSettings {
 /** The checked settings of a callable function: the signing secret is not read. */
 export function readCallableSettings(): CallableSettings {
   return parseCallableSettings(callableValues());
+}
+
+/** Whether the callable functions ask for App Check now. */
+export function readAppCheckEnforced(): boolean {
+  return appCheckEnforced(read('ENFORCE_APP_CHECK', enforceAppCheck));
+}
+
+/** Throws unless the cap on instances is unset or valid. The deployment takes the value itself; this reads it as it is written. */
+export function readInstanceCap(): void {
+  checkInstanceCap(process.env[callableMaxInstances.name]);
 }

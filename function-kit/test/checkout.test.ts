@@ -96,6 +96,19 @@ describe('the checkout callable of the kit', () => {
     expect(JSON.stringify(failing.logs)).not.toContain('MARKER');
   });
 
+  it('with App Check on, refuses a call without a token and touches nothing; with one, answers', async () => {
+    stub({ ENFORCE_APP_CHECK: 'on' });
+    const { deps, database, checkout } = setup();
+    expect(await refusal(answerCheckout(request({ priceId: 'price_once' }), deps))).toEqual([
+      'unauthenticated',
+      'unauthenticated',
+      undefined,
+    ]);
+    expect([database.mock.calls.length, checkout.mock.calls.length]).toEqual([0, 0]);
+    const verified = { ...request({ priceId: 'price_once' }), app: { appId: 'made-up' } };
+    await expect(answerCheckout(verified, deps)).resolves.toHaveProperty('url');
+  });
+
   it('refuses a caller who is not signed in before anything is read or opened', async () => {
     stub({ STRIPE_API_KEY: undefined });
     const { deps, database, checkout, logs } = setup();
