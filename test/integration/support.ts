@@ -84,6 +84,10 @@ export async function waitFor<T>(
   what: string,
   timeoutMs = 45_000,
 ): Promise<T> {
+  if (process.env['KIT_IT_FORCE_FAILURE'] === 'during') {
+    await new Promise((resolve) => setTimeout(resolve, 2_000)); // let the objects be made
+    throw new Error(`failure forced while waiting for ${what}`);
+  }
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = await read();

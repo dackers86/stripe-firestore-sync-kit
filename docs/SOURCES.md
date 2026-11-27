@@ -113,6 +113,8 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 26 Nov 2026
 | Firebase: custom claims | https://firebase.google.com/docs/auth/admin/custom-claims | setting claims to null clears them | 2026-11-20 |
 | Stripe: delete a webhook endpoint | https://docs.stripe.com/api/webhook_endpoints/delete | `DELETE /v1/webhook_endpoints/{id}` | 2026-11-20 |
 | Stripe: delete a customer | https://docs.stripe.com/api/customers/delete | permanent, cancels active subscriptions, deleted customers can still be retrieved | 2026-11-20 |
+| Stripe: delete a product | https://docs.stripe.com/api/products/delete | a product can be deleted only when it has no prices | 2026-11-27 |
+| Stripe: manage products and prices | https://docs.stripe.com/products-prices/manage-prices | a price cannot be deleted through the API, only archived | 2026-11-27 |
 | Stripe: API keys | https://docs.stripe.com/keys | sandbox keys start with `sk_test_`; where the keys are shown | 2026-11-20 |
 | Stripe: testing use cases (test mode) | https://docs.stripe.com/test-mode | test mode and sandboxes; the keys decide the mode | 2026-11-20 |
 | Stripe: create a webhook endpoint (Dashboard steps) | https://docs.stripe.com/webhooks | the Dashboard steps to create an event destination and where the signing secret is shown | 2026-11-20 |
