@@ -38,6 +38,7 @@ function setup(kind: 'memory' | 'firestore' = 'memory') {
     store: createMemoryEventStore(),
     now: () => NOW_MS,
     handlers: createSubscriptionHandlers({
+      erased: false,
       source: {
         retrieve: () => {
           state.fetched += 1;
@@ -154,6 +155,7 @@ describe.each(['memory', 'firestore'] as const)(
 describe('the three new event types', () => {
   it('are handlers of the subscription sync and name their subscription from the event object', () => {
     const handlers = createSubscriptionHandlers({
+      erased: false,
       source: { retrieve: () => Promise.resolve(null) },
       store: createMemorySubscriptionStore(),
     });

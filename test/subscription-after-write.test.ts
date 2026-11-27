@@ -28,6 +28,7 @@ function setup(afterWrite?: (s: SubscriptionWritten) => Promise<void>) {
     store: events,
     now: () => clock.ms,
     handlers: createSubscriptionHandlers({
+      erased: false,
       source: { retrieve: () => Promise.resolve(state.answer) },
       store: createMemorySubscriptionStore(),
       now: () => clock.ms,

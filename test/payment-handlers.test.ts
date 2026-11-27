@@ -46,6 +46,7 @@ function setup(answers: Record<string, PaymentIntentObject | Error>, clock = { m
   const logs: LogEntry[] = [];
   const events = createMemoryEventStore();
   const handlers = createPaymentHandlers({
+    erased: false,
     stripe: stripe.client,
     payments: createFirestorePaymentStore(db),
     now: () => clock.ms,
@@ -285,6 +286,7 @@ describe('checkout.session.completed in payment mode', () => {
 describe('createPaymentHandlers', () => {
   it('registers exactly the six event types it handles', () => {
     const handlers = createPaymentHandlers({
+      erased: false,
       stripe: fakeStripe({}).client,
       payments: createFirestorePaymentStore(createFakePaymentDb()),
     });
@@ -303,7 +305,11 @@ describe('createPaymentHandlers', () => {
       stripe: fakeStripe({}).client,
       payments: createFirestorePaymentStore(createFakePaymentDb()),
     };
-    expect(() => createPaymentHandlers({ ...ok, stripe: {} as never })).toThrow(TypeError);
-    expect(() => createPaymentHandlers({ ...ok, payments: {} as never })).toThrow(TypeError);
+    expect(() => createPaymentHandlers({ erased: false, ...ok, stripe: {} as never })).toThrow(
+      TypeError,
+    );
+    expect(() => createPaymentHandlers({ erased: false, ...ok, payments: {} as never })).toThrow(
+      TypeError,
+    );
   });
 });

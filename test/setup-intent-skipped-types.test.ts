@@ -22,6 +22,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 
 // The real payment handler set, with a fake Stripe client and store: the set's keys are what the webhook handles.
 const handlers = createPaymentHandlers({
+  erased: false,
   stripe: { paymentIntents: { retrieve: () => Promise.resolve(null) } },
   payments: { apply: () => Promise.resolve(undefined) },
 } as never);

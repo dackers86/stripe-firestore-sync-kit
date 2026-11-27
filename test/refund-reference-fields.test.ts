@@ -54,6 +54,7 @@ function setup() {
     store: createMemoryEventStore(),
     now: () => NOW_MS,
     handlers: createFlagHandlers({
+      erased: false,
       stripe: createFlagStripeClient(TEST_KEY),
       flags: createFirestorePaymentFlagStore(db),
       now: () => NOW_MS,

@@ -136,6 +136,7 @@ function setup(withRefunds = true) {
   const db = createFakePaymentDb();
   db.docs.set(DOC, { ...PAYMENT });
   const handlers = createFlagHandlers({
+    erased: false,
     stripe,
     flags: createFirestorePaymentFlagStore(db),
     now: () => state.clock,

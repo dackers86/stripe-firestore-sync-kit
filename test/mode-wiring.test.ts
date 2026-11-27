@@ -10,6 +10,7 @@ const TYPE = 'payment_intent.succeeded';
 /** Payment handlers over a fake client of one mode, which records what they write. */
 function payments(mode: Mode, writes: string[] = []) {
   return kit.createPaymentHandlers({
+    erased: false,
     stripe: {
       mode,
       paymentIntents: {
