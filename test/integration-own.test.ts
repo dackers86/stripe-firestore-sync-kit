@@ -1,7 +1,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
-import { belongsTo, claim, ifOwned, madeFor, owned } from './integration/own.js';
+import type { BillingStripeClient, ErasureStripeClient } from '../src/erasure/types.js';
+import {
+  belongsTo,
+  claim,
+  ifOwned,
+  madeFor,
+  owned,
+  runCustomerStore,
+  runErasureClient,
+} from './integration/own.js';
 import { RUN_ID_ENV, runId, runTag } from './integration/support.js';
 
 process.env[RUN_ID_ENV] = 'abc123';
@@ -86,5 +96,111 @@ describe('a test step changes only what carries this run’s tag', () => {
         bare.push(`${name}:${String(code.slice(0, match.index).split('\n').length)}`);
     }
     expect(bare).toEqual([]);
+  });
+});
+
+describe('the kit’s own erasure and cancellation calls get only what this run created', () => {
+  /** A pretend account with customers by id, and every call that reached the kit's client. */
+  function account() {
+    const customers: Record<string, object> = {
+      cus_tagged: { metadata: { kit_integration: runTag() } },
+      cus_made: { metadata: { firebaseUid: `user_kit-it-${runId()}000004` } },
+      cus_other_run: { metadata: { kit_integration: OTHER } },
+      cus_untagged: { metadata: { firebaseUid: 'someone' } },
+      cus_marked_other: {
+        metadata: { kit_integration: OTHER, firebaseUid: `user_kit-it-${runId()}000004` },
+      },
+    };
+    const stripe = () =>
+      ({
+        customers: { retrieve: (id: string) => Promise.resolve(customers[id] ?? {}) },
+      }) as unknown as Stripe;
+    const calls: string[] = [];
+    const say =
+      <T>(name: string, answer: T) =>
+      (input: unknown) => {
+        calls.push(`${name} ${typeof input === 'string' ? input : JSON.stringify(input)}`);
+        return Promise.resolve(answer);
+      };
+    const kind = (name: string, end: string) => ({
+      list: say(`${name}.list`, [{ id: `${name}_1`, status: 'active' }]),
+      [end]: say(`${name}.${end}`, {}),
+    });
+    const client = {
+      customers: {
+        retrieve: say('customer.retrieve', { deleted: false }),
+        del: say('customer.del', { id: 'x', deleted: true }),
+      },
+      checkout: { sessions: kind('session', 'expire') },
+      subscriptionSchedules: kind('schedule', 'cancel'),
+      subscriptions: kind('subscription', 'cancel'),
+    } as unknown as ErasureStripeClient & BillingStripeClient;
+    return { stripe, calls, client };
+  }
+  const FOREIGN = ['cus_other_run', 'cus_untagged', 'cus_marked_other', 'cus_unknown'];
+
+  it('the store holds and answers only a customer of this run', async () => {
+    const t = account();
+    const store = runCustomerStore(t.stripe);
+    for (const id of ['cus_tagged', 'cus_made']) {
+      await store.putIfAbsent(`user_${id}`, id);
+      expect(await store.get(`user_${id}`)).toBe(id);
+    }
+    for (const id of FOREIGN) {
+      await expect(store.putIfAbsent(`user_${id}`, id), id).rejects.toThrow(`refused ${id}`);
+      expect(await store.get(`user_${id}`)).toBeUndefined();
+    }
+  });
+
+  it('the erasure client lists and deletes nothing for any other customer', async () => {
+    const t = account();
+    const client = runErasureClient(t.stripe, t.client);
+    for (const id of FOREIGN) {
+      for (const call of [
+        () => client.customers.retrieve(id),
+        () => client.customers.del(id),
+        () => client.checkout.sessions.list({ customer: id }),
+        () => client.subscriptionSchedules.list({ customer: id }),
+        () => client.subscriptions.list({ customer: id }),
+      ])
+        await expect(call(), id).rejects.toThrow(`refused ${id}`);
+    }
+    expect(t.calls).toEqual([]);
+  });
+
+  it('the erasure client cancels and expires only what a list for such a customer gave', async () => {
+    const t = account();
+    const client = runErasureClient(t.stripe, t.client);
+    const ends = {
+      session_1: (id: string) => client.checkout.sessions.expire(id),
+      schedule_1: (id: string) => client.subscriptionSchedules.cancel(id),
+      subscription_1: (id: string) => client.subscriptions.cancel(id),
+    };
+    for (const [id, end] of Object.entries(ends))
+      await expect(end(id)).rejects.toThrow(`refused ${id}`);
+    expect(t.calls).toEqual([]);
+    await client.checkout.sessions.list({ customer: 'cus_tagged' });
+    await client.subscriptionSchedules.list({ customer: 'cus_tagged' });
+    await client.subscriptions.list({ customer: 'cus_made' });
+    for (const [id, end] of Object.entries(ends)) await end(id);
+    expect(t.calls).toHaveLength(6);
+  });
+
+  it('is the only store and erasure client an integration file or the functions fixture gives the kit', () => {
+    const folder = join(import.meta.dirname, 'integration');
+    const bare: string[] = [];
+    for (const name of readdirSync(folder).filter((file) => file.endsWith('.ts'))) {
+      if (name === 'own.ts') continue;
+      const code = readFileSync(join(folder, name), 'utf8');
+      if (/createMemoryCustomerStore/.test(code)) bare.push(`${name}: memory store`);
+      for (const match of code.matchAll(/createErasureStripeClient\(/g)) {
+        const before = code.slice(0, match.index);
+        if (!/runErasureClient\(\s*\(\) => stripe,\s*$/.test(before)) bare.push(`${name}: client`);
+      }
+    }
+    expect(bare).toEqual([]);
+    // the functions fixture answers its triggers from a pretend Stripe: it builds no client of its own
+    const fixture = readFileSync(join(folder, '..', 'functions-fixture', 'index.cjs'), 'utf8');
+    expect(fixture).not.toMatch(/require\('stripe'\)|create\w*StripeClient/);
   });
 });
