@@ -4,6 +4,29 @@ Status: in development
 
 The ready-made kit beside the library; [the setup page](../docs/function-kit-setup.md) shows how to install it. It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
 
+## Install
+
+The kit is not on a registry, and it does not install as packed: its dependency on the library is a path into the repository (`file:..`). Until publication, point it at the library's package file. Look up neither package name in a registry.
+
+1. In the repository: `npm ci && npm run build && npm pack`, then `(cd function-kit && npm pack)`. This gives `stripe-firestore-sync-kit-0.0.1.tgz` and `function-kit-0.0.1.tgz`.
+2. In your Firebase project folder, unpack the kit and put the library's file inside it (`REPO` is the repository folder):
+
+```sh
+mkdir -p function-kits/stripe/source
+tar -xzf REPO/function-kit/function-kit-0.0.1.tgz -C function-kits/stripe/source --strip-components=1
+cp REPO/stripe-firestore-sync-kit-0.0.1.tgz function-kits/stripe/source/
+```
+
+3. In `function-kits/stripe/source`, repoint the dependency, switch off npm's audit and funding requests for this folder, and install:
+
+```sh
+npm pkg set dependencies.stripe-firestore-sync-kit=file:./stripe-firestore-sync-kit-0.0.1.tgz
+printf 'audit=false\nfund=false\n' > .npmrc
+npm install --no-audit --no-fund
+```
+
+Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a tool runs, would otherwise send an audit request. Then follow the [setup page](../docs/function-kit-setup.md) (in the repository) for `firebase.json`, settings, secrets and rules.
+
 ## App Check and the cap on instances
 
 | Setting                  | Default | Values                   |
