@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createCleanup,
   findSession,
+  fixtureMarks,
   isLeftover,
   isOfRun,
   RUN_ID_ENV,
@@ -379,5 +380,24 @@ describe('unprintable', () => {
     expect(() => {
       expect(request).toEqual({ method: 'GET' });
     }).toThrow();
+  });
+});
+
+describe('fixtureMarks', () => {
+  it('tags every object the trigger’s fixture creates, and lets its session make no customer of its own', () => {
+    const tag = runTag();
+    expect(fixtureMarks('checkout.session.completed', tag)).toEqual([
+      `product:metadata[kit_integration]=${tag}`,
+      `price:metadata[kit_integration]=${tag}`,
+      `checkout_session:metadata[kit_integration]=${tag}`,
+      `payment_method:metadata[kit_integration]=${tag}`,
+      `checkout_session:payment_intent_data[metadata][kit_integration]=${tag}`,
+      'checkout_session:customer_creation=if_required',
+    ]);
+  });
+
+  it('refuses an event whose fixture is not listed, and a tag of another shape', () => {
+    expect(() => fixtureMarks('charge.refunded', runTag())).toThrow('has no tags');
+    expect(() => fixtureMarks('checkout.session.completed', 'someone else')).toThrow(TypeError);
   });
 });

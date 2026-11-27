@@ -335,6 +335,26 @@ export async function runLeftovers(stripe: Stripe, id: string): Promise<RunLefto
 }
 
 /**
+ * The objects the CLI's fixture of an event creates, as `--add` parameters that put the run's tag on each. A payment intent that the fixture's
+ * session makes gets it through the session, and its charge takes the intent's. The session is told to make no customer. An event without an entry here is refused, so that no new
+ * trigger can make untagged objects. Events cannot be tagged.
+ */
+export function fixtureMarks(event: string, tag: string): string[] {
+  const objects: Readonly<Record<string, readonly string[]>> = {
+    'checkout.session.completed': ['product', 'price', 'checkout_session', 'payment_method'],
+  };
+  const made = objects[event];
+  if (made === undefined) throw new Error(`stripe trigger ${event} has no tags and failed`);
+  if (!TAG_VALUE.test(tag)) throw new TypeError('not a run tag');
+  return [
+    ...made.map((name) => `${name}:metadata[${TAG_KEY}]=${tag}`),
+    `checkout_session:payment_intent_data[metadata][${TAG_KEY}]=${tag}`,
+    // the session would otherwise make a customer of its own, which no parameter can tag
+    'checkout_session:customer_creation=if_required',
+  ];
+}
+
+/**
  * Runs `stripe trigger <event>` against the test account with the key in the child environment only; `adds` are `--add` parameters
  * (for example `checkout_session:metadata[firebaseUid]=...`). Nothing the CLI prints is returned or shown; a failure carries a fixed message.
  */
@@ -342,8 +362,10 @@ export async function triggerEvent(
   key: string,
   event: string,
   adds: readonly string[],
+  tag: string,
 ): Promise<void> {
-  const args = ['trigger', event, ...adds.flatMap((add) => ['--add', add])];
+  const marked = [...fixtureMarks(event, tag), ...adds];
+  const args = ['trigger', event, ...marked.flatMap((add) => ['--add', add])];
   await run('stripe', args, { env: cliEnv(key) }).then(
     () => undefined,
     () => {

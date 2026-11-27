@@ -162,6 +162,7 @@ async function main() {
         cwd: root,
         env: {
           ...withRunId(env, id),
+          KIT_IT_FILTERED: '1', // the tests refuse a key without it
           NO_COLOR: '1', // colour codes inside a value would hide it from the redaction
           FORCE_COLOR: '0',
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
