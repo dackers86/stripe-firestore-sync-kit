@@ -238,4 +238,57 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       mappingRemoved: true,
     });
   }, 180_000);
+
+  it('expires the open session before a customer is deleted, and finds nothing left to cancel on it afterwards', async () => {
+    const product = await stripe.products.create({
+      name: `Kit test ${tag}`,
+      metadata: { [TAG_KEY]: tag },
+    });
+    cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+    const price = await stripe.prices.create({
+      product: product.id,
+      currency: 'gbp',
+      unit_amount: 1000,
+      recurring: { interval: 'month' },
+      metadata: { [TAG_KEY]: tag },
+    });
+    cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+    const uid = `user_del_${tag}`;
+    const customer = await makeCustomer(uid);
+    await stripe.subscriptions.create({
+      customer,
+      items: [{ price: price.id }],
+      trial_period_days: 7,
+      metadata: { [TAG_KEY]: tag },
+    });
+    const session = await stripe.checkout.sessions.create({
+      customer,
+      mode: 'subscription',
+      line_items: [{ price: price.id, quantity: 1 }],
+      success_url: 'https://example.test/done',
+      metadata: { [TAG_KEY]: tag },
+    });
+    const db = createFakeErasureDb();
+    const store = createMemoryCustomerStore();
+    await store.putIfAbsent(uid, customer);
+    const client = createErasureStripeClient(key);
+    const erase = createUserErasure({ db, store, stripe: client, deleteStripeCustomer: true });
+    expect(await erase({ data: { uid } })).toMatchObject({
+      sessionsExpired: 1,
+      stripeCustomersDeleted: 1,
+    });
+    expect((await stripe.checkout.sessions.retrieve(session.id)).status).toBe('expired');
+    expect(await isDeleted(customer)).toBe(true);
+
+    // the default erasure, finding the customer deleted, still reads its subscriptions
+    await store.putIfAbsent(uid, customer);
+    const again = createUserErasure({ db, store, stripe: client });
+    expect(await again({ data: { uid } })).toMatchObject({
+      subscriptionsCanceled: 0,
+      mappingRemoved: true,
+    });
+    expect((await client.subscriptions.list({ customer })).map((s) => s.status)).toEqual([
+      'canceled',
+    ]);
+  }, 180_000);
 });
