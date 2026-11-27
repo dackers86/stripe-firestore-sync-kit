@@ -69,6 +69,11 @@ export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, 
 
 The webhook verifies the signature on the raw body, records each event once and answers with fixed codes.
 
+## Limits of event handling
+
+- **An old preview can remain.** When Stripe has no next invoice for a subscription, for example one that is set to end or has ended, `invoice.upcoming` is recorded as skipped (`no_upcoming_invoice`) and a preview stored earlier under `upcoming_<subscription id>` is not removed. Read it together with the status of the subscription.
+- **Queued flow: nothing replays a record that stays `queued`.** When a job has used up the retries of your queue, its record stays `queued` and the kit does not sweep it. Give the queue a retry setting with backoff (see the [installation guide](docs/installation-guide.md)), watch for such records, and resend the event to the queued endpoint (see `docs/live-setup.md` (in the repository, not in the package)).
+
 ## Configuration
 
 Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does, and its limits, is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` (in the repository, not in the package) in the repository). What a deployment on a real test project showed is in `docs/deployed-run.md` (in the repository, not in the package).
