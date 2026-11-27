@@ -122,14 +122,23 @@ describe('the scripts and checks of the repository', () => {
     expect(readers).toEqual(['support.ts']);
   });
 
-  it('need no live key: no workflow and no package script names a Stripe key', () => {
+  it('need no live key: no workflow and no package script names a Stripe key, except the test-mode secret of the weekly integration run', () => {
     const workflows = readdirSync(resolve(root, '.github/workflows'));
-    const texts = [
-      read('package.json'),
-      ...workflows.map((name) => read(`.github/workflows/${name}`)),
+    const files = [
+      ['package.json', read('package.json')],
+      ...workflows.map((name) => [name, read(`.github/workflows/${name}`)] as const),
     ];
-    for (const text of texts) {
-      expect(text).not.toMatch(/STRIPE_\w*KEY|(?:sk|rk)_live_/);
+    for (const [name, text] of files) {
+      // no live key or live name anywhere
+      expect(text, name).not.toMatch(/(?:sk|rk)_live_|STRIPE_\w*LIVE/i);
+      // only the integration run names a key, and only its test-mode secret
+      if (name === 'integration-tests.yml') {
+        expect([...new Set(text.match(/STRIPE_\w*KEY/g) ?? [])], name).toEqual([
+          'STRIPE_TEST_SECRET_KEY',
+        ]);
+      } else {
+        expect(text, name).not.toMatch(/STRIPE_\w*KEY/);
+      }
     }
   });
 });
