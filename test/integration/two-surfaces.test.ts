@@ -1,12 +1,11 @@
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCheckoutSession } from '../../src/checkout/create-session.js';
-import { createMemoryCustomerStore } from '../../src/checkout/memory-store.js';
 import { STRIPE_API_VERSION, createStripeClient } from '../../src/checkout/stripe-client.js';
 import { createSubscriptionSheet } from '../../src/payment-sheet/create-subscription-sheet.js';
 import { createSubscriptionSheetStripeClient } from '../../src/payment-sheet/subscription-stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
-import { ifOwned } from './own.js';
+import { ifOwned, runCustomerStore } from './own.js';
 
 const key = integrationKey();
 
@@ -53,7 +52,7 @@ describe.skipIf(key === undefined)(
       cleanup.add('delete customer', () =>
         ifOwned(stripe.customers, customer.id, (one) => stripe.customers.del(one)),
       );
-      const store = createMemoryCustomerStore();
+      const store = runCustomerStore(() => stripe);
       await store.putIfAbsent(uid, customer.id);
       const shared = { store, prices: { [price.id]: 'subscription' as const } };
       const web = createCheckoutSession({

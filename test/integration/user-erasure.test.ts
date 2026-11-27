@@ -1,12 +1,11 @@
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
-import { createMemoryCustomerStore } from '../../src/checkout/memory-store.js';
 import { createErasureStripeClient } from '../../src/erasure/stripe-client.js';
 import { createUserErasure } from '../../src/erasure/erase-user.js';
 import { createFakeErasureDb } from '../support/fake-erasure-db.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
-import { ifOwned, owned } from './own.js';
+import { ifOwned, owned, runCustomerStore, runErasureClient } from './own.js';
 
 const key = integrationKey();
 
@@ -44,7 +43,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
 
   it('deletes the mapped customer at Stripe and leaves it alone when the option is off', async () => {
     const db = createFakeErasureDb();
-    const store = createMemoryCustomerStore();
+    const store = runCustomerStore(() => stripe);
     const off = `user_off_${tag}`;
     const offCustomer = await makeCustomer(off);
     await store.putIfAbsent(off, offCustomer);
@@ -68,7 +67,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     const erase = createUserErasure({
       erased: false,
       ...base,
-      stripe: createErasureStripeClient(key),
+      stripe: runErasureClient(() => stripe, createErasureStripeClient(key)),
       deleteStripeCustomer: true,
     });
     const summary = await erase({ data: { uid: withOption } });
@@ -90,8 +89,8 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     const erase = createUserErasure({
       erased: false,
       db,
-      store: createMemoryCustomerStore(),
-      stripe: createErasureStripeClient(key),
+      store: runCustomerStore(() => stripe),
+      stripe: runErasureClient(() => stripe, createErasureStripeClient(key)),
       deleteStripeCustomer: true,
     });
     const summary = await erase({ data: { uid } });
@@ -101,7 +100,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
 
   it("leaves a customer alone that a subscription claims but nothing proves is the user's", async () => {
     const db = createFakeErasureDb();
-    const store = createMemoryCustomerStore();
+    const store = runCustomerStore(() => stripe);
     const uid = `user_mine_${tag}`;
     const mine = await makeCustomer(uid);
     await store.putIfAbsent(uid, mine);
@@ -112,7 +111,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       erased: false,
       db,
       store,
-      stripe: createErasureStripeClient(key),
+      stripe: runErasureClient(() => stripe, createErasureStripeClient(key)),
       deleteStripeCustomer: true,
     });
     const summary = await erase({ data: { uid } });
@@ -124,7 +123,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
 
   it('treats a customer that Stripe no longer has as deleted, so a retry succeeds', async () => {
     const db = createFakeErasureDb();
-    const store = createMemoryCustomerStore();
+    const store = runCustomerStore(() => stripe);
     const uid = `user_gone_${tag}`;
     const customer = await makeCustomer(uid);
     await store.putIfAbsent(uid, customer);
@@ -133,7 +132,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       erased: false,
       db,
       store,
-      stripe: createErasureStripeClient(key),
+      stripe: runErasureClient(() => stripe, createErasureStripeClient(key)),
       deleteStripeCustomer: true,
     });
     const summary = await erase({ data: { uid } });
@@ -221,14 +220,14 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     ]);
 
     const db = createFakeErasureDb();
-    const store = createMemoryCustomerStore();
+    const store = runCustomerStore(() => stripe);
     await store.putIfAbsent(uid, customer);
     db.put(`stripeCustomerRecords/${customer}`, { firebaseUid: uid });
     const erase = createUserErasure({
       erased: false,
       db,
       store,
-      stripe: createErasureStripeClient(key),
+      stripe: runErasureClient(() => stripe, createErasureStripeClient(key)),
     });
     expect(await erase({ data: { uid } })).toMatchObject({
       sessionsExpired: 1,
@@ -297,9 +296,9 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       metadata: { [TAG_KEY]: tag },
     });
     const db = createFakeErasureDb();
-    const store = createMemoryCustomerStore();
+    const store = runCustomerStore(() => stripe);
     await store.putIfAbsent(uid, customer);
-    const client = createErasureStripeClient(key);
+    const client = runErasureClient(() => stripe, createErasureStripeClient(key));
     const erase = createUserErasure({
       erased: false,
       db,

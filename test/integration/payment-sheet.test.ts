@@ -1,11 +1,10 @@
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
-import { createMemoryCustomerStore } from '../../src/checkout/memory-store.js';
 import { createPaymentSheet } from '../../src/payment-sheet/create-payment-sheet.js';
 import { createPaymentSheetStripeClient } from '../../src/payment-sheet/stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
-import { belongsTo, claim, ifOwned, madeFor } from './own.js';
+import { belongsTo, claim, ifOwned, madeFor, runCustomerStore } from './own.js';
 
 const key = integrationKey();
 
@@ -18,7 +17,7 @@ describe.skipIf(key === undefined)('payment sheet function: Stripe test API', ()
   let stripe: Stripe;
   let priceId: string;
   let sheet: ReturnType<typeof createPaymentSheet>;
-  const store = createMemoryCustomerStore();
+  const store = runCustomerStore(() => stripe);
 
   beforeAll(async () => {
     stripe = new Stripe(key ?? '', { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 3 });
