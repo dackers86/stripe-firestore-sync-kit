@@ -6,6 +6,7 @@ import { createErasureStripeClient } from '../../src/erasure/stripe-client.js';
 import { createUserErasure } from '../../src/erasure/erase-user.js';
 import { createFakeErasureDb } from '../support/fake-erasure-db.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
+import { ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 
@@ -23,7 +24,8 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     });
     cleanup.add('delete customer', async () => {
       const now = await stripe.customers.retrieve(customer.id);
-      if (!('deleted' in now)) await stripe.customers.del(customer.id);
+      if (!('deleted' in now))
+        await stripe.customers.del(await owned(stripe.customers, customer.id));
     });
     return customer.id;
   };
@@ -126,7 +128,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     const uid = `user_gone_${tag}`;
     const customer = await makeCustomer(uid);
     await store.putIfAbsent(uid, customer);
-    await stripe.customers.del(customer); // deleted by someone else before the erasure runs
+    await stripe.customers.del(await owned(stripe.customers, customer)); // deleted by someone else before the erasure runs
     const erase = createUserErasure({
       erased: false,
       db,
@@ -146,7 +148,9 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       name: `Kit test ${tag}`,
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+    cleanup.add('archive product', () =>
+      ifOwned(stripe.products, product.id, (one) => stripe.products.update(one, { active: false })),
+    );
     const price = await stripe.prices.create({
       product: product.id,
       currency: 'gbp',
@@ -154,7 +158,9 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       recurring: { interval: 'month' },
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+    cleanup.add('archive price', () =>
+      ifOwned(stripe.prices, price.id, (one) => stripe.prices.update(one, { active: false })),
+    );
     const uid = `user_end_${tag}`;
     const customer = await makeCustomer(uid);
     // added after the customer, so it runs before the customer is removed: a deletion leaves the status of a running schedule as it was
@@ -162,11 +168,16 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       if (await isDeleted(customer)) return;
       for (const s of (await stripe.subscriptionSchedules.list({ customer, limit: 100 })).data) {
         if (s.status === 'not_started' || s.status === 'active') {
-          await stripe.subscriptionSchedules.cancel(s.id, { invoice_now: false, prorate: false });
+          await stripe.subscriptionSchedules.cancel(
+            await owned(stripe.subscriptionSchedules, s.id),
+            { invoice_now: false, prorate: false },
+          );
         }
       }
     });
-    const card = await stripe.paymentMethods.attach('pm_card_visa', { customer });
+    const card = await stripe.paymentMethods.attach('pm_card_visa', {
+      customer: await owned(stripe.customers, customer),
+    });
     const base = { customer, items: [{ price: price.id }], metadata: { [TAG_KEY]: tag } };
     await stripe.subscriptions.create({ ...base, default_payment_method: card.id });
     await stripe.subscriptions.create({ ...base, trial_period_days: 7 });
@@ -257,7 +268,9 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       name: `Kit test ${tag}`,
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+    cleanup.add('archive product', () =>
+      ifOwned(stripe.products, product.id, (one) => stripe.products.update(one, { active: false })),
+    );
     const price = await stripe.prices.create({
       product: product.id,
       currency: 'gbp',
@@ -265,7 +278,9 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
       recurring: { interval: 'month' },
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+    cleanup.add('archive price', () =>
+      ifOwned(stripe.prices, price.id, (one) => stripe.prices.update(one, { active: false })),
+    );
     const uid = `user_del_${tag}`;
     const customer = await makeCustomer(uid);
     await stripe.subscriptions.create({
