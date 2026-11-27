@@ -42,6 +42,7 @@ The list has its own time, `taxIdsObservedAt`, so the list and the customer fiel
 
 - An earlier fetch never replaces a later one. A repeat delivery of one event is recorded once. Fields that other code sets on the document are kept.
 - `customer.deleted` marks a stored record deleted, clears `taxExempt` and keeps the user id. A deleted customer is not brought back by a later `customer.updated`. A deleted customer the kit never stored has no user id to attach, so the event is skipped (`unknown_customer`).
+- Because that deletion can be handled while an earlier event is still on its way to its first write, `customer.created` and `customer.updated` read the customer once more after they write, and mark the record deleted when Stripe then reports it deleted or no longer has it. A failure of that read answers 500, and the retry marks the record. It costs one more customer read for each of these events.
 - A failed fetch or write answers 500 with nothing recorded, so Stripe delivers the event again.
 
 ## Discount events
@@ -54,7 +55,7 @@ A signed-in client may read a record whose `firebaseUid` is its own user id and 
 
 ## What the tests cover
 
-With a fake Stripe client and a fake Firestore, and, for the store and the rules, on the Firestore emulator: each event, a tax-exempt change, a deletion, a late update after a deletion, an out of order delivery, a repeat, a failing fetch followed by a retry, and that no email, name, address or phone reaches the document. No live Stripe account was used.
+With a fake Stripe client and a fake Firestore, and, for the store and the rules, on the Firestore emulator, where a burst of events for one customer also runs through the queued endpoint and the worker: each event, a tax-exempt change, a deletion, a late update after a deletion, an out of order delivery, a repeat, a failing fetch followed by a retry, and that no email, name, address or phone reaches the document. No live Stripe account was used.
 
 [^stripe-event-types]: Types of events (Stripe API reference, read 20 Nov 2026).
 [^stripe-customer-object]: The Customer object (Stripe API reference, read 20 Nov 2026).
