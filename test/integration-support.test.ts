@@ -384,7 +384,7 @@ describe('unprintable', () => {
 });
 
 describe('fixtureMarks', () => {
-  it('tags every object the trigger’s fixture creates, and the payment intent through the session', () => {
+  it('tags every object the trigger’s fixture creates, and lets its session make no customer of its own', () => {
     const tag = runTag();
     expect(fixtureMarks('checkout.session.completed', tag)).toEqual([
       `product:metadata[kit_integration]=${tag}`,
@@ -392,6 +392,7 @@ describe('fixtureMarks', () => {
       `checkout_session:metadata[kit_integration]=${tag}`,
       `payment_method:metadata[kit_integration]=${tag}`,
       `checkout_session:payment_intent_data[metadata][kit_integration]=${tag}`,
+      'checkout_session:customer_creation=if_required',
     ]);
   });
 

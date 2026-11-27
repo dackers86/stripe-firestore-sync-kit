@@ -336,7 +336,7 @@ export async function runLeftovers(stripe: Stripe, id: string): Promise<RunLefto
 
 /**
  * The objects the CLI's fixture of an event creates, as `--add` parameters that put the run's tag on each. A payment intent that the fixture's
- * session makes gets it through the session, and its charge takes the intent's. An event without an entry here is refused, so that no new
+ * session makes gets it through the session, and its charge takes the intent's. The session is told to make no customer. An event without an entry here is refused, so that no new
  * trigger can make untagged objects. Events cannot be tagged.
  */
 export function fixtureMarks(event: string, tag: string): string[] {
@@ -349,6 +349,8 @@ export function fixtureMarks(event: string, tag: string): string[] {
   return [
     ...made.map((name) => `${name}:metadata[${TAG_KEY}]=${tag}`),
     `checkout_session:payment_intent_data[metadata][${TAG_KEY}]=${tag}`,
+    // the session would otherwise make a customer of its own, which no parameter can tag
+    'checkout_session:customer_creation=if_required',
   ];
 }
 
