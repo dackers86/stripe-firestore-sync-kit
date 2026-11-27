@@ -30,7 +30,7 @@ export function checkBoxes(body) {
 }
 
 /** The files whose change is a change of money or erasure behaviour. */
-const MONEY_OR_ERASURE =
+export const MONEY_OR_ERASURE =
   /^(?:src\/(?:checkout|payment-sheet|payments|subscriptions|invoices|erasure|auth)\/|function-kit\/src\/(?:checkout|wire)\.ts$)/;
 const PROOF = /^(?:simulated client|stripe test clock|not proven)$/i;
 
