@@ -12,6 +12,7 @@ import { createWebhookHandler } from '../../src/webhook/handler.js';
 import { createMemoryEventStore } from '../../src/webhook/memory-store.js';
 import { emulatorDb, uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, startFlow, waitFor } from './support.js';
+import { ifOwned } from './own.js';
 
 const key = integrationKey();
 const EVENTS = [
@@ -89,7 +90,9 @@ describe.skipIf(key === undefined)(
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
       customer = created.id;
-      cleanup.add('delete customer', () => stripe.customers.del(customer));
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer, (one) => stripe.customers.del(one)),
+      );
     }, 120_000);
 
     afterAll(async () => {

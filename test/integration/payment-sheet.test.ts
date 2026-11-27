@@ -1,10 +1,10 @@
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
-import { createMemoryCustomerStore } from '../../src/checkout/memory-store.js';
 import { createPaymentSheet } from '../../src/payment-sheet/create-payment-sheet.js';
 import { createPaymentSheetStripeClient } from '../../src/payment-sheet/stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
+import { belongsTo, claim, ifOwned, madeFor, runCustomerStore } from './own.js';
 
 const key = integrationKey();
 
@@ -17,7 +17,7 @@ describe.skipIf(key === undefined)('payment sheet function: Stripe test API', ()
   let stripe: Stripe;
   let priceId: string;
   let sheet: ReturnType<typeof createPaymentSheet>;
-  const store = createMemoryCustomerStore();
+  const store = runCustomerStore(() => stripe);
 
   beforeAll(async () => {
     stripe = new Stripe(key ?? '', { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 3 });
@@ -25,14 +25,18 @@ describe.skipIf(key === undefined)('payment sheet function: Stripe test API', ()
       name: `kit integration payment sheet ${tag}`,
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+    cleanup.add('archive product', () =>
+      ifOwned(stripe.products, product.id, (one) => stripe.products.update(one, { active: false })),
+    );
     const price = await stripe.prices.create({
       product: product.id,
       unit_amount: AMOUNT,
       currency: 'gbp',
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+    cleanup.add('archive price', () =>
+      ifOwned(stripe.prices, price.id, (one) => stripe.prices.update(one, { active: false })),
+    );
     priceId = price.id;
     sheet = createPaymentSheet({
       stripe: createPaymentSheetStripeClient(key),
@@ -57,9 +61,11 @@ describe.skipIf(key === undefined)('payment sheet function: Stripe test API', ()
       'ephemeralKeySecret',
       'ok',
     ]);
-    // Tag the customer the function made so that a sweep can find it, and register its removal before anything else can fail.
-    cleanup.add('delete customer', () => stripe.customers.del(result.customerId));
-    await stripe.customers.update(result.customerId, { metadata: { [TAG_KEY]: tag } });
+    // The function made this customer for this test's own user id: it is tagged on that proof, and its removal registered before anything else.
+    cleanup.add('delete customer', () =>
+      ifOwned(stripe.customers, result.customerId, (one) => stripe.customers.del(one)),
+    );
+    await claim(stripe.customers, result.customerId, madeFor(uid));
     // The shapes are checked as booleans so that a failing run prints no part of a secret.
     expect(/^cus_[A-Za-z0-9]+$/.test(result.customerId)).toBe(true);
     expect(/^ek_test_[A-Za-z0-9_-]+$/.test(result.ephemeralKeySecret)).toBe(true);
@@ -70,7 +76,10 @@ describe.skipIf(key === undefined)('payment sheet function: Stripe test API', ()
     const intentId = result.clientSecret.split('_secret_')[0] ?? '';
     cleanup.add('cancel payment intent', async () => {
       const intent = await stripe.paymentIntents.retrieve(intentId);
-      if (intent.status !== 'canceled') await stripe.paymentIntents.cancel(intentId);
+      if (intent.status !== 'canceled')
+        await stripe.paymentIntents.cancel(
+          await claim(stripe.paymentIntents, intentId, belongsTo(result.customerId)),
+        );
     });
     const intent = await stripe.paymentIntents.retrieve(intentId);
     expect(intent.amount).toBe(AMOUNT * 2);
@@ -93,7 +102,11 @@ describe.skipIf(key === undefined)('payment sheet function: Stripe test API', ()
     expect(again.ok).toBe(true);
     if (!again.ok) return;
     const intentId = again.clientSecret.split('_secret_')[0] ?? '';
-    cleanup.add('cancel second payment intent', () => stripe.paymentIntents.cancel(intentId));
+    cleanup.add('cancel second payment intent', async () =>
+      stripe.paymentIntents.cancel(
+        await claim(stripe.paymentIntents, intentId, belongsTo(again.customerId)),
+      ),
+    );
     expect(again.customerId).toBe(known);
   });
 

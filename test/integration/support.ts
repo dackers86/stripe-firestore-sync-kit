@@ -11,7 +11,7 @@ const run = promisify(execFile);
 /** The metadata key that marks an object a test created, so a later run can find leftovers. */
 export const TAG_KEY = 'kit_integration';
 const LEFTOVER_AGE_S = 3_600;
-/** The exact shape of a tag made by `runTag`; a sweep deletes nothing else. */
+/** The exact shape of a tag made by `runTag`; nothing else counts as a tag. */
 const TAG_VALUE = /^kit-it-[a-f0-9]{12}$/;
 
 /** The key for this run, from the environment only; undefined when the suite should skip. A key that is not a test key throws first. */
@@ -237,31 +237,23 @@ export async function taggedCustomers(stripe: Stripe): Promise<Stripe.Customer[]
   return all.filter((c) => c.metadata[TAG_KEY] !== undefined);
 }
 
-/** Deletes tagged customers older than an hour (leftovers of an interrupted run); returns how many. */
-export async function sweepLeftovers(stripe: Stripe): Promise<number> {
+/** The ids of tagged customers older than an hour, leftovers of interrupted runs. They are another run's, so they are only listed. */
+export async function oldCustomers(stripe: Stripe): Promise<string[]> {
   const nowS = Math.floor(Date.now() / 1000);
-  let swept = 0;
-  for (const customer of await taggedCustomers(stripe)) {
-    if (!isLeftover(customer, nowS)) continue;
-    await stripe.customers.del(customer.id);
-    swept += 1;
-  }
-  return swept;
+  return (await taggedCustomers(stripe))
+    .filter((customer) => isLeftover(customer, nowS))
+    .map((customer) => customer.id);
 }
 
-/** Deletes test clocks that a run named with its tag and left behind for more than an hour (deleting a clock deletes its customers); returns how many. */
-export async function sweepClocks(stripe: Stripe): Promise<number> {
+/** The ids of test clocks that a run named with its tag and left behind for more than an hour; listed only. */
+export async function oldClocks(stripe: Stripe): Promise<string[]> {
   const nowS = Math.floor(Date.now() / 1000);
   const clocks = await stripe.testHelpers.testClocks
     .list({ limit: 100 })
     .autoPagingToArray({ limit: 10_000 });
-  let swept = 0;
-  for (const clock of clocks) {
-    if (!TAG_VALUE.test(clock.name ?? '') || nowS - clock.created <= LEFTOVER_AGE_S) continue;
-    await stripe.testHelpers.testClocks.del(clock.id);
-    swept += 1;
-  }
-  return swept;
+  return clocks
+    .filter((clock) => TAG_VALUE.test(clock.name ?? '') && nowS - clock.created > LEFTOVER_AGE_S)
+    .map((clock) => clock.id);
 }
 
 /** Lists test clocks that a run named with its tag (any run), all pages. */

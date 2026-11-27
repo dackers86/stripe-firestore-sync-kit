@@ -8,6 +8,7 @@ import { createWebhookHandler, type WebhookRequest } from '../../src/webhook/han
 import { createMemoryEventStore } from '../../src/webhook/memory-store.js';
 import { emulatorDb, uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, startFlow, waitFor } from './support.js';
+import { ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 const EVENTS = [
@@ -80,15 +81,19 @@ describe.skipIf(key === undefined)(
       const customer = await stripe.customers.create({
         metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
-      cleanup.add('delete customer', () => stripe.customers.del(customer.id));
-      const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: customer.id });
-      await stripe.customers.update(customer.id, {
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer.id, (one) => stripe.customers.del(one)),
+      );
+      const method = await stripe.paymentMethods.attach('pm_card_visa', {
+        customer: await owned(stripe.customers, customer.id),
+      });
+      await stripe.customers.update(await owned(stripe.customers, customer.id), {
         invoice_settings: { default_payment_method: method.id },
       });
       return stripe.subscriptions.create({
         customer: customer.id,
         items: [{ price }],
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
     }
 
@@ -131,7 +136,11 @@ describe.skipIf(key === undefined)(
         name: `Kit test ${tag}`,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+      cleanup.add('archive product', () =>
+        ifOwned(stripe.products, product.id, (one) =>
+          stripe.products.update(one, { active: false }),
+        ),
+      );
       const created = await stripe.prices.create({
         product: product.id,
         currency: 'gbp',
@@ -139,7 +148,9 @@ describe.skipIf(key === undefined)(
         recurring: { interval: 'month' },
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive price', () => stripe.prices.update(created.id, { active: false }));
+      cleanup.add('archive price', () =>
+        ifOwned(stripe.prices, created.id, (one) => stripe.prices.update(one, { active: false })),
+      );
       price = created.id;
     }, 120_000);
 
@@ -167,7 +178,7 @@ describe.skipIf(key === undefined)(
       gate.arm();
       const sub = await subscribe();
       await gate.held;
-      await stripe.subscriptions.cancel(sub.id);
+      await stripe.subscriptions.cancel(await owned(stripe.subscriptions, sub.id));
       await doc(sub.id, (d) => d['status'] === 'canceled', 'the canceled subscription');
       gate.release();
       await idle();

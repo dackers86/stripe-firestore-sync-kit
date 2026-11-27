@@ -14,8 +14,8 @@ import {
   runLeftovers,
   runTag,
   startForwarding,
-  sweepClocks,
-  sweepLeftovers,
+  oldClocks,
+  oldCustomers,
   taggedCustomers,
   withRedelivery,
   TAG_KEY,
@@ -254,16 +254,16 @@ describe('the sweep helpers', () => {
     expect((calls[0] as { limit: number }).limit).toBeGreaterThan(100);
   });
 
-  it('deletes only customers with an exact kit tag that are older than an hour', async () => {
+  it('lists customers with an exact kit tag that are older than an hour, and deletes nothing', async () => {
     const { stripe, deleted } = fake();
-    expect(await sweepLeftovers(stripe)).toBe(1);
-    expect(deleted).toEqual(['cus_old_tagged']);
+    expect(await oldCustomers(stripe)).toEqual(['cus_old_tagged']);
+    expect(deleted).toEqual([]);
   });
 
-  it('deletes only test clocks named with an exact kit tag that are older than an hour', async () => {
+  it('lists test clocks named with an exact kit tag that are older than an hour, and deletes nothing', async () => {
     const { stripe, deleted } = fake();
-    expect(await sweepClocks(stripe)).toBe(1);
-    expect(deleted).toEqual(['clock_old_tagged']);
+    expect(await oldClocks(stripe)).toEqual(['clock_old_tagged']);
+    expect(deleted).toEqual([]);
   });
 });
 

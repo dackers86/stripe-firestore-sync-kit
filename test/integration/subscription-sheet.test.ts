@@ -1,11 +1,11 @@
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
-import { createMemoryCustomerStore } from '../../src/checkout/memory-store.js';
 import { createMemoryTrialStore } from '../../src/checkout/memory-trial-store.js';
 import { createSubscriptionSheet } from '../../src/payment-sheet/create-subscription-sheet.js';
 import { createSubscriptionSheetStripeClient } from '../../src/payment-sheet/subscription-stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, waitFor } from './support.js';
+import { belongsTo, claim, ifOwned, madeFor, runCustomerStore } from './own.js';
 
 const key = integrationKey();
 
@@ -21,7 +21,7 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
   let trialPrice: string;
   let oneOffPrice: string;
   let sheet: ReturnType<typeof createSubscriptionSheet>;
-  const store = createMemoryCustomerStore();
+  const store = runCustomerStore(() => stripe);
 
   beforeAll(async () => {
     stripe = new Stripe(key ?? '', { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 3 });
@@ -29,7 +29,9 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
       name: `kit integration subscription sheet ${tag}`,
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+    cleanup.add('archive product', () =>
+      ifOwned(stripe.products, product.id, (one) => stripe.products.update(one, { active: false })),
+    );
     const make = async (extra: Record<string, unknown>): Promise<string> => {
       const price = await stripe.prices.create({
         product: product.id,
@@ -38,7 +40,9 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
         metadata: { [TAG_KEY]: tag },
         ...extra,
       });
-      cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+      cleanup.add('archive price', () =>
+        ifOwned(stripe.prices, price.id, (one) => stripe.prices.update(one, { active: false })),
+      );
       return price.id;
     };
     paidPrice = await make({ recurring: { interval: 'month' } });
@@ -62,13 +66,12 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
     await cleanup.run();
   });
 
-  /** Tags the customer the function made and registers its removal before anything else can fail. */
-  const adopt = async (customerId: string): Promise<void> => {
-    cleanup.add('delete customer', async () => {
-      const now = await stripe.customers.retrieve(customerId);
-      if (!('deleted' in now)) await stripe.customers.del(customerId);
-    });
-    await stripe.customers.update(customerId, { metadata: { [TAG_KEY]: tag } });
+  /** The function made this customer for the test's own user id: it is tagged on that proof, and its removal registered before anything else. */
+  const adopt = async (customerId: string, uid: string): Promise<void> => {
+    cleanup.add('delete customer', () =>
+      ifOwned(stripe.customers, customerId, (one) => stripe.customers.del(one)),
+    );
+    await claim(stripe.customers, customerId, madeFor(uid));
   };
   const subscriptionsOf = async (customerId: string, priceId: string) =>
     (await stripe.subscriptions.list({ customer: customerId, price: priceId, status: 'all' })).data;
@@ -88,7 +91,7 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
     const result = await sheet({ uid, priceId: paidPrice });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    await adopt(result.customerId);
+    await adopt(result.customerId, uid);
     expect(Object.keys(result).sort()).toEqual([
       'clientSecret',
       'customerId',
@@ -129,7 +132,7 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
     const first = await sheet({ uid, priceId: paidPrice });
     expect(first.ok).toBe(true);
     if (!first.ok) return;
-    await adopt(first.customerId);
+    await adopt(first.customerId, uid);
     const second = await sheet({ uid, priceId: paidPrice });
     expect(second.ok).toBe(true);
     if (!second.ok) return;
@@ -140,10 +143,17 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
     expect(await subscriptionsOf(first.customerId, paidPrice)).toHaveLength(1);
 
     // The user pays with a Stripe test card: the subscription becomes active, and a third call is refused. The function itself never activated it.
-    await stripe.paymentIntents.confirm(first.clientSecret.split('_secret_')[0] ?? '', {
-      payment_method: 'pm_card_visa',
-      return_url: 'https://app.example.test/return',
-    });
+    await stripe.paymentIntents.confirm(
+      await claim(
+        stripe.paymentIntents,
+        first.clientSecret.split('_secret_')[0] ?? '',
+        belongsTo(first.customerId),
+      ),
+      {
+        payment_method: 'pm_card_visa',
+        return_url: 'https://app.example.test/return',
+      },
+    );
     await waitFor(async () => {
       const [subscription] = await subscriptionsOf(first.customerId, paidPrice);
       return subscription?.status === 'active' ? true : undefined;
@@ -160,7 +170,7 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
     const first = await sheet({ uid, priceId: trialPrice });
     expect(first.ok).toBe(true);
     if (!first.ok) return;
-    await adopt(first.customerId);
+    await adopt(first.customerId, uid);
     expect(first.intentType).toBe('setup');
     expect(shapes(first)).toMatchObject({
       customer: true,
@@ -177,17 +187,26 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
     expect(again.ok && again.intentType === 'setup').toBe(true);
     expect(await subscriptionsOf(first.customerId, trialPrice)).toHaveLength(1);
 
-    await stripe.setupIntents.confirm(first.clientSecret.split('_secret_')[0] ?? '', {
-      payment_method: 'pm_card_visa',
-      return_url: 'https://app.example.test/return',
-    });
+    await stripe.setupIntents.confirm(
+      await claim(
+        stripe.setupIntents,
+        first.clientSecret.split('_secret_')[0] ?? '',
+        belongsTo(first.customerId),
+      ),
+      {
+        payment_method: 'pm_card_visa',
+        return_url: 'https://app.example.test/return',
+      },
+    );
     expect(await sheet({ uid, priceId: trialPrice })).toEqual({
       ok: false,
       code: 'already_subscribed',
     });
 
     // After the subscription ends, the next one has no trial: the user has had it.
-    await stripe.subscriptions.cancel(subscription?.id ?? '');
+    await stripe.subscriptions.cancel(
+      await claim(stripe.subscriptions, subscription?.id ?? '', madeFor(uid)),
+    );
     const next = await sheet({ uid, priceId: trialPrice });
     expect(next.ok && next.intentType === 'payment').toBe(true);
     const all = await subscriptionsOf(first.customerId, trialPrice);
@@ -204,7 +223,9 @@ describe.skipIf(key === undefined)('subscription payment sheet: Stripe test API'
       recurring: { interval: 'month' },
       metadata: { [TAG_KEY]: tag },
     });
-    cleanup.add('archive price', () => stripe.prices.update(stranger.id, { active: false }));
+    cleanup.add('archive price', () =>
+      ifOwned(stripe.prices, stranger.id, (one) => stripe.prices.update(one, { active: false })),
+    );
     expect(await sheet({ uid, priceId: stranger.id })).toEqual({
       ok: false,
       code: 'price_not_allowed',

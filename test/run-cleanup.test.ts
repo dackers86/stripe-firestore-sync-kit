@@ -15,7 +15,7 @@ type Row = {
 };
 
 /** A pretend account: each list shows what is still there; `refuse` names calls that fail. */
-function account(refuse: string[] = []) {
+function account(refuse: string[] = [], change: (row: Row) => Row = (row) => row) {
   const rows: Record<string, Row[]> = {
     sessions: [
       { id: 'cs_1', metadata: { firebaseUid: `user_kit-it-${RUN}000002` } },
@@ -41,6 +41,7 @@ function account(refuse: string[] = []) {
       { id: 'prod_other', metadata: other },
     ],
   };
+  for (const kind of Object.keys(rows)) rows[kind] = (rows[kind] ?? []).map(change);
   const calls: string[] = [];
   const list = (kind: string) => () => ({
     autoPagingToArray: () => Promise.resolve([...(rows[kind] ?? [])]),
@@ -71,9 +72,21 @@ function account(refuse: string[] = []) {
 }
 
 describe('the clean-up of a whole run', () => {
+  it('changes nothing in an account whose objects do not carry the run’s tag', async () => {
+    const t = account([], (row) => ({
+      ...row,
+      metadata: { firebaseUid: `kit-it-${RUN}000009` },
+      name: 'x',
+    }));
+    const done = await removeRun(t.stripe, RUN, 0);
+    expect(t.calls).toEqual([]);
+    expect(done.acted).toBe(0);
+    expect(done.untagged.length).toBeGreaterThan(0);
+  });
+
   it('finds only the run’s own objects that can still be acted on', async () => {
     expect(await runObjects(account().stripe, RUN, 0)).toEqual({
-      sessions: ['cs_1'],
+      sessions: [],
       intents: ['pi_open'],
       endpoints: ['we_1'],
       clocks: ['clock_1'],
@@ -87,7 +100,6 @@ describe('the clean-up of a whole run', () => {
     const t = account();
     const done = await removeRun(t.stripe, RUN, 0);
     expect(t.calls).toEqual([
-      'expire cs_1',
       'cancel pi_open',
       'delete we_1',
       'delete clock_1',
@@ -96,7 +108,9 @@ describe('the clean-up of a whole run', () => {
       'archive prod_priced',
       'delete prod_bare',
     ]);
-    expect(done.acted).toBe(8);
+    expect(done.acted).toBe(7);
+    // the session names the run in its metadata only: listed, never touched
+    expect(done.untagged).toEqual(['cs_1']);
     expect(describeLeft(done.left)).toBe('');
   });
 

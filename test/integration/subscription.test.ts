@@ -8,6 +8,7 @@ import { createWebhookHandler } from '../../src/webhook/handler.js';
 import { createMemoryEventStore } from '../../src/webhook/memory-store.js';
 import { emulatorDb, uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, startFlow, waitFor } from './support.js';
+import { belongsTo, claim, ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 const EVENTS = [
@@ -50,7 +51,11 @@ describe.skipIf(key === undefined)(
         frozen_time: Math.floor(Date.now() / 1000),
         name: tag,
       });
-      cleanup.add('delete test clock', () => stripe.testHelpers.testClocks.del(clock.id));
+      cleanup.add('delete test clock', () =>
+        ifOwned(stripe.testHelpers.testClocks, clock.id, (one) =>
+          stripe.testHelpers.testClocks.del(one),
+        ),
+      );
       const customer = await stripe.customers.create({
         test_clock: clock.id,
         metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
@@ -63,14 +68,19 @@ describe.skipIf(key === undefined)(
 
     /** Attaches Stripe's test Visa to the customer and makes it the default payment method. */
     async function addCard(customer: string) {
-      const method = await stripe.paymentMethods.attach('pm_card_visa', { customer });
-      await stripe.customers.update(customer, {
+      const method = await stripe.paymentMethods.attach('pm_card_visa', {
+        customer: await owned(stripe.customers, customer),
+      });
+      await stripe.customers.update(await owned(stripe.customers, customer), {
         invoice_settings: { default_payment_method: method.id },
       });
     }
 
     async function advance(clockId: string, toS: number) {
-      await stripe.testHelpers.testClocks.advance(clockId, { frozen_time: toS });
+      await stripe.testHelpers.testClocks.advance(
+        await owned(stripe.testHelpers.testClocks, clockId),
+        { frozen_time: toS },
+      );
       await waitFor(
         async () => {
           const c = await stripe.testHelpers.testClocks.retrieve(clockId);
@@ -100,7 +110,11 @@ describe.skipIf(key === undefined)(
         name: `Kit test ${tag}`,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+      cleanup.add('archive product', () =>
+        ifOwned(stripe.products, product.id, (one) =>
+          stripe.products.update(one, { active: false }),
+        ),
+      );
       const price = (amount: number) =>
         stripe.prices
           .create({
@@ -111,7 +125,11 @@ describe.skipIf(key === undefined)(
             metadata: { [TAG_KEY]: tag },
           })
           .then((created) => {
-            cleanup.add('archive price', () => stripe.prices.update(created.id, { active: false }));
+            cleanup.add('archive price', () =>
+              ifOwned(stripe.prices, created.id, (one) =>
+                stripe.prices.update(one, { active: false }),
+              ),
+            );
             return created.id;
           });
       basic = await price(1000);
@@ -128,7 +146,7 @@ describe.skipIf(key === undefined)(
       const sub = await stripe.subscriptions.create({
         customer: c.customer,
         items: [{ price: basic }],
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
       const data = await doc(sub.id, (d) => d['status'] === 'active', 'the active subscription');
       expect(data).toMatchObject({
@@ -145,7 +163,7 @@ describe.skipIf(key === undefined)(
         customer: c.customer,
         items: [{ price: basic }],
         trial_period_days: 3,
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
       expect(await doc(sub.id, (d) => d['status'] === 'trialing', 'the trial')).toMatchObject({
         status: 'trialing',
@@ -161,7 +179,7 @@ describe.skipIf(key === undefined)(
       const sub = await stripe.subscriptions.create({
         customer: c.customer,
         items: [{ price: basic }],
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
       const first = await doc(sub.id, (d) => d['status'] === 'active', 'the active subscription');
       await advance(c.clock, c.from + 33 * DAY);
@@ -179,10 +197,12 @@ describe.skipIf(key === undefined)(
       const sub = await stripe.subscriptions.create({
         customer: c.customer,
         items: [{ price: basic }],
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
       await doc(sub.id, (d) => d['status'] === 'active', 'the active subscription');
-      await stripe.subscriptions.update(sub.id, { cancel_at_period_end: true });
+      await stripe.subscriptions.update(await owned(stripe.subscriptions, sub.id), {
+        cancel_at_period_end: true,
+      });
       expect(
         await doc(sub.id, (d) => d['cancelAtPeriodEnd'] === true, 'the cancel flag'),
       ).toMatchObject({
@@ -202,11 +222,13 @@ describe.skipIf(key === undefined)(
       const sub = await stripe.subscriptions.create({
         customer: c.customer,
         items: [{ price: basic }],
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
       await doc(sub.id, (d) => d['status'] === 'active', 'the active subscription');
       const item = sub.items.data[0]?.id ?? '';
-      await stripe.subscriptions.update(sub.id, { items: [{ id: item, price: premium }] });
+      await stripe.subscriptions.update(await owned(stripe.subscriptions, sub.id), {
+        items: [{ id: item, price: premium }],
+      });
       expect(
         await doc(
           sub.id,
@@ -214,7 +236,9 @@ describe.skipIf(key === undefined)(
           'the upgrade',
         ),
       ).toMatchObject({ priceIds: [premium] });
-      await stripe.subscriptions.update(sub.id, { items: [{ id: item, price: basic }] });
+      await stripe.subscriptions.update(await owned(stripe.subscriptions, sub.id), {
+        items: [{ id: item, price: basic }],
+      });
       expect(
         await doc(
           sub.id,
@@ -231,7 +255,7 @@ describe.skipIf(key === undefined)(
         items: [{ price: basic }],
         trial_period_days: 2,
         trial_settings: { end_behavior: { missing_payment_method: 'pause' } },
-        metadata: { firebaseUid: `user_${tag}` },
+        metadata: { [TAG_KEY]: tag, firebaseUid: `user_${tag}` },
       });
       await doc(sub.id, (d) => d['status'] === 'trialing', 'the trial');
       await advance(c.clock, c.from + 3 * DAY);
@@ -242,10 +266,19 @@ describe.skipIf(key === undefined)(
       });
       await addCard(c.customer);
       // Resuming creates an invoice for the new period; paying it with the new card makes the subscription active again.
-      const resumed = await stripe.subscriptions.resume(sub.id, { expand: ['latest_invoice'] });
+      const resumed = await stripe.subscriptions.resume(await owned(stripe.subscriptions, sub.id), {
+        expand: ['latest_invoice'],
+      });
       const invoice = resumed.latest_invoice;
       if (invoice === null || typeof invoice === 'string') throw new Error('no resumption invoice');
-      if (invoice.status === 'open') await stripe.invoices.pay(invoice.id);
+      if (invoice.status === 'open')
+        await stripe.invoices.pay(
+          await claim(
+            stripe.invoices,
+            invoice.id,
+            belongsTo(await owned(stripe.customers, c.customer)),
+          ),
+        );
       expect(
         await doc(sub.id, (d) => d['status'] === 'active', 'the resumed subscription'),
       ).toMatchObject({

@@ -1,11 +1,11 @@
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCheckoutSession } from '../../src/checkout/create-session.js';
-import { createMemoryCustomerStore } from '../../src/checkout/memory-store.js';
 import { STRIPE_API_VERSION, createStripeClient } from '../../src/checkout/stripe-client.js';
 import { createSubscriptionSheet } from '../../src/payment-sheet/create-subscription-sheet.js';
 import { createSubscriptionSheetStripeClient } from '../../src/payment-sheet/subscription-stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
+import { ifOwned, runCustomerStore } from './own.js';
 
 const key = integrationKey();
 
@@ -29,7 +29,11 @@ describe.skipIf(key === undefined)(
         name: `Kit test ${tag}`,
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive product', () => stripe.products.update(product.id, { active: false }));
+      cleanup.add('archive product', () =>
+        ifOwned(stripe.products, product.id, (one) =>
+          stripe.products.update(one, { active: false }),
+        ),
+      );
       const price = await stripe.prices.create({
         product: product.id,
         currency: 'gbp',
@@ -37,14 +41,18 @@ describe.skipIf(key === undefined)(
         recurring: { interval: 'month' },
         metadata: { [TAG_KEY]: tag },
       });
-      cleanup.add('archive price', () => stripe.prices.update(price.id, { active: false }));
+      cleanup.add('archive price', () =>
+        ifOwned(stripe.prices, price.id, (one) => stripe.prices.update(one, { active: false })),
+      );
       const uid = `user_${tag}`;
       const customer = await stripe.customers.create({
         metadata: { [TAG_KEY]: tag, firebaseUid: uid },
       });
       // deleting the customer also cancels the unpaid subscription
-      cleanup.add('delete customer', () => stripe.customers.del(customer.id));
-      const store = createMemoryCustomerStore();
+      cleanup.add('delete customer', () =>
+        ifOwned(stripe.customers, customer.id, (one) => stripe.customers.del(one)),
+      );
+      const store = runCustomerStore(() => stripe);
       await store.putIfAbsent(uid, customer.id);
       const shared = { store, prices: { [price.id]: 'subscription' as const } };
       const web = createCheckoutSession({
