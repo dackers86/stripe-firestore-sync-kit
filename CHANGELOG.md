@@ -6,6 +6,7 @@ Notable changes to this repository, newest first. Version 0.0.1 is prepared and 
 
 ### Added
 
+- `npm run kit:bundle -- <folder>` writes a function kit folder that installs with `npm ci --no-audit --no-fund` and no edit; `npm run ci` checks that it installs without the network.
 - Function kit: `ENFORCE_APP_CHECK` (`off` by default; turn it `on` before going live) makes `createCheckoutSession` and `createPortalSession` refuse a call without a verified App Check token, and `CALLABLE_MAX_INSTANCES` (10 by default) caps the instances of each of them. Another value of either makes both answer `misconfigured`. Neither limits calls per user, and the webhook is unchanged.
 
 ### Changed

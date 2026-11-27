@@ -6,23 +6,21 @@ The ready-made kit beside the library; [the setup page](../docs/function-kit-set
 
 ## Install
 
-The kit is not on a registry, and it does not install as packed: its dependency on the library is a path into the repository (`file:..`). Until publication, point it at the library's package file. Look up neither package name in a registry.
+The kit is not on a registry, and as packed by `npm pack` it does not install: its dependency on the library is a path into the repository (`file:..`). Until publication, make the installable folder from the repository. Look up neither package name in a registry.
 
-1. In the repository: `npm ci && npm run build && npm pack`, then `(cd function-kit && npm pack)`. This gives `stripe-firestore-sync-kit-0.0.1.tgz` and `function-kit-0.0.1.tgz`.
-2. In your Firebase project folder, unpack the kit and put the library's file inside it (`REPO` is the repository folder):
+1. In the repository: `npm ci && npm run build`.
+2. Write the folder; it must be new or empty:
 
 ```sh
-mkdir -p function-kits/stripe/source
-tar -xzf REPO/function-kit/function-kit-0.0.1.tgz -C function-kits/stripe/source --strip-components=1
-cp REPO/stripe-firestore-sync-kit-0.0.1.tgz function-kits/stripe/source/
+npm run kit:bundle -- PROJECT/function-kits/stripe/source
 ```
 
-3. In `function-kits/stripe/source`, repoint the dependency, switch off npm's audit and funding requests for this folder, and install:
+It holds the built kit, the library's package file, a manifest that points at that file, a lock file taken from the repository's, and an `.npmrc` that switches off npm's audit and funding requests.
+
+3. In that folder, install without any edit:
 
 ```sh
-npm pkg set dependencies.stripe-firestore-sync-kit=file:./stripe-firestore-sync-kit-0.0.1.tgz
-printf 'audit=false\nfund=false\n' > .npmrc
-npm install --no-audit --no-fund
+npm ci --no-audit --no-fund
 ```
 
 Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a tool runs, would otherwise send an audit request. Then follow the [setup page](../docs/function-kit-setup.md) (in the repository) for `firebase.json`, settings, secrets and rules.
