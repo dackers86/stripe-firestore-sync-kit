@@ -1,10 +1,29 @@
 # Erasing a user's payment data
 
-The erasure function (`createUserErasure`) removes the Firestore records the kit keeps for one user, clears the kit's custom claim, and can optionally delete the user's Stripe customer. It is for apps that must honour deletion requests. It is optional and off until you wire it in.
+The erasure function (`createUserErasure`) cancels one user's subscriptions, removes the Firestore records the kit keeps for that user, clears the kit's custom claim, and can instead delete the user's Stripe customer. It is for apps that must honour deletion requests. It is optional and off until you wire it in.
 
-**Read first: erasing a user does not cancel their subscriptions.** By default the erasure function makes no call to Stripe, so an active subscription keeps billing. Removing the customer mapping also means the billing portal can no longer find the customer. Before or during erasure, cancel the user's subscriptions in your app ([cancel a subscription](https://docs.stripe.com/api/subscriptions/cancel)), or set `deleteStripeCustomer: true`, which deletes the customer and, per [Stripe's delete-customer reference](https://docs.stripe.com/api/customers/delete), cancels its active subscriptions. The kit does not cancel them for you, and the default is not changed here.
+**Read first: erasing a user cancels their subscriptions, and this cannot be undone.** It is on by default, so that a deleted user does not go on being billed; the function needs a Stripe client for it. A canceled subscription cannot be started again ([cancel a subscription](https://docs.stripe.com/billing/subscriptions/cancel)). Set `cancelSubscriptions: false` to leave Stripe as it is: the user then goes on being billed, the billing portal can no longer find their customer, and ending the subscriptions is yours to do.
 
-When a user is deleted, `createCustomerOnUserDeleted` removes only the customer mapping. Use the erasure function instead of it, or as well, when the other records must go too.
+`createCustomerOnUserDeleted`, the smaller handler that only removes the customer mapping, cancels in the same way before it removes the mapping, with the same `stripe` and `cancelSubscriptions` options. Use the erasure function instead of it, or as well, when the other records must go too.
+
+## What is ended at Stripe
+
+Before anything is removed, for each customer that is proven to belong to the user (see below), in this order:
+
+1. every open Checkout Session is expired, so that it can no longer be paid ([expire a session](https://docs.stripe.com/api/checkout/sessions/expire));
+2. every subscription schedule that is `not_started` or `active` is canceled, which also cancels its subscription ([cancel a schedule](https://docs.stripe.com/api/subscription_schedules/cancel));
+3. every subscription that is not `canceled` or `incomplete_expired` is canceled at once, trials, unpaid and paused ones included ([cancel a subscription](https://docs.stripe.com/api/subscriptions/cancel)).
+
+The three lists are read again afterwards. If anything is left, or any list could not be read, the run rejects with the step `cancelSubscriptions`, removes no record and keeps the mapping; a second run finishes the job and a run with nothing left to end changes nothing at Stripe. A deleted customer has nothing to end. A customer that Stripe does not know, for example because the key is of the other mode or of another account, also fails the step: fix the key, or take the record away by hand if the customer never existed.
+
+**Money.** The kit cancels with `prorate` and `invoice_now` set to false, for schedules too, whose Stripe default is true: no final invoice is made, no credit is given for unused time and nothing is refunded. Refunds are yours to decide and to make. Stripe's pages say that canceling a subscription sets automatic collection off on its open and draft invoices ([cancel subscriptions](https://docs.stripe.com/billing/subscriptions/cancel)); those invoices are not voided and can still be paid or collected by hand. The same page says that pending invoice items, and usage reported in the billing period, can still be billed, and how to remove them: the kit does neither. Pages read 27 Nov 2026.
+
+**Not covered.**
+
+- Customers that nothing proves are the user's (`skippedCustomers`), and customers that the kit has no record of.
+- Payments that are not subscriptions: a payment intent of the payment sheet that was handed out stays payable, and so does a one-off invoice.
+- A subscription made after the run, for example by your own server code or in the Dashboard. Pass the erased-user store to the functions a user can call (below), so that an old sign-in token cannot start one.
+- With `deleteStripeCustomer: true` nothing is listed or canceled by the kit: the deletion does it, as far as Stripe's delete-customer reference says (see below).
 
 ## What it removes
 
@@ -22,7 +41,7 @@ When a user is deleted, `createCustomerOnUserDeleted` removes only the customer 
 
 The user's customer ids are found before anything is removed, from the mapping, the customer records, the subscriptions and the entitlement document. A malformed id is never used.
 
-A customer id is acted on (its unlinked subscriptions are removed, and its Stripe customer is deleted when you ask for that) only when it is proven to belong to this user: it is the id the customer mapping holds for the user, or its customer record names this user in `firebaseUid`. An id found only through a subscription or the entitlement document, with no such proof (no record, a record that names another user or no user), is left alone and counted. The count is `skippedCustomers` in the result, in the log entry and on `ErasureIncompleteError`; it is a number, never an id. A non-zero count means that a record of this user pointed at a customer that nothing proves is theirs: look at it by hand. `stripeEvents` holds no user id (the kit keeps no event body) and is not touched. If you changed a collection name when you created a store, pass the same name in `collections`.
+A customer id is acted on (its billing is ended, its unlinked subscriptions are removed, and its Stripe customer is deleted when you ask for that) only when it is proven to belong to this user: it is the id the customer mapping holds for the user, or its customer record names this user in `firebaseUid`. An id found only through a subscription or the entitlement document, with no such proof (no record, a record that names another user or no user), is left alone and counted. The count is `skippedCustomers` in the result, in the log entry and on `ErasureIncompleteError`; it is a number, never an id. A non-zero count means that a record of this user pointed at a customer that nothing proves is theirs: look at it by hand. `stripeEvents` holds no user id (the kit keeps no event body) and is not touched. If you changed a collection name when you created a store, pass the same name in `collections`.
 
 The kit's claim is cleared on the user (`subscription` by default, or the `claimName` you pass in `claims`). The user's other claims are kept. A user who no longer exists in Auth has nothing to clear.
 
@@ -32,20 +51,29 @@ The kit's claim is cleared on the user (`subscription` by default, or the `claim
 import { onUserDeleted } from 'firebase-functions/identity';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { createFirestoreCustomerStore, createUserErasure } from 'stripe-firestore-sync-kit';
+import { defineSecret } from 'firebase-functions/params';
+import {
+  createErasureStripeClient,
+  createFirestoreCustomerStore,
+  createUserErasure,
+} from 'stripe-firestore-sync-kit';
 
 const db = getFirestore();
 const auth = getAuth();
-
-const erase = createUserErasure({
-  db, // the Firestore of firebase-admin
-  store: createFirestoreCustomerStore(db),
-  claims: { auth }, // optional: the Auth of firebase-admin
-});
+const stripeKey = defineSecret('STRIPE_KEY');
 
 // The Auth user-deleted trigger, imported as the installation guide imports it.
-export const eraseOnUserDeleted = onUserDeleted((event) =>
-  erase({ data: { uid: event.data.uid } }),
+export const eraseOnUserDeleted = onUserDeleted(
+  { secrets: [stripeKey], retry: true }, // retry: a run that could not finish is delivered again
+  async (event) => {
+    const erase = createUserErasure({
+      db, // the Firestore of firebase-admin
+      store: createFirestoreCustomerStore(db),
+      stripe: createErasureStripeClient(stripeKey.value()), // cancels the user's subscriptions
+      claims: { auth }, // optional: the Auth of firebase-admin
+    });
+    await erase({ data: { uid: event.data.uid } });
+  },
 );
 ```
 
@@ -55,7 +83,7 @@ The function reads only the user id from the event. It is never something a clie
 
 ## Failures and retries
 
-Every step runs even if another failed. If any step failed, the function rejects with `ErasureIncompleteError`, which names the failed steps (`discovery`, `stripeCustomer`, `unlinkedSubscriptions`, `customerRecords`, `subscriptions`, `payments`, `invoices`, `checkoutSessions`, `entitlements`, `trials`, `claims`) and nothing else. The mapping is kept until every step has worked, so the retry still finds the customer. A platform that retries a failed trigger, or a second call, finishes the job. A repeat run removes nothing and succeeds. The log holds fixed codes only (`erasure_done`, `erasure_incomplete`, `invalid_user`).
+If the customers cannot be found (`discovery`) or their billing cannot be ended (`cancelSubscriptions`), nothing is removed. After that every step runs even if another failed. If any step failed, the function rejects with `ErasureIncompleteError`, which names the failed steps (`discovery`, `cancelSubscriptions`, `marker`, `stripeCustomer`, `unlinkedSubscriptions`, `customerRecords`, `subscriptions`, `payments`, `invoices`, `checkoutSessions`, `entitlements`, `trials`, `claims`) and nothing else. The mapping is kept until every step has worked, so the retry still finds the customer. A platform that retries a failed trigger, or a second call, finishes the job. A repeat run removes nothing and succeeds. The log holds fixed codes only (`erasure_done`, `erasure_incomplete`, `invalid_user`).
 
 ## Late events: the erased-user marker
 
@@ -99,7 +127,7 @@ What remains possible:
 
 ## Deleting the Stripe customer (off by default)
 
-Set `deleteStripeCustomer: true` and pass `stripe: createErasureStripeClient(testModeKey)` to delete the user's Stripe customer as well. Read this first:
+Set `deleteStripeCustomer: true` to delete the user's Stripe customer; the kit then makes no cancellation of its own. In test mode, deleting a customer also canceled its trialing and incomplete subscriptions and a schedule that had not started, and left the status of a running schedule `active` although its subscription was canceled. Read this first:
 
 - Stripe's reference says deleting a customer "Permanently deletes a customer. It cannot be undone." and "Also immediately cancels any active subscriptions on the customer." It also says it removes the customer's saved card details and prevents further operations on the customer.
 - Stripe's page says that deleted customers "can still be retrieved through the API in order to be able to track their history". It does not say what else Stripe keeps, for how long, or how to make a data deletion request, and nothing here claims that the data is gone from Stripe. Ask Stripe about your own legal duties.
@@ -110,4 +138,5 @@ Set `deleteStripeCustomer: true` and pass `stripe: createErasureStripeClient(tes
 
 - Unit tests with a fake database and a fake Stripe client cover each collection, another user's data staying, more than one page of documents, the claim, the optional customer deletion, a failure followed by a retry, repeats, and that no log or error holds an id or a message.
 - An emulator test fills every collection through the kit's own stores for two users, erases one, and checks that only that user's documents are gone.
-- Not checked: Stripe itself (no test-mode run of the customer deletion) and a real Auth trigger.
+- Tests against the Stripe test API cover the customer deletion, and the cancellation of an active, a trialing and an incomplete subscription, of both kinds of schedule and of an open Checkout Session, run twice.
+- Not checked: a real Auth trigger, a refund, and live mode.

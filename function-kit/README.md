@@ -31,7 +31,7 @@ gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --
 
 ## Erasing a user
 
-The kit has no erasure function. Erasing a user in your app does not cancel their subscriptions: they keep billing, and the billing portal can no longer find the customer. Cancel the subscriptions in your app before or during erasure. The library's erasure page explains the optional deletion of the Stripe customer, which cancels its active subscriptions.
+The function kit has no erasure function and no user-deleted trigger. Erasing a user in your app does not cancel their subscriptions here: they keep billing. Cancel them in your app before or during erasure, or add a function of your own with the library's `createUserErasure`, which cancels them by default (this cannot be undone). The library's erasure page explains it.
 
 ## Refunds and disputes
 

@@ -8,6 +8,10 @@ Notable changes to this repository, newest first. Version 0.0.1 is prepared and 
 
 - Function kit: `ENFORCE_APP_CHECK` (`off` by default; turn it `on` before going live) makes `createCheckoutSession` and `createPortalSession` refuse a call without a verified App Check token, and `CALLABLE_MAX_INSTANCES` (10 by default) caps the instances of each of them. Another value of either makes both answer `misconfigured`. Neither limits calls per user, and the webhook is unchanged.
 
+### Changed
+
+- **Erasing a user cancels their subscriptions, by default, and this cannot be undone.** `createUserErasure` and `createCustomerOnUserDeleted` expire the open Checkout Sessions of the user's customer and cancel its subscription schedules and subscriptions at once (no final invoice, no proration, no refund) before they remove anything; when something can still bill, they reject and keep the mapping. Both now need `stripe: createErasureStripeClient(key)` (a custom client must provide `customers.retrieve`, and the list and cancel or expire calls of Checkout Sessions, subscription schedules and subscriptions) and throw without it. Set `cancelSubscriptions: false` for the earlier behaviour. `deleteStripeCustomer` works as before. A restricted key needs the write rows of the permissions table. The erasure summary gains `sessionsExpired`, `schedulesCanceled` and `subscriptionsCanceled`.
+
 ### Fixed
 
 - A sign-in token issued before a user was erased could still start a payment that was then not recorded. `createCheckoutSession`, `createPaymentSheet`, `createSubscriptionSheet` and `createPortalSession` take an optional `erased` store and answer the new refusal `user_erased` for a marked user, before the customer store or Stripe is used and again before anything is handed out. Pass the store the erasure uses; without it nothing changes. Still possible: using a url or secret handed out before the erasure.
