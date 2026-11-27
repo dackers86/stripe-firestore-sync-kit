@@ -317,6 +317,18 @@ describe('check-pack: documents and their links', () => {
     expect(evaluateLinks(files, ['README.md'])).toEqual([]);
   });
 
+  it('reports an HTML link or image whose target is not in the package, and accepts a packed one', () => {
+    const files = {
+      'README.md':
+        '<a href="docs/missing.md">doc</a>\n<img src="docs/pic.png" alt="">\n<a href="docs/a.md">ok</a>\n',
+      'docs/a.md': '',
+    };
+    expect(evaluateLinks(files, ['README.md', 'docs/a.md'])).toEqual([
+      'README.md: link to docs/missing.md is not in the package',
+      'README.md: link to docs/pic.png is not in the package',
+    ]);
+  });
+
   it('packs only the listed documents: another document, even a markdown one, is a stray until it is listed', () => {
     for (const extra of ['docs/other.md', 'okf/index.md', 'docs/x.mjs']) {
       expect(evaluatePack([...good, extra], pkg), extra).toEqual([

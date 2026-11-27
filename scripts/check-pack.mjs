@@ -73,7 +73,7 @@ export function evaluatePack(paths, pkg) {
  * -> [problem strings]: every relative markdown link in a packaged document must name a packaged file. `files` maps a packed .md path to its text.
  * Links with a scheme (https:, mailto:) and fragments alone are ignored; a link inside the okf bundle that starts with a slash is read from
  * the bundle root (`okf/`), as the bundle's own check does; links in fenced code and inline code spans are ignored.
- * Checked: inline links with an optional title (double quotes, single quotes or parentheses), angle-bracket targets that may contain spaces,
+ * Checked: HTML `href` and `src` of links and images, inline links with an optional title (double quotes, single quotes or parentheses), angle-bracket targets that may contain spaces,
  * percent-encoded targets, and every reference-style definition (`[ref]: target "title"`), used or not. Not checked: a `[text][ref]` whose ref has no
  * definition (Markdown does not render it as a link), footnote definitions, and autolinks and HTML links.
  */
@@ -90,7 +90,12 @@ export function evaluateLinks(files, paths) {
     const prose = text
       .replace(/^```[^\n]*\n[\s\S]*?^```[^\n]*$/gm, '')
       .replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '');
-    const links = [...prose.matchAll(inline), ...prose.matchAll(definition)].map((m) => m[1]);
+    // HTML links and images: href and src of an element (a quoted value, double or single quotes)
+    const html = /<(?:a|img|link|source)\b[^>]*?\s(?:href|src)\s*=\s*(?:"([^"\n]*)"|'([^'\n]*)')/gi;
+    const htmlTargets = [...prose.matchAll(html)].map((m) => m[1] ?? m[2]);
+    const links = [...prose.matchAll(inline), ...prose.matchAll(definition)]
+      .map((m) => m[1])
+      .concat(htmlTargets);
     for (const raw of links) {
       let link = raw.startsWith('<') ? raw.slice(1, -1) : raw;
       link = link.replace(/[#?].*$/, '');
