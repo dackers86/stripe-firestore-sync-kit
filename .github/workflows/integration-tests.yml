@@ -1,0 +1,83 @@
+name: integration-tests
+
+# The Stripe integration suite (test mode, the real Stripe test API) once a week, on main only.
+# Triggers: a weekly schedule and a manual start. NEVER add pull_request, push or pull_request_target: the job holds a Stripe test key,
+# and a workflow on any branch that someone with write access pushes can read a repository secret. The guards are that this job runs for
+# main only and that pull requests from forks are not given the secrets (see docs/integration-ci.md).
+on:
+  schedule:
+    - cron: '23 6 * * 2' # Tuesdays 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-tests
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    # Kill switch: the job is skipped unless the repository variable INTEGRATION_CI_ENABLED is exactly 'true'. It also runs for main only, so a
+    # manual start from another branch does nothing.
+    if: ${{ vars.INTEGRATION_CI_ENABLED == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Install the Stripe CLI (pinned version, checked against its checksum)
+        run: |
+          set -eu
+          version=1.55.14
+          sha256=cfc9af47378a0331334b16da910812046957695244807e92706ed137b897a520
+          curl -fsSL -o stripe.tar.gz "https://github.com/stripe/stripe-cli/releases/download/v${version}/stripe_${version}_linux_x86_64.tar.gz"
+          echo "${sha256}  stripe.tar.gz" | sha256sum -c -
+          tar -xzf stripe.tar.gz stripe
+          sudo install -m 0755 stripe /usr/local/bin/stripe
+          rm -f stripe stripe.tar.gz
+          stripe --version
+      - name: Run the integration suite
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          case "$STRIPE_TEST_SECRET_KEY" in
+            sk_test_?*) ;;
+            *) echo "The Stripe key secret is missing or is not a test-mode secret key; nothing was run."; exit 1 ;;
+          esac
+          npm run test:integration
+
+  report:
+    # One issue for all failures: open it, or add a comment to the open one. It holds the address of the run and nothing from its output.
+    needs: integration
+    if: ${{ always() && needs.integration.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the one issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          gh label create integration-ci --description "The weekly Stripe integration run" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --label integration-ci --state open --json number --jq '.[0].number // empty')
+          body="The weekly Stripe integration run failed: $RUN_URL. The log of that run holds the details; this issue holds none of its output."
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label integration-ci --title "The weekly Stripe integration run failed" --body "$body"
+          fi

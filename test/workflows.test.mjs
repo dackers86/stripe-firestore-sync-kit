@@ -17,8 +17,8 @@ const runText = (n) =>
     .join('\n');
 
 describe('every workflow', () => {
-  it('is one of the files that exist, so a new one is looked at here too', () => {
-    expect(names).toEqual(['ci.yml', 'upstream-watch.yml']);
+  it('is one of the three that exist, so a new one is looked at here too', () => {
+    expect(names).toEqual(['ci.yml', 'integration-tests.yml', 'upstream-watch.yml']);
   });
 
   it('gives the token read access to the contents and nothing else at the top, and a time limit to every job', () => {
@@ -62,8 +62,11 @@ describe('every workflow', () => {
     }
   });
 
-  it('uses no secret in any workflow yet: the one secret comes with the integration run', () => {
-    for (const n of names) expect(text[n], n).not.toMatch(/\bsecrets\./);
+  it('uses a secret in one workflow only, the integration one', () => {
+    for (const n of names) {
+      if (n === 'integration-tests.yml') continue;
+      expect(text[n], n).not.toMatch(/\bsecrets\./);
+    }
   });
 });
 
@@ -71,5 +74,107 @@ describe('the upstream watch', () => {
   it('runs on main only', () => {
     const watch = text['upstream-watch.yml'];
     expect(watch).toMatch(/\n\s{4}if: github\.ref == 'refs\/heads\/main'\n\s{4}runs-on:/);
+  });
+});
+
+describe('integration-tests.yml', () => {
+  const n = 'integration-tests.yml';
+
+  it('starts only on a weekly schedule or by hand, never on a push or a pull request, and runs one at a time', () => {
+    expect(triggers(n)).toEqual(['schedule', 'workflow_dispatch']);
+    expect(wf[n].on.schedule).toHaveLength(1);
+    expect(wf[n].concurrency.group).toBe('integration-tests');
+    expect(wf[n].concurrency['cancel-in-progress']).toBe(false);
+  });
+
+  it('is switched off by a repository variable, and runs only for the main branch', () => {
+    const condition = wf[n].jobs.integration.if;
+    expect(condition).toContain("vars.INTEGRATION_CI_ENABLED == 'true'");
+    expect(condition).toContain("github.ref == 'refs/heads/main'");
+    expect(wf[n].jobs.integration['timeout-minutes']).toBe(45);
+  });
+
+  it('checks out main only, without keeping the token, and holds the secret in one step only: the last one, not the job and not the workflow', () => {
+    const all = steps(n, 'integration');
+    const checkout = all.find((s) => String(s.uses).startsWith('actions/checkout'));
+    expect(checkout.with['persist-credentials']).toBe(false);
+    expect(checkout.with.ref).toBe('${{ github.event.repository.default_branch }}');
+    expect(wf[n].env).toBeUndefined();
+    expect(wf[n].jobs.integration.env).toBeUndefined();
+    const holders = all.filter((s) => JSON.stringify(s.env ?? {}).includes('secrets.'));
+    expect(holders).toHaveLength(1);
+    expect(holders[0]).toBe(all.at(-1));
+    expect(holders[0].env).toEqual({
+      STRIPE_TEST_SECRET_KEY: '${{ secrets.STRIPE_TEST_SECRET_KEY }}',
+    });
+    expect(text[n].match(/secrets\./g)).toHaveLength(1);
+  });
+
+  it('refuses a key of the wrong shape before any Stripe call, without printing it, and then runs the suite', () => {
+    const last = steps(n, 'integration').at(-1).run;
+    expect(last).toMatch(/case "\$STRIPE_TEST_SECRET_KEY" in/);
+    expect(last).toMatch(/sk_test_\?\*/);
+    expect(last).not.toMatch(/echo[^\n]*\$STRIPE_TEST_SECRET_KEY|echo[^\n]*\$\{STRIPE/);
+    expect(last.indexOf('exit 1')).toBeLessThan(last.indexOf('npm run test:integration'));
+    expect(last).not.toMatch(/\brk_/); // only the secret test key shape; the restricted shape is a separate, optional change
+  });
+
+  it('installs the Stripe CLI at a pinned version and refuses it if its checksum differs', () => {
+    const install = steps(n, 'integration').find((s) => /stripe-cli/.test(s.run ?? ''));
+    expect(install.run).toMatch(/^version=\d+\.\d+\.\d+$/m);
+    expect(install.run).toContain('releases/download/v${version}/');
+    expect(install.run).toMatch(/sha256sum -c|sha256sum --check/);
+    expect(install.run).toMatch(/[0-9a-f]{64}/);
+    expect(install.env).toBeUndefined();
+  });
+
+  it('opens or updates one issue when the run fails, from a separate job that holds no secret and can only write issues', () => {
+    const report = wf[n].jobs.report;
+    expect(report.needs).toBe('integration');
+    expect(report.if).toContain("needs.integration.result == 'failure'");
+    expect(report.permissions).toEqual({ issues: 'write' });
+    const body = report.steps.map((s) => s.run ?? '').join('\n');
+    expect(body).toMatch(/gh issue list/);
+    expect(body).toMatch(/gh issue comment/);
+    expect(body).toMatch(/gh issue create/);
+    expect(JSON.stringify(report)).not.toMatch(/secrets\.(?!GITHUB_TOKEN)/);
+    expect(body).not.toMatch(/\bgh run view\b|--log|STRIPE/);
+  });
+});
+
+describe('ci.yml', () => {
+  const n = 'ci.yml';
+
+  it('starts on pushes to main, on pull requests and weekly, so a pull request runs once and not once for its branch and once for the pull request', () => {
+    expect(triggers(n)).toEqual(['pull_request', 'push', 'schedule']);
+    const on = wf[n].on ?? wf[n][true];
+    expect(on.push.branches).toEqual(['main']);
+    expect(on.schedule).toHaveLength(1);
+  });
+
+  it('runs the gates on Node 22 only, and writes the health summary and the artifact on every run', () => {
+    expect(wf[n].jobs.gates.strategy).toBeUndefined();
+    const setup = steps(n, 'gates').find((s) => String(s.uses).startsWith('actions/setup-node@'));
+    expect(setup.with['node-version']).toBe(22);
+    for (const name of ['Health summary', 'Coverage report']) {
+      const step = steps(n, 'gates').find((s) => s.name === name);
+      expect(step.if, name).toBe('${{ !cancelled() }}');
+    }
+  });
+
+  it('checks stale pages on the weekly run only, and the pull request checks on pull requests only, never for Dependabot', () => {
+    const stale = steps(n, 'gates').find((s) => s.run === 'npm run okf:check:stale');
+    expect(stale.if).toContain("github.event_name == 'schedule'");
+    const job = wf[n].jobs['pr-checks'];
+    expect(job.if).toContain("github.event_name == 'pull_request'");
+    expect(job.if).toContain("github.actor != 'dependabot[bot]'");
+    const check = job.steps.at(-1);
+    expect(check.run).toBe('node scripts/pr-checks.mjs --base "$BASE_SHA" --head "$HEAD_SHA"');
+    expect(Object.keys(check.env).sort()).toEqual([
+      'BASE_SHA',
+      'EXPECTED_AUTHOR',
+      'HEAD_SHA',
+      'PR_BODY',
+    ]);
   });
 });
