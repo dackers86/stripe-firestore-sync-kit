@@ -105,6 +105,31 @@ describe.skipIf(!emulators)(
       );
     }, 180_000);
 
+    it('answers a bad signature and a signed body that is not an event with fixed codes and records neither', async () => {
+      const db = getFirestore(app);
+      const recorded = async (): Promise<number> =>
+        (await db.collection(fixtureWebhookEvents()).get()).size;
+      const before = await recorded();
+      const bad = await waitFor(
+        async () => {
+          const answer = await post(body(), 't=1,v1=00');
+          return answer.status === 400 ? answer : undefined;
+        },
+        'the webhook function to answer',
+        60_000,
+      );
+      expect(bad.json).toEqual({ error: 'no_match' });
+      // Signed bodies that are JSON but no event. A body that is not JSON at all is refused before the kit's handler runs.
+      for (const [raw, error] of [
+        ['[]', 'invalid_body'],
+        [`{"id":"evt_${id}"}`, 'invalid_event'],
+      ] as const) {
+        const answer = await post(raw, header(SECRET, Math.floor(Date.now() / 1000), raw));
+        expect(answer).toEqual({ status: 400, json: { error } });
+      }
+      expect(await recorded()).toBe(before);
+    }, 180_000);
+
     it('the same signed body posted twice is recorded once and the payment is written once', async () => {
       const db = getFirestore(app);
       const raw = body();
