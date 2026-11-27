@@ -6,9 +6,11 @@ import type { BillingStripeClient, ErasureStripeClient } from '../src/erasure/ty
 import {
   belongsTo,
   claim,
+  expireRecorded,
   ifOwned,
   madeFor,
   owned,
+  recordingSessions,
   runCustomerStore,
   runErasureClient,
 } from './integration/own.js';
@@ -202,5 +204,49 @@ describe('the kit’s own erasure and cancellation calls get only what this run 
     // the functions fixture answers its triggers from a pretend Stripe: it builds no client of its own
     const fixture = readFileSync(join(folder, '..', 'functions-fixture', 'index.cjs'), 'utf8');
     expect(fixture).not.toMatch(/require\('stripe'\)|create\w*StripeClient/);
+  });
+});
+
+describe('the sessions the kit makes for a test', () => {
+  const uid = `user_kit-it-${runId()}000005_race`;
+  /** A pretend account of Checkout sessions, and every change made to them. */
+  function sessions() {
+    const rows: Record<string, { status: string; metadata: Record<string, string> }> = {
+      cs_own: { status: 'open', metadata: { firebaseUid: uid } },
+      cs_done: { status: 'expired', metadata: { firebaseUid: uid } },
+      cs_foreign: { status: 'open', metadata: { firebaseUid: 'someone' } },
+    };
+    const changes: string[] = [];
+    let next = 0;
+    const resource = {
+      retrieve: (id: string) => Promise.resolve(rows[id]),
+      update: (id: string, params: { metadata: Record<string, string> }) => {
+        changes.push(`update ${id}`);
+        Object.assign(rows[id]?.metadata ?? {}, params.metadata);
+        return Promise.resolve({});
+      },
+      expire: (id: string) => Promise.resolve(void changes.push(`expire ${id}`)),
+      create: () => Promise.resolve({ id: ['cs_own', 'cs_done'][next++] }),
+    };
+    const stripe = { checkout: { sessions: resource } };
+    return { stripe: stripe as unknown as Stripe, client: stripe, changes };
+  }
+
+  it('keeps the ids its own create calls answered, and expires exactly the open ones', async () => {
+    const t = sessions();
+    const recorded = recordingSessions(t.client);
+    await recorded.client.checkout.sessions.create();
+    await recorded.client.checkout.sessions.create();
+    expect([...recorded.made]).toEqual(['cs_own', 'cs_done']);
+    await expireRecorded(t.stripe, recorded.made, uid);
+    expect(t.changes).toEqual(['update cs_own', 'expire cs_own']);
+  });
+
+  it('refuses a recorded id that was not made for the test’s user, and changes nothing', async () => {
+    const t = sessions();
+    await expect(expireRecorded(t.stripe, new Set(['cs_foreign']), uid)).rejects.toThrow(
+      'refused cs_foreign',
+    );
+    expect(t.changes).toEqual([]);
   });
 });
