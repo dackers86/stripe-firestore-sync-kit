@@ -31,11 +31,12 @@ Node.js 26 is in Preview for Cloud Functions deploys. The [Firebase CLI release 
 
 ## 2. Secrets
 
-Store the Stripe test key and the endpoint signing secret as function secrets and read them inside the function:
+Store the Stripe test key, the endpoint signing secret and the erasure key as function secrets and read them inside the function. The erasure key is a random value of at least 16 characters that you make up (for example the output of `openssl rand -hex 16`); it names the marks of erased users, and the handlers and the erasure must share it:
 
 ```
 firebase functions:secrets:set STRIPE_KEY
 firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+firebase functions:secrets:set ERASED_MARK_KEY
 ```
 
 Bind each secret to the functions that use it with the `secrets` option and call `.value()` only inside the function. After changing a secret, deploy the functions that use it again. [^firebase-config-env] Never put either value in source, in a log, or in a file in the repository.
@@ -561,10 +562,10 @@ cp functions/node_modules/stripe-firestore-sync-kit/firestore.rules firestore.ru
 
 Copy the sample of section 5 into `functions/index.js`.
 
-**2. The local secrets file.** The Functions emulator reads secret values from `functions/.secret.local`, which overrides the stored secrets. [^firebase-config-env] This writes two made-up values of the right shape:
+**2. The local secrets file.** The Functions emulator reads secret values from `functions/.secret.local`, which overrides the stored secrets. [^firebase-config-env] This writes three made-up values of the right shape:
 
 ```sh
-printf 'STRIPE_KEY=sk_test_%s\nSTRIPE_WEBHOOK_SECRET=whsec_%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 16)" > functions/.secret.local
+printf 'STRIPE_KEY=sk_test_%s\nSTRIPE_WEBHOOK_SECRET=whsec_%s\nERASED_MARK_KEY=%s\n' "$(openssl rand -hex 12)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > functions/.secret.local
 ```
 
 Keep the file out of version control, above all once it holds a real test key. Never put a live key in it.
