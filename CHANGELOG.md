@@ -18,6 +18,7 @@ Notable changes to this repository, newest first. Version 0.0.1 is prepared and 
 
 ### Fixed
 
+- The integration tests changed, archived or deleted objects that did not carry the run's tag: old objects of other runs, and objects found through metadata that only named the run. A test step or clean-up now acts only on an object that carries `kit_integration` with the run's tag.
 - The integration tests write no compared value, console line or free error message, remove an event printed over several lines whole, and refuse a direct Vitest run with a key. The objects `stripe trigger` creates now carry the run's tag and are cleaned up where Stripe allows.
 - A failing integration run printed the masked form of the Stripe key that Stripe's error holds. `npm run test:integration` now removes keys, secrets, signatures and event bodies from the tests' output.
 - The installation guide's secret commands and its emulator walkthrough left out `ERASED_MARK_KEY`, so the walkthrough's webhook answered 500.
