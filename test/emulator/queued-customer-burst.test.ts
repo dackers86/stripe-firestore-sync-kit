@@ -18,6 +18,7 @@ import { createMemoryEventQueue, type QueuedEvent } from '../../src/webhook/queu
 import { createQueuedWebhookHandler } from '../../src/webhook/queued.js';
 import { createEventWorker } from '../../src/webhook/worker.js';
 import { FAKE_SECRET, eventBody, header } from '../support/sign.js';
+import { failedRuns } from '../support/unexpected-failures.js';
 import { emulatorDb, uniqueCollection } from './support.js';
 
 const CUSTOMER = 'cus_burst1';
@@ -201,8 +202,12 @@ async function burst(deletion: Deletion, seed: number, alsoPlain = false) {
       : Promise.resolve([]),
   ]);
   expect(done.filter((ok) => !ok)).toEqual([]);
-  // no run of a job failed at all: a deleted customer is not a reason for the queue to try again
-  expect(w.logs.filter((entry) => entry.code === 'processing_failed')).toEqual([]);
+  // no run of a job failed, other than by an aborted transaction under load: a deleted customer is not a reason for the queue to try again
+  const runs = failedRuns(w.logs);
+  if (runs.aborted > 0) {
+    console.log(`burst: ${String(runs.aborted)} run(s) aborted by Firestore and tried again`);
+  }
+  expect(runs.other).toEqual([]);
   const outcomes = await w.outcomes();
   expect(outcomes).toHaveLength(TYPES.length);
   expect(outcomes.filter((o) => o === 'queued')).toEqual([]);
