@@ -87,6 +87,7 @@ describe('the Firestore unlinked-subscription store on the emulator', () => {
     const hooked: string[] = [];
     let clock = 1_000;
     const options = {
+      erased: false as const,
       source,
       store: subscriptions,
       unlinked,

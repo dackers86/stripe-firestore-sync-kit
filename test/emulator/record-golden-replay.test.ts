@@ -98,6 +98,7 @@ function rig(world: Partial<World> = {}) {
     now: () => NOW_MS,
     handlers: composeHandlers(
       createCustomerRecordHandlers({
+        erased: false,
         stripe,
         customers: createFirestoreCustomerRecordStore(db, { collection: records }),
         now,
@@ -111,6 +112,7 @@ function rig(world: Partial<World> = {}) {
         now,
       }),
       createEntitlementHandlers({
+        erased: false,
         stripe: {
           customers: { retrieve: () => count(state.customer as CustomerObject) },
           entitlements: stripe.entitlements,

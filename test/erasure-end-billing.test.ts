@@ -42,6 +42,7 @@ async function setup(stripe = billed(), over: { cancelSubscriptions?: boolean } 
   await store.putIfAbsent(UID, CUSTOMER);
   const logs: string[] = [];
   const erase = createUserErasure({
+    erased: false,
     db,
     store,
     stripe: stripe.client,
@@ -241,7 +242,14 @@ describe('erasing a user ends what can still bill them', () => {
     db.put('stripePayments/pi_1', { firebaseUid: UID });
     const store = createMemoryCustomerStore();
     await store.putIfAbsent(UID, CUSTOMER);
-    const options = { db, store, stripe: stripe.client, deleteStripeCustomer: true, ...over };
+    const options = {
+      db,
+      store,
+      stripe: stripe.client,
+      deleteStripeCustomer: true,
+      erased: false as const,
+      ...over,
+    };
     return { stripe, db, store, erase: createUserErasure(options) };
   }
 
@@ -284,6 +292,7 @@ describe('erasing a user ends what can still bill them', () => {
     expect(t.stripe.calls).toEqual([`customer.del ${CUSTOMER}`]);
     const delOnly = { customers: { del: () => Promise.resolve({ deleted: true }) } };
     const options = {
+      erased: false as const,
       db: createFakeErasureDb(),
       store: createMemoryCustomerStore(),
       stripe: delOnly,
@@ -298,6 +307,7 @@ describe('erasing a user ends what can still bill them', () => {
     const store = createMemoryCustomerStore();
     await store.putIfAbsent(UID, CUSTOMER);
     const options = {
+      erased: false as const,
       db: createFakeErasureDb(),
       store,
       stripe: stripe.client,
@@ -321,12 +331,12 @@ describe('erasing a user ends what can still bill them', () => {
       { ...full, subscriptions: { list: () => Promise.resolve([]) } },
     ];
     for (const stripe of lacking) {
-      const options = { db, store, ...(stripe === undefined ? {} : { stripe }) };
+      const options = { db, store, erased: false, ...(stripe === undefined ? {} : { stripe }) };
       expect(() => createUserErasure(options as never)).toThrow(/cancelSubscriptions/);
       expect(() => createCustomerOnUserDeleted(options as never)).toThrow(/cancelSubscriptions/);
     }
     for (const cancelSubscriptions of ['false', 0, null]) {
-      const options = { db, store, stripe: full, cancelSubscriptions } as never;
+      const options = { db, store, stripe: full, erased: false, cancelSubscriptions } as never;
       expect(() => createUserErasure(options)).toThrow('true or false');
       expect(() => createCustomerOnUserDeleted(options)).toThrow('true or false');
     }

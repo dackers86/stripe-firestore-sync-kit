@@ -83,6 +83,7 @@ function setup(
     endpointSecret: FAKE_SECRET,
     store: events,
     handlers: createFlagHandlers({
+      erased: false,
       stripe,
       flags: createFirestorePaymentFlagStore(db),
       now: () => NOW_MS,
@@ -266,13 +267,17 @@ describe('createFlagHandlers', () => {
       paymentIntents: { retrieve: () => Promise.reject(new Error('x')) },
     };
     const flags = createFirestorePaymentFlagStore(base.db);
-    expect(Object.keys(createFlagHandlers({ stripe, flags })).sort()).toEqual([
+    expect(Object.keys(createFlagHandlers({ erased: false, stripe, flags })).sort()).toEqual([
       'charge.dispute.closed',
       'charge.dispute.created',
       'charge.dispute.updated',
       'charge.refunded',
     ]);
-    expect(() => createFlagHandlers({ stripe: {} as never, flags })).toThrow(TypeError);
-    expect(() => createFlagHandlers({ stripe, flags: {} as never })).toThrow(TypeError);
+    expect(() => createFlagHandlers({ erased: false, stripe: {} as never, flags })).toThrow(
+      TypeError,
+    );
+    expect(() => createFlagHandlers({ erased: false, stripe, flags: {} as never })).toThrow(
+      TypeError,
+    );
   });
 });

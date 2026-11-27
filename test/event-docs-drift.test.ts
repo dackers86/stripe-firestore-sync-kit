@@ -107,18 +107,22 @@ function registeredTypes(): string[] {
   const types = new Set<string>(SUBSCRIPTION_EVENT_TYPES);
   const groups: Record<string, unknown>[] = [
     createInvoiceHandlers({
+      erased: false,
       stripe: { invoices: { retrieve: unused, createPreview: unused } }, // createPreview makes the builder register invoice.upcoming too
       invoices: createFirestoreInvoiceStore(createFakePaymentDb()),
     }),
     createPaymentHandlers({
+      erased: false,
       stripe: { paymentIntents: { retrieve: unused } },
       payments: { apply: unused },
     }),
     createSessionHandlers({
+      erased: false,
       stripe: { checkout: { sessions: { retrieve: unused } } },
       sessions: { apply: unused },
     }),
     createFlagHandlers({
+      erased: false,
       stripe: {
         charges: { retrieve: unused },
         disputes: { retrieve: unused },
@@ -128,6 +132,7 @@ function registeredTypes(): string[] {
       flags: { applyFlags: unused },
     }),
     createCustomerRecordHandlers({
+      erased: false,
       stripe: { customers: { retrieve: unused }, taxIds: { list: unused } },
       customers: { apply: unused, markDeleted: unused, applyTaxIds: unused },
     }),
@@ -136,6 +141,7 @@ function registeredTypes(): string[] {
       catalogue: { applyProduct: unused, applyPrice: unused, getProduct: unused, getPrice: unused },
     }),
     createEntitlementHandlers({
+      erased: false,
       stripe: { customers: { retrieve: unused }, entitlements: { listActive: unused } },
       entitlements: { apply: unused, clearCustomer: unused },
     }),

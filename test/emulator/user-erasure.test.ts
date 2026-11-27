@@ -129,6 +129,7 @@ describe('user erasure on the Firestore emulator', () => {
       .set({ customerId: 'cus_keep2', features: ['pro'] });
     const deleted: string[] = [];
     const erase = createUserErasure({
+      erased: false,
       db,
       store,
       collections: names,
@@ -162,7 +163,13 @@ describe('user erasure on the Firestore emulator', () => {
     const billing = createFakeBillingStripe();
     billing.add('subscription', 'sub_erase1', 'cus_erase1', 'active');
     billing.add('subscription', 'sub_keep1', 'cus_keep1', 'active');
-    const erase = createUserErasure({ db, store, collections: names, stripe: billing.client });
+    const erase = createUserErasure({
+      erased: false,
+      db,
+      store,
+      collections: names,
+      stripe: billing.client,
+    });
     const summary = await erase({ data: { uid: 'user_erase_1' } });
     expect(summary).toMatchObject({
       removed: {

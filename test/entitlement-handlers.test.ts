@@ -60,6 +60,7 @@ function setup() {
     endpointSecret: FAKE_SECRET,
     store: events,
     handlers: createEntitlementHandlers({
+      erased: false,
       stripe,
       entitlements: createFirestoreEntitlementStore(db),
       now: () => clock.ms,
@@ -228,18 +229,18 @@ describe('createEntitlementHandlers', () => {
       entitlements: { listActive: () => Promise.reject(new Error('x')) },
     };
     const entitlements = createFirestoreEntitlementStore(createFakePaymentDb());
-    const handlers = createEntitlementHandlers({ stripe, entitlements });
+    const handlers = createEntitlementHandlers({ erased: false, stripe, entitlements });
     expect(Object.keys(handlers)).toEqual([TYPE, 'customer.deleted']);
     expect(
       Object.keys(
         composeHandlers(handlers, { 'customer.subscription.updated': () => Promise.resolve() }),
       ).sort(),
     ).toEqual(['customer.deleted', 'customer.subscription.updated', TYPE]);
-    expect(() => createEntitlementHandlers({ stripe: {} as never, entitlements })).toThrow(
-      TypeError,
-    );
-    expect(() => createEntitlementHandlers({ stripe, entitlements: {} as never })).toThrow(
-      TypeError,
-    );
+    expect(() =>
+      createEntitlementHandlers({ erased: false, stripe: {} as never, entitlements }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createEntitlementHandlers({ erased: false, stripe, entitlements: {} as never }),
+    ).toThrow(TypeError);
   });
 });

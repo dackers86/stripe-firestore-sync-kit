@@ -44,6 +44,7 @@ describe('the function kit setup guide', () => {
   it('names the secrets with the plain names the emulator reads', () => {
     expect(guide).toContain('STRIPE_API_KEY=sk_test_');
     expect(guide).toContain('STRIPE_WEBHOOK_SECRET=whsec_');
+    expect(guide).toContain('ERASED_MARK_KEY=');
     expect(guide).toContain('`misconfigured`');
   });
 
