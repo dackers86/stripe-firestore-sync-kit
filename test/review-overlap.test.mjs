@@ -79,4 +79,105 @@ describe('the review overlap', () => {
     expect(result.status).toBe(1);
     expect(result.out).toContain(mine.slice(0, 7));
   });
+
+  it('follows a rename in the change: a reviewer commit on the old path still overlaps (exit 1)', () => {
+    const mine = commit('src/payments/flag.ts', 'mine\n', 'mine: a payment flag');
+    git('checkout', '-q', '-b', 'change', 'main');
+    mkdirSync(join(repo, 'src/billing'), { recursive: true });
+    git('mv', 'src/payments/flag.ts', 'src/billing/flag.ts');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.test',
+      'commit',
+      '-q',
+      '-m',
+      'change: move the flag',
+    );
+    const result = run(['--base', 'main', '--head', 'change', '--commit', mine]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(mine.slice(0, 7));
+  });
+
+  it('follows a rename into a money path: a change touching the old name still overlaps (exit 1)', () => {
+    commit('src/other/b.ts', 'b\n', 'base b');
+    git('checkout', '-q', '-b', 'mine', 'main');
+    mkdirSync(join(repo, 'src/payments'), { recursive: true });
+    git('mv', 'src/other/b.ts', 'src/payments/b.ts');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.test',
+      'commit',
+      '-q',
+      '-m',
+      'mine: move into payments',
+    );
+    const mine = git('rev-parse', 'HEAD');
+    git('checkout', '-q', '-b', 'change', 'main');
+    commit('src/other/b.ts', 'change\n', 'change: edit b');
+    const result = run(['--base', 'main', '--head', 'change', '--commit', mine]);
+    expect(result.status).toBe(1);
+  });
+
+  it('counts a reviewer commit that touched a money file the change deletes (exit 1)', () => {
+    const mine = commit('src/payments/d.ts', 'mine\n', 'mine: a payment file');
+    git('checkout', '-q', '-b', 'change', 'main');
+    git('rm', '-q', 'src/payments/d.ts');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.test',
+      'commit',
+      '-q',
+      '-m',
+      'change: delete the file',
+    );
+    const result = run(['--base', 'main', '--head', 'change', '--commit', mine]);
+    expect(result.status).toBe(1);
+  });
+
+  it('counts a reviewer commit whose money file the change moves with its directory (exit 1)', () => {
+    const mine = commit('src/payments/a.ts', 'mine\n', 'mine: a payment file');
+    git('checkout', '-q', '-b', 'change', 'main');
+    git('mv', 'src/payments', 'src/billing');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.test',
+      'commit',
+      '-q',
+      '-m',
+      'change: move the directory',
+    );
+    const result = run(['--base', 'main', '--head', 'change', '--commit', mine]);
+    expect(result.status).toBe(1);
+  });
+
+  it('exits 2 when the commits file cannot be read, never 1', () => {
+    git('checkout', '-q', '-b', 'change', 'main');
+    commit('src/payments/flag.ts', 'change\n', 'change');
+    const result = run([
+      '--base',
+      'main',
+      '--head',
+      'change',
+      '--commits',
+      join(repo, 'missing.txt'),
+    ]);
+    expect(result.status).toBe(2);
+    expect(result.out).toContain('bad input');
+  });
+
+  it('exits 2 when the commits file is a directory', () => {
+    git('checkout', '-q', '-b', 'change', 'main');
+    commit('src/payments/flag.ts', 'change\n', 'change');
+    mkdirSync(join(repo, 'a-folder'));
+    const result = run(['--base', 'main', '--head', 'change', '--commits', join(repo, 'a-folder')]);
+    expect(result.status).toBe(2);
+  });
 });

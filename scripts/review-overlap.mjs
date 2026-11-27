@@ -1,19 +1,55 @@
 // The review overlap of a change of money or erasure paths. A reviewer lists the commits that the reviewer wrote (arguments or a file, one
 // per line); the script lists which of them touched a money or erasure path that the change also touches. The path list is
-// MONEY_OR_ERASURE in pr-checks.mjs, the list the state-table check uses. Commits share one author, so the list is given, not looked up.
-// Exit codes: 0 no overlap; 1 overlap; 2 bad input (no commits, an unknown commit, or no base or head). Read only: git and no network.
+// MONEY_OR_ERASURE in pr-checks.mjs, the list the state-table check uses. Renames are followed in both diffs, so a path the reviewer wrote
+// still counts after the change moves it. Commits share one author, so the list is given, not looked up.
+// Exit codes: 0 no overlap; 1 overlap; 2 bad input (no commits, an unreadable commits file, an unknown commit, or no base or head).
+// Read only: git and no network.
 // Usage: node scripts/review-overlap.mjs --base <ref> --head <ref> (--commit <sha> ... | --commits <file>)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isMain } from './is-main.mjs';
 import { MONEY_OR_ERASURE } from './pr-checks.mjs';
 
-/** The commits with a money or erasure path that the change also touches: `[{ sha, files }]`, the shared paths only. */
-export function overlapOf({ commits, changeFiles }) {
-  const changed = changeFiles.filter((file) => MONEY_OR_ERASURE.test(file));
-  return commits.flatMap(({ sha, files }) => {
-    const shared = files.filter((file) => MONEY_OR_ERASURE.test(file) && changed.includes(file));
-    return shared.length > 0 ? [{ sha, files: shared }] : [];
+/** Parses `git diff --name-status -M` output into the names it touches and the rename pairs `[old, new]`. */
+export function parseNameStatus(text) {
+  const names = [];
+  const pairs = [];
+  for (const line of text.split('\n')) {
+    if (line === '') continue;
+    const [status = '', first = '', second = ''] = line.split('\t');
+    if (status.startsWith('R') || status.startsWith('C')) {
+      names.push(first, second);
+      pairs.push([first, second]);
+    } else if (first !== '') {
+      names.push(first);
+    }
+  }
+  return { names, pairs };
+}
+
+/**
+ * The commits with a money or erasure path that the change also touches, through renames:
+ * `[{ sha, files }]`, with the commit's names that belong to a touched file.
+ * `commits` is `[{ sha, names, pairs }]`, `change` is `{ names, pairs }`.
+ */
+export function overlapOf({ commits, change }) {
+  const parent = new Map();
+  const find = (name) => {
+    if (!parent.has(name)) parent.set(name, name);
+    let root = name;
+    while (parent.get(root) !== root) root = parent.get(root);
+    parent.set(name, root);
+    return root;
+  };
+  const join = (a, b) => parent.set(find(a), find(b));
+  for (const pair of [...change.pairs, ...commits.flatMap((c) => c.pairs)]) join(pair[0], pair[1]);
+  const changed = new Set(change.names.map(find));
+  return commits.flatMap(({ sha, names }) => {
+    const moneyClasses = new Set(names.filter((name) => MONEY_OR_ERASURE.test(name)).map(find));
+    const shared = [...new Set(names)].filter(
+      (name) => moneyClasses.has(find(name)) && changed.has(find(name)),
+    );
+    return shared.length > 0 ? [{ sha, files: [...new Set(shared)].sort() }] : [];
   });
 }
 
@@ -35,23 +71,24 @@ function main(argv) {
   const head = value('--head');
   const file = value('--commits');
   if (!base || !head) return bad('give --base and --head');
-  const listed = [
-    ...all('--commit'),
-    ...(file === undefined
-      ? []
-      : readFileSync(file, 'utf8')
-          .split('\n')
-          .map((l) => l.trim())
-          .filter((l) => l && !l.startsWith('#'))),
-  ];
+  let fromFile = [];
+  if (file !== undefined) {
+    try {
+      fromFile = readFileSync(file, 'utf8')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith('#'));
+    } catch (error) {
+      return bad(`cannot read the commits file ${file}: ${error.code ?? 'unreadable'}`);
+    }
+  }
+  const listed = [...all('--commit'), ...fromFile];
   if (listed.length === 0) return bad('no reviewer commits given: an empty list is not no overlap');
-  let changeFiles;
+  let change;
   try {
     git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`]);
     git(['rev-parse', '--verify', '--quiet', `${head}^{commit}`]);
-    changeFiles = git(['diff', '--name-only', `${base}...${head}`])
-      .split('\n')
-      .filter(Boolean);
+    change = parseNameStatus(git(['diff', '--name-status', '-M', `${base}...${head}`]));
   } catch {
     return bad(`base or head does not resolve: ${base} ${head}`);
   }
@@ -63,10 +100,10 @@ function main(argv) {
     } catch {
       return bad(`unknown commit: ${ref}`);
     }
-    const files = git(['show', '--name-only', '--format=', sha]).split('\n').filter(Boolean);
-    commits.push({ sha, files, subject: git(['log', '-1', '--format=%s', sha]) });
+    const parsed = parseNameStatus(git(['show', '--name-status', '-M', '--format=', sha]));
+    commits.push({ sha, ...parsed, subject: git(['log', '-1', '--format=%s', sha]) });
   }
-  const found = overlapOf({ commits, changeFiles });
+  const found = overlapOf({ commits, change });
   if (found.length === 0) {
     console.log(`review-overlap: no overlap among ${commits.length} reviewer commit(s)`);
     return 0;
