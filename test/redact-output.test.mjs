@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redact, runRedacted } from '../scripts/redact-output.mjs';
+import { redact, redactedLines, runRedacted } from '../scripts/redact-output.mjs';
 
 // Made-up values built at run time: no key or secret is written in the repository.
 const body = 'A1b2C3d4E5f6G7h8';
@@ -47,6 +47,45 @@ describe('the output of an integration run holds no key or part of one', () => {
   it('leaves ordinary lines as they are', () => {
     for (const line of ['✓ test/integration/payment.test.ts (3 tests)', 'status: canceled', ''])
       expect(redact(line, [KEY])).toBe(line);
+  });
+});
+
+describe('an event printed over several lines', () => {
+  const event = {
+    id: 'evt_madeup_1',
+    object: 'event',
+    data: { object: { id: 'pi_madeup_1', note: 'a } brace { in a text', list: [1, 2] } },
+    type: 'payment_intent.succeeded',
+  };
+  const through = (text) => {
+    let out = '';
+    const lines = redactedLines((part) => (out += part));
+    for (let i = 0; i < text.length; i += 7) lines.push(Buffer.from(text.slice(i, i + 7)));
+    lines.end();
+    return out;
+  };
+
+  it('keeps no line of it, as JSON or as an inspected object, wherever the marker line stands', async () => {
+    const { inspect } = await import('node:util');
+    for (const shown of [
+      JSON.stringify(event, null, 2),
+      inspect(event, { depth: null, breakLength: 20 }),
+      `received: ${JSON.stringify([event], null, 2)}`,
+    ]) {
+      expect(shown.split('\n').length).toBeGreaterThan(5);
+      const out = through(`before\n${shown}\nafter\n`);
+      expect(out).toBe('before\n[removed: event body]\nafter\n');
+    }
+  });
+
+  it('keeps an object that is no event, line by line, and removes an event that is cut off', () => {
+    const other = '{\n  "object": "payment_intent",\n  "items": [\n    1\n  ]\n}\n';
+    expect(through(other)).toBe(other);
+    expect(through('{\n  "object": "event",\n  "id": "evt_madeup_2",\n')).toBe(
+      '[removed: event body]\n',
+    );
+    const open = 'a line that ends with {\nand text\n';
+    expect(through(open)).toBe(open);
   });
 });
 
