@@ -1,23 +1,27 @@
 import Stripe from 'stripe';
 import { isMissing } from '../catalogue/stripe-client.js';
-import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { STRIPE_API_VERSION, checkoutSessionCalls, everyPage } from '../checkout/stripe-client.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
-import type { ErasureStripeClient } from './types.js';
+import type { BillingStripeClient, ErasureStripeClient } from './types.js';
+
+/** A cancellation ends at once: no final invoice, and no credit for the time that is left. */
+const AT_ONCE = { invoice_now: false, prorate: false } as const;
 
 /**
- * The Stripe client for the optional customer deletion. A secret or restricted key of test or live mode is accepted and sets the
+ * The Stripe client of the erasure and of the user-deleted handler. A secret or restricted key of test or live mode is accepted and sets the
  * client's `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here:
- * the client only talks to Stripe when its one call is used. A customer that Stripe no longer has (`resource_missing`) counts as
- * deleted, so a repeat is harmless. Any other failure rejects.
+ * the client only talks to Stripe when a call is used. For the customer deletion, a customer that Stripe no longer has (`resource_missing`)
+ * counts as deleted, so a repeat is harmless. Any other failure rejects.
  */
 export function createErasureStripeClient(
   secretKey: unknown,
-): ErasureStripeClient & KeyedStripeClient {
+): ErasureStripeClient & BillingStripeClient & KeyedStripeClient {
   assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const sessions = checkoutSessionCalls(stripe);
   return withKeyMode(secretKey, {
     customers: {
-      async del(id) {
+      async del(id: string) {
         try {
           const done = await stripe.customers.del(id);
           return { id: done.id, deleted: done.deleted };
@@ -26,6 +30,27 @@ export function createErasureStripeClient(
           throw error;
         }
       },
+      async retrieve(id: string) {
+        const customer = await stripe.customers.retrieve(id);
+        return { deleted: 'deleted' in customer && customer.deleted };
+      },
+    },
+    checkout: { sessions: { list: sessions.list, expire: sessions.expire } },
+    subscriptionSchedules: {
+      async list({ customer }: { readonly customer: string }) {
+        const found = await everyPage(stripe.subscriptionSchedules.list({ customer, limit: 100 }));
+        return found.map((s) => ({ id: s.id, status: s.status }));
+      },
+      cancel: (id: string) => stripe.subscriptionSchedules.cancel(id, AT_ONCE),
+    },
+    subscriptions: {
+      async list({ customer }: { readonly customer: string }) {
+        const found = await everyPage(
+          stripe.subscriptions.list({ customer, status: 'all', limit: 100 }),
+        );
+        return found.map((s) => ({ id: s.id, status: s.status }));
+      },
+      cancel: (id: string) => stripe.subscriptions.cancel(id, AT_ONCE),
     },
   });
 }
