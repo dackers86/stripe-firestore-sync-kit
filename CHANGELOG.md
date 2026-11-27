@@ -4,6 +4,10 @@ Notable changes to this repository, newest first. Version 0.0.1 is prepared and 
 
 ## [Unreleased]
 
+### Added
+
+- Function kit: `ENFORCE_APP_CHECK` (`off` by default; turn it `on` before going live) makes `createCheckoutSession` and `createPortalSession` refuse a call without a verified App Check token, and `CALLABLE_MAX_INSTANCES` (10 by default) caps the instances of each of them. Another value of either makes both answer `misconfigured`. Neither limits calls per user, and the webhook is unchanged.
+
 ### Fixed
 
 - A sign-in token issued before a user was erased could still start a payment that was then not recorded. `createCheckoutSession`, `createPaymentSheet`, `createSubscriptionSheet` and `createPortalSession` take an optional `erased` store and answer the new refusal `user_erased` for a marked user, before the customer store or Stripe is used and again before anything is handed out. Pass the store the erasure uses; without it nothing changes. Still possible: using a url or secret handed out before the erasure.

@@ -8,9 +8,10 @@ import {
 } from 'stripe-firestore-sync-kit';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
+  admit,
   callableSettings,
   fields,
-  signedIn,
+  type AppCheckEntry,
   type CallableRequest,
   type FunctionsCode,
   type MisconfiguredEntry,
@@ -20,7 +21,7 @@ export interface PortalDeps {
   /** Called only once the user is signed in and the settings are good. */
   readonly database: () => Parameters<typeof createFirestoreCustomerStore>[0];
   readonly portal: typeof createPortalStripeClient;
-  readonly log: (entry: PortalLogEntry | MisconfiguredEntry) => void;
+  readonly log: (entry: PortalLogEntry | MisconfiguredEntry | AppCheckEntry) => void;
 }
 
 /** How each refusal of the library is answered. The Record makes the compiler check that every refusal has an answer. */
@@ -39,7 +40,7 @@ export async function answerPortal(
   request: CallableRequest,
   deps: PortalDeps,
 ): Promise<{ url: string }> {
-  const uid = signedIn(request);
+  const uid = admit(request, deps.log);
   const settings = callableSettings(deps.log);
   const portal = createPortalSession({
     stripe: deps.portal(settings.apiKey),

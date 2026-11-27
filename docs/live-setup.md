@@ -85,4 +85,4 @@ The kit does not back anything up or restore it, and a restore of its records ha
 
 The functions that a user can call (Checkout, the portal, the payment sheets) create things in Stripe each time they are asked. Limit them per user in the function that calls them. App Check rejects requests to callable functions without a valid attestation once enforced ([App Check](https://firebase.google.com/docs/app-check)); it is not a limit per user. A maximum number of instances caps load, and requests beyond it can be refused with 429 ([manage functions](https://firebase.google.com/docs/functions/manage-functions)), so set it with care on the webhook.
 
-The kit does not limit any rate.
+The kit does not limit any rate. The function kit can require App Check and caps the instances of its callable functions ([setup guide](function-kit-setup.md#app-check-and-the-cap-on-instances)).

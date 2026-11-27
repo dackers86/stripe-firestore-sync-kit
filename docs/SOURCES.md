@@ -138,5 +138,7 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 26 Nov 2026
 | Firebase: Firestore backups | https://firebase.google.com/docs/firestore/backups | schedules, retention, restore to a new database, what is not included | 2026-11-26 |
 | Firebase: point-in-time recovery | https://firebase.google.com/docs/firestore/pitr | the recovery window | 2026-11-26 |
 | Firebase: App Check | https://firebase.google.com/docs/app-check | what it rejects | 2026-11-26 |
+| Firebase: App Check for Cloud Functions | https://firebase.google.com/docs/app-check/cloud-functions | enforcement refuses missing and invalid tokens | 2026-11-27 |
+| Firebase: App Check request metrics for Cloud Functions | https://firebase.google.com/docs/app-check/monitor-functions-metrics | check calls before enforcing | 2026-11-27 |
 | Firebase: manage functions | https://firebase.google.com/docs/functions/manage-functions | maximum instances | 2026-11-26 |
 | StrykerJS: incremental mode | https://stryker-mutator.io/docs/stryker-js/incremental/ | `--incremental` tracks changes to code and tests, runs mutation testing only on what changed, and still gives the full report | 2026-11-23 |

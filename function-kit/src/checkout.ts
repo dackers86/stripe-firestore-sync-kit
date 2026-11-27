@@ -8,9 +8,10 @@ import {
 } from 'stripe-firestore-sync-kit';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
+  admit,
   callableSettings,
   fields,
-  signedIn,
+  type AppCheckEntry,
   type CallableRequest,
   type FunctionsCode,
   type MisconfiguredEntry,
@@ -20,7 +21,7 @@ export interface CheckoutDeps {
   /** Called only once the user is signed in and the settings are good. */
   readonly database: () => Parameters<typeof createFirestoreCustomerStore>[0];
   readonly checkout: typeof createStripeClient;
-  readonly log: (entry: CheckoutLogEntry | MisconfiguredEntry) => void;
+  readonly log: (entry: CheckoutLogEntry | MisconfiguredEntry | AppCheckEntry) => void;
 }
 
 /** How each refusal of the library is answered. The Record makes the compiler check that every refusal has an answer. */
@@ -44,7 +45,7 @@ export async function answerCheckout(
   request: CallableRequest,
   deps: CheckoutDeps,
 ): Promise<{ url: string }> {
-  const uid = signedIn(request);
+  const uid = admit(request, deps.log);
   const settings = callableSettings(deps.log);
   const checkout = createCheckoutSession({
     stripe: deps.checkout(settings.apiKey),

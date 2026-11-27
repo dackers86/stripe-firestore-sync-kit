@@ -6,7 +6,12 @@ import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { createPortalStripeClient, createStripeClient } from 'stripe-firestore-sync-kit';
 import { answerCheckout } from './checkout.js';
 import { answerPortal } from './portal.js';
-import { functionsRegion, stripeApiKey, stripeWebhookSecret } from './params.js';
+import {
+  callableMaxInstances,
+  functionsRegion,
+  stripeApiKey,
+  stripeWebhookSecret,
+} from './params.js';
 import { answerWebhook } from './webhook.js';
 
 function database() {
@@ -26,7 +31,7 @@ export const stripeWebhook = onRequest(
 );
 
 export const createCheckoutSession = onCall(
-  { region: functionsRegion, secrets: [stripeApiKey] },
+  { region: functionsRegion, secrets: [stripeApiKey], maxInstances: callableMaxInstances },
   (request) =>
     answerCheckout(request, {
       database,
@@ -38,7 +43,7 @@ export const createCheckoutSession = onCall(
 );
 
 export const createPortalSession = onCall(
-  { region: functionsRegion, secrets: [stripeApiKey] },
+  { region: functionsRegion, secrets: [stripeApiKey], maxInstances: callableMaxInstances },
   (request) =>
     answerPortal(request, {
       database,

@@ -2,7 +2,16 @@
 
 Status: in development
 
-The ready-made kit beside the library, described in [the design page](../docs/function-kit-design.md). It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting and do not require App Check. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
+The ready-made kit beside the library, described in [the design page](../docs/function-kit-design.md). It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
+
+## App Check and the cap on instances
+
+| Setting                  | Default | Values                   |
+| ------------------------ | ------- | ------------------------ |
+| `ENFORCE_APP_CHECK`      | `off`   | `on` or `off`            |
+| `CALLABLE_MAX_INSTANCES` | `10`    | a whole number, 1 to 999 |
+
+**Turn App Check on before going live.** The [setup guide](../docs/function-kit-setup.md#app-check-and-the-cap-on-instances) says how, what stays exposed while it is off, and what the cap does not do. Any other value of either setting makes both callable functions answer `misconfigured`; the webhook reads neither.
 
 ## Wrong or missing settings
 

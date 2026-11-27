@@ -27,8 +27,18 @@ describe('the function kit setup guide', () => {
     expect(guide).toMatch(/Test and live use separate Firebase projects/);
     expect(guide).toMatch(/required practice/);
     expect(guide).toMatch(/no rate limiting/i);
-    expect(guide).toMatch(/no App Check/i);
     expect(guide).toMatch(/Refunds and disputes do not change entitlements/);
+  });
+
+  it('says that App Check is off by default, to turn it on, what stays open, and the cap', () => {
+    expect(guide).toContain('`ENFORCE_APP_CHECK` is `off` by default');
+    expect(guide).toMatch(/Turn it on before going live/);
+    expect(guide).toMatch(/While it is off, anyone who can sign in/);
+    expect(guide).toMatch(/Neither setting limits calls per user/);
+    expect(guide).toContain('`CALLABLE_MAX_INSTANCES` caps');
+    expect(block('## Install', 'text')).toContain(
+      'ENFORCE_APP_CHECK=off\nCALLABLE_MAX_INSTANCES=10',
+    );
   });
 
   it('names the secrets with the plain names the emulator reads', () => {

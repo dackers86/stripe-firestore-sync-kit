@@ -107,6 +107,8 @@ Names are permanent once released.
 | `PORTAL_CONFIGURATION_ID`                       | text         | empty         | empty uses the Dashboard's default                                                                                     |
 | `EVENT_RETENTION_DAYS`                          | whole number | 30            | the library's `ttlDays` range                                                                                          |
 | `FUNCTIONS_REGION`                              | text         | `us-central1` | region of all three functions                                                                                          |
+| `ENFORCE_APP_CHECK`                             | text         | `off`         | `on` or `off`; with `on` the callable functions refuse a call without a verified App Check token; read on each call    |
+| `CALLABLE_MAX_INSTANCES`                        | whole number | 10            | 1 to 999; the most instances of each callable function; not applied to the webhook                                     |
 
 Settings that hold several values are text parameters, not list parameters, so that an unset one is read as empty and refused with the fixed error instead of failing while it is read.
 
@@ -127,7 +129,7 @@ The user updates the npm package in `function-kits/<kit>/source` and deploys aga
 
 ## 6. Test plan (test mode only)
 
-1. **Unit:** the exported names and their secret bindings; each parameter rule, including overlapping price settings; every setting with several values, left unset or empty, answers the fixed error and never throws while it is read; wrong values answer the fixed error with no value in it; no read at load time; the rules copy equals the library's.
+1. **Unit:** the exported names and their secret bindings; each parameter rule, including overlapping price settings; every setting with several values, left unset or empty, answers the fixed error and never throws while it is read; wrong values answer the fixed error with no value in it; no read at load time; App Check is off by default and, when on, refuses a call without a token; the cap is on the callable functions; the rules copy equals the library's.
 2. **Wiring:** `wire.ts` with fake Stripe clients and made-up key-shaped strings built at run time: a signed event reaches every handler of its type once; the webhook's event types equal the listed ones; each refund and dispute type flags a payment record and a subscription invoice record, skips without a user id and fails the delivery while the record is missing; entitlement and subscription records are untouched by those events; a repeat is not applied twice; mode mismatches write nothing (needs #345 and #346).
 3. **Emulators, demo project:** in an empty folder, copy the packed kit to `function-kits/<kit-name>/source`, write the `firebase.json` entry of section 1a by hand, set made-up values in the instance's `.env.local` and the source folder's `.secret.local`, start the emulators with one setting left unset and see the fixed error, then send locally signed events and call both callables signed in and signed out. Calls to Stripe are not made here.
 4. **Stripe test mode:** on a maintainer's machine only, with a sandbox key: checkout and portal addresses come back and a real test event is applied. No live key or object.

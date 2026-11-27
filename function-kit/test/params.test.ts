@@ -11,6 +11,8 @@ const NAMES = [
   'PORTAL_CONFIGURATION_ID',
   'EVENT_RETENTION_DAYS',
   'FUNCTIONS_REGION',
+  'ENFORCE_APP_CHECK',
+  'CALLABLE_MAX_INSTANCES',
 ];
 
 afterEach(() => {
@@ -45,6 +47,8 @@ describe('function kit parameters', () => {
       ['PORTAL_CONFIGURATION_ID', 'text', ''],
       ['EVENT_RETENTION_DAYS', 'whole number', 30],
       ['FUNCTIONS_REGION', 'text', 'us-central1'],
+      ['ENFORCE_APP_CHECK', 'text', 'off'],
+      ['CALLABLE_MAX_INSTANCES', 'whole number', 10],
     ]);
     expect(declared.map(([name]) => name)).toEqual(NAMES);
     expect(read).not.toHaveBeenCalled();
