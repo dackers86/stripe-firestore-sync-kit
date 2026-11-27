@@ -1,0 +1,28 @@
+// Runs once around all integration files: after the last one, also after failures, it removes what this run still has in the Stripe test account
+// and fails the run when something is left (see run-cleanup.ts).
+import { randomBytes } from 'node:crypto';
+import Stripe from 'stripe';
+import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
+import { RUN_ID_ENV, integrationKey, runId } from './support.js';
+import { describeLeft, removeRun } from './run-cleanup.js';
+
+export default function setup(): (() => Promise<void>) | undefined {
+  const key = integrationKey();
+  if (key === undefined) return undefined;
+  // a run without an id from the command gets one here, which the test files inherit
+  process.env[RUN_ID_ENV] ??= randomBytes(3).toString('hex');
+  const id = runId();
+  const since = Math.floor(Date.now() / 1000) - 60;
+  return async () => {
+    const stripe = new Stripe(key, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 3 });
+    const { acted, left } = await removeRun(stripe, id, since);
+    console.log(
+      `run clean-up: ${String(acted)} object(s) the files left were removed, ended or archived`,
+    );
+    const rest = describeLeft(left);
+    if (rest !== '') {
+      console.error(`run clean-up: still in the account: ${rest}`);
+      process.exitCode = 1;
+    }
+  };
+}
