@@ -23,12 +23,54 @@ export interface ErasureDatabase {
   };
 }
 
+/** One object of a list, as far as ending billing reads it. */
+export interface BillingObject {
+  readonly id: string;
+  readonly status: string | null;
+}
+
 /**
- * The one Stripe call the optional customer deletion makes. The real client (see `createErasureStripeClient`) and the fakes in the tests both fit it.
- * A customer that Stripe no longer has counts as deleted.
+ * The Stripe calls that end what can still bill a customer. Every list gives all pages. `cancel` ends at once, with no final invoice and no
+ * proration. `retrieve` answers `deleted: true` for a deleted customer and rejects for one that Stripe does not know.
+ */
+export interface BillingStripeClient {
+  readonly customers: {
+    retrieve(id: string): Promise<{ readonly deleted?: boolean }>;
+  };
+  readonly checkout: {
+    readonly sessions: {
+      list(params: { readonly customer: string }): Promise<readonly BillingObject[]>;
+      expire(id: string): Promise<unknown>;
+    };
+  };
+  readonly subscriptionSchedules: {
+    list(params: { readonly customer: string }): Promise<readonly BillingSubscription[]>;
+    cancel(id: string): Promise<unknown>;
+  };
+  readonly subscriptions: {
+    /** The customer's subscriptions in every status. */
+    list(params: { readonly customer: string }): Promise<readonly BillingSubscription[]>;
+    cancel(id: string): Promise<unknown>;
+  };
+}
+
+/** A subscription or a schedule of a list: its status is always given. */
+export interface BillingSubscription {
+  readonly id: string;
+  readonly status: string;
+}
+
+/**
+ * The Stripe client of the erasure and of the user-deleted handler. `customers.del` is the optional customer deletion: a customer that Stripe no
+ * longer has counts as deleted. The other calls are needed unless `cancelSubscriptions` is false. The real client (see
+ * `createErasureStripeClient`) has them all, and the fakes in the tests fit.
  */
 export interface ErasureStripeClient {
   readonly customers: {
     del(id: string): Promise<{ readonly id?: string; readonly deleted?: boolean }>;
+    retrieve?: BillingStripeClient['customers']['retrieve'];
   };
+  readonly checkout?: BillingStripeClient['checkout'];
+  readonly subscriptionSchedules?: BillingStripeClient['subscriptionSchedules'];
+  readonly subscriptions?: BillingStripeClient['subscriptions'];
 }

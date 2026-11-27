@@ -68,3 +68,63 @@ describe('createErasureStripeClient', () => {
     await expect(client.customers.del('cus_x1')).rejects.toThrow('rate limited');
   });
 });
+
+describe('createErasureStripeClient: the calls that end billing', () => {
+  const list = (items: unknown[]) =>
+    vi.fn(() => ({ autoPagingToArray: () => Promise.resolve(items) }));
+
+  it('cancels a subscription and a schedule at once, with no final invoice and no proration', async () => {
+    const subscription = vi.fn().mockResolvedValue({});
+    const schedule = vi.fn().mockResolvedValue({});
+    sdk.resources['subscriptions'] = { cancel: subscription };
+    sdk.resources['subscriptionSchedules'] = { cancel: schedule };
+    const client = createErasureStripeClient(TEST_KEY);
+    await client.subscriptions.cancel('sub_1');
+    await client.subscriptionSchedules.cancel('sub_sched_1');
+    const atOnce = { invoice_now: false, prorate: false };
+    expect(subscription).toHaveBeenCalledWith('sub_1', atOnce);
+    expect(schedule).toHaveBeenCalledWith('sub_sched_1', atOnce);
+  });
+
+  it('lists the subscriptions of every status and the schedules of the customer, all pages', async () => {
+    const subscriptions = list([{ id: 'sub_1', status: 'paused', extra: 'x' }]);
+    const schedules = list([{ id: 'sub_sched_1', status: 'active', extra: 'x' }]);
+    sdk.resources['subscriptions'] = { list: subscriptions };
+    sdk.resources['subscriptionSchedules'] = { list: schedules };
+    const client = createErasureStripeClient(TEST_KEY);
+    expect(await client.subscriptions.list({ customer: 'cus_1' })).toEqual([
+      { id: 'sub_1', status: 'paused' },
+    ]);
+    expect(await client.subscriptionSchedules.list({ customer: 'cus_1' })).toEqual([
+      { id: 'sub_sched_1', status: 'active' },
+    ]);
+    expect(subscriptions).toHaveBeenCalledWith({ customer: 'cus_1', status: 'all', limit: 100 });
+    expect(schedules).toHaveBeenCalledWith({ customer: 'cus_1', limit: 100 });
+  });
+
+  it('refuses a list that is too long to read in full', async () => {
+    const full = Array.from({ length: 10_000 }, (_, i) => ({
+      id: `sub_${String(i)}`,
+      status: 'active',
+    }));
+    sdk.resources['subscriptions'] = { list: list(full) };
+    await expect(
+      createErasureStripeClient(TEST_KEY).subscriptions.list({ customer: 'cus_1' }),
+    ).rejects.toThrow('too long');
+  });
+
+  it('says whether a customer is deleted, and rejects for one that Stripe does not know', async () => {
+    const retrieve = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'cus_1' })
+      .mockResolvedValueOnce({ id: 'cus_2', deleted: true })
+      .mockRejectedValueOnce(
+        Object.assign(new Error('No such customer'), { code: 'resource_missing' }),
+      );
+    sdk.resources['customers'] = { retrieve };
+    const client = createErasureStripeClient(TEST_KEY);
+    expect(await client.customers.retrieve('cus_1')).toEqual({ deleted: false });
+    expect(await client.customers.retrieve('cus_2')).toEqual({ deleted: true });
+    await expect(client.customers.retrieve('cus_3')).rejects.toThrow('No such customer');
+  });
+});

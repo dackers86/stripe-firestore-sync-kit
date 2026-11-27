@@ -7,6 +7,7 @@ import {
 } from '../src/erasure/erase-user.js';
 import type { ErasureStripeClient } from '../src/erasure/types.js';
 import { createFakeErasureDb, type FakeErasureDb } from './support/fake-erasure-db.js';
+import { createFakeBillingStripe } from './support/fake-billing-stripe.js';
 
 const UID = 'uid-fake-001';
 const OTHER = 'uid-fake-002';
@@ -35,7 +36,13 @@ async function setup(over: Partial<UserErasureOptions> = {}) {
     db.put(`stripeTrials/trial_${tag}`, { uid: who, priceId: 'price_1', claimed: true });
   }
   const logs: { code: string }[] = [];
-  const options: UserErasureOptions = { db, store, log: (e) => logs.push(e), ...over };
+  const options: UserErasureOptions = {
+    db,
+    store,
+    stripe: createFakeBillingStripe().client,
+    log: (e) => logs.push(e),
+    ...over,
+  };
   return { db, store, logs, erase: createUserErasure(options) };
 }
 
@@ -164,6 +171,7 @@ describe('createUserErasure: what it removes', () => {
         },
       },
       deleteStripeCustomer: true,
+      cancelSubscriptions: false,
     });
     t.db.put('stripeSubscriptions/sub_mine2', { uid: UID, customerId: 'not_a_customer' });
     const summary = await s.erase(event(UID));
@@ -254,15 +262,20 @@ describe('createUserErasure: the Stripe customer', () => {
   };
 
   it('never deletes a Stripe customer by default, even when a client is given', async () => {
-    const st = stripe();
-    const s = await setup({ stripe: st.client });
+    const fake = createFakeBillingStripe();
+    const s = await setup({ stripe: fake.client });
     await s.erase(event(UID));
-    expect(st.deleted).toEqual([]);
+    expect(fake.deleted.size).toBe(0);
+    expect(fake.calls.some((call) => call.startsWith('customer.del'))).toBe(false);
   });
 
   it('deletes the customer only when asked, once per customer, and counts it', async () => {
     const st = stripe();
-    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: st.client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     const summary = await s.erase(event(UID));
     expect(st.deleted).toEqual([CUSTOMER]);
     expect(summary).toMatchObject({ stripeCustomersDeleted: 1 });
@@ -281,7 +294,11 @@ describe('createUserErasure: the Stripe customer', () => {
         },
       },
     };
-    const s = await setup({ stripe: client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     await expect(s.erase(event(UID))).rejects.toBeInstanceOf(ErasureIncompleteError);
     expect(await s.store.get(UID)).toBe(CUSTOMER);
     await s.erase(event(UID));
@@ -292,7 +309,12 @@ describe('createUserErasure: the Stripe customer', () => {
   it('refuses a config that asks for the deletion without a Stripe client', () => {
     const db = createFakeErasureDb();
     expect(() =>
-      createUserErasure({ db, store: createMemoryCustomerStore(), deleteStripeCustomer: true }),
+      createUserErasure({
+        db,
+        store: createMemoryCustomerStore(),
+        deleteStripeCustomer: true,
+        cancelSubscriptions: false,
+      }),
     ).toThrow(/stripe/);
   });
 });
@@ -320,7 +342,11 @@ describe("createUserErasure: only the user's own customers are acted on", () => 
 
   it("leaves another user's customer alone when the user's subscription names it, and counts one skipped id", async () => {
     const st = tracking();
-    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: st.client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     s.db.put('stripeSubscriptions/sub_cross', {
       uid: UID,
       customerId: OTHER_CUSTOMER,
@@ -342,7 +368,11 @@ describe("createUserErasure: only the user's own customers are acted on", () => 
 
   it("leaves another user's customer alone when the user's entitlement document points at it", async () => {
     const st = tracking();
-    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: st.client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     s.db.put(`stripeEntitlements/${UID}`, { customerId: OTHER_CUSTOMER, features: ['pro'] });
     const summary = await s.erase(event(UID));
     expect(summary).toMatchObject({ skippedCustomers: 1, removed: { entitlements: 1 } });
@@ -352,7 +382,11 @@ describe("createUserErasure: only the user's own customers are acted on", () => 
 
   it('skips an id that has no record and no mapping, and removes nothing by it', async () => {
     const st = tracking();
-    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: st.client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     s.db.put('stripeSubscriptions/sub_orphan', { uid: UID, customerId: 'cus_orphan1' });
     s.db.put('stripeUnlinkedSubscriptions/sub_orphanu', { customerId: 'cus_orphan1' });
     s.db.put('stripeCustomerRecords/cus_orphan1', { deleted: false });
@@ -365,7 +399,11 @@ describe("createUserErasure: only the user's own customers are acted on", () => 
 
   it('does not count a record that names a different user or no user as proof of ownership', async () => {
     const st = tracking();
-    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: st.client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     s.db.put('stripeCustomerRecords/cus_diff1', { firebaseUid: OTHER });
     s.db.put('stripeCustomerRecords/cus_miss1', {});
     s.db.put('stripeCustomerRecords/cus_null1', { firebaseUid: null });
@@ -384,7 +422,11 @@ describe("createUserErasure: only the user's own customers are acted on", () => 
 
   it("acts on an id that the user's customer record names, and on the mapping's id even without a record", async () => {
     const st = tracking();
-    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: st.client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     s.db.put('stripeCustomerRecords/cus_rec1', { firebaseUid: UID });
     s.db.put('stripeSubscriptions/sub_rec', { uid: UID, customerId: 'cus_rec1' });
     s.db.put('stripeUnlinkedSubscriptions/sub_recu', { customerId: 'cus_rec1' });
@@ -398,7 +440,11 @@ describe("createUserErasure: only the user's own customers are acted on", () => 
 
   it('acts on a customer that only its record names for this user (no mapping, no subscription, no entitlement)', async () => {
     const st = tracking();
-    const s = await setup({ stripe: st.client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: st.client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     await s.store.remove(UID);
     s.db.docs.delete('stripeSubscriptions/sub_mine1');
     s.db.docs.delete(`stripeEntitlements/${UID}`);
@@ -509,7 +555,11 @@ describe('createUserErasure: retries and repeats', () => {
         },
       },
     };
-    const s = await setup({ stripe: client, deleteStripeCustomer: true });
+    const s = await setup({
+      stripe: client,
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
     s.db.failDelete.set('stripeInvoices', new Error('x'));
     await expect(s.erase(event(UID))).rejects.toBeInstanceOf(ErasureIncompleteError);
     s.db.failDelete.clear();
@@ -635,6 +685,7 @@ describe('createUserErasure: a user with many customers', () => {
       store: s.store,
       stripe,
       deleteStripeCustomer: true,
+      cancelSubscriptions: false,
     });
     const summary = await erase(event(UID));
     expect(new Set(deleted).size).toBe(251);
