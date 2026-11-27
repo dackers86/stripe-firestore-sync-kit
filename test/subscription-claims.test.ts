@@ -88,6 +88,7 @@ function setup(
     store: events,
     now: () => clock.ms,
     handlers: createSubscriptionHandlers({
+      erased: false,
       source,
       store: subscriptionStore,
       now: () => clock.ms,
@@ -248,6 +249,7 @@ describe('the subscription claims hook', () => {
       store: events,
       now: () => NOW_MS,
       handlers: createSubscriptionHandlers({
+        erased: false,
         source: { retrieve: () => Promise.resolve(snapshot()) },
         store: createMemorySubscriptionStore(),
         now: () => NOW_MS,

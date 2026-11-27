@@ -17,6 +17,7 @@ import {
 
 export const stripeApiKey = defineSecret('STRIPE_API_KEY');
 export const stripeWebhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+export const erasedMarkKey = defineSecret('ERASED_MARK_KEY');
 const subscriptionPriceIds = defineString('SUBSCRIPTION_PRICE_IDS', { default: '' });
 const paymentPriceIds = defineString('PAYMENT_PRICE_IDS', { default: '' });
 const checkoutSuccessUrls = defineString('CHECKOUT_SUCCESS_URLS', { default: '' });
@@ -63,7 +64,13 @@ function callableValues() {
 export function readSettings(): KitSettings {
   const STRIPE_API_KEY = read('STRIPE_API_KEY', stripeApiKey);
   const STRIPE_WEBHOOK_SECRET = read('STRIPE_WEBHOOK_SECRET', stripeWebhookSecret);
-  return parseSettings({ ...callableValues(), STRIPE_API_KEY, STRIPE_WEBHOOK_SECRET });
+  const ERASED_MARK_KEY = read('ERASED_MARK_KEY', erasedMarkKey);
+  return parseSettings({
+    ...callableValues(),
+    STRIPE_API_KEY,
+    STRIPE_WEBHOOK_SECRET,
+    ERASED_MARK_KEY,
+  });
 }
 
 /** The checked settings of a callable function: the signing secret is not read. */

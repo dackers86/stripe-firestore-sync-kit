@@ -2,7 +2,7 @@ import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SubscriptionSource, SubscriptionStore, SubscriptionWritten } from './types.js';
 import type { UnlinkedStore } from './unlinked-types.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
-import { isErased } from '../erasure/is-erased.js';
+import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { subscriptionRefOfInvoice } from '../invoices/subscription-ref.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
@@ -46,10 +46,10 @@ export interface SubscriptionSyncOptions {
    */
   readonly unlinked?: UnlinkedStore;
   /**
-   * Optional. The store that erasure writes to: a subscription of a user it names is not stored, its unlinked record is removed, and the event is skipped as
-   * `user_erased`. Without it every subscription is stored as before.
+   * Required. The store that erasure writes to: a subscription of a user it names is not stored, its unlinked record is removed, and the event is skipped as
+   * `user_erased`. Pass `false` only if no user is ever erased: events then write those records again.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased: ErasedUserStore | false;
 }
 
 const UNLINKED_LOG_LIMIT = 100;
@@ -95,6 +95,7 @@ export async function syncSubscription(
   options: SubscriptionSyncOptions,
   subscriptionId: string,
 ): Promise<string> {
+  assertErasedChoice(options.erased);
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => undefined);
   const fetchedAtMs = now();
@@ -148,6 +149,7 @@ export async function syncSubscription(
 export function createSubscriptionHandlers(
   options: SubscriptionSyncOptions,
 ): Record<(typeof SUBSCRIPTION_EVENT_TYPES)[number], EventHandler> {
+  assertErasedChoice(options.erased);
   const handle: EventHandler = async (event) => {
     const subscriptionId = subscriptionIdOf(event);
     if (subscriptionId === undefined) {

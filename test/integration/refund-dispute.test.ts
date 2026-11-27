@@ -73,10 +73,12 @@ describe.skipIf(key === undefined)(
           store: createMemoryEventStore(),
           handlers: composeHandlers(
             createPaymentHandlers({
+              erased: false,
               stripe: createPaymentStripeClient(key),
               payments: createFirestorePaymentStore(db, { collection }),
             }),
             createFlagHandlers({
+              erased: false,
               stripe: createFlagStripeClient(key),
               flags: createFirestorePaymentFlagStore(db, { collection }),
             }),

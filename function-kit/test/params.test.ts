@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const NAMES = [
   'STRIPE_API_KEY',
   'STRIPE_WEBHOOK_SECRET',
+  'ERASED_MARK_KEY',
   'SUBSCRIPTION_PRICE_IDS',
   'PAYMENT_PRICE_IDS',
   'CHECKOUT_SUCCESS_URLS',
@@ -39,6 +40,7 @@ describe('function kit parameters', () => {
     expect(declared).toEqual([
       ['STRIPE_API_KEY', 'secret', undefined],
       ['STRIPE_WEBHOOK_SECRET', 'secret', undefined],
+      ['ERASED_MARK_KEY', 'secret', undefined],
       ['SUBSCRIPTION_PRICE_IDS', 'text', ''],
       ['PAYMENT_PRICE_IDS', 'text', ''],
       ['CHECKOUT_SUCCESS_URLS', 'text', ''],
@@ -66,6 +68,7 @@ describe('function kit parameters', () => {
     for (const name of NAMES) vi.stubEnv(name, undefined);
     vi.stubEnv('STRIPE_API_KEY', ['sk', 'test', 'x'.repeat(24)].join('_'));
     vi.stubEnv('STRIPE_WEBHOOK_SECRET', ['whsec', 'y'.repeat(32)].join('_'));
+    vi.stubEnv('ERASED_MARK_KEY', 'made-up-erasure-key-for-tests');
     const { readSettings } = await import('../src/params.js');
     expect(() => readSettings()).toThrow(
       'the setting SUBSCRIPTION_PRICE_IDS is missing or not valid',

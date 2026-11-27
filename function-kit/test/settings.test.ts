@@ -9,6 +9,7 @@ const MARK = 'MARKER9f2c';
 const good: RawSettings = {
   STRIPE_API_KEY: key,
   STRIPE_WEBHOOK_SECRET: signing,
+  ERASED_MARK_KEY: 'made-up-erasure-key-for-tests',
   SUBSCRIPTION_PRICE_IDS: 'price_monthly price_yearly',
   PAYMENT_PRICE_IDS: 'price_once',
   CHECKOUT_SUCCESS_URLS: 'https://app.example/done http://localhost:3000/done',
@@ -34,6 +35,7 @@ describe('function kit settings', () => {
     expect(parseSettings(good)).toEqual({
       apiKey: key,
       webhookSecret: signing,
+      erasedMarkKey: 'made-up-erasure-key-for-tests',
       prices: {
         price_monthly: 'subscription',
         price_yearly: 'subscription',
@@ -89,6 +91,9 @@ describe('function kit settings', () => {
     ['STRIPE_API_KEY', MARK],
     ['STRIPE_WEBHOOK_SECRET', ''],
     ['STRIPE_WEBHOOK_SECRET', MARK],
+    ['ERASED_MARK_KEY', ''],
+    ['ERASED_MARK_KEY', MARK],
+    ['ERASED_MARK_KEY', undefined],
     ['SUBSCRIPTION_PRICE_IDS', `price_ok ${MARK}`],
     ['SUBSCRIPTION_PRICE_IDS', 'price_a,price_b'],
     ['PAYMENT_PRICE_IDS', 7],

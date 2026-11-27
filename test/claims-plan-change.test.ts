@@ -46,6 +46,7 @@ function setup(plans: Record<string, string>) {
     store: createMemoryEventStore(),
     now: () => clock.ms,
     handlers: createSubscriptionHandlers({
+      erased: false,
       source: createSubscriptionSource({
         subscriptions: { retrieve: () => Promise.resolve(stripe.now) },
       }),

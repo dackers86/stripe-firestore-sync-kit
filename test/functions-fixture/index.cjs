@@ -58,6 +58,7 @@ const handleWebhook = createWebhookHandler({
   endpointSecret,
   store: createFirestoreEventStore(getFirestore(), { collection: `fixtureWebhookEvents_${runId}` }),
   handlers: createPaymentHandlers({
+    erased: false, // the fixture erases nobody
     stripe: {
       paymentIntents: {
         retrieve: async (id) => ({

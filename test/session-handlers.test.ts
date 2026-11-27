@@ -55,6 +55,7 @@ function setup(answer: SessionObject | Error = session(), clock = { ms: NOW_MS }
     endpointSecret: FAKE_SECRET,
     store: events,
     handlers: createSessionHandlers({
+      erased: false,
       stripe,
       sessions: createFirestoreSessionStore(db),
       now: () => clock.ms,
@@ -202,6 +203,7 @@ describe('checkout.session.expired', () => {
 describe('createSessionHandlers', () => {
   it('registers exactly the one event type it handles and refuses an unusable client or store', () => {
     const ok = {
+      erased: false as const,
       stripe: {
         checkout: { sessions: { retrieve: () => Promise.reject(new Error('x')) } },
       } as SessionStripeClient,
@@ -214,10 +216,12 @@ describe('createSessionHandlers', () => {
 
   it('joins the payment handlers without sharing an event type, so composeHandlers keeps both', () => {
     const payments = createPaymentHandlers({
+      erased: false,
       stripe: { paymentIntents: { retrieve: () => Promise.reject(new Error('x')) } },
       payments: createFirestorePaymentStore(createFakePaymentDb()),
     });
     const sessions = createSessionHandlers({
+      erased: false,
       stripe: { checkout: { sessions: { retrieve: () => Promise.reject(new Error('x')) } } },
       sessions: createFirestoreSessionStore(createFakePaymentDb()),
     });

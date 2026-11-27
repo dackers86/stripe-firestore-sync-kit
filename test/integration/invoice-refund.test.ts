@@ -52,10 +52,12 @@ describe.skipIf(key === undefined)(
           store: createMemoryEventStore(),
           handlers: composeHandlers(
             createInvoiceHandlers({
+              erased: false,
               stripe: createInvoiceStripeClient(key),
               invoices: createFirestoreInvoiceStore(db, { collection: invoices }),
             }),
             createFlagHandlers({
+              erased: false,
               stripe: createFlagStripeClient(key),
               flags: createFirestorePaymentFlagStore(db, { collection: 'unusedPayments' }),
               invoiceFlags: createFirestorePaymentFlagStore(db, { collection: invoices }),

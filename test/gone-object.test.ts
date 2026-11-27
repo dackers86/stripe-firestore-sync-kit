@@ -70,6 +70,7 @@ function queuedWorker(handlers: ReturnType<typeof createCustomerRecordHandlers>)
 
 function customerHandlers(listError: Error) {
   return createCustomerRecordHandlers({
+    erased: false,
     stripe: {
       customers: { retrieve: () => Promise.resolve(activeCustomer) },
       taxIds: { list: () => Promise.reject(listError) },
@@ -97,6 +98,7 @@ describe('an object Stripe has already deleted, in the queued flow', () => {
 
   it('finishes the entitlement summary as skipped: customer_gone', async () => {
     const handlers = createEntitlementHandlers({
+      erased: false,
       stripe: {
         customers: { retrieve: () => Promise.resolve(activeCustomer) },
         entitlements: { listActive: () => Promise.reject(gone()) },
@@ -116,6 +118,7 @@ describe('an object Stripe has already deleted, in the queued flow', () => {
 
   it('finishes as skipped when the customer fetch itself says resource_missing', async () => {
     const handlers = createCustomerRecordHandlers({
+      erased: false,
       stripe: { customers: { retrieve: () => Promise.reject(gone()) } },
       customers: createFirestoreCustomerRecordStore(createFakePaymentDb()),
     });

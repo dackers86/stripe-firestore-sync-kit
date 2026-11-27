@@ -103,6 +103,7 @@ function setup(
     endpointSecret: FAKE_SECRET,
     store: createMemoryEventStore(),
     handlers: createFlagHandlers({
+      erased: false,
       stripe,
       flags: createFirestorePaymentFlagStore(db),
       invoiceFlags: createFirestorePaymentFlagStore(db, { collection: 'stripeInvoices' }),

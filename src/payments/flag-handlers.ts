@@ -2,7 +2,7 @@ import type { EventHandler, HandlerSkip, WebhookEvent } from '../webhook/handler
 import type { PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
-import { isErased } from '../erasure/is-erased.js';
+import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface FlagHandlersInput {
@@ -11,10 +11,10 @@ export interface FlagHandlersInput {
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
   /**
-   * Optional. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
-   * event cannot bring back the records of an erased user. Without it every event is handled as before.
+   * Required. The store that erasure writes to (see `createUserErasure`): an event for a user it names is skipped as `user_erased` and writes nothing, so a late
+   * event cannot bring back the records of an erased user. Pass `false` only if no user is ever erased: events then write those records again.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased: ErasedUserStore | false;
   /**
    * Optional. Where flags go for a payment of a subscription invoice, which has no payment document (only payment mode writes the user id onto the
    * payment). Pass `createFirestorePaymentFlagStore(db, { collection: 'stripeInvoices' })` to flag the invoice documents of the invoice handlers.
@@ -74,6 +74,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     throw new TypeError('flags must provide applyFlags');
   }
 
+  assertErasedChoice(input.erased);
   const mode = clientMode(input.stripe);
 
   async function flag(paymentId: string, flags: PaymentFlags): Promise<HandlerSkip | undefined> {

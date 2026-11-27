@@ -35,6 +35,7 @@ function sampleAfter(text: string, heading: string): string {
 process.env['GCLOUD_PROJECT'] = 'demo-stripe-kit';
 process.env['STRIPE_KEY'] = 'sk_test_' + 'emulatorfake0000000000';
 process.env['STRIPE_WEBHOOK_SECRET'] = FAKE_SECRET;
+process.env['ERASED_MARK_KEY'] = 'made-up-erasure-key-for-tests';
 
 function rewrite(code: string, name: string): string {
   return code

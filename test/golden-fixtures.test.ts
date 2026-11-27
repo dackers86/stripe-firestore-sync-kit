@@ -16,14 +16,17 @@ const TEXT = (type: string) => golden(type).body;
 const unused = () => Promise.reject(new Error('not called'));
 const PAYMENT_EVENT_TYPES = Object.keys({
   ...createPaymentHandlers({
+    erased: false,
     stripe: { paymentIntents: { retrieve: unused } },
     payments: { apply: unused },
   }),
   ...createSessionHandlers({
+    erased: false,
     stripe: { checkout: { sessions: { retrieve: unused } } },
     sessions: { apply: unused },
   }),
   ...createFlagHandlers({
+    erased: false,
     stripe: {
       charges: { retrieve: unused },
       disputes: { retrieve: unused },
@@ -36,6 +39,7 @@ const PAYMENT_EVENT_TYPES = Object.keys({
 /** The customer record, tax ID, catalogue, entitlement and invoice types, read from their registries too. */
 const RECORD_EVENT_TYPES = Object.keys({
   ...createCustomerRecordHandlers({
+    erased: false,
     stripe: { customers: { retrieve: unused }, taxIds: { list: unused } },
     customers: { apply: unused, markDeleted: unused, applyTaxIds: unused },
   }),
@@ -44,10 +48,12 @@ const RECORD_EVENT_TYPES = Object.keys({
     catalogue: { applyProduct: unused, applyPrice: unused, getProduct: unused, getPrice: unused },
   }),
   ...createInvoiceHandlers({
+    erased: false,
     stripe: { invoices: { retrieve: unused, createPreview: unused } },
     invoices: { apply: unused },
   }),
   ...createEntitlementHandlers({
+    erased: false,
     stripe: { customers: { retrieve: unused }, entitlements: { listActive: unused } },
     entitlements: { apply: unused, clearCustomer: unused },
   }),

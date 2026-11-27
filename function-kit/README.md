@@ -31,7 +31,7 @@ gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --
 
 ## Erasing a user
 
-The function kit has no erasure function and no user-deleted trigger. Erasing a user in your app does not cancel their subscriptions here: they keep billing. Cancel them in your app before or during erasure, or add a function of your own with the library's `createUserErasure`, which cancels them by default (this cannot be undone). The library's erasure page explains it.
+The function kit has no erasure function and no user-deleted trigger. Erasing a user in your app does not cancel their subscriptions here: they keep billing. Cancel them in your app before or during erasure, or add a function of your own with the library's `createUserErasure`, which cancels them by default (this cannot be undone). The library's erasure page explains it. Give that function `erased: createFirestoreErasedStore(db, { key })` with the value of the kit's `ERASED_MARK_KEY` secret and the default collection: the webhook then writes nothing for a user it marks. With another key or collection, or with `erased: false`, events can write the user's records again. The callable functions do not read the marks, so a sign-in token from before the erasure can still start a checkout until it expires.
 
 ## Refunds and disputes
 

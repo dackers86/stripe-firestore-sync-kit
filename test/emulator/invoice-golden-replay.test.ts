@@ -39,6 +39,7 @@ function rig(world: { invoice?: InvoiceObject } = {}) {
     store: createFirestoreEventStore(db, { collection: events }),
     now: () => NOW_MS,
     handlers: createInvoiceHandlers({
+      erased: false,
       stripe: {
         invoices: {
           retrieve: () => {

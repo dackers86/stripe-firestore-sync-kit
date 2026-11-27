@@ -15,7 +15,7 @@ function sources(dir: string): string[] {
   });
 }
 
-describe('every part of the kit that writes a record for a user can be given the erased-user store', () => {
+describe('every part of the kit that writes a record for a user takes the erased-user store', () => {
   it('lists, in one place, the handlers and the sync that take it, and each one is exported', () => {
     expect([...ERASED_AWARE].sort()).toEqual([
       'createCustomerRecordHandlers',
@@ -46,7 +46,7 @@ describe('every part of the kit that writes a record for a user can be given the
     ]);
     for (const file of files) {
       const text = readFileSync(file, 'utf8');
-      expect(text, file).toContain('erased?: ErasedUserStore');
+      expect(text, file).toContain('erased: ErasedUserStore | false');
       expect(text, file).toContain('isErased(');
     }
   });

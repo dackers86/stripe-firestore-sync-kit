@@ -5,6 +5,7 @@
  */
 import {
   assertStripeApiKey,
+  createFirestoreErasedStore,
   defineCheckoutConfig,
   definePortalConfig,
   defineWebhookConfig,
@@ -14,6 +15,7 @@ import {
 export interface RawSettings {
   readonly STRIPE_API_KEY: string;
   readonly STRIPE_WEBHOOK_SECRET: string;
+  readonly ERASED_MARK_KEY: string;
   readonly SUBSCRIPTION_PRICE_IDS: string;
   readonly PAYMENT_PRICE_IDS: string;
   readonly CHECKOUT_SUCCESS_URLS: string;
@@ -30,6 +32,8 @@ export type SettingName = keyof RawSettings | 'ENFORCE_APP_CHECK' | 'CALLABLE_MA
 export interface KitSettings {
   readonly apiKey: string;
   readonly webhookSecret: string;
+  /** The secret that names the marks of erased users; the app's erasure must use the same one. */
+  readonly erasedMarkKey: string;
   readonly prices: Readonly<Record<string, 'payment' | 'subscription'>>;
   readonly successUrls: readonly string[];
   readonly cancelUrls: readonly string[];
@@ -39,8 +43,8 @@ export interface KitSettings {
   readonly region: string;
 }
 
-/** What the callable functions use. They bind no signing secret, so it is neither read nor checked for them. */
-export type CallableSettings = Omit<KitSettings, 'webhookSecret'>;
+/** What the callable functions use. They bind neither the signing secret nor the erasure key, so neither is read nor checked for them. */
+export type CallableSettings = Omit<KitSettings, 'webhookSecret' | 'erasedMarkKey'>;
 
 export class KitSettingError extends Error {
   override readonly name = 'KitSettingError';
@@ -65,6 +69,7 @@ const stripe = {
   billingPortal: { sessions: { create: unused } },
 };
 const store = { get: unused, putIfAbsent: unused, runOnce: unused };
+const database = { collection: unused, runTransaction: unused };
 
 function check(setting: SettingName, run: () => unknown): void {
   try {
@@ -101,7 +106,9 @@ function pages(raw: Partial<RawSettings>, setting: keyof RawSettings): string[] 
   return urls;
 }
 
-function apiKeyOf(raw: Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET'>): string {
+type CallableRaw = Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY'>;
+
+function apiKeyOf(raw: CallableRaw): string {
   const apiKey = text(raw, 'STRIPE_API_KEY');
   check('STRIPE_API_KEY', () => {
     assertStripeApiKey(apiKey);
@@ -109,14 +116,17 @@ function apiKeyOf(raw: Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET'>): string {
   return apiKey;
 }
 
-/** Everything the webhook needs: the signing secret as well as what the callable functions need. */
+/** Everything the webhook needs: the signing secret and the erasure key as well as what the callable functions need. */
 export function parseSettings(raw: RawSettings): KitSettings {
   apiKeyOf(raw);
   const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');
   check('STRIPE_WEBHOOK_SECRET', () =>
     defineWebhookConfig({ endpointSecret: webhookSecret, store }),
   );
-  return { ...parseCallableSettings(raw), webhookSecret };
+  const callable = parseCallableSettings(raw);
+  const erasedMarkKey = text(raw, 'ERASED_MARK_KEY');
+  check('ERASED_MARK_KEY', () => createFirestoreErasedStore(database, { key: erasedMarkKey }));
+  return { ...callable, webhookSecret, erasedMarkKey };
 }
 
 const INSTANCES = /^[1-9][0-9]{0,2}$/;
@@ -134,9 +144,7 @@ export function checkInstanceCap(value: string | undefined): void {
     throw new KitSettingError('CALLABLE_MAX_INSTANCES');
 }
 
-export function parseCallableSettings(
-  raw: Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET'>,
-): CallableSettings {
+export function parseCallableSettings(raw: CallableRaw): CallableSettings {
   const apiKey = apiKeyOf(raw);
   const prices: Record<string, 'payment' | 'subscription'> = {};
   for (const id of priceIds(raw, 'SUBSCRIPTION_PRICE_IDS')) prices[id] = 'subscription';

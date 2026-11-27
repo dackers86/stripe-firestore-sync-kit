@@ -1,3 +1,4 @@
+import { assertErasedChoice } from '../erasure/is-erased.js';
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import { syncSubscription, type SubscriptionSyncOptions } from './sync.js';
 import type { UnlinkedStore } from './unlinked-types.js';
@@ -79,6 +80,7 @@ export function createUnlinkedAttachHandlers(
   ) {
     throw new TypeError('unlinked must provide put, listForCustomer, list and remove');
   }
+  assertErasedChoice(options.erased);
   const handle: EventHandler = async (event) => {
     const customerId = customerIdOf(event);
     if (customerId === undefined) return { skipped: 'no_customer_id' };

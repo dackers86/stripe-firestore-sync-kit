@@ -37,6 +37,7 @@ async function setup(over: Partial<UserErasureOptions> = {}) {
   }
   const logs: { code: string }[] = [];
   const options: UserErasureOptions = {
+    erased: false,
     db,
     store,
     stripe: createFakeBillingStripe().client,
@@ -310,6 +311,7 @@ describe('createUserErasure: the Stripe customer', () => {
     const db = createFakeErasureDb();
     expect(() =>
       createUserErasure({
+        erased: false,
         db,
         store: createMemoryCustomerStore(),
         deleteStripeCustomer: true,
@@ -625,28 +627,36 @@ describe('createUserErasure: the config', () => {
   const store = createMemoryCustomerStore();
   it('refuses a missing database, a store that cannot remove, and a bad collection name', () => {
     const db = createFakeErasureDb();
-    expect(() => createUserErasure({ db: {} as never, store })).toThrow(/db must/);
+    expect(() => createUserErasure({ erased: false, db: {} as never, store })).toThrow(/db must/);
     expect(() =>
-      createUserErasure({ db, store: { get: () => Promise.resolve(undefined) } as never }),
+      createUserErasure({
+        erased: false,
+        db,
+        store: { get: () => Promise.resolve(undefined) } as never,
+      }),
     ).toThrow(/store must/);
     for (const bad of ['', 'a/b', '1abc', 'x'.repeat(101), 'a b']) {
-      expect(() => createUserErasure({ db, store, collections: { payments: bad } })).toThrow(
-        /collection/,
-      );
+      expect(() =>
+        createUserErasure({ erased: false, db, store, collections: { payments: bad } }),
+      ).toThrow(/collection/);
     }
-    expect(() => createUserErasure({ db, store, collections: { bogus: 'x' } as never })).toThrow(
-      /collections/,
-    );
+    expect(() =>
+      createUserErasure({ erased: false, db, store, collections: { bogus: 'x' } as never }),
+    ).toThrow(/collections/);
   });
   it('refuses a claim name that is not valid and a claims object without an auth', () => {
     const db = createFakeErasureDb();
-    expect(() => createUserErasure({ db, store, claims: { auth: {} as never } })).toThrow(/claims/);
+    expect(() =>
+      createUserErasure({ erased: false, db, store, claims: { auth: {} as never } }),
+    ).toThrow(/claims/);
     const auth = {
       getUser: () => Promise.resolve({}),
       setCustomUserClaims: () => Promise.resolve(),
     };
     for (const claimName of ['', 'Plan', '1x', 'a-b', 'x'.repeat(33)]) {
-      expect(() => createUserErasure({ db, store, claims: { auth, claimName } })).toThrow(/claim/);
+      expect(() =>
+        createUserErasure({ erased: false, db, store, claims: { auth, claimName } }),
+      ).toThrow(/claim/);
     }
   });
 });
@@ -681,6 +691,7 @@ describe('createUserErasure: a user with many customers', () => {
     };
     const s = await many(250);
     const erase = createUserErasure({
+      erased: false,
       db: s.db,
       store: s.store,
       stripe,

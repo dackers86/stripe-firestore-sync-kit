@@ -35,8 +35,13 @@ function setup(options: { composed: boolean }) {
     customers,
   } as unknown as InvoiceStripeClient;
   const subscriptions = createMemorySubscriptionStore();
-  const invoiceHandlers = createInvoiceHandlers({ stripe, invoices: { apply } as never });
+  const invoiceHandlers = createInvoiceHandlers({
+    erased: false,
+    stripe,
+    invoices: { apply } as never,
+  });
   const subscriptionHandlers = createSubscriptionHandlers({
+    erased: false,
     // The sync reads the user id from the customer, so it stores the subscription.
     source: {
       retrieve: () =>

@@ -41,6 +41,7 @@ function setup(first: PaymentIntentObject = intent()) {
     endpointSecret: FAKE_SECRET,
     store: createMemoryEventStore(),
     handlers: createPaymentHandlers({
+      erased: false,
       stripe: client,
       payments: createFirestorePaymentStore(db),
       now: () => clock.ms,
@@ -168,6 +169,7 @@ describe('payment_intent.canceled', () => {
       throw new Error('x');
     };
     const handlers = createPaymentHandlers({
+      erased: false,
       stripe: { paymentIntents: { retrieve: noop } },
       payments: { apply: noop },
     });

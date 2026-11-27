@@ -22,6 +22,7 @@ function setup() {
   /** Runs while the first tax ID list is answered: after the customer was read, before the record is written. */
   const during: { run?: () => Promise<unknown> } = {};
   const handlers = createCustomerRecordHandlers({
+    erased: false,
     stripe: {
       customers: {
         retrieve: () => {

@@ -17,10 +17,11 @@ Replace every `REPLACE_ME` value in `index.ts`:
 - the price id in `PRICES`: a test-mode price id from the Stripe Dashboard (it starts with `price_`);
 - the success, cancel and return urls.
 
-The keys are read from two Firebase secrets, and no value belongs in this folder:
+The keys are read from three Firebase secrets, and no value belongs in this folder:
 
 - `STRIPE_KEY`: a test-mode secret key (it starts with `sk_test_`). A live or restricted key is refused.
 - `STRIPE_WEBHOOK_SECRET`: the signing secret of the webhook endpoint (it starts with `whsec_`).
+- `ERASED_MARK_KEY`: a made-up secret of at least 16 characters that names the marks of erased users. An erasure function must use the same one.
 
 The billing portal must be configured in the Stripe Dashboard in test mode before `openPortal` can return a link.
 

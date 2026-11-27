@@ -41,6 +41,7 @@ function setup() {
   const store = createFirestoreEntitlementStore(db);
   const clock = { ms: 1000 };
   const handlers = createEntitlementHandlers({
+    erased: false,
     stripe: client,
     entitlements: store,
     now: () => (clock.ms += 1),
@@ -237,6 +238,7 @@ describe('customer.deleted', () => {
   it('needs a store that can clear a customer', () => {
     expect(() =>
       createEntitlementHandlers({
+        erased: false,
         stripe: {
           customers: { retrieve: () => Promise.resolve(alive) },
           entitlements: { listActive: () => Promise.reject(new Error()) },

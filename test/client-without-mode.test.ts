@@ -16,6 +16,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 /** A client with no mode, as a caller might build it. */
 function modeLessPayments(livemode: boolean) {
   return {
+    erased: false as const,
     stripe: {
       paymentIntents: {
         retrieve: () =>

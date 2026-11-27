@@ -81,6 +81,7 @@ function world(deletion: Deletion) {
   let held = false;
   const handlers = composeHandlers(
     createCustomerRecordHandlers({
+      erased: false,
       stripe: {
         customers: { retrieve: read },
         taxIds: {
@@ -106,6 +107,7 @@ function world(deletion: Deletion) {
       customers: createFirestoreCustomerRecordStore(db, { collection: records }),
     }),
     createEntitlementHandlers({
+      erased: false,
       stripe: {
         customers: {
           retrieve: async () => {

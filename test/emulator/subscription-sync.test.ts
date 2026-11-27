@@ -31,6 +31,7 @@ function setup(source: SubscriptionSource, clock: () => number = () => NOW_MS) {
     store: createFirestoreEventStore(db, { collection: events }),
     now: () => NOW_MS,
     handlers: createSubscriptionHandlers({
+      erased: false,
       source,
       store: createFirestoreSubscriptionStore(db, { collection: subs }),
       now: clock,

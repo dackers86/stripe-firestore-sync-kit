@@ -24,6 +24,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 
 // The real subscription handler set, with fake Stripe source and store objects: the handler set's keys are what the webhook handles.
 const handlers = createSubscriptionHandlers({
+  erased: false,
   source: { retrieve: () => Promise.resolve(null) },
   store: { upsert: () => Promise.resolve(undefined) },
 } as never);

@@ -101,6 +101,7 @@ describe.skipIf(key === undefined)(
         endpointSecret: flow.secret,
         store: createMemoryEventStore(),
         handlers: createSubscriptionHandlers({
+          erased: false,
           // the gate holds ONE fetch that still sees the subscription active, after the fetch and before the write
           source: {
             retrieve: async (id) => {

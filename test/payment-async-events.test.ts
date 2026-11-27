@@ -46,6 +46,7 @@ function setup(clock = { ms: NOW_MS }) {
     endpointSecret: FAKE_SECRET,
     store: events,
     handlers: createPaymentHandlers({
+      erased: false,
       stripe,
       payments: createFirestorePaymentStore(db),
       now: () => clock.ms,
@@ -194,6 +195,7 @@ describe('both asynchronous events', () => {
         endpointSecret: FAKE_SECRET,
         store: events,
         handlers: createPaymentHandlers({
+          erased: false,
           stripe: failing,
           payments: createFirestorePaymentStore(db),
         }),
@@ -212,6 +214,7 @@ describe('both asynchronous events', () => {
 
   it('are handled by the payment handlers together with the two payment intent events and the session completion', () => {
     const handlers = createPaymentHandlers({
+      erased: false,
       stripe: { paymentIntents: { retrieve: () => Promise.reject(new Error('x')) } },
       payments: createFirestorePaymentStore(createFakePaymentDb()),
     });

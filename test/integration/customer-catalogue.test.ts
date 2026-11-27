@@ -67,6 +67,7 @@ describe.skipIf(key === undefined)(
           store: createMemoryEventStore(),
           handlers: composeHandlers(
             createCustomerRecordHandlers({
+              erased: false,
               stripe: createCustomerRecordsStripeClient(key),
               customers: createFirestoreCustomerRecordStore(db, { collection: customers }),
             }),

@@ -23,6 +23,7 @@ The three lists are read again afterwards. If anything is left, or any list coul
 - Customers that nothing proves are the user's (`skippedCustomers`), and customers that the kit has no record of.
 - Payments that are not subscriptions: a payment intent of the payment sheet that was handed out stays payable, and so does a one-off invoice.
 - A subscription made after the run, for example by your own server code or in the Dashboard. Pass the erased-user store to the functions a user can call (below), so that an old sign-in token cannot start one.
+- An event whose handler read the mark before the erasure wrote it and writes after the records are removed. Running the function again after the user's last events have arrived removes such a record.
 
 ## What it removes
 
@@ -54,22 +55,26 @@ import { defineSecret } from 'firebase-functions/params';
 import {
   createErasureStripeClient,
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createUserErasure,
 } from 'stripe-firestore-sync-kit';
 
 const db = getFirestore();
 const auth = getAuth();
 const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // 16 or more characters; the handlers use the same one
 
 // The Auth user-deleted trigger, imported as the installation guide imports it.
 export const eraseOnUserDeleted = onUserDeleted(
-  { secrets: [stripeKey], retry: true }, // retry: a run that could not finish is delivered again
+  { secrets: [stripeKey, erasedKey], retry: true }, // retry: a run that could not finish is delivered again
   async (event) => {
     const erase = createUserErasure({
       db, // the Firestore of firebase-admin
       store: createFirestoreCustomerStore(db),
       stripe: createErasureStripeClient(stripeKey.value()), // cancels the user's subscriptions
       claims: { auth }, // optional: the Auth of firebase-admin
+      // required: marks the user first, so that events skip them (see "Late events")
+      erased: createFirestoreErasedStore(db, { key: erasedKey.value() }),
     });
     await erase({ data: { uid: event.data.uid } });
   },
@@ -86,15 +91,15 @@ If the customers cannot be found (`discovery`) or their billing cannot be ended 
 
 ## Late events: the erased-user marker
 
-A webhook event that arrives after the erasure can write a payment, invoice, subscription, customer record or Checkout session record again. To stop that, give the erasure and the handlers the same erased-user store, `createFirestoreErasedStore(db, { key })` (or `createMemoryErasedStore()` for tests):
+A webhook event that arrives during or after the erasure can write a payment, invoice, subscription, customer record or Checkout session record again; cancelling the subscriptions itself causes such events. So `erased` is required: give the erasure and the handlers the same erased-user store, `createFirestoreErasedStore(db, { key })` (or `createMemoryErasedStore()` for tests):
 
 ```ts
 const erased = createFirestoreErasedStore(db, { key: process.env.ERASED_MARK_KEY }); // a secret of at least 16 characters
-const erase = createUserErasure({ db, store, erased });
-createPaymentHandlers({ stripe, payments, erased });
+const erase = createUserErasure({ db, store, stripe, erased });
+createPaymentHandlers({ stripe: paymentClient, payments, erased });
 ```
 
-Pass it as `erased` to every part that writes a record for a user from Stripe data: `createPaymentHandlers`, `createInvoiceHandlers`, `createSessionHandlers`, `createCustomerRecordHandlers`, `createEntitlementHandlers`, `createFlagHandlers` and `createSubscriptionHandlers`. A test keeps this list equal to the parts of the kit that skip an event for lack of a user id, so a part added later cannot silently lack the check. A part wired without the store behaves as before: a late event can still write a record, and running the function again after the user's last events have arrived remains the way to catch those.
+Pass it as `erased` to every part that writes a record for a user from Stripe data: `createPaymentHandlers`, `createInvoiceHandlers`, `createSessionHandlers`, `createCustomerRecordHandlers`, `createEntitlementHandlers`, `createFlagHandlers` and `createSubscriptionHandlers`. A test keeps this list equal to the parts of the kit that skip an event for lack of a user id, so a part added later cannot silently lack the check. Each of them, and `createUserErasure`, throws when `erased` is left out. Pass `erased: false` only when no user is ever erased: events then write the records of any user, an erased one too. The kit cannot check that the stores are the same one: use one collection and one key everywhere.
 
 The erasure writes the mark first, before it removes anything, and keeps it. A handler that was given the store checks it before it writes: an event for a marked user writes nothing and is skipped with the reason `user_erased` in the event record. If the mark cannot be written the records are still removed and the run fails with the step `marker`, so a retry writes it.
 

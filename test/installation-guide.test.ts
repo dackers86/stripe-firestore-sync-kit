@@ -38,18 +38,21 @@ describe('the installation guide matches the code', () => {
     const registries: Record<string, string[]> = {
       'Payments (`createPaymentHandlers`)': Object.keys(
         kit.createPaymentHandlers({
+          erased: false,
           stripe: { paymentIntents: { retrieve: noop } },
           payments: { apply: noop },
         }),
       ),
       'Checkout sessions (`createSessionHandlers`)': Object.keys(
         kit.createSessionHandlers({
+          erased: false,
           stripe: { checkout: { sessions: { retrieve: noop } } },
           sessions: { apply: noop },
         }),
       ),
       'Refund and dispute flags (`createFlagHandlers`)': Object.keys(
         kit.createFlagHandlers({
+          erased: false,
           stripe: {
             charges: { retrieve: noop },
             disputes: { retrieve: noop },
@@ -61,24 +64,28 @@ describe('the installation guide matches the code', () => {
       ),
       'Subscription sync (`createSubscriptionHandlers`)': Object.keys(
         kit.createSubscriptionHandlers({
+          erased: false,
           source: { retrieve: noop },
           store: kit.createMemorySubscriptionStore(),
         }),
       ),
       'Invoices (`createInvoiceHandlers`)': Object.keys(
         kit.createInvoiceHandlers({
+          erased: false,
           stripe: { invoices: { retrieve: noop, createPreview: noop } },
           invoices: { apply: noop },
         }),
       ),
       'Entitlements (`createEntitlementHandlers`)': Object.keys(
         kit.createEntitlementHandlers({
+          erased: false,
           stripe: { customers: { retrieve: noop }, entitlements: { listActive: noop } },
           entitlements: { apply: noop, clearCustomer: noop },
         }),
       ),
       'Customer records (`createCustomerRecordHandlers`)': Object.keys(
         kit.createCustomerRecordHandlers({
+          erased: false,
           stripe: {
             customers: { retrieve: noop },
             taxIds: { list: noop },
@@ -138,6 +145,7 @@ describe('the installation guide matches the code', () => {
         tax_exempt: null,
       });
     const handlers = kit.createCustomerRecordHandlers({
+      erased: false,
       stripe: {
         customers: { retrieve },
         taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
@@ -159,6 +167,7 @@ describe('the installation guide matches the code', () => {
     expect(row('Customer records and tax IDs')?.join(' ')).toContain('also list the tax IDs');
     const applied: unknown[][] = [];
     const created = kit.createCustomerRecordHandlers({
+      erased: false,
       stripe: {
         customers: { retrieve },
         taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },

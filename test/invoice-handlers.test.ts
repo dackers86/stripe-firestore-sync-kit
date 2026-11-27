@@ -51,6 +51,7 @@ function setup(answers: Record<string, InvoiceObject | Error>, clock = { ms: NOW
     endpointSecret: FAKE_SECRET,
     store: events,
     handlers: createInvoiceHandlers({
+      erased: false,
       stripe: stripe.client,
       invoices: createFirestoreInvoiceStore(db),
       now: () => clock.ms,
@@ -205,6 +206,7 @@ describe('invoice events', () => {
 describe('createInvoiceHandlers', () => {
   it('registers exactly the event types it handles and refuses an unusable client or store', () => {
     const ok = {
+      erased: false as const,
       stripe: fakeStripe({}).client,
       invoices: createFirestoreInvoiceStore(createFakePaymentDb()),
     };
@@ -230,6 +232,7 @@ describe('invoice events with an unusual shape', () => {
     const retrieved: string[] = [];
     const previewed: string[] = [];
     const handlers = createInvoiceHandlers({
+      erased: false,
       stripe: {
         invoices: {
           retrieve(id) {

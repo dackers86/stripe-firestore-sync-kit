@@ -74,11 +74,17 @@ function setup(behaviour: Behaviour = {}) {
     log: (entry) => logs.push(entry),
     handlers: composeHandlers(
       createInvoiceHandlers({
+        erased: false,
         stripe: invoiceStripe,
         invoices: createFirestoreInvoiceStore(db),
         now: () => NOW_MS,
       }),
-      createSubscriptionHandlers({ source, store: subscriptions, now: () => NOW_MS }),
+      createSubscriptionHandlers({
+        erased: false,
+        source,
+        store: subscriptions,
+        now: () => NOW_MS,
+      }),
     ),
   });
   const deliver = (type: string, id = 'evt_test_w1') => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createFirestoreErasedStore } from '../../src/erasure/erased-firestore-store.js';
 import { parseSettings } from '../src/settings.js';
 import { webhookFunction, webhookHandlers } from '../src/wire.js';
 import { eventBody, FAKE_SECRET, header } from '../../test/support/sign.js';
@@ -12,6 +13,7 @@ const key = ['sk', 'test', 'x'.repeat(24)].join('_');
 const settings = parseSettings({
   STRIPE_API_KEY: key,
   STRIPE_WEBHOOK_SECRET: FAKE_SECRET,
+  ERASED_MARK_KEY: 'made-up-erasure-key-for-tests',
   SUBSCRIPTION_PRICE_IDS: 'price_monthly',
   PAYMENT_PRICE_IDS: '',
   CHECKOUT_SUCCESS_URLS: 'https://app.example/done',
@@ -84,7 +86,7 @@ const refundObjects = (type: string) =>
 
 describe('function kit webhook wiring', () => {
   it('handles exactly the event types of the five handler groups', () => {
-    const types = Object.keys(webhookHandlers(key, createFakeDb())).sort();
+    const types = Object.keys(webhookHandlers(key, createFakeDb(), false)).sort();
     const expected = [...SUBSCRIPTION, ...INVOICE, ...PAYMENT, ...REFUND, ...DISPUTE, ENTITLEMENT];
     expected.push(CUSTOMER_DELETED);
     expect(types).toEqual(expected.sort());
@@ -138,6 +140,16 @@ describe('function kit webhook wiring', () => {
       expect(records()).toEqual([INVOICE_DOC]);
     },
   );
+
+  it('writes nothing for a user that the erasure of the app marked, with the same key', async () => {
+    const { db, send, records } = setup();
+    const erased = createFirestoreErasedStore(db, { key: settings.erasedMarkKey });
+    await erased.mark('user_test_1');
+    const before = records();
+    const answer = await send('customer.subscription.deleted', { id: 'sub_test_0001' });
+    expect(answer.body).toMatchObject({ outcome: 'skipped' });
+    expect(records()).toEqual(before);
+  });
 
   it('skips a refund with no user id and writes nothing', async () => {
     const { send, records } = setup({ paymentUid: undefined, invoiceUid: undefined });

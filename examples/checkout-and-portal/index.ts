@@ -8,6 +8,7 @@ import {
   composeHandlers,
   createCheckoutSession,
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createFirestoreEventStore,
   createFirestoreInvoiceStore,
   createFirestoreSubscriptionStore,
@@ -26,6 +27,7 @@ initializeApp();
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // 16 or more characters; the erasure uses the same one
 
 /** The allowlist: each price the app may sell, with the Checkout mode it is sold in. A price id that is not listed is refused. */
 const PRICES = { price_REPLACE_ME: 'subscription' } as const;
@@ -74,21 +76,27 @@ export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
 });
 
 /** HTTP: the Stripe webhook endpoint. It verifies the signature, records each event once and answers repeats with 200. */
-export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, (req, res) => {
-  const db = getFirestore();
-  const handlers = composeHandlers(
-    createSubscriptionHandlers({
-      source: createStripeSubscriptionSource(stripeKey.value()),
-      store: createFirestoreSubscriptionStore(db),
-    }),
-    createInvoiceHandlers({
-      stripe: createInvoiceStripeClient(stripeKey.value()),
-      invoices: createFirestoreInvoiceStore(db),
-    }),
-  );
-  return createWebhookFunction({
-    endpointSecret: () => webhookSecret.value(),
-    store: createFirestoreEventStore(db),
-    handlers,
-  })(req, res);
-});
+export const stripeWebhook = onRequest(
+  { secrets: [stripeKey, webhookSecret, erasedKey] },
+  (req, res) => {
+    const db = getFirestore();
+    const erased = createFirestoreErasedStore(db, { key: erasedKey.value() });
+    const handlers = composeHandlers(
+      createSubscriptionHandlers({
+        erased,
+        source: createStripeSubscriptionSource(stripeKey.value()),
+        store: createFirestoreSubscriptionStore(db),
+      }),
+      createInvoiceHandlers({
+        erased,
+        stripe: createInvoiceStripeClient(stripeKey.value()),
+        invoices: createFirestoreInvoiceStore(db),
+      }),
+    );
+    return createWebhookFunction({
+      endpointSecret: () => webhookSecret.value(),
+      store: createFirestoreEventStore(db),
+      handlers,
+    })(req, res);
+  },
+);

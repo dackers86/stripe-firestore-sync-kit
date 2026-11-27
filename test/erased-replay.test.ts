@@ -47,11 +47,13 @@ function lateEvents(erased?: ErasedUserStore) {
     metadata: { firebaseUid: UID },
   };
   const paymentHandlers = createPaymentHandlers({
+    erased: false,
     stripe: { paymentIntents: { retrieve: () => Promise.resolve(intent) } } as never,
     payments: { apply: payments } as never,
     ...withErased,
   });
   const invoiceHandlers = createInvoiceHandlers({
+    erased: false,
     stripe: {
       invoices: {
         retrieve: () =>
@@ -71,6 +73,7 @@ function lateEvents(erased?: ErasedUserStore) {
     ...withErased,
   });
   const sessionHandlers = createSessionHandlers({
+    erased: false,
     stripe: {
       checkout: {
         sessions: {
@@ -91,6 +94,7 @@ function lateEvents(erased?: ErasedUserStore) {
     ...withErased,
   });
   const customerHandlers = createCustomerRecordHandlers({
+    erased: false,
     stripe: {
       customers: {
         retrieve: () =>
@@ -106,6 +110,7 @@ function lateEvents(erased?: ErasedUserStore) {
     ...withErased,
   });
   const entitlementHandlers = createEntitlementHandlers({
+    erased: false,
     stripe: {
       customers: {
         retrieve: () =>
@@ -117,6 +122,7 @@ function lateEvents(erased?: ErasedUserStore) {
     ...withErased,
   });
   const flagHandlers = createFlagHandlers({
+    erased: false,
     stripe: {
       charges: {
         retrieve: () =>
@@ -136,6 +142,7 @@ function lateEvents(erased?: ErasedUserStore) {
     ...withErased,
   });
   const subscriptionHandlers = createSubscriptionHandlers({
+    erased: false,
     source: { retrieve: () => Promise.resolve(snapshot) },
     store: subs,
     ...withErased,

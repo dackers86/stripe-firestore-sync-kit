@@ -7,6 +7,7 @@ import {
   createEntitlementHandlers,
   createEntitlementsStripeClient,
   createFirestoreEntitlementStore,
+  createFirestoreErasedStore,
   createFirestoreEventStore,
   createFirestoreInvoiceStore,
   createFirestorePaymentFlagStore,
@@ -21,6 +22,7 @@ import {
   createStripeSubscriptionSource,
   createSubscriptionHandlers,
   createWebhookFunction,
+  type ErasedUserStore,
   type EventHandler,
   type WebhookFunctionOptions,
 } from 'stripe-firestore-sync-kit';
@@ -51,28 +53,34 @@ export type KitDatabase = Parameters<typeof createFirestoreSubscriptionStore>[0]
 export function webhookHandlers(
   apiKey: string,
   db: KitDatabase,
+  erased: ErasedUserStore | false,
   clients: KitClients = libraryClients,
 ): Record<string, EventHandler> {
   return composeHandlers(
     createSubscriptionHandlers({
       source: clients.subscriptions(apiKey),
+      erased,
       store: createFirestoreSubscriptionStore(db),
     }),
     createInvoiceHandlers({
       stripe: clients.invoices(apiKey),
+      erased,
       invoices: createFirestoreInvoiceStore(db),
     }),
     createPaymentHandlers({
       stripe: clients.payments(apiKey),
+      erased,
       payments: createFirestorePaymentStore(db),
     }),
     createFlagHandlers({
       stripe: clients.flags(apiKey),
+      erased,
       flags: createFirestorePaymentFlagStore(db),
       invoiceFlags: createFirestorePaymentFlagStore(db, { collection: 'stripeInvoices' }),
     }),
     createEntitlementHandlers({
       stripe: clients.entitlements(apiKey),
+      erased,
       entitlements: createFirestoreEntitlementStore(db),
     }),
   );
@@ -88,7 +96,13 @@ export function webhookFunction(
     endpointSecret: settings.webhookSecret,
     store: createFirestoreEventStore(db),
     ttlDays: settings.eventRetentionDays,
-    handlers: webhookHandlers(settings.apiKey, db, clients),
+    // The erasure of the app marks a user in this store; an event for a marked user then writes nothing.
+    handlers: webhookHandlers(
+      settings.apiKey,
+      db,
+      createFirestoreErasedStore(db, { key: settings.erasedMarkKey }),
+      clients,
+    ),
     ...(log === undefined ? {} : { log }),
   });
 }

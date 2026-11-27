@@ -72,6 +72,7 @@ function setup(taxIds: readonly TaxIdObject[] = [taxId('txi_1')], hasMore = fals
     endpointSecret: FAKE_SECRET,
     store: createMemoryEventStore(),
     handlers: createCustomerRecordHandlers({
+      erased: false,
       stripe: client,
       customers: createFirestoreCustomerRecordStore(db),
       now: () => clock.ms,
@@ -98,6 +99,7 @@ describe('tax ID events', () => {
   it('are registered only when the Stripe client can list tax IDs', () => {
     const store = createFirestoreCustomerRecordStore(createFakePaymentDb());
     const without = createCustomerRecordHandlers({
+      erased: false,
       stripe: { customers: { retrieve: () => Promise.resolve(customer()) } },
       customers: store,
     });
@@ -107,6 +109,7 @@ describe('tax ID events', () => {
       'customer.updated',
     ]);
     const handlers = createCustomerRecordHandlers({
+      erased: false,
       stripe: {
         customers: { retrieve: () => Promise.resolve(customer()) },
         taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
@@ -445,6 +448,7 @@ describe('tax ID events', () => {
         endpointSecret: FAKE_SECRET,
         store: createMemoryEventStore(),
         handlers: createCustomerRecordHandlers({
+          erased: false,
           stripe: client,
           customers: createFirestoreCustomerRecordStore(db),
           now: () => NOW_MS,

@@ -61,6 +61,7 @@ describe.skipIf(!emulators)('invoices through the webhook: subscription and clai
       store: createFirestoreEventStore(db, { collection: events }),
       now: () => NOW_MS,
       handlers: createSubscriptionHandlers({
+        erased: false,
         source: {
           retrieve: () => {
             state.fetches += 1;
