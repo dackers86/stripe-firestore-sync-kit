@@ -18,6 +18,7 @@ import {
   taggedCustomers,
   withRedelivery,
   TAG_KEY,
+  unprintable,
 } from './integration/support.js';
 
 describe('createCleanup', () => {
@@ -358,5 +359,25 @@ describe('findSession', () => {
       await findSession(fakeStripe(sessions(10)), () => false),
       'a whole list with no match is undefined, not an error',
     ).toBeUndefined();
+  });
+});
+
+describe('unprintable', () => {
+  it('gives the handler the headers and the body, and keeps both out of every printed form of the request', async () => {
+    const { inspect } = await import('node:util');
+    const request = unprintable(
+      'POST',
+      { 'stripe-signature': 't=1,v1=aa' },
+      Buffer.from('{"m":1}'),
+    );
+    expect(request.headers['stripe-signature']).toBe('t=1,v1=aa');
+    expect(String(request.rawBody)).toBe('{"m":1}');
+    for (const shown of [inspect(request), JSON.stringify(request)]) {
+      expect(shown).toContain('POST');
+      expect(shown).not.toMatch(/stripe-signature|rawBody|v1=aa/);
+    }
+    expect(() => {
+      expect(request).toEqual({ method: 'GET' });
+    }).toThrow();
   });
 });
