@@ -36,6 +36,10 @@ Every Stripe object a test creates is tagged. Test clocks (which remove their cu
 
 The objects that `stripe trigger` creates are not tagged by the Stripe CLI (it only writes the description "(created by Stripe CLI)"), and other work may use the same test account. A run that uses `stripe trigger`, at level 1 or on a deployed project, must tag each object it made right after the trigger (update its metadata with `kit_integration` and the run id) and must never delete or archive an untagged object: leave it, and let the leftover sweep remove old tagged objects.
 
+## The record of a test deployment
+
+Every deployment of the kit to a test project writes a record beside it: `node scripts/deploy-manifest.mjs <functions folder> <new manifest file>`, run in the checkout the packed kit was made from. It holds the commit and whether the checkout had local changes, the SHA-256 of the packed kit and of the folder's code and manifest files, and the kit functions the code calls, each with whether the call names `erased`. It reads no secret or environment file and keeps no file content. It says what was in the folder, not what the project runs.
+
 ## Golden webhook events
 
 `test/fixtures/stripe-events/` holds one hand-written test-mode event for every event type the kit's handlers register: the subscription events and every invoice event (paid, payment failed, finalized, voided, marked uncollectible, payment action required and upcoming), the checkout, payment and refund events, the dispute events, `checkout.session.expired`, the customer and tax ID events, the product and price events and the entitlement summary event. The ids are made up (`evt_test_...`, `pi_test_0001`, `cs_test_0001`, `ch_test_0001`, `dp_test_0001`, `cus_test_0001`, `txi_test_0001`, `prod_test_0001`, `price_test_0001`) and the events carry no card, email or address data. `npm test` checks the shape of each one and fails when a handler registers an event type that has no fixture.
