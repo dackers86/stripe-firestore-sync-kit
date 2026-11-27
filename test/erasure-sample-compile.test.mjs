@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +17,34 @@ function sampleUnder(text, heading) {
   return text.slice(open + 6, close);
 }
 
+const requireFromRoot = createRequire(join(root, 'package.json'));
+
+/** The packages the sample and the kit's source import, that this folder cannot resolve. An empty list means the test can run. */
+function missingPackages(code) {
+  const names = new Set(['stripe']);
+  for (const [, name] of code.matchAll(/from '([^'.][^']*)'/g)) names.add(name);
+  return [...names].filter((name) => {
+    try {
+      requireFromRoot.resolve(name);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
+
 describe('the erasure sample on the user-erasure page', () => {
-  it('type-checks against the kit source and the Firebase packages', { timeout: 60_000 }, () => {
-    const code = sampleUnder(page, '## Set it up').replace(
-      "'stripe-firestore-sync-kit'",
-      "'../../src/index.js'",
-    );
+  const code = sampleUnder(page, '## Set it up').replace(
+    "'stripe-firestore-sync-kit'",
+    "'../../src/index.js'",
+  );
+  const missing = missingPackages(code);
+  const title =
+    missing.length === 0
+      ? 'type-checks against the kit source and the Firebase packages'
+      : `skipped, not run: ${missing.length} package(s) not installed (${missing.join(', ')})`;
+
+  it.skipIf(missing.length > 0)(title, { timeout: 60_000 }, () => {
     const dir = join(root, 'test', '.erasure');
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'set-it-up.ts');
