@@ -1,6 +1,7 @@
 // Merge helper (standard library only): merges a pull request only when every gate agrees. It refuses on a missing clearance for this exact head,
 // red, pending or missing checks, unticked acceptance boxes and co-author trailers. While the workflows are switched off (--ci-off) a recorded passing
-// local run of this exact head takes the place of the missing checks; a check that is reported must still be green. A pull request that touches the guidance paths also needs a
+// local run of this exact head, with an independent full run and its log hashes, takes the place of the missing checks; a check that is reported must still be green. A priority 1
+// change also needs its verification recorded, or a linked open issue for it. A pull request that touches the guidance paths also needs a
 // check run named evals-gate, created by the pinned GitHub App, on this exact head, completed with success, for the current base, harness and
 // baseline. Commit statuses and other apps' checks are never the outcome. The guidance paths are read from main with git.
 import { execFileSync } from 'node:child_process';
@@ -20,7 +21,8 @@ const GREEN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 export function clearanceFor(text, number) {
   let found = null;
   for (const line of String(text ?? '').split('\n')) {
-    if (/\blocal-run\b/i.test(line)) continue; // a record of a test run is not a clearance
+    // a record of a test run or of a verification is not a clearance
+    if (/\bsha\s+[0-9a-f]{40}\s+(local-run|independent-run|verification)\b/i.test(line)) continue;
     const m = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\b/i.exec(line);
     if (!m || Number(m[1]) !== number) continue;
     const sha = /\b([0-9a-f]{40})\b/.exec(line);
@@ -41,6 +43,84 @@ export function localRunFor(text, number, head) {
     if (m && Number(m[1]) === number) last = { sha: m[2], result: m[3].toLowerCase() };
   }
   return last && last.sha === head ? last.result : null;
+}
+
+/** The text after `PR <number> sha <40 hex> <kind> ` on the last such line for this pull request, when that line names this head; otherwise null. */
+function lastRecord(text, number, head, kind) {
+  const form = new RegExp(
+    `^\\s*(?:[-*]\\s*)?PR\\s*#?(\\d+)\\s+sha\\s+([0-9a-f]{40})\\s+${kind}\\s+(.*?)\\s*$`,
+    'i',
+  );
+  let last = null;
+  for (const line of String(text ?? '').split('\n')) {
+    const m = form.exec(line);
+    if (m && Number(m[1]) === number) last = { sha: m[2], rest: m[3] };
+  }
+  return last && last.sha === head ? last.rest : null;
+}
+
+/**
+ * 'pass' when the last independent run line for this pull request names this head and holds two different log hashes; otherwise 'fail' or null. A line reads
+ * `PR <number> sha <40 hex> independent-run pass ci-log <64 hex> emulator-log <64 hex>`: a full `npm ci && npm run ci` and an emulator run made by
+ * someone other than the author, with the SHA-256 of each log. The helper cannot check who made the run.
+ */
+export function independentRunFor(text, number, head) {
+  const rest = lastRecord(text, number, head, 'independent-run');
+  if (rest === null) return null;
+  const m = /^pass\s+ci-log\s+([0-9a-f]{64})\s+emulator-log\s+([0-9a-f]{64})$/i.exec(rest);
+  if (m) return m[1] === m[2] ? 'fail' : 'pass';
+  return 'fail';
+}
+
+/** True when the last verification line for this pull request is a pass for this head: `... verification pass log <64 hex>`. */
+function verifiedFor(text, number, head) {
+  const rest = lastRecord(text, number, head, 'verification');
+  return rest !== null && /^pass\s+log\s+[0-9a-f]{64}$/i.test(rest);
+}
+
+const REFERENCE = /\b(refs|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi;
+
+/**
+ * Why a priority 1 pull request may not merge yet; empty for any other. A pull request is priority 1 when it, or an issue its body or commits refer to,
+ * carries the label `P1`. It merges when its verification is recorded for this head, or when its body names the open step as `Verification open: #<n>`,
+ * an open issue that the pull request does not close.
+ */
+async function priorityProblems({ gh, repo, number, pr, recordsText }) {
+  const text = [
+    pr.body,
+    ...(pr.commits ?? []).map((c) => `${c.messageHeadline ?? ''}\n${c.messageBody ?? ''}`),
+  ].join('\n');
+  const references = [...text.matchAll(REFERENCE)];
+  const closed = new Set(references.filter((m) => m[1].toLowerCase() !== 'refs').map((m) => m[2]));
+  const read = async (issue) =>
+    JSON.parse(
+      await gh([
+        'api',
+        `repos/${repo}/issues/${issue}`,
+        '--jq',
+        '{state: .state, labels: [.labels[].name]}',
+      ]),
+    );
+  let urgent = (pr.labels ?? []).some((label) => label.name === 'P1');
+  for (const issue of new Set(references.map((m) => m[2]))) {
+    try {
+      if ((await read(issue)).labels.includes('P1')) urgent = true;
+    } catch {
+      return [`cannot read issue #${issue}, so priority 1 cannot be ruled out`];
+    }
+  }
+  if (!urgent || verifiedFor(recordsText, number, pr.headRefOid)) return [];
+  const open = /^\s*Verification open:\s*#(\d+)\s*$/im.exec(String(pr.body))?.[1];
+  if (open !== undefined && !closed.has(open)) {
+    try {
+      if ((await read(open)).state === 'open') return [];
+    } catch {
+      return [`cannot read issue #${open}, which should hold the open step of a priority 1 fix`];
+    }
+  }
+  return [
+    'priority 1: no recorded passing verification for this head, and no linked open issue (`Verification open: #<n>`) that this pull request leaves open',
+  ];
 }
 
 /** True when a path is outside the repository root, so a clearance file or the log must not be kept inside the repository. */
@@ -189,7 +269,7 @@ export async function mergeIfCleared({
         '--repo',
         repo,
         '--json',
-        'number,state,isDraft,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits',
+        'number,state,isDraft,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits,labels',
       ]),
     );
   } catch (error) {
@@ -206,6 +286,11 @@ export async function mergeIfCleared({
     hard.push(
       'no recorded passing local run for this head, which is required while the checks are off',
     );
+  if (ciOff && independentRunFor(localRunsText, number, pr.headRefOid) !== 'pass')
+    hard.push(
+      'no recorded passing independent full run for this head with its two log hashes, which is required while the checks are off',
+    );
+  hard.push(...(await priorityProblems({ gh, repo, number, pr, recordsText: localRunsText })));
   const boxes = acceptanceBoxes(pr.body);
   if (boxes.unticked > 0) hard.push(`${String(boxes.unticked)} acceptance box(es) unticked`);
   if (boxes.total === 0) hard.push('no acceptance boxes in the pull request body');
@@ -336,7 +421,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     log: logPath,
     override: opt('--override-reason') ? { reason: opt('--override-reason') } : null,
     ciOff,
-    localRunsText: ciOff ? readFileSync(localRuns, 'utf8') : undefined,
+    localRunsText: localRuns ? readFileSync(localRuns, 'utf8') : undefined,
   });
   if (!result.merged) {
     for (const r of result.reasons) console.error(`refused: ${r}`);

@@ -7,6 +7,7 @@ import {
   mergeIfCleared,
   clearanceFor,
   localRunFor,
+  independentRunFor,
   outsideRepo,
   GUIDANCE_CONFIG,
   CHECK_NAME,
@@ -55,14 +56,24 @@ const RUN = (over = {}) => ({
 
 // Fake gh: serves the PR, the check runs of the head (one JSON object per line, as --jq '.check_runs[]' prints them, and only the first 30 unless
 // --paginate is given), the head commit time and the merge commit; records every merge.
-function fakeGh(pr, { checkRuns = [RUN()], headTime = HEAD_TIME, message = 'feat: x\n' } = {}) {
+function fakeGh(
+  pr,
+  { checkRuns = [RUN()], headTime = HEAD_TIME, message = 'feat: x\n', issues = {} } = {},
+) {
   const calls = [];
   const gh = async (args) => {
     calls.push(args);
     const path =
       args.find(
         (a) => a.includes('/check-runs') || a.includes('/commits/') || a.includes('/pulls/'),
-      ) ?? '';
+      ) ??
+      args.find((a) => a.includes('/issues/')) ??
+      '';
+    if (args[0] === 'api' && path.includes('/issues/')) {
+      const issue = issues[path.split('/issues/')[1]];
+      if (issue === undefined) throw new Error('not found');
+      return JSON.stringify(issue);
+    }
     if (args[0] === 'api' && path.includes('/pulls/') && path.includes('/files')) {
       const all = (pr.files ?? []).map((f) => f.path);
       return (args.includes('--paginate') ? all : all.slice(0, 30)).join('\n');
@@ -438,7 +449,11 @@ test('an exact changed-file list of non-guidance files merges, however many page
   assert.equal(r.merged, true, r.reasons.join('; '));
 });
 
-const PASS = `PR 7 sha ${SHA} local-run pass\n`;
+const CI_LOG = '1'.repeat(64);
+const EMU_LOG = '2'.repeat(64);
+const independent = (sha = SHA, result = 'pass', ci = CI_LOG, emu = EMU_LOG) =>
+  `PR 7 sha ${sha} independent-run ${result} ci-log ${ci} emulator-log ${emu}\n`;
+const PASS = `PR 7 sha ${SHA} local-run pass\n${independent()}`;
 const noChecks = () => PR({ statusCheckRollup: [] });
 const offAttempt = (over = {}) =>
   attempt({ pr: noChecks(), ciOff: true, localRunsText: PASS, ...over });
@@ -530,4 +545,83 @@ test('a guidance pull request with no evaluation app configured refuses, and onl
   });
   assert.equal(yes.merged, true, yes.reasons.join('; '));
   assert.match(yes.logText, /no evaluation app/);
+});
+
+test('with the checks off, a merge needs a recorded independent full run of this head, with the hashes of its logs', async () => {
+  const local = `PR 7 sha ${SHA} local-run pass\n`;
+  for (const extra of [
+    '',
+    independent(OTHER),
+    independent(SHA, 'fail'),
+    `${independent()}${independent(SHA, 'fail')}`,
+    independent(SHA, 'pass', CI_LOG, CI_LOG),
+    independent(SHA, 'pass', 'abc', EMU_LOG),
+    `PR 7 sha ${SHA} independent-run pass\n`,
+    independent().replace('PR 7', 'PR 8'),
+  ]) {
+    const r = await offAttempt({
+      localRunsText: local + extra,
+      override: { reason: 'a reason of a sufficient length' },
+    });
+    assert.equal(r.merged, false, extra);
+    assert.ok(
+      r.reasons.some((x) => /independent/.test(x)),
+      r.reasons.join('; '),
+    );
+    assert.equal(r.gh.merges().length, 0);
+  }
+  assert.equal(independentRunFor(independent(), 7, SHA), 'pass');
+  assert.equal(clearanceFor(independent(), 7), null);
+});
+
+const p1Pr = (body = `${BODY}\nRefs #12\n`) => PR({ statusCheckRollup: [], body });
+const P1 = { state: 'open', labels: ['P1'] };
+const verified = `PR 7 sha ${SHA} verification pass log ${'3'.repeat(64)}\n`;
+const refused = (r, why) => {
+  assert.equal(r.merged, false, r.reasons.join('; '));
+  assert.ok(
+    r.reasons.some((x) => why.test(x)),
+    r.reasons.join('; '),
+  );
+  assert.equal(r.gh.merges().length, 0);
+};
+
+test('a priority 1 pull request refuses until its verification is recorded for this head', async () => {
+  const labelled = PR({ statusCheckRollup: [], labels: [{ name: 'P1' }] });
+  for (const [pr, ghOpts] of [
+    [p1Pr(), { issues: { 12: P1 } }],
+    [labelled, {}],
+  ]) {
+    const override = { reason: 'a reason of a sufficient length' };
+    refused(await offAttempt({ pr, ghOpts, override }), /priority 1/);
+    for (const line of [
+      verified.replace(SHA, OTHER),
+      verified.replace(' pass ', ' fail '),
+      `PR 7 sha ${SHA} verification pass\n`,
+    ])
+      refused(await offAttempt({ pr, ghOpts, localRunsText: PASS + line }), /priority 1/);
+    const ok = await offAttempt({ pr, ghOpts, localRunsText: PASS + verified });
+    assert.equal(ok.merged, true, ok.reasons.join('; '));
+  }
+  assert.equal(clearanceFor(verified, 7), null);
+});
+
+test('a priority 1 pull request may merge with its open step as a linked open issue, which it does not close', async () => {
+  const pr = p1Pr(`${BODY}\nRefs #12\nVerification open: #13\n`);
+  const issues = (state) => ({ issues: { 12: P1, 13: { state, labels: [] } } });
+  const ok = await offAttempt({ pr, ghOpts: issues('open') });
+  assert.equal(ok.merged, true, ok.reasons.join('; '));
+  refused(await offAttempt({ pr, ghOpts: issues('closed') }), /priority 1/);
+  refused(await offAttempt({ pr, ghOpts: { issues: { 12: P1 } } }), /priority 1|cannot read/);
+  const closes = p1Pr(`${BODY}\nCloses #12\nVerification open: #12\n`);
+  refused(await offAttempt({ pr: closes, ghOpts: { issues: { 12: P1 } } }), /priority 1/);
+});
+
+test('a referenced issue that cannot be read refuses, and one without priority 1 changes nothing', async () => {
+  refused(await offAttempt({ pr: p1Pr(), ghOpts: {} }), /cannot read issue #12/);
+  const other = await offAttempt({
+    pr: p1Pr(),
+    ghOpts: { issues: { 12: { state: 'open', labels: ['P2'] } } },
+  });
+  assert.equal(other.merged, true, other.reasons.join('; '));
 });
