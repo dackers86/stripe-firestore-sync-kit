@@ -1,5 +1,5 @@
 import type { TestModule } from 'vitest/node';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import QuietReporter, { describeError } from './integration/quiet-reporter.js';
 
 const EVENT = '{\n  "id": "evt_madeup_1",\n  "object": "event",\n  "data": "madeup-body"\n}';
@@ -37,10 +37,13 @@ function output(modules: TestModule[], unhandled: object[] = []): string {
 
 describe('the output of the integration tests', () => {
   it('works when Vitest makes the reporter with its options object', () => {
-    const reporter = new QuietReporter({});
-    expect(() => {
-      reporter.onTestRunEnd([], []);
-    }).not.toThrow();
+    const written = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      new QuietReporter({}).onTestRunEnd([], []);
+      expect(written).toHaveBeenCalled();
+    } finally {
+      written.mockRestore();
+    }
   });
 
   it('writes no line of a value: not from a failed test, a failed hook or an unhandled error', () => {
