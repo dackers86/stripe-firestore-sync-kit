@@ -6,9 +6,10 @@ import {
   assertBillingClient,
   cancelsSubscriptions,
   endBilling,
+  expireBeforeDeletion,
   type BillingEnded,
 } from './end-billing.js';
-import type { ErasureDatabase, ErasureStripeClient } from './types.js';
+import type { BillingStripeClient, ErasureDatabase, ErasureStripeClient } from './types.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
 
 /** The collections the erasure removes records from. Each name is a default that the app may have changed when it created the store. */
@@ -58,8 +59,9 @@ export interface UserErasureOptions {
    * On by default. Before anything is removed, the user's customers have their open Checkout Sessions expired and their subscription schedules and
    * subscriptions canceled at once, with no final invoice and no proration; this cannot be undone. If something can still bill, the run rejects
    * with the step `cancelSubscriptions`, removes nothing and keeps the mapping, so a retry can finish. Set false to leave Stripe as it is: the
-   * user then goes on being billed unless you end the subscriptions yourself. Not used when `deleteStripeCustomer` is true, because deleting the
-   * customer cancels its subscriptions.
+   * user then goes on being billed unless you end the subscriptions yourself. With `deleteStripeCustomer`, deleting the customer cancels its
+   * subscriptions, and this setting only expires the open Checkout Sessions first, with a client that has `customers.retrieve` and
+   * `checkout.sessions`.
    */
   readonly cancelSubscriptions?: boolean;
   /**
@@ -171,9 +173,9 @@ export function createUserErasure(
   if (deleteCustomer && typeof stripe?.customers?.del !== 'function') {
     throw new TypeError('deleteStripeCustomer needs a stripe client with customers.del');
   }
-  const cancelling = cancelsSubscriptions(options.cancelSubscriptions) && !deleteCustomer;
+  const cancelling = cancelsSubscriptions(options.cancelSubscriptions);
   const billing: unknown = options.stripe;
-  if (cancelling) assertBillingClient(billing);
+  if (cancelling && !deleteCustomer) assertBillingClient(billing);
   const database = options.db;
   const mapping = options.store;
 
@@ -295,10 +297,15 @@ export function createUserErasure(
     // Billing ends before anything is removed: while it cannot, the records and the mapping stay, so that a retry finds every customer again.
     let ended = NOTHING_ENDED;
     if (cancelling) {
-      assertBillingClient(billing);
       for (const id of customers) {
         try {
-          const one = await endBilling(billing, id);
+          // With the deletion, Stripe cancels the subscriptions itself; only the sessions that it would leave open are expired first.
+          const one = deleteCustomer
+            ? {
+                ...NOTHING_ENDED,
+                sessionsExpired: await expireBeforeDeletion(stripe as ErasureStripeClient, id),
+              }
+            : await endBilling(billing as BillingStripeClient, id);
           ended = {
             sessionsExpired: ended.sessionsExpired + one.sessionsExpired,
             schedulesCanceled: ended.schedulesCanceled + one.schedulesCanceled,
