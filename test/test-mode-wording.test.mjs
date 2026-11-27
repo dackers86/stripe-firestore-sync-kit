@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 // The product pages say the kit works with test and live keys. "Test mode only" may stay where it is about the repository's own tests and checks.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const HISTORICAL = new Set(['docs/deployed-run.md', 'docs/function-kit-design.md']);
+const HISTORICAL = new Set(['docs/deployed-run.md']);
 const pages = [
   'README.md',
   'SECURITY.md',

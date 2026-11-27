@@ -40,7 +40,7 @@ describe('selectFiles', () => {
 describe('parseArgs', () => {
   it('defaults to origin/main and reads --base, --files and --from-report', () => {
     expect(parseArgs([])).toEqual({ base: 'origin/main' });
-    expect(parseArgs(['--base', 'dackers86/x'])).toEqual({ base: 'dackers86/x' });
+    expect(parseArgs(['--base', 'example-owner/x'])).toEqual({ base: 'example-owner/x' });
     expect(parseArgs(['--files', 'src/a.ts, src/b.ts'])).toEqual({
       base: 'origin/main',
       files: ['src/a.ts', 'src/b.ts'],

@@ -59,7 +59,7 @@ runs a model served by Ollama on this machine (the address is fixed to this mach
 
 No model is started without `--owner-approved-model-run`: it states that the owner of the repository approved the run, so nobody adds it without that approval. A model name that ends in `cloud` after `:` or `-` is refused, because such a model is served from elsewhere, and the request to the model server follows no redirect.
 
-A model run is refused where the sandbox is missing. It uses the processor and takes a long time: start it through the heavy-run wrapper of the working machine, one at a time, and not together with the emulator or the mutation run.
+A model run is refused where the sandbox is missing. It uses the processor and takes a long time: run one at a time, and not together with the emulator or the mutation run.
 
 ## Trying the guidance of another commit
 
