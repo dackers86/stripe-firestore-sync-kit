@@ -20,6 +20,11 @@ describe('the workflow files', () => {
     }
   });
 
+  it('run the upstream watch on main only', () => {
+    const watch = text('upstream-watch.yml');
+    expect(watch).toMatch(/\n\s{4}if: github\.ref == 'refs\/heads\/main'\n\s{4}runs-on:/);
+  });
+
   it('keep every workflow file free of a dump of the environment or the secrets', () => {
     for (const name of files)
       expect(text(name), name).not.toMatch(/toJSON\(secrets\)|env\s*\n\s*run:\s*env\s*$/m);
