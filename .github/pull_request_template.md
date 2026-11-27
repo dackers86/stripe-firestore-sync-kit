@@ -30,4 +30,11 @@ Checked:
 
 Not tested:
 
+## State table
+
+<!-- Only for a change of money or erasure behaviour (src/checkout, payment-sheet, payments, subscriptions, invoices, erasure, auth, and the function kit's checkout and wiring): one row for each subscription or payment state the change concerns, with how it was proven: "simulated client", "Stripe test clock" (https://docs.stripe.com/billing/testing/test-clocks) or "not proven". Delete this section otherwise. -->
+
+| Subscription or payment state | Proven with |
+| ----------------------------- | ----------- |
+
 The pull request is merged (squash) when every criterion above is ticked on verified facts and CI is green, or, while the workflows are off, a local run of this exact head passed.
