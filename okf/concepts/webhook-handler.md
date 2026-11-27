@@ -134,9 +134,9 @@ Verified with a fake request and response: raw bytes with odd spacing, a parsed 
 
 `docs/smoke-test.md` is the procedure: real, signed test events forwarded by the Stripe CLI to the built handler with the in-memory store. A pass answers every real event `200 applied`, which shows that the whole `whsec_` string, prefix included, is the HMAC key. The procedure does not cover the Firestore store, Stripe retries or reordering, or the event types its trigger commands do not produce.
 
-## Test mode only
+## Mode of events
 
-A signed event with `livemode` true is refused. Only test-mode events reach a handler. See [Test mode only](/concepts/test-mode-only.md).
+The mode comes from the key. With a test key, a signed event with `livemode` true is refused, and only test-mode events reach a handler; with a live key, the same holds for live-mode events. The development rule for this repository stays test mode only: see [Test mode only](/concepts/test-mode-only.md).
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, read 19 Nov 2026).
 [^stripe-signature]: Resolve webhook signature verification errors (Stripe documentation, read 19 Nov 2026).
