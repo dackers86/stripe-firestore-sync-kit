@@ -42,6 +42,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
+  createFirestoreErasedStore,
   createFirestoreEventStore,
   createFirestoreInvoiceStore,
   createInvoiceHandlers,
@@ -51,20 +52,25 @@ import {
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // 16 or more characters; the erasure uses the same one
 
 initializeApp();
 
-export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, (req, res) => {
-  const db = getFirestore();
-  return createWebhookFunction({
-    endpointSecret: () => webhookSecret.value(),
-    store: createFirestoreEventStore(db),
-    handlers: createInvoiceHandlers({
-      stripe: createInvoiceStripeClient(stripeKey.value()),
-      invoices: createFirestoreInvoiceStore(db),
-    }),
-  })(req, res);
-});
+export const stripeWebhook = onRequest(
+  { secrets: [stripeKey, webhookSecret, erasedKey] },
+  (req, res) => {
+    const db = getFirestore();
+    return createWebhookFunction({
+      endpointSecret: () => webhookSecret.value(),
+      store: createFirestoreEventStore(db),
+      handlers: createInvoiceHandlers({
+        erased: createFirestoreErasedStore(db, { key: erasedKey.value() }),
+        stripe: createInvoiceStripeClient(stripeKey.value()),
+        invoices: createFirestoreInvoiceStore(db),
+      }),
+    })(req, res);
+  },
+);
 ```
 
 The webhook verifies the signature on the raw body, records each event once and answers with fixed codes.

@@ -81,6 +81,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getFunctions } from 'firebase-admin/functions';
 import {
   createEventWorker,
+  createFirestoreErasedStore,
   createFirestoreEventLedger,
   createFirestoreSubscriptionStore,
   createQueuedWebhookHandler,
@@ -92,6 +93,7 @@ import {
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // 16 or more characters; the erasure uses the same one
 
 initializeApp();
 
@@ -118,7 +120,7 @@ export const stripeWebhook = onRequest(
 
 export const stripeWorker = onTaskDispatched<QueuedEvent>(
   {
-    secrets: [stripeKey],
+    secrets: [stripeKey, erasedKey],
     retryConfig: { maxAttempts: 6, minBackoffSeconds: 10, maxBackoffSeconds: 300, maxDoublings: 3 },
   },
   async (request) => {
@@ -126,6 +128,7 @@ export const stripeWorker = onTaskDispatched<QueuedEvent>(
     const worker = createEventWorker({
       ledger: createFirestoreEventLedger(db),
       handlers: createSubscriptionHandlers({
+        erased: createFirestoreErasedStore(db, { key: erasedKey.value() }),
         source: createStripeSubscriptionSource(stripeKey.value()),
         store: createFirestoreSubscriptionStore(db),
       }),
@@ -178,6 +181,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   composeHandlers,
+  createFirestoreErasedStore,
   createFirestoreEventStore,
   createFirestoreSubscriptionStore,
   createFirestoreInvoiceStore,
@@ -190,27 +194,34 @@ import {
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // 16 or more characters; the erasure uses the same one
 
 initializeApp();
 
-export const stripeWebhook = onRequest({ secrets: [stripeKey, webhookSecret] }, (req, res) => {
-  const db = getFirestore();
-  const handlers = composeHandlers(
-    createSubscriptionHandlers({
-      source: createStripeSubscriptionSource(stripeKey.value()),
-      store: createFirestoreSubscriptionStore(db),
-    }),
-    createInvoiceHandlers({
-      stripe: createInvoiceStripeClient(stripeKey.value()),
-      invoices: createFirestoreInvoiceStore(db),
-    }),
-  );
-  return createWebhookFunction({
-    endpointSecret: () => webhookSecret.value(),
-    store: createFirestoreEventStore(db),
-    handlers,
-  })(req, res);
-});
+export const stripeWebhook = onRequest(
+  { secrets: [stripeKey, webhookSecret, erasedKey] },
+  (req, res) => {
+    const db = getFirestore();
+    const erased = createFirestoreErasedStore(db, { key: erasedKey.value() });
+    const handlers = composeHandlers(
+      createSubscriptionHandlers({
+        erased,
+        source: createStripeSubscriptionSource(stripeKey.value()),
+        store: createFirestoreSubscriptionStore(db),
+      }),
+      createInvoiceHandlers({
+        erased,
+        stripe: createInvoiceStripeClient(stripeKey.value()),
+        invoices: createFirestoreInvoiceStore(db),
+      }),
+    );
+    return createWebhookFunction({
+      endpointSecret: () => webhookSecret.value(),
+      store: createFirestoreEventStore(db),
+      handlers,
+    })(req, res);
+  },
+);
 ```
 
 The checkout function calls `createCheckoutSession` with the signed-in user's id from the platform's verified auth context, never from the request data. The Auth trigger and the optional parts follow in step 6.
@@ -478,6 +489,8 @@ The request carries `uid` (from the verified auth context, with the same rule as
 | `plans`          | Plans              | Price id to plan name; the claim holds the plan name instead of `true`.                                                                    | price ids as above; names 1 to 40 characters of `A-Za-z0-9_.-`                                                          | none                 |
 
 ### Entitlements, invoices, payments, sessions, flags, catalogue handlers
+
+Every part below except `createCatalogueHandlers`, and `createSubscriptionHandlers`, also requires `erased`: the erased-user store that your erasure writes to, or `false` if no user is ever erased. Leaving it out throws. See [late events](user-erasure.md#late-events-the-erased-user-marker).
 
 | Part                           | Options                                                             | Validation                                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |

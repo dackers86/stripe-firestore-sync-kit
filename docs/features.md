@@ -33,7 +33,7 @@ The subscription sheet function (`createSubscriptionSheet`) does the same for a 
 
 ## Erasing a user's data
 
-The optional erasure function (`createUserErasure`) first cancels the user's subscriptions and subscription schedules at once and expires their open Checkout Sessions (on by default, cannot be undone, off with `cancelSubscriptions: false`), then removes the Firestore records of that user (payments, invoices, Checkout sessions, subscriptions, unlinked subscriptions of the user's customers, entitlements, customer records, trial markers and the customer mapping) and clears the kit's claim. Deleting the Stripe customer is a separate option that is off by default. It is idempotent and rejects with the failed step names so that a retry finishes the job. See [user-erasure.md](user-erasure.md).
+The optional erasure function (`createUserErasure`) first cancels the user's subscriptions and subscription schedules at once and expires their open Checkout Sessions (on by default, cannot be undone, off with `cancelSubscriptions: false`), then removes the Firestore records of that user (payments, invoices, Checkout sessions, subscriptions, unlinked subscriptions of the user's customers, entitlements, customer records, trial markers and the customer mapping) and clears the kit's claim. Deleting the Stripe customer is a separate option that is off by default. It is idempotent and rejects with the failed step names so that a retry finishes the job. See [user-erasure.md](user-erasure.md). The erasure and every handler that writes a record for a user must be told the erased-user store (`erased`), or `false` on purpose, so that an event during or after the erasure, also one the cancellation causes, cannot silently write the records again.
 
 ## Customers
 

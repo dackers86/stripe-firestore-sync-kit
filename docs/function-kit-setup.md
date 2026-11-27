@@ -10,7 +10,7 @@ The steps below were run locally: an empty folder outside the repository, the Fi
 - A signed `credit_note.created` event is answered 200 `skipped`.
 - An event with a wrong signature is answered 400 `no_match`.
 - Both callable functions refuse a caller who is not signed in, with `unauthenticated`, before they read any setting.
-- With a secret named `kit-stripe-STRIPE_API_KEY`, the emulator found no value, and the webhook answered 500 `misconfigured`; the setting is `STRIPE_API_KEY`. The secret file must use the plain names (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`).
+- With a secret named `kit-stripe-STRIPE_API_KEY`, the emulator found no value, and the webhook answered 500 `misconfigured`; the setting is `STRIPE_API_KEY`. The secret file must use the plain names (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`). `ERASED_MARK_KEY`, added since, was not part of that run.
 
 Not proven:
 
@@ -57,11 +57,12 @@ ENFORCE_APP_CHECK=off
 CALLABLE_MAX_INSTANCES=10
 ```
 
-5. Write the secrets in `function-kits/stripe/source/.secret.local` with the plain names. Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint (`whsec_`). Never commit this file.
+5. Write the secrets in `function-kits/stripe/source/.secret.local` with the plain names. Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint (`whsec_`). `ERASED_MARK_KEY` is a random secret of at least 16 characters that you make up: it names the marks of erased users. Never commit this file.
 
 ```text
 STRIPE_API_KEY=sk_test_REPLACE_ME
 STRIPE_WEBHOOK_SECRET=whsec_REPLACE_ME
+ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 ```
 
 6. Merge the kit's `rules/firestore.rules` into the project's own rules file. A rules deploy replaces what is there, so do not copy over another file.
