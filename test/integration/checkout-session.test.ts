@@ -111,10 +111,15 @@ describe.skipIf(key === undefined)(
       // item is looked up afterwards and archived.
       const runId = `${uid}_paid`;
       try {
-        await triggerEvent(key ?? '', 'checkout.session.completed', [
-          `checkout_session:metadata[firebaseUid]=${runId}`,
-          `checkout_session:payment_intent_data[metadata][firebaseUid]=${runId}`,
-        ]);
+        await triggerEvent(
+          key ?? '',
+          'checkout.session.completed',
+          [
+            `checkout_session:metadata[firebaseUid]=${runId}`,
+            `checkout_session:payment_intent_data[metadata][firebaseUid]=${runId}`,
+          ],
+          tag,
+        );
         const doc = await waitFor(
           async () => {
             const found = await emulatorDb()
