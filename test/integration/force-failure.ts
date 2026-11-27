@@ -5,6 +5,10 @@ import { afterEach, expect } from 'vitest';
 if (process.env['KIT_IT_FORCE_FAILURE'] === 'after-each') {
   afterEach(() => {
     if (expect.getState().testPath?.endsWith('zz-sweep.test.ts') === true) return;
-    throw new Error('failure forced to check the clean-up');
+    // a made-up event, printed and compared over several lines: no line of it may reach the output
+    const event = { id: 'evt_forced_check', object: 'event', data: { note: 'forced-event-body' } };
+    console.log(JSON.stringify(event, null, 2));
+    process.stdout.write(`${JSON.stringify(event, null, 2)}\n`);
+    expect(event, 'failure forced to check the clean-up').toEqual({});
   });
 }

@@ -5,6 +5,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/integration/**/*.test.ts'],
+    // Names, results and places only: no value, console line or error message that could hold an event or a secret is written.
+    reporters: ['./test/integration/quiet-reporter.ts'],
+    silent: true,
     globalSetup: ['test/integration/global-cleanup.ts'],
     setupFiles: ['test/integration/force-failure.ts'],
     testTimeout: 90_000,

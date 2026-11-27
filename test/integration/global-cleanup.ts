@@ -9,6 +9,12 @@ import { describeLeft, removeRun } from './run-cleanup.js';
 export default function setup(): (() => Promise<void>) | undefined {
   const key = integrationKey();
   if (key === undefined) return undefined;
+  // only the command passes the output through the removal of keys, secrets and events
+  if (process.env['KIT_IT_FILTERED'] !== '1') {
+    throw new Error(
+      'Run the integration tests with `npm run test:integration`: a direct Vitest run is refused, because its output is not filtered.',
+    );
+  }
   // a run without an id from the command gets one here, which the test files inherit
   process.env[RUN_ID_ENV] ??= randomBytes(3).toString('hex');
   const id = runId();
