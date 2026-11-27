@@ -103,7 +103,7 @@ export interface CheckoutConfigInput {
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased?: ErasedUserStore | false;
   readonly log?: (entry: CheckoutLogEntry) => void;
 }
 

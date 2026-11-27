@@ -18,7 +18,7 @@ export interface AuthCustomerOptions {
    * Optional. The erased-user store (see `createUserErasure`). A user created with the id of an erased user is a new person: the mark of that id is cleared
    * before the customer is made, so their events are not skipped as `user_erased`. A failure rejects, so the event can be delivered again.
    */
-  readonly erased?: ErasedUserStore;
+  readonly erased?: ErasedUserStore | false;
   readonly log?: (entry: AuthCustomerLogEntry) => void;
 }
 
@@ -50,8 +50,12 @@ export function createCustomerOnUserCreated(
   if (typeof store?.get !== 'function' || typeof store.putIfAbsent !== 'function') {
     throw new TypeError('store must provide get and putIfAbsent');
   }
-  const marks = options.erased as Partial<ErasedUserStore> | undefined;
-  if (marks !== undefined && typeof marks.clear !== 'function') {
+  const marks =
+    options.erased === false ? undefined : (options.erased as Partial<ErasedUserStore> | undefined);
+  if (
+    marks !== undefined &&
+    typeof (marks as Partial<ErasedUserStore> | null)?.clear !== 'function'
+  ) {
     throw new TypeError('erased must provide clear');
   }
   const say = (entry: AuthCustomerLogEntry): void => {

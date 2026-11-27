@@ -22,10 +22,10 @@ export function assertErasedChoice(value: unknown): void {
   }
 }
 
-/** Throws a TypeError for an `erased` option that cannot be asked, so a function never runs without the check it was given. */
+/** Throws a TypeError for an `erased` option that is neither left out, `false` (no store, on purpose) nor a store that can be asked, so a function never runs without the check it was given. */
 export function assertErasedStore(value: unknown): void {
   const store = value as Partial<ErasedUserStore> | null | undefined;
-  if (value !== undefined && typeof store?.isErased !== 'function') {
+  if (value !== undefined && value !== false && typeof store?.isErased !== 'function') {
     throw new TypeError('erased must provide isErased');
   }
 }
