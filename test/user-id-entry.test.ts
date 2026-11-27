@@ -51,6 +51,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
     const codes: string[] = [];
     const deleted = createCustomerOnUserDeleted({
       store: createMemoryCustomerStore(),
+      cancelSubscriptions: false,
       log: (e) => codes.push(e.code),
     });
     await deleted({ data: { uid } });
@@ -60,6 +61,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
     const erase = createUserErasure({
       db: createFakeErasureDb(),
       store: createMemoryCustomerStore(),
+      cancelSubscriptions: false,
     });
     return !('skipped' in (await erase({ data: { uid } })));
   },

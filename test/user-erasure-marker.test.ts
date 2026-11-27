@@ -25,6 +25,7 @@ function setup(erased: ErasedUserStore | undefined, order: string[] = []) {
   const erase = createUserErasure({
     db,
     store,
+    cancelSubscriptions: false,
     ...(marking === undefined ? {} : { erased: marking }),
   });
   return { db, erase };

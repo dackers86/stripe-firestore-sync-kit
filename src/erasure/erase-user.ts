@@ -1,6 +1,13 @@
 import type { RemovableCustomerStore } from '../checkout/types.js';
 import type { ClaimsAuth } from '../claims/types.js';
 import type { ErasedUserStore } from './erased-types.js';
+import {
+  NOTHING_ENDED,
+  assertBillingClient,
+  cancelsSubscriptions,
+  endBilling,
+  type BillingEnded,
+} from './end-billing.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
 
@@ -45,8 +52,16 @@ export interface UserErasureOptions {
    * with the step `marker` failed.
    */
   readonly erased?: ErasedUserStore;
-  /** Only used when `deleteStripeCustomer` is true. */
+  /** Needed unless `cancelSubscriptions` is false: see `createErasureStripeClient`. */
   readonly stripe?: ErasureStripeClient;
+  /**
+   * On by default. Before anything is removed, the user's customers have their open Checkout Sessions expired and their subscription schedules and
+   * subscriptions canceled at once, with no final invoice and no proration; this cannot be undone. If something can still bill, the run rejects
+   * with the step `cancelSubscriptions`, removes nothing and keeps the mapping, so a retry can finish. Set false to leave Stripe as it is: the
+   * user then goes on being billed unless you end the subscriptions yourself. Not used when `deleteStripeCustomer` is true, because deleting the
+   * customer cancels its subscriptions.
+   */
+  readonly cancelSubscriptions?: boolean;
   /**
    * Off by default. When true the user's Stripe customer is deleted. Deleting a customer cancels its active subscriptions immediately, and Stripe
    * keeps its own records of payments and invoices (see the erasure document). Needs `stripe`.
@@ -60,7 +75,7 @@ export interface UserErasureEvent {
   readonly data?: { readonly uid?: unknown };
 }
 
-export interface ErasureSummary {
+export interface ErasureSummary extends BillingEnded {
   /** How many documents were removed from each collection. */
   readonly removed: Readonly<Record<keyof ErasureCollections, number>>;
   readonly claimsCleared: boolean;
@@ -107,16 +122,16 @@ const DEFAULTS: Readonly<Record<keyof ErasureCollections, string>> = {
 };
 
 /**
- * Builds the erasure function: for a deleted user it removes every Firestore record the kit keeps for that user (payments, invoices, Checkout sessions,
+ * Builds the erasure function: for a deleted user it first ends what can still bill the user (see `cancelSubscriptions`), then removes every Firestore record the kit keeps for that user (payments, invoices, Checkout sessions,
  * subscriptions, unlinked subscriptions of the user's customers, entitlements, customer records, trial markers and the customer mapping), clears the kit's
- * claim, and optionally deletes the Stripe customer. It is meant for the Auth user-deleted trigger or for trusted server code: it reads only the user id of
+ * claim, and optionally deletes the Stripe customer instead. It is meant for the Auth user-deleted trigger or for trusted server code: it reads only the user id of
  * the event, and it is never a function a client may call.
  *
- * A customer id is acted on (unlinked subscriptions removed, Stripe customer deleted) only when it is proven to belong to this user: it is the id the
+ * A customer id is acted on (billing ended, unlinked subscriptions removed, Stripe customer deleted) only when it is proven to belong to this user: it is the id the
  * customer mapping holds for the user, or the customer record of that id names this user in `firebaseUid`. An id found only through a subscription or the
  * entitlement document, with no such proof (no record, a record that names another user or no user), is left alone and counted in `skippedCustomers`.
  *
- * It is idempotent and retryable. Every step runs even if another failed; if any failed it rejects with `ErasureIncompleteError` and keeps the mapping,
+ * It is idempotent and retryable. Nothing is removed while billing could not be ended; after that every step runs even if another failed; if any failed it rejects with `ErasureIncompleteError` and keeps the mapping,
  * so a retry still finds the customer. A repeat run removes nothing and succeeds. Event records (`stripeEvents`) hold no user id and are not touched.
  */
 export function createUserErasure(
@@ -156,6 +171,9 @@ export function createUserErasure(
   if (deleteCustomer && typeof stripe?.customers?.del !== 'function') {
     throw new TypeError('deleteStripeCustomer needs a stripe client with customers.del');
   }
+  const cancelling = cancelsSubscriptions(options.cancelSubscriptions) && !deleteCustomer;
+  const billing: unknown = options.stripe;
+  if (cancelling) assertBillingClient(billing);
   const database = options.db;
   const mapping = options.store;
 
@@ -274,6 +292,28 @@ export function createUserErasure(
     }
     if (markerFailed) failed.push('marker');
 
+    // Billing ends before anything is removed: while it cannot, the records and the mapping stay, so that a retry finds every customer again.
+    let ended = NOTHING_ENDED;
+    if (cancelling) {
+      assertBillingClient(billing);
+      for (const id of customers) {
+        try {
+          const one = await endBilling(billing, id);
+          ended = {
+            sessionsExpired: ended.sessionsExpired + one.sessionsExpired,
+            schedulesCanceled: ended.schedulesCanceled + one.schedulesCanceled,
+            subscriptionsCanceled: ended.subscriptionsCanceled + one.subscriptionsCanceled,
+          };
+        } catch {
+          if (!failed.includes('cancelSubscriptions')) failed.push('cancelSubscriptions');
+        }
+      }
+      if (failed.includes('cancelSubscriptions')) {
+        say({ code: 'erasure_incomplete', skippedCustomers: skipped.size });
+        throw new ErasureIncompleteError(failed, skipped.size);
+      }
+    }
+
     let stripeDeleted = 0;
     if (deleteCustomer) {
       await attempt('stripeCustomer', async () => {
@@ -343,6 +383,7 @@ export function createUserErasure(
     const mappingRemoved = await mapping.remove(uid);
     say({ code: 'erasure_done', skippedCustomers: skipped.size });
     return {
+      ...ended,
       removed,
       claimsCleared,
       stripeCustomersDeleted: stripeDeleted,

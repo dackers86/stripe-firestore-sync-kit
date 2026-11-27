@@ -8,6 +8,7 @@ import {
 } from '../src/index.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { createFakeStripe } from './support/fake-stripe.js';
+import { createFakeBillingStripe } from './support/fake-billing-stripe.js';
 
 /** A fake Auth user-deleted event of the shape the Identity trigger hands over: an event id and the deleted user's record. */
 const deleted = (uid: string, over: Record<string, unknown> = {}) => ({
@@ -23,7 +24,11 @@ describe.each(['memory', 'firestore'] as const)(
       const store =
         kind === 'memory' ? createMemoryCustomerStore() : createFirestoreCustomerStore(db);
       const logs: AuthCustomerLogEntry[] = [];
-      const onDeleted = createCustomerOnUserDeleted({ store, log: (e) => logs.push(e) });
+      const onDeleted = createCustomerOnUserDeleted({
+        store,
+        stripe: createFakeBillingStripe().client,
+        log: (e) => logs.push(e),
+      });
       return { db, store, logs, onDeleted };
     }
 
@@ -97,6 +102,7 @@ describe.each(['memory', 'firestore'] as const)(
       await t.store.putIfAbsent('user_1', 'cus_test_1');
       await createCustomerOnUserDeleted({
         store: t.store,
+        stripe: createFakeBillingStripe().client,
         log: () => {
           throw new Error('logger down');
         },
@@ -119,7 +125,7 @@ describe.each(['memory', 'firestore'] as const)(
 );
 
 describe('the Auth user-deleted handler and the rest of the data', () => {
-  it('leaves payment, invoice, subscription and entitlement documents and the Stripe customer alone', async () => {
+  it('leaves payment, invoice, subscription and entitlement documents alone and deletes no customer', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreCustomerStore(db);
     await store.putIfAbsent('user_1', 'cus_test_1');
@@ -133,19 +139,21 @@ describe('the Auth user-deleted handler and the rest of the data', () => {
       db.docs.set(path, { firebaseUid: 'user_1', uid: 'user_1' });
     }
     const before = new Map([...db.docs].filter(([k]) => !k.startsWith('stripeCustomers/')));
-    await createCustomerOnUserDeleted({ store })(deleted('user_1'));
+    const billing = createFakeBillingStripe();
+    await createCustomerOnUserDeleted({ store, stripe: billing.client })(deleted('user_1'));
+    expect(billing.deleted.size).toBe(0);
     expect([...db.docs.keys()].some((k) => k.startsWith('stripeCustomers/'))).toBe(false);
     expect(new Map(db.docs)).toEqual(before);
   });
 
-  it('never calls Stripe', async () => {
+  it('needs no Stripe client when it is told to leave the subscriptions', async () => {
     const fake = createFakeStripe();
     const store = createMemoryCustomerStore();
     await createCustomerOnUserCreated({ stripe: fake.client, store })({
       id: 'e',
       data: { uid: 'user_1' },
     });
-    await createCustomerOnUserDeleted({ store })(deleted('user_1'));
+    await createCustomerOnUserDeleted({ store, cancelSubscriptions: false })(deleted('user_1'));
     expect(fake.customerCalls).toHaveLength(1);
     expect(fake.sessionCalls).toHaveLength(0);
   });
@@ -155,7 +163,7 @@ describe('the Auth user-deleted handler and the rest of the data', () => {
     const store = createMemoryCustomerStore();
     const created = createCustomerOnUserCreated({ stripe: fake.client, store });
     await created({ id: 'e1', data: { uid: 'user_1' } });
-    await createCustomerOnUserDeleted({ store })(deleted('user_1'));
+    await createCustomerOnUserDeleted({ store, cancelSubscriptions: false })(deleted('user_1'));
     await created({ id: 'e2', data: { uid: 'user_1' } });
     expect(await store.get('user_1')).toMatch(/^cus_/);
   });

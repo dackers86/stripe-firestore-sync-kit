@@ -120,6 +120,7 @@ export type {
 } from './payment-sheet/types.js';
 export { ErasureIncompleteError, createUserErasure } from './erasure/erase-user.js';
 export { createErasureStripeClient } from './erasure/stripe-client.js';
+export type { BillingEnded } from './erasure/end-billing.js';
 export type {
   ErasureCollections,
   ErasureLogEntry,
@@ -132,6 +133,9 @@ export type {
   ErasureDocumentRef,
   ErasureQuerySnapshot,
   ErasureStripeClient,
+  BillingStripeClient,
+  BillingObject,
+  BillingSubscription,
 } from './erasure/types.js';
 export { createPortalSession, definePortalConfig } from './portal/create-session.js';
 export { createPortalStripeClient } from './portal/stripe-client.js';

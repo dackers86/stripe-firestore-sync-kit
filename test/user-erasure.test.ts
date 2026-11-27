@@ -7,6 +7,7 @@ import {
 } from '../src/erasure/erase-user.js';
 import type { ErasureStripeClient } from '../src/erasure/types.js';
 import { createFakeErasureDb, type FakeErasureDb } from './support/fake-erasure-db.js';
+import { createFakeBillingStripe } from './support/fake-billing-stripe.js';
 
 const UID = 'uid-fake-001';
 const OTHER = 'uid-fake-002';
@@ -35,7 +36,13 @@ async function setup(over: Partial<UserErasureOptions> = {}) {
     db.put(`stripeTrials/trial_${tag}`, { uid: who, priceId: 'price_1', claimed: true });
   }
   const logs: { code: string }[] = [];
-  const options: UserErasureOptions = { db, store, log: (e) => logs.push(e), ...over };
+  const options: UserErasureOptions = {
+    db,
+    store,
+    stripe: createFakeBillingStripe().client,
+    log: (e) => logs.push(e),
+    ...over,
+  };
   return { db, store, logs, erase: createUserErasure(options) };
 }
 
@@ -254,10 +261,11 @@ describe('createUserErasure: the Stripe customer', () => {
   };
 
   it('never deletes a Stripe customer by default, even when a client is given', async () => {
-    const st = stripe();
-    const s = await setup({ stripe: st.client });
+    const fake = createFakeBillingStripe();
+    const s = await setup({ stripe: fake.client });
     await s.erase(event(UID));
-    expect(st.deleted).toEqual([]);
+    expect(fake.deleted.size).toBe(0);
+    expect(fake.calls.some((call) => call.startsWith('customer.del'))).toBe(false);
   });
 
   it('deletes the customer only when asked, once per customer, and counts it', async () => {
