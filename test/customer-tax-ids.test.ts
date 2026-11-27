@@ -344,7 +344,8 @@ describe('tax ID events', () => {
       const t = setup([taxId('txi_1')], true, false);
       await t.send('evt_test_c1', 'customer.created', customerEvent);
       expect(t.db.transactions).toBe(1);
-      expect(t.calls).toEqual(['retrieve cus_test_0001', 'list cus_test_0001']);
+      const again = 'retrieve cus_test_0001'; // after the write, in case the customer was deleted meanwhile
+      expect(t.calls).toEqual(['retrieve cus_test_0001', 'list cus_test_0001', again]);
       expect(t.db.docs.get(DOC)).toMatchObject({
         taxExempt: 'none',
         taxIds: [{ id: 'txi_1' }],
@@ -460,7 +461,7 @@ describe('tax ID events', () => {
         headers: { 'stripe-signature': header(FAKE_SECRET, NOW_S, body) },
         rawBody: body,
       });
-      expect(calls).toEqual(['retrieve cus_test_0001']);
+      expect(calls).toEqual(['retrieve cus_test_0001', 'retrieve cus_test_0001']); // and no list call
       expect(Object.keys(db.docs.get(DOC) ?? {}).sort()).toEqual([
         'created',
         'deleted',
