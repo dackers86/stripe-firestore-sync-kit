@@ -17,6 +17,7 @@ Notable changes to this repository, newest first. Version 0.0.1 is prepared and 
 
 ### Fixed
 
+- A failing integration run printed the masked form of the Stripe key that Stripe's error holds. `npm run test:integration` now removes keys, secrets, signatures and event bodies from the tests' output.
 - The installation guide's secret commands and its emulator walkthrough left out `ERASED_MARK_KEY`, so the walkthrough's webhook answered 500.
 - The erasure sample, used as a module of its own, stopped every function from loading: it read the database before the Firebase app was started. It now starts the app itself.
 - `createCheckoutSession`, `createPortalSession`, `createPaymentSheet`, `createSubscriptionSheet` and `createCustomerOnUserCreated` rejected `erased: false`. They now take it, as the handlers and the erasure do, to mean no store.
