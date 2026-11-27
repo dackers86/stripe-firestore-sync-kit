@@ -10,6 +10,10 @@
 
 With any of these missing the command prints one line per missing item and exits 0 without running a test.
 
+## What the output holds
+
+Stripe's error for a wrong key prints a masked form of it, and a failing test prints what it compared. The command therefore passes the tests' output through `scripts/redact-output.mjs`, which removes API keys in full or masked, signing secrets, ephemeral keys, client secrets, webhook signatures and lines that hold an event body; the local webhook server also hands each request to the handler in a form whose signature and body are not printed. This holds for `npm run test:integration` only: a test file started directly with Vitest prints without it. The emulators never get the key; their log, kept only when `KIT_IT_EMULATOR_LOG` is set, is not passed through the removal.
+
 ## What is covered
 
 | Flow                              | What is asserted in Firestore                                                                                                                                                                                                                                                                                                                                    |

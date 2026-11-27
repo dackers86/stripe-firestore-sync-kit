@@ -131,6 +131,21 @@ export function withRedelivery(
   };
 }
 
+/**
+ * A request as the handler reads it, whose signature headers and event body no failing assertion can print: they are not enumerable, so the
+ * test runner's output of the object does not show them.
+ */
+export function unprintable(
+  method: string,
+  headers: WebhookRequest['headers'],
+  rawBody: Buffer,
+): WebhookRequest {
+  return Object.defineProperties({ method } as WebhookRequest, {
+    headers: { value: headers, enumerable: false },
+    rawBody: { value: rawBody, enumerable: false },
+  });
+}
+
 /** A local HTTP server that passes each POST to the kit's webhook handler with the raw body, as a deployed function would. */
 export async function startWebhookServer(
   handle: (request: WebhookRequest) => Promise<WebhookResponse>,
@@ -139,11 +154,7 @@ export async function startWebhookServer(
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
-      handle({
-        method: req.method ?? 'POST',
-        headers: req.headers,
-        rawBody: Buffer.concat(chunks),
-      }).then(
+      handle(unprintable(req.method ?? 'POST', req.headers, Buffer.concat(chunks))).then(
         (response) => {
           res.writeHead(response.status, { 'content-type': 'application/json' });
           res.end(JSON.stringify(response.body));

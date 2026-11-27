@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireLock, freePorts, writePortedConfig } from './emulator-lock.mjs';
 import { isMain } from './is-main.mjs';
+import { runRedacted } from './redact-output.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
 const PROJECT = 'demo-stripe-kit-integration';
@@ -153,23 +154,25 @@ async function main() {
         return 1;
       }
     }
-    const result = spawnSync(
+    // The tests' output passes through the redaction: a failing test prints Stripe's errors, which hold a masked form of the key.
+    return await runRedacted(
       join(root, 'node_modules', '.bin', 'vitest'),
       ['run', '--config', 'vitest.integration.config.ts'],
       {
         cwd: root,
         env: {
           ...withRunId(env, id),
+          NO_COLOR: '1', // colour codes inside a value would hide it from the redaction
+          FORCE_COLOR: '0',
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
           FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
           FIREBASE_AUTH_EMULATOR_HOST: `${EMULATOR_HOST}:${String(AUTH_PORT)}`,
           KIT_IT_FUNCTIONS_URL: `http://${EMULATOR_HOST}:${String(FUNCTIONS_PORT)}`,
           GCLOUD_PROJECT: PROJECT,
         },
-        stdio: 'inherit',
       },
+      { secrets: [process.env['STRIPE_TEST_SECRET_KEY']] },
     );
-    return result.status ?? 1;
   } finally {
     stop();
     config.remove();
