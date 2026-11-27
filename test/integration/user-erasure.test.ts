@@ -239,7 +239,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     });
   }, 180_000);
 
-  it('expires the open session before a customer is deleted, and finds nothing left to cancel on it afterwards', async () => {
+  it('ends what is billed before a customer is deleted, and finds nothing left to cancel on it afterwards', async () => {
     const product = await stripe.products.create({
       name: `Kit test ${tag}`,
       metadata: { [TAG_KEY]: tag },
@@ -275,6 +275,7 @@ describe.skipIf(key === undefined)('user erasure: Stripe test API', () => {
     const erase = createUserErasure({ db, store, stripe: client, deleteStripeCustomer: true });
     expect(await erase({ data: { uid } })).toMatchObject({
       sessionsExpired: 1,
+      subscriptionsCanceled: 1,
       stripeCustomersDeleted: 1,
     });
     expect((await stripe.checkout.sessions.retrieve(session.id)).status).toBe('expired');
