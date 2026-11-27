@@ -180,4 +180,24 @@ describe('the review overlap', () => {
     const result = run(['--base', 'main', '--head', 'change', '--commits', join(repo, 'a-folder')]);
     expect(result.status).toBe(2);
   });
+
+  it('counts a reviewer commit on a file that the change moves into a money path (exit 1)', () => {
+    const mine = commit('docs/notes.md', 'mine\n', 'mine: a note');
+    git('checkout', '-q', '-b', 'change', 'main');
+    mkdirSync(join(repo, 'src/payments'), { recursive: true });
+    git('mv', 'docs/notes.md', 'src/payments/notes.ts');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.test',
+      'commit',
+      '-q',
+      '-m',
+      'change: move the note into payments',
+    );
+    const result = run(['--base', 'main', '--head', 'change', '--commit', mine]);
+    expect(result.status).toBe(1);
+    expect(result.out).toContain(mine.slice(0, 7));
+  });
 });

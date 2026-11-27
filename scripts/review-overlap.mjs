@@ -44,11 +44,16 @@ export function overlapOf({ commits, change }) {
   const join = (a, b) => parent.set(find(a), find(b));
   for (const pair of [...change.pairs, ...commits.flatMap((c) => c.pairs)]) join(pair[0], pair[1]);
   const changed = new Set(change.names.map(find));
+  // a file counts when it is a money path in the commit or in the change, so a reviewer's code the change moves into a money path counts
+  const changedMoney = new Set(
+    change.names.filter((name) => MONEY_OR_ERASURE.test(name)).map(find),
+  );
   return commits.flatMap(({ sha, names }) => {
-    const moneyClasses = new Set(names.filter((name) => MONEY_OR_ERASURE.test(name)).map(find));
-    const shared = [...new Set(names)].filter(
-      (name) => moneyClasses.has(find(name)) && changed.has(find(name)),
-    );
+    const commitMoney = new Set(names.filter((name) => MONEY_OR_ERASURE.test(name)).map(find));
+    const shared = [...new Set(names)].filter((name) => {
+      const root = find(name);
+      return changed.has(root) && (commitMoney.has(root) || changedMoney.has(root));
+    });
     return shared.length > 0 ? [{ sha, files: [...new Set(shared)].sort() }] : [];
   });
 }
