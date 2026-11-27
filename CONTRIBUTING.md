@@ -15,6 +15,16 @@ The project is private. Read `AGENTS.md` and `okf/index.md` first.
 - The standards checker in `scripts/standards-check.mjs` is a copy of the one in the standards repository with changes for this repository (`docs/vendored-checker-patch.md`). It is replaced by the merged upstream version once that exists.
 - The guide in `okf/` carries a `stale_after` date. When it passes, `npm run okf:check` only warns, and `npm run okf:check:stale` (the scheduled mode) fails until a human has reviewed the pages and renewed the date.
 
+## Setting up as an outside contributor
+
+You need Node.js 22 or later and npm. The emulator run also needs Java 21 or later, because the Firestore emulator runs on it. Install the dependencies with `npm ci`; do not install a package by name.
+
+1. Clone the repository and run `npm ci`.
+2. Check the code with `npm run ci`. It runs the lint, format, type, knowledge bundle, unit test, build and packaging checks. It needs no Stripe key and no Stripe account.
+3. Run the emulator tests with `npm run test:emulator`. The script uses the Java runtime that `JAVA_HOME` points to, or else the Homebrew `openjdk@21` folder if it exists.
+4. The integration run is optional. `npm run test:integration` calls Stripe's test mode, so it needs your own test-mode secret key (it starts with `sk_test_`) and the [Stripe CLI](https://docs.stripe.com/stripe-cli), logged in with `stripe login`. Create the key in the Stripe Dashboard in test mode, as described in [API keys](https://docs.stripe.com/keys). Put it in the environment variable `STRIPE_TEST_SECRET_KEY` for the shell that runs the command. Do not write it to a file, do not print it, and never commit it. A live key or a restricted key is refused before any request.
+5. Open a pull request from a short branch name. Keep each commit to a single change, with its tests and docs in the same commit, and use a conventional commit title. The pull request body has a Description, a list of Acceptance criteria and a Testing section, as the pull request template shows. Run `npm run ci` before you open it, and say in the Testing section what you ran.
+
 ## Merging
 
 Merges are squash-only. The squash commit takes the pull request title as its subject and the pull request body as its message, so both must follow the commit and pull request rules in AGENTS.md.
