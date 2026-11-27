@@ -124,10 +124,12 @@ describe.skipIf(key === undefined)(
       };
       const registry = composeHandlers(
         createInvoiceHandlers({
+          erased: false,
           stripe: gatedInvoices,
           invoices: createFirestoreInvoiceStore(db, { collection: invoices }),
         }),
         createSubscriptionHandlers({
+          erased: false,
           source: createStripeSubscriptionSource(key),
           store: createFirestoreSubscriptionStore(db, { collection: subscriptions }),
         }),

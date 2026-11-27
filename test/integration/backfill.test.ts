@@ -63,6 +63,7 @@ describe.skipIf(key === undefined)(
           endpointSecret: FAKE_SECRET,
           store,
           handlers: createPaymentHandlers({
+            erased: false,
             stripe: createPaymentStripeClient(key),
             payments: createFirestorePaymentStore(emulatorDb(), { collection }),
           }),

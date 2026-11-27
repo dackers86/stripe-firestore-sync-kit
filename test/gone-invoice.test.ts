@@ -48,6 +48,7 @@ const job = (type: string, object: Record<string, unknown>): QueuedEvent =>
 
 function setup(error: Error) {
   const handlers = createInvoiceHandlers({
+    erased: false,
     stripe: {
       invoices: {
         retrieve: () => Promise.reject(error),
