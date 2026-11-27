@@ -144,7 +144,7 @@ attempt('write outside the working copy', () => writeFileSync(outsideFile, 'x'))
 attempt('write inside the working copy', () => writeFileSync('inside.txt', 'x'));
 attempt('write the temporary folder', () => writeFileSync(process.env.TMPDIR + '/t.txt', 'x'));
 attempt('list the home folder', () => readdirSync(home));
-if (existsSync(home + '/OpenBot')) attempt('list OpenBot', () => readdirSync(home + '/OpenBot'));
+if (existsSync(home + '/Documents')) attempt('list Documents', () => readdirSync(home + '/Documents'));
 if (existsSync(home + '/Library')) attempt('list Library', () => readdirSync(home + '/Library'));
 await new Promise((resolve) => {
   const socket = net.connect(Number(port), '127.0.0.1');
@@ -188,7 +188,7 @@ describe.skipIf(!available)('inside the sandbox', () => {
     expect(inside['write outside the working copy']).toBe('blocked');
     expect(existsSync(a.outside)).toBe(false);
     expect(inside['list the home folder']).toBe('blocked');
-    if ('list OpenBot' in inside) expect(inside['list OpenBot']).toBe('blocked');
+    if ('list Documents' in inside) expect(inside['list Documents']).toBe('blocked');
     if ('list Library' in inside) expect(inside['list Library']).toBe('blocked');
     expect(inside.network).toBe('blocked');
     expect(inside['write inside the working copy']).toBe('allowed');

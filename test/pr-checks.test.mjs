@@ -12,7 +12,7 @@ const body = (boxes) =>
   `## Description\n\nwhat and why\n\n## Acceptance criteria\n\n${boxes}\n\n## Testing\n\nRun: \`npm run ci\`\n`;
 // built at run time, so that no file of the repository holds the trailer words that the hygiene check looks for
 const CO = 'Co-';
-const OWNER = 'Darren Ackers <owner@example.test>';
+const OWNER = 'Example Owner <owner@example.test>';
 const commit = (over = {}) => ({
   sha: 'a'.repeat(40),
   author: OWNER,
@@ -54,11 +54,11 @@ describe('checkAuthors', () => {
   });
 
   it('compares the whole identity, case-sensitive on the address, and never prints it', () => {
-    const near = commit({ author: 'Darren Ackers <OWNER@example.test>' });
+    const near = commit({ author: 'Example Owner <OWNER@example.test>' });
     const out = checkAuthors([near], OWNER).join('\n');
     expect(out).toContain('commit-author');
     expect(out).not.toContain('example.test');
-    expect(out).not.toContain('Darren');
+    expect(out).not.toContain('Example Owner');
   });
 
   it('says that the check was skipped, and does not fail, when no expected author is set', () => {

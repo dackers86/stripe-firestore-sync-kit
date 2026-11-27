@@ -15,8 +15,8 @@ describe('an issue built from untrusted text', () => {
     const text = `${issue.title}\n${issue.body}`;
     for (const bad of [
       'evil.example',
-      '@darren',
-      '@dackers86',
+      '@someone',
+      '@example-owner',
       '<script',
       'alert(1)',
       'aaaaaaaaaaaa',
