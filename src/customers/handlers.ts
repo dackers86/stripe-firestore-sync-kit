@@ -148,11 +148,18 @@ export function createCustomerRecordHandlers(
     };
     const listed = listTaxIds === undefined ? undefined : await orGone(() => listTaxIds(id)); // a failed list answers 500 before anything is written
     if (listTaxIds !== undefined && listed === undefined) return { skipped: 'customer_gone' }; // deleted since the fetch
-    await input.customers.apply(
+    const written = await input.customers.apply(
       id,
       state,
       listed === undefined ? undefined : taxIdsStateOf(uid, listed, observedAt),
     );
+    if (written === 'written') {
+      // The customer may have been deleted since it was read, and the deletion handled while there was no record to mark: look once more.
+      const later = await orGone(() => input.stripe.customers.retrieve(id));
+      if (later === undefined || (later.deleted === true && later.id === id)) {
+        await input.customers.markDeleted(id, now());
+      }
+    }
     return undefined;
   };
   const handlers: Record<string, EventHandler> = {

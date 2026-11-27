@@ -87,7 +87,7 @@ describe('customer events', () => {
       metadata: { firebaseUid: 'someone_else' },
     });
     expect(response.body).toEqual({ received: true, outcome: 'applied' });
-    expect(t.calls).toEqual(['cus_test_0001']);
+    expect(t.calls).toEqual(['cus_test_0001', 'cus_test_0001']); // read, written, then read once more
     expect(t.db.docs.get(DOC)).toEqual({
       firebaseUid: 'user_test_1',
       deleted: false,
@@ -186,7 +186,7 @@ describe('customer events', () => {
       received: true,
       duplicate: true,
     });
-    expect(t.calls).toHaveLength(1);
+    expect(t.calls).toHaveLength(2); // both of the first delivery
     expect(t.db.transactions).toBe(1);
   });
 
