@@ -4,7 +4,7 @@ import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { isErased } from '../erasure/is-erased.js';
 import { subscriptionRefOfInvoice } from './subscription-ref.js';
-import { orGone } from '../webhook/gone.js';
+import { errorCodeOf, orGone } from '../webhook/gone.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 
 export interface InvoiceHandlersInput {
@@ -51,6 +51,7 @@ function subscriptionId(event: WebhookEvent): unknown {
  * so the flag always follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
  * subscription id from the event, asks Stripe to preview that subscription's next invoice, and writes it under the document id
  * `upcoming_<subscription id>` with the status `upcoming`; the next preview replaces it. An earlier fetch never replaces a later one.
+ * When Stripe has no next invoice to preview (`invoice_upcoming_none`), the event is skipped as `no_upcoming_invoice` and nothing is written.
  *
  * A subscription part that also handles these two event types should be joined with these handlers through `composeHandlers`.
  */
@@ -116,7 +117,15 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       if (typeof subscription !== 'string' || !SUBSCRIPTION_ID.test(subscription))
         return { skipped: 'no_subscription_id' };
       const observedAt = now();
-      const next = await orGone(() => createPreview({ subscription }));
+      let next;
+      try {
+        next = await orGone(() => createPreview({ subscription }));
+      } catch (error) {
+        // Stripe has no next invoice to preview, for example for a subscription that ends or has ended: nothing to retry.
+        if (errorCodeOf(error) === 'invoice_upcoming_none')
+          return { skipped: 'no_upcoming_invoice' };
+        throw error;
+      }
       if (next === undefined) return { skipped: 'subscription_gone' };
       const refused = modeRefusal(next.livemode, mode);
       if (refused !== undefined) return { skipped: refused };

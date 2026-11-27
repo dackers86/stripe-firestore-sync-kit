@@ -103,6 +103,7 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 26 Nov 2026
 | Stripe: automatic retries | https://docs.stripe.com/webhooks | live-mode events are retried for up to three days, sandbox events three times over a few hours; retries are prevented for an event whose endpoint has been deleted | 2026-11-20 |
 | Stripe: using webhooks with subscriptions | https://docs.stripe.com/billing/subscriptions/webhooks | invoice.finalized, payment_action_required and upcoming: when each is sent, the upcoming renewal setting | 2026-11-20 |
 | Stripe: create a preview invoice | https://docs.stripe.com/api/invoices/create_preview | the preview of a subscription's next invoice, created and charged never; `upcoming_in` ids | 2026-11-20 |
+| Stripe: error codes | https://docs.stripe.com/error-codes | `invoice_upcoming_none`: there is no upcoming invoice to preview | 2026-11-27 |
 | Stripe: types of events | https://docs.stripe.com/api/events/types | the meaning of the three invoice events and that the upcoming invoice has no id; when the paused, resumed and trial_will_end subscription events are sent | 2026-11-20 |
 | Stripe: invoice workflow transitions | https://docs.stripe.com/invoicing/integration/workflow-transitions | status after finalize and failed payment; voided and marked uncollectible transitions | 2026-11-20 |
 | Firebase: manage functions | https://firebase.google.com/docs/functions/manage-functions | `firebase functions:delete`, and that a deleted function must also leave the source | 2026-11-20 |

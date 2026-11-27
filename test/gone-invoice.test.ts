@@ -85,6 +85,38 @@ describe('an invoice or subscription Stripe no longer has, in the queued flow', 
     });
   });
 
+  it.each([404, 400])(
+    'finishes invoice.upcoming as skipped: no_upcoming_invoice when the preview says invoice_upcoming_none (%i)',
+    async (status) => {
+      const t = setup(new FakeStripeError('invoice_upcoming_none', status));
+      await reserve(t.ledger, 'invoice.upcoming');
+      expect(await t.worker(job('invoice.upcoming', { subscription: 'sub_test_0001' }))).toEqual({
+        status: 'done',
+        outcome: 'skipped',
+        reason: 'no_upcoming_invoice',
+      });
+      expect(await t.ledger.status('evt_test_gone1')).toBe('skipped');
+      expect(t.logs.find((l) => l.code === 'processing_failed')).toBeUndefined();
+    },
+  );
+
+  it('does not take invoice_upcoming_none as a skip for an invoice event', async () => {
+    const t = setup(new FakeStripeError('invoice_upcoming_none', 404));
+    await reserve(t.ledger, 'invoice.finalized');
+    await expect(t.worker(job('invoice.finalized', { id: 'in_test_0001' }))).rejects.toThrow(
+      'processing_failed',
+    );
+  });
+
+  it('still retries a preview that fails for another reason', async () => {
+    const t = setup(new FakeStripeError(undefined, 503, 'upstream down', 'StripeAPIError'));
+    await reserve(t.ledger, 'invoice.upcoming');
+    await expect(
+      t.worker(job('invoice.upcoming', { subscription: 'sub_test_0001' })),
+    ).rejects.toThrow('processing_failed');
+    expect(await t.ledger.status('evt_test_gone1')).toBe('queued');
+  });
+
   it('still fails and stays queued for a transient error, logging only the class', async () => {
     const t = setup(
       new FakeStripeError(undefined, 503, 'upstream in_test_0001 down', 'StripeAPIError'),
