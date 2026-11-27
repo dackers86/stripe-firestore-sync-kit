@@ -5,8 +5,7 @@
  * retry needs. A repeat finds nothing to end. For a customer that is deleted already, Stripe lists the subscriptions only, and they are still read:
  * Stripe's page speaks of active subscriptions being canceled by a deletion, so nothing is taken for granted about the others.
  */
-import { isMissing } from '../catalogue/stripe-client.js';
-import type { BillingStripeClient, ErasureStripeClient } from './types.js';
+import type { BillingStripeClient } from './types.js';
 
 /** What was ended for one or more customers. */
 export interface BillingEnded {
@@ -76,18 +75,14 @@ async function nothingLeft(...lists: readonly Read[]): Promise<void> {
   }
 }
 
-const openSessions =
-  (stripe: Pick<BillingStripeClient, 'checkout'>, customer: string): Read =>
-  async () =>
-    (await stripe.checkout.sessions.list({ customer })).filter((s) => s.status === 'open');
-
 export async function endBilling(
   stripe: BillingStripeClient,
   customer: string,
 ): Promise<BillingEnded> {
   // A customer that Stripe does not know (another account, another mode) rejects here.
   const deleted = (await stripe.customers.retrieve(customer)).deleted === true;
-  const sessions = openSessions(stripe, customer);
+  const sessions = async () =>
+    (await stripe.checkout.sessions.list({ customer })).filter((s) => s.status === 'open');
   const schedules = async () =>
     (await stripe.subscriptionSchedules.list({ customer })).filter((s) => SCHEDULED.has(s.status));
   const subscriptions = async () =>
@@ -107,26 +102,4 @@ export async function endBilling(
   };
   await nothingLeft(sessions, schedules, subscriptions);
   return done;
-}
-
-/**
- * Before a customer is deleted: expires its open Checkout Sessions, which a deletion leaves open and which cannot be listed afterwards. Answers how
- * many calls worked. Nothing is done for a client without these calls, nor for a customer that is gone already.
- */
-export async function expireBeforeDeletion(
-  stripe: ErasureStripeClient,
-  customer: string,
-): Promise<number> {
-  const { checkout } = stripe;
-  if (checkout === undefined || stripe.customers.retrieve === undefined) return 0;
-  try {
-    if ((await stripe.customers.retrieve(customer)).deleted === true) return 0;
-  } catch (error) {
-    if (isMissing(error)) return 0; // the deletion counts such a customer as deleted
-    throw error;
-  }
-  const sessions = openSessions({ checkout }, customer);
-  const expired = await end(sessions, (id) => checkout.sessions.expire(id));
-  await nothingLeft(sessions);
-  return expired;
 }

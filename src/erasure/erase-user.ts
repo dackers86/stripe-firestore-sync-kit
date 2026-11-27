@@ -6,10 +6,9 @@ import {
   assertBillingClient,
   cancelsSubscriptions,
   endBilling,
-  expireBeforeDeletion,
   type BillingEnded,
 } from './end-billing.js';
-import type { BillingStripeClient, ErasureDatabase, ErasureStripeClient } from './types.js';
+import type { ErasureDatabase, ErasureStripeClient } from './types.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
 
 /** The collections the erasure removes records from. Each name is a default that the app may have changed when it created the store. */
@@ -59,9 +58,8 @@ export interface UserErasureOptions {
    * On by default. Before anything is removed, the user's customers have their open Checkout Sessions expired and their subscription schedules and
    * subscriptions canceled at once, with no final invoice and no proration; this cannot be undone. If something can still bill, the run rejects
    * with the step `cancelSubscriptions`, removes nothing and keeps the mapping, so a retry can finish. Set false to leave Stripe as it is: the
-   * user then goes on being billed unless you end the subscriptions yourself. With `deleteStripeCustomer`, deleting the customer cancels its
-   * subscriptions, and this setting only expires the open Checkout Sessions first, with a client that has `customers.retrieve` and
-   * `checkout.sessions`.
+   * user then goes on being billed unless you end the subscriptions yourself. With `deleteStripeCustomer` the same is done before the customer is
+   * deleted, so that nothing rests on what the deletion itself cancels.
    */
   readonly cancelSubscriptions?: boolean;
   /**
@@ -126,7 +124,7 @@ const DEFAULTS: Readonly<Record<keyof ErasureCollections, string>> = {
 /**
  * Builds the erasure function: for a deleted user it first ends what can still bill the user (see `cancelSubscriptions`), then removes every Firestore record the kit keeps for that user (payments, invoices, Checkout sessions,
  * subscriptions, unlinked subscriptions of the user's customers, entitlements, customer records, trial markers and the customer mapping), clears the kit's
- * claim, and optionally deletes the Stripe customer instead. It is meant for the Auth user-deleted trigger or for trusted server code: it reads only the user id of
+ * claim, and optionally deletes the Stripe customer. It is meant for the Auth user-deleted trigger or for trusted server code: it reads only the user id of
  * the event, and it is never a function a client may call.
  *
  * A customer id is acted on (billing ended, unlinked subscriptions removed, Stripe customer deleted) only when it is proven to belong to this user: it is the id the
@@ -175,7 +173,7 @@ export function createUserErasure(
   }
   const cancelling = cancelsSubscriptions(options.cancelSubscriptions);
   const billing: unknown = options.stripe;
-  if (cancelling && !deleteCustomer) assertBillingClient(billing);
+  if (cancelling) assertBillingClient(billing);
   const database = options.db;
   const mapping = options.store;
 
@@ -297,15 +295,10 @@ export function createUserErasure(
     // Billing ends before anything is removed: while it cannot, the records and the mapping stay, so that a retry finds every customer again.
     let ended = NOTHING_ENDED;
     if (cancelling) {
+      assertBillingClient(billing);
       for (const id of customers) {
         try {
-          // With the deletion, Stripe cancels the subscriptions itself; only the sessions that it would leave open are expired first.
-          const one = deleteCustomer
-            ? {
-                ...NOTHING_ENDED,
-                sessionsExpired: await expireBeforeDeletion(stripe as ErasureStripeClient, id),
-              }
-            : await endBilling(billing as BillingStripeClient, id);
+          const one = await endBilling(billing, id);
           ended = {
             sessionsExpired: ended.sessionsExpired + one.sessionsExpired,
             schedulesCanceled: ended.schedulesCanceled + one.schedulesCanceled,

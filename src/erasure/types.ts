@@ -62,7 +62,7 @@ export interface BillingSubscription {
 
 /**
  * The Stripe client of the erasure and of the user-deleted handler. `customers.del` is the optional customer deletion: a customer that Stripe no
- * longer has counts as deleted. The other calls are needed unless `cancelSubscriptions` is false or the customer is deleted. The real client (see
+ * longer has counts as deleted. The other calls are needed unless `cancelSubscriptions` is false. The real client (see
  * `createErasureStripeClient`) has them all, and the fakes in the tests fit.
  */
 export interface ErasureStripeClient {

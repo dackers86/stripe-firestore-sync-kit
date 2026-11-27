@@ -141,6 +141,7 @@ describe('user erasure on the Firestore emulator', () => {
         },
       },
       deleteStripeCustomer: true,
+      cancelSubscriptions: false,
     });
     const summary = await erase({ data: { uid: 'user_erase_2' } });
     expect(summary).toMatchObject({ skippedCustomers: 1, stripeCustomersDeleted: 1 });

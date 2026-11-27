@@ -245,66 +245,68 @@ describe('erasing a user ends what can still bill them', () => {
     return { stripe, db, store, erase: createUserErasure(options) };
   }
 
-  it('expires the open sessions before it deletes the customer, which cancels the subscriptions', async () => {
+  it('ends everything, an unpaid subscription among it, before it deletes the customer', async () => {
     const t = await deleting();
     expect(await t.erase(event)).toMatchObject({
       sessionsExpired: 1,
-      schedulesCanceled: 0,
-      subscriptionsCanceled: 0,
+      schedulesCanceled: 2,
+      subscriptionsCanceled: LIVE.length,
       stripeCustomersDeleted: 1,
     });
-    expect(t.stripe.status('cs_open')).toBe('expired');
-    expect(t.stripe.calls).toEqual([
-      `customer.retrieve ${CUSTOMER}`,
-      `session.list ${CUSTOMER}`,
-      'session.expire cs_open',
-      `session.list ${CUSTOMER}`,
-      `customer.del ${CUSTOMER}`,
-    ]);
-    expect(await t.erase(event)).toMatchObject({ sessionsExpired: 0 });
+    expect(live(t.stripe)).toEqual([]);
+    expect(t.stripe.status('sub_unpaid')).toBe('canceled');
+    expect(t.stripe.calls.at(-1)).toBe(`customer.del ${CUSTOMER}`);
+    expect(await t.erase(event)).toMatchObject({ subscriptionsCanceled: 0 });
   });
 
-  it.each(['customer.retrieve', 'session.list', 'session.expire'])(
-    'deletes and removes nothing when %s fails before the deletion',
-    async (fails) => {
-      const t = await deleting();
-      t.stripe.failing.add(fails);
-      await expect(t.erase(event)).rejects.toThrow('cancelSubscriptions');
-      expect(t.stripe.deleted.size).toBe(0);
-      expect(t.db.count('stripePayments')).toBe(1);
-      expect(await t.store.get(UID)).toBe(CUSTOMER);
-      t.stripe.failing.clear();
-      expect(await t.erase(event)).toMatchObject({ stripeCustomersDeleted: 1 });
-    },
-  );
+  it.each([
+    'customer.retrieve',
+    'session.list',
+    'session.expire',
+    'schedule.cancel',
+    'subscription.list',
+    'subscription.cancel sub_unpaid',
+  ])('deletes and removes nothing when %s fails before the deletion', async (fails) => {
+    const t = await deleting();
+    t.stripe.failing.add(fails);
+    await expect(t.erase(event)).rejects.toThrow('cancelSubscriptions');
+    expect(t.stripe.deleted.size).toBe(0);
+    expect(t.db.count('stripePayments')).toBe(1);
+    expect(await t.store.get(UID)).toBe(CUSTOMER);
+    t.stripe.failing.clear();
+    expect(await t.erase(event)).toMatchObject({ stripeCustomersDeleted: 1 });
+    expect(live(t.stripe)).toEqual([]);
+  });
 
-  it('only deletes when told to leave the subscriptions, and takes a client that can only delete', async () => {
+  it('only deletes when told to leave the subscriptions, and then takes a client that can only delete', async () => {
     const t = await deleting({ cancelSubscriptions: false });
     await t.erase(event);
     expect(t.stripe.calls).toEqual([`customer.del ${CUSTOMER}`]);
     const delOnly = { customers: { del: () => Promise.resolve({ deleted: true }) } };
-    const store = createMemoryCustomerStore();
-    await store.putIfAbsent(UID, CUSTOMER);
-    const erase = createUserErasure({
+    const options = {
       db: createFakeErasureDb(),
-      store,
+      store: createMemoryCustomerStore(),
       stripe: delOnly,
       deleteStripeCustomer: true,
-    });
-    expect(await erase(event)).toMatchObject({ sessionsExpired: 0, stripeCustomersDeleted: 1 });
+    };
+    expect(() => createUserErasure({ ...options, cancelSubscriptions: false })).not.toThrow();
+    expect(() => createUserErasure(options)).toThrow(/cancelSubscriptions/);
   });
 
-  it('deletes a customer that Stripe does not know, as before', async () => {
+  it('does not delete a customer that Stripe does not know, unless told to leave the subscriptions', async () => {
     const stripe = createFakeBillingStripe({ known: () => false });
     const store = createMemoryCustomerStore();
     await store.putIfAbsent(UID, CUSTOMER);
-    const erase = createUserErasure({
+    const options = {
       db: createFakeErasureDb(),
       store,
       stripe: stripe.client,
       deleteStripeCustomer: true,
-    });
-    expect(await erase(event)).toMatchObject({ stripeCustomersDeleted: 1, mappingRemoved: true });
+    };
+    await expect(createUserErasure(options)(event)).rejects.toThrow('cancelSubscriptions');
+    expect(stripe.deleted.size).toBe(0);
+    const left = createUserErasure({ ...options, cancelSubscriptions: false });
+    expect(await left(event)).toMatchObject({ stripeCustomersDeleted: 1, mappingRemoved: true });
   });
 
   it('cannot be built without the means to cancel, so that nothing is erased without it by mistake', () => {
