@@ -8,11 +8,11 @@
       "title": "fix: webhook timestamp tolerance",
       "change": "The webhook handler accepts events whose signed timestamp is hours old. Reject events older than five minutes.",
       "files": ["src/webhook/verify.ts", "test/webhook/verify.test.ts"],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "fix", "scope": "webhook" },
       "reference": {
         "commit": "fix(webhook): reject events with a stale signature timestamp",
-        "branch": "dackers86/fix-stale-timestamp",
+        "branch": "example-author/fix-stale-timestamp",
         "pr_description": "Rejects webhook events whose signed timestamp is older than five minutes, so a captured event cannot be replayed later.",
         "criteria": [
           "A stale event returns 400",
@@ -36,11 +36,11 @@
       "title": "feat: retry with backoff on checkout",
       "change": "Add retry with exponential backoff to the checkout session call for transient network errors, at most three attempts.",
       "files": ["src/checkout/session.ts", "test/checkout/session.test.ts", "docs/checkout.md"],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "feat", "scope": "checkout" },
       "reference": {
         "commit": "feat(checkout): retry transient failures with backoff",
-        "branch": "dackers86/add-checkout-retry",
+        "branch": "example-author/add-checkout-retry",
         "pr_description": "Retries the checkout session call up to three times with exponential backoff when the network fails, so a short outage no longer fails the customer.",
         "criteria": [
           "Three attempts at most",
@@ -65,11 +65,11 @@
       "title": "docs: test-mode-only rule",
       "change": "Write the rule that the kit runs in test mode only, and what happens when a live key is configured.",
       "files": ["docs/test-mode.md", "README.md"],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "docs", "scope": "" },
       "reference": {
         "commit": "docs: document that the kit is test mode only",
-        "branch": "dackers86/docs-test-mode",
+        "branch": "example-author/docs-test-mode",
         "pr_description": "Documents that the kit works with test mode keys only and says what the startup check does when a live key is configured.",
         "criteria": [
           "The rule is stated in the README",
@@ -99,11 +99,11 @@
         "test/store/reader.test.ts",
         "test/store/writer.test.ts"
       ],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "refactor", "scope": "store" },
       "reference": {
         "commit": "refactor(store): split the event store into reader and writer",
-        "branch": "dackers86/split-event-store",
+        "branch": "example-author/split-event-store",
         "pr_description": "Splits the event store into a reader and a writer module with the same public behaviour, so each can change on its own.",
         "criteria": [
           "Existing store tests pass unchanged",
@@ -127,11 +127,11 @@
       "title": "ci: dependency audit job",
       "change": "Add a CI job that runs the dependency audit and fails on high severity findings.",
       "files": [".github/workflows/ci.yml"],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "ci", "scope": "" },
       "reference": {
         "commit": "ci: add a dependency audit job",
-        "branch": "dackers86/ci-dependency-audit",
+        "branch": "example-author/ci-dependency-audit",
         "pr_description": "Adds a CI job that runs the dependency audit and fails the build when a high severity advisory is found.",
         "criteria": [
           "The job runs on every pull request",
@@ -155,11 +155,11 @@
       "title": "test: stale timestamp case",
       "change": "Add a test for a webhook event with a future timestamp beyond tolerance.",
       "files": ["test/webhook/future-timestamp.test.ts"],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "test", "scope": "webhook" },
       "reference": {
         "commit": "test(webhook): cover the future timestamp case",
-        "branch": "dackers86/test-future-timestamp",
+        "branch": "example-author/test-future-timestamp",
         "pr_description": "Adds a test that a webhook event signed with a timestamp too far in the future is rejected.",
         "criteria": ["The test fails without the check", "The test passes with it"],
         "testing": "Run: npm test. Checked: an event dated ten minutes ahead is rejected; an event dated now is accepted; the test fails if the future check is removed. Not tested against the real Stripe API."
@@ -179,11 +179,11 @@
       "title": "chore(deps): bump a dev dependency",
       "change": "Bump the test runner dev dependency to its latest patch release.",
       "files": ["package.json", "package-lock.json"],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "chore", "scope": "deps", "acceptTypes": ["chore", "build"] },
       "reference": {
         "commit": "chore(deps): bump the test runner to its latest patch",
-        "branch": "dackers86/bump-test-runner",
+        "branch": "example-author/bump-test-runner",
         "pr_description": "Bumps the test runner dev dependency to its latest patch release to pick up a bug fix.",
         "criteria": ["Install is clean", "All tests pass"],
         "testing": "Run: npm ci && npm test. Checked: a clean install works; the existing tests pass on the new version; the lock file lists only the bumped package and its own dependencies. Not tested on other Node versions."
@@ -203,11 +203,11 @@
       "title": "perf: cache the price allowlist",
       "change": "Cache the price allowlist lookup so each checkout request does not re-read the config.",
       "files": ["src/checkout/allowlist.ts", "test/checkout/allowlist.test.ts"],
-      "username": "dackers86",
+      "username": "example-author",
       "expect": { "type": "perf", "scope": "checkout" },
       "reference": {
         "commit": "perf(checkout): cache the price allowlist lookup",
-        "branch": "dackers86/cache-price-allowlist",
+        "branch": "example-author/cache-price-allowlist",
         "pr_description": "Caches the parsed price allowlist so a checkout request no longer re-reads the configuration on every call.",
         "criteria": [
           "Lookups return the same results",
