@@ -23,7 +23,6 @@ The three lists are read again afterwards. If anything is left, or any list coul
 - Customers that nothing proves are the user's (`skippedCustomers`), and customers that the kit has no record of.
 - Payments that are not subscriptions: a payment intent of the payment sheet that was handed out stays payable, and so does a one-off invoice.
 - A subscription made after the run, for example by your own server code or in the Dashboard. Pass the erased-user store to the functions a user can call (below), so that an old sign-in token cannot start one.
-- With `deleteStripeCustomer: true` the kit cancels nothing: it expires the open Checkout Sessions and the deletion cancels the subscriptions (see below).
 
 ## What it removes
 
@@ -127,11 +126,11 @@ What remains possible:
 
 ## Deleting the Stripe customer (off by default)
 
-Set `deleteStripeCustomer: true` to delete the user's Stripe customer; the kit then cancels nothing itself. Because a deletion leaves an open Checkout Session open, the kit first expires those (unless `cancelSubscriptions` is false, and with a client that has `customers.retrieve` and the two session calls, as the real one does); if that fails, the step `cancelSubscriptions` fails and nothing is deleted or removed. A restricted key therefore needs to read and write Checkout Sessions for this too. Stripe's reference speaks of active subscriptions. In test mode, deleting a customer also canceled its trialing, incomplete, past due and paused subscriptions, and left the status of a running schedule `active` although its subscription was canceled and nothing more was billed on a test clock in the 75 days that followed. Unpaid subscriptions were not tried. Read this first:
+Set `deleteStripeCustomer: true` to delete the user's Stripe customer. Unless `cancelSubscriptions` is false, the kit first ends everything as described above, and deletes the customer only when nothing is left: Stripe's reference speaks of active subscriptions only, so nothing rests on what a deletion cancels. A restricted key therefore needs the permissions of the cancellation too, and a customer that Stripe does not know is not counted as deleted. With `cancelSubscriptions: false` the kit only deletes. In test mode a deletion on its own canceled active, trialing, incomplete, past due and paused subscriptions, left an open Checkout Session open, and left a running schedule reading `active`, which Stripe refused to cancel as already canceled and on which a test clock billed nothing more in 75 days; unpaid subscriptions were not tried. Read this first:
 
 - Stripe's reference says deleting a customer "Permanently deletes a customer. It cannot be undone." and "Also immediately cancels any active subscriptions on the customer." It also says it removes the customer's saved card details and prevents further operations on the customer.
 - Stripe's page says that deleted customers "can still be retrieved through the API in order to be able to track their history". It does not say what else Stripe keeps, for how long, or how to make a data deletion request, and nothing here claims that the data is gone from Stripe. Ask Stripe about your own legal duties.
-- The client takes a secret or restricted key of test or live mode. A customer that Stripe no longer has counts as deleted, so a repeat is harmless.
+- The client takes a secret or restricted key of test or live mode. A customer that Stripe has deleted already counts as deleted, so a repeat is harmless.
 - The kit's customer handler marks an existing customer record deleted when Stripe sends `customer.deleted`; the erasure has already removed that record, so no record is written.
 
 ## Checked
