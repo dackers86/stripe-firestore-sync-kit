@@ -18,6 +18,7 @@ const EVENTS = [
   'invoice.paid',
   'invoice.payment_failed',
   'invoice.finalized',
+  'invoice.voided',
   'customer.subscription.created',
   'customer.subscription.updated',
   'customer.subscription.deleted',
@@ -245,6 +246,15 @@ describe.skipIf(key === undefined)(
           'the active subscription',
         ),
       ).toMatchObject({ status: 'active', uid: `user_${tag}` });
+    }, 180_000);
+
+    it('writes a void invoice after an open invoice is voided', async () => {
+      const { sub, invoice } = await subscribe(await newCustomer('pm_card_chargeCustomerFail'));
+      await read(invoices, invoice.id, (d) => d['status'] === 'open', 'the open invoice');
+      await stripe.invoices.voidInvoice(invoice.id);
+      expect(
+        await read(invoices, invoice.id, (d) => d['status'] === 'void', 'the void invoice'),
+      ).toMatchObject({ status: 'void', amountPaid: 0, subscriptionId: sub.id });
     }, 180_000);
 
     it('an event whose fetch saw the invoice open, but whose write comes after the invoice was paid, does not move the paid invoice back', async () => {

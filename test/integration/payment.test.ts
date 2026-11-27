@@ -18,7 +18,11 @@ import {
 } from './support.js';
 
 const key = integrationKey();
-const EVENTS = ['payment_intent.succeeded', 'payment_intent.payment_failed'];
+const EVENTS = [
+  'payment_intent.succeeded',
+  'payment_intent.payment_failed',
+  'payment_intent.canceled',
+];
 
 describe.skipIf(key === undefined)(
   'one-off payment: Stripe test API -> signed webhook -> Firestore',
@@ -107,6 +111,21 @@ describe.skipIf(key === undefined)(
       expect(await documentOf(failed.id, 'the failed payment document')).toMatchObject({
         status: 'requires_payment_method',
         failureCode: 'card_declined',
+      });
+    });
+
+    it('writes a canceled payment document after a payment that was never confirmed is canceled', async () => {
+      const intent = await stripe.paymentIntents.create({
+        amount: 1700,
+        currency: 'gbp',
+        customer,
+        metadata: { [TAG_KEY]: tag, firebaseUid: uid },
+      });
+      await stripe.paymentIntents.cancel(intent.id);
+      expect(await documentOf(intent.id, 'the canceled payment document')).toMatchObject({
+        status: 'canceled',
+        amount: 1700,
+        currency: 'gbp',
       });
     });
   },
