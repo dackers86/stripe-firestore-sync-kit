@@ -188,7 +188,23 @@ describe('Checkout first, then the payment sheet', () => {
     await t.web();
     expect(await t.app()).toMatchObject({ ok: true, intentType: 'setup' });
     expect(t.fake.sessions[0]?.metadata['trialPriceId'] ?? '').toBe('');
-    expect(await trials.claim(UID, PRICE)).toBe(false);
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false);
+  });
+
+  it('gives back the claim it took from Checkout when the sheet then fails to create', async () => {
+    const trials = createMemoryTrialStore();
+    const t = setup(
+      {},
+      {
+        checkout: { trials, options: { [PRICE]: { trialDays: 7 } } },
+        sheet: { trials, trialDays: { [PRICE]: 7 } },
+      },
+    );
+    await t.web();
+    (t.sheetClient.subscriptions as { create: unknown }).create = () =>
+      Promise.reject(new Error('stripe down'));
+    expect(await t.app()).toMatchObject({ ok: false, code: 'upstream_error' });
+    expect(await trials.claim(UID, PRICE, 'claim_next')).toBe(true);
   });
 });
 

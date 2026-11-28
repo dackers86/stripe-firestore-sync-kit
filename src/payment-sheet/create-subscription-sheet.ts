@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore, TrialStore } from '../checkout/types.js';
@@ -158,10 +159,10 @@ export function defineSubscriptionSheetConfig(
     const trials = input.trials as Partial<TrialStore> | undefined;
     if (
       Object.keys(trialDays).length > 0 &&
-      (typeof trials?.claim !== 'function' || typeof trials.release !== 'function')
+      (typeof trials?.claim !== 'function' || typeof trials.releaseClaim !== 'function')
     ) {
       throw new TypeError(
-        'a price with trialDays needs a trials store that provides claim and release',
+        'a price with trialDays needs a trials store that provides claim and releaseClaim',
       );
     }
   }
@@ -231,6 +232,7 @@ export function createSubscriptionSheet(
         : undefined;
 
     let claimed = false;
+    let claimId: string | undefined; // the id of the claim, when this call holds one
     try {
       if (await isErased(config.erased, uid)) return refuse('user_erased');
       const price = await config.stripe.prices.retrieve(priceId);
@@ -260,6 +262,7 @@ export function createSubscriptionSheet(
       });
       if (before.paid) return refuse('already_subscribed');
       claimed = before.trialTaken; // the claim of the expired session is now this call's
+      claimId = before.trialClaimId;
 
       // Reuse a subscription still waiting for a payment method: an incomplete one, or a trialing one with a pending setup intent. A trialing one without it is held.
       const waiting = async (
@@ -281,7 +284,9 @@ export function createSubscriptionSheet(
         trialDays !== undefined &&
         config.trials !== undefined
       ) {
-        claimed = await config.trials.claim(uid, priceId);
+        const ownId = randomUUID();
+        claimed = await config.trials.claim(uid, priceId, ownId);
+        if (claimed) claimId = ownId;
         // A refused claim with no subscription of the user yet means that a first call (a double tap) holds the claim and is creating the subscription right
         // now, or that the trial went with a Checkout session that never finished. Look again a few times: reusing the first call's subscription keeps a double
         // tap from failing, and giving up waiting falls back to a subscription without the trial.
@@ -354,7 +359,7 @@ export function createSubscriptionSheet(
         customerId,
       };
     } catch {
-      if (claimed) await config.trials?.release(uid, priceId).catch(() => undefined);
+      if (claimed) await config.trials?.releaseClaim(uid, priceId, claimId).catch(() => undefined);
       return refuse('upstream_error');
     }
   };

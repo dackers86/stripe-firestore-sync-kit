@@ -21,6 +21,8 @@ export type CloseCheckoutOutcome =
   | {
       readonly paid: false;
       readonly trialTaken: boolean;
+      /** The id of the claim that was taken over; undefined when none was, or when it was stored without one. */
+      readonly trialClaimId: string | undefined;
       /** The subscriptions of the price, as read after the sessions. */
       readonly subscriptions: readonly { readonly id: string; readonly status: string }[];
     };
@@ -52,9 +54,11 @@ export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseChe
   }
 
   let trialTaken = false;
+  let trialClaimId: string | undefined;
   for (const session of found) {
     if (session.status !== 'open') continue;
     if (input.takeTrial && session.metadata?.['trialPriceId'] !== undefined) {
+      trialClaimId ??= session.metadata['trialClaimId'] || undefined;
       await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
       trialTaken = true;
     }
@@ -66,5 +70,5 @@ export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseChe
       if (status !== 'expired') throw error;
     }
   }
-  return { paid: false, trialTaken, subscriptions };
+  return { paid: false, trialTaken, trialClaimId, subscriptions };
 }
