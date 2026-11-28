@@ -1,7 +1,6 @@
 // Takes secrets out of the output of a test run (standard library only): API keys of both modes in full or in the masked form Stripe's errors
 // print, signing secrets, ephemeral keys, client secrets, webhook signatures and lines that hold an event body. The output is changed line by
 // line, so a value split between two writes is still found, and an event printed over several lines is removed whole.
-import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 
 const EVENT_BODY = /["']?object["']?\s*:\s*["']event["']/;
@@ -77,22 +76,4 @@ export function redactedLines(write, secrets = []) {
       flush();
     },
   };
-}
-
-/** Runs the command with both output streams redacted; resolves its exit code, or 1 when it could not run or was stopped by a signal. */
-export function runRedacted(command, args, options, { secrets = [], out, err } = {}) {
-  const streams = [
-    redactedLines(out ?? ((text) => process.stdout.write(text)), secrets),
-    redactedLines(err ?? ((text) => process.stderr.write(text)), secrets),
-  ];
-  return new Promise((resolve) => {
-    const child = spawn(command, args, { ...options, stdio: ['inherit', 'pipe', 'pipe'] });
-    child.stdout?.on('data', (chunk) => streams[0].push(chunk));
-    child.stderr?.on('data', (chunk) => streams[1].push(chunk));
-    child.on('error', () => resolve(1));
-    child.on('close', (code) => {
-      for (const stream of streams) stream.end();
-      resolve(code ?? 1);
-    });
-  });
 }

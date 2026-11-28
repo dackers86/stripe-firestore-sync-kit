@@ -3,7 +3,6 @@
 // test process only: it is never printed, never put on a command line and never written to a file. A live or restricted key is refused
 // here before any request (exit 2). A missing key, Stripe CLI or Java runtime skips the run with a plain message (exit 0).
 import { spawn, spawnSync } from 'node:child_process';
-import { openSync } from 'node:fs';
 import { connect } from 'node:net';
 import { setTimeout } from 'node:timers';
 import { randomBytes } from 'node:crypto';
@@ -11,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireLock, freePorts, writePortedConfig } from './emulator-lock.mjs';
 import { isMain } from './is-main.mjs';
-import { runRedacted } from './redact-output.mjs';
+import { onStop, removeDebugLogs, runQuiet } from './run-quiet.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
 const PROJECT = 'demo-stripe-kit-integration';
@@ -64,6 +63,15 @@ export function checkPrerequisites({ env, stripeCli, java }) {
       ],
     };
   }
+  if (env['KIT_IT_EMULATOR_LOG']) {
+    return {
+      run: false,
+      exitCode: 2,
+      messages: [
+        'KIT_IT_EMULATOR_LOG is set: the emulators’ log is no longer kept, because it cannot be filtered. Unset it; nothing was run.',
+      ],
+    };
+  }
   const messages = [];
   if (key === undefined || key === '') {
     messages.push('STRIPE_TEST_SECRET_KEY is not set: set it to a Stripe test-mode secret key.');
@@ -81,6 +89,7 @@ export function checkPrerequisites({ env, stripeCli, java }) {
 
 async function main() {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+  const started = Date.now();
   const env = javaEnv(process.env);
   const id = randomBytes(3).toString('hex'); // one id for the emulators and every test file of this run
   const stripeCli = spawnSync('stripe', ['--version'], { stdio: 'ignore' }).status === 0;
@@ -113,9 +122,7 @@ async function main() {
     functions: FUNCTIONS_PORT,
   });
   const firebase = join(root, 'node_modules', '.bin', 'firebase');
-  // KIT_IT_EMULATOR_LOG=<file> keeps the emulators' own output there (it is otherwise discarded); the key is not in the emulators' environment.
-  const emulatorLog = process.env['KIT_IT_EMULATOR_LOG'];
-  const emulatorOut = emulatorLog ? openSync(emulatorLog, 'w') : 'ignore';
+  // The emulators' own output is discarded: it can hold what was sent to them, and nothing could be sure to filter it.
   // The emulator process never gets the key: it is started with an environment without it, and only the test process has it.
   const emulator = spawn(
     firebase,
@@ -132,7 +139,7 @@ async function main() {
     {
       cwd: root,
       env: emulatorEnv(env, id),
-      stdio: ['ignore', emulatorOut, emulatorOut],
+      stdio: 'ignore',
       detached: true,
     },
   );
@@ -143,6 +150,20 @@ async function main() {
       // already gone
     }
   };
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  let tidied = false;
+  /** Stops the emulators, gives them a moment to end, and removes the logs they wrote in this run. */
+  const tidy = () => {
+    if (tidied) return;
+    tidied = true;
+    stop();
+    Atomics.wait(pause, 0, 0, 3_000);
+    for (const folder of [root, join(root, 'test', 'functions-fixture')])
+      removeDebugLogs(folder, started);
+    config.remove();
+    release();
+  };
+  onStop(tidy);
   try {
     for (const [name, port] of [
       ['Firestore', EMULATOR_PORT],
@@ -154,8 +175,8 @@ async function main() {
         return 1;
       }
     }
-    // The tests' output passes through the redaction: a failing test prints Stripe's errors, which hold a masked form of the key.
-    return await runRedacted(
+    // The tests' own output is discarded: only the reporter's lines are printed (see run-quiet.mjs).
+    return await runQuiet(
       join(root, 'node_modules', '.bin', 'vitest'),
       ['run', '--config', 'vitest.integration.config.ts'],
       {
@@ -163,8 +184,6 @@ async function main() {
         env: {
           ...withRunId(env, id),
           KIT_IT_FILTERED: '1', // the tests refuse a key without it
-          NO_COLOR: '1', // colour codes inside a value would hide it from the redaction
-          FORCE_COLOR: '0',
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
           FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
           FIREBASE_AUTH_EMULATOR_HOST: `${EMULATOR_HOST}:${String(AUTH_PORT)}`,
@@ -175,9 +194,7 @@ async function main() {
       { secrets: [process.env['STRIPE_TEST_SECRET_KEY']] },
     );
   } finally {
-    stop();
-    config.remove();
-    release();
+    tidy();
   }
 }
 

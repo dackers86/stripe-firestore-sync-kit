@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redact, redactedLines, runRedacted } from '../scripts/redact-output.mjs';
+import { redact, redactedLines } from '../scripts/redact-output.mjs';
 
 // Made-up values built at run time: no key or secret is written in the repository.
 const body = 'A1b2C3d4E5f6G7h8';
@@ -86,32 +86,5 @@ describe('an event printed over several lines', () => {
     );
     const open = 'a line that ends with {\nand text\n';
     expect(through(open)).toBe(open);
-  });
-});
-
-describe('runRedacted', () => {
-  it('passes both streams through the redaction, also for a value split between two writes, and gives the exit code', async () => {
-    const script = `
-      const k = process.argv[1];
-      process.stdout.write('one ' + k.slice(0, 9));
-      setTimeout(() => {
-        process.stdout.write(k.slice(9) + ' two\\nlast ' + k);
-        process.stderr.write('error ****' + k.slice(-4) + '\\n');
-        process.exitCode = 3;
-      }, 50);`;
-    const seen = { out: '', err: '' };
-    const code = await runRedacted(
-      process.execPath,
-      ['-e', script, KEY],
-      {},
-      { secrets: [KEY], out: (t) => (seen.out += t), err: (t) => (seen.err += t) },
-    );
-    expect(code).toBe(3);
-    expect(seen.out).toBe('one [removed] two\nlast [removed]');
-    expect(seen.err).toBe('error [removed]\n');
-  });
-
-  it('answers 1 when the command cannot be started', async () => {
-    expect(await runRedacted('/no/such/command', [], {}, { out: () => {}, err: () => {} })).toBe(1);
   });
 });
