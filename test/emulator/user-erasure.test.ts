@@ -106,7 +106,11 @@ describe('user erasure on the Firestore emulator', () => {
         observedAt: NOW,
       },
     );
-    await createFirestoreTrialStore(db, { collection: names.trials }).claim(uid, 'price_1');
+    await createFirestoreTrialStore(db, { collection: names.trials }).claim(
+      uid,
+      'price_1',
+      'claim_test',
+    );
   }
 
   const sizes = async () =>

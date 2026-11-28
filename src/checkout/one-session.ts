@@ -5,7 +5,7 @@
  * the sessions are read again, the oldest open one is the only one handed out, and a call withdraws its own session when another is
  * older. Whatever cannot be read or expired ends in a refusal, never in a second payable session.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { CheckoutSessionParams, CheckoutSessionSummary, StripeClient } from './types.js';
 
 /** A subscription in one of these states is one the user already has. */
@@ -36,8 +36,8 @@ export interface OneSessionInput {
   readonly trial?:
     | {
         readonly days: number;
-        claim(): Promise<boolean>;
-        release(): Promise<void>;
+        claim(claimId: string): Promise<boolean>;
+        release(claimId: string): Promise<void>;
       }
     | undefined;
   readonly now: () => number;
@@ -130,10 +130,13 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   const onlySame = open.length === 1 && same !== undefined;
   if (!onlySame && open.some(young)) return refused('session_conflict');
   let trialCarried = false;
+  let carriedId: string | undefined;
   for (const session of open) {
     if (session === same) continue;
     // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
     if (session.metadata?.['trialPriceId'] !== undefined && same === undefined) {
+      // only the price mark is cleared: the claim id stays readable, for a repeat of this call
+      carriedId ??= session.metadata['trialClaimId'] || undefined;
       await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
       trialCarried = true;
     }
@@ -142,7 +145,10 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   if (same !== undefined) return { session: same, reused: true };
 
   let claimed = false;
-  if (trial !== undefined && !trialCarried) claimed = await trial.claim();
+  const ownId = randomUUID();
+  if (trial !== undefined && !trialCarried) claimed = await trial.claim(ownId);
+  /** The claim the new session carries: this call's, or the one of the session it replaces. */
+  const claimId = claimed ? ownId : carriedId;
   let created: { readonly id: string } | undefined;
   try {
     if (trial !== undefined && !trialCarried && !claimed && first.sessions.length === 0) {
@@ -164,6 +170,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
         kitRequest: request,
         // The session that carries the trial says so, so that the claim can be given back if it expires unused.
         ...(days === undefined ? {} : { trialPriceId: priceId }),
+        ...(days === undefined || claimId === undefined ? {} : { trialClaimId: claimId }),
       },
       subscription_data: {
         metadata: input.params.subscription_data?.metadata ?? {},
@@ -216,7 +223,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       ? { session: winner, reused: true }
       : refused('session_conflict');
   } catch (error) {
-    if (claimed && created === undefined) await trial?.release().catch(() => undefined);
+    if (claimed && created === undefined) await trial?.release(ownId).catch(() => undefined);
     throw error;
   }
 }

@@ -56,6 +56,10 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   if (typeof given?.revision !== 'function' || typeof given.apply !== 'function') {
     throw new TypeError('sessions must provide revision and apply');
   }
+  const trials = input.trials as Partial<TrialStore> | undefined;
+  if (trials !== undefined && typeof trials.releaseClaim !== 'function') {
+    throw new TypeError('trials must provide releaseClaim');
+  }
   assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
@@ -63,7 +67,9 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   const onExpired: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !SESSION_ID.test(id)) return { skipped: 'no_session_id' };
-    let claim: { readonly uid: string; readonly priceId: string } | undefined;
+    let claim:
+      | { readonly uid: string; readonly priceId: string; readonly claimId: string | undefined }
+      | undefined;
     /** One attempt: the revision, then the fetch, then the write. */
     const syncOnce = async () => {
       const revision = await input.sessions.revision(id); // read before the fetch
@@ -92,13 +98,18 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
       const written = await input.sessions.apply(id, state, revision);
       if (written === 'conflict') return written;
       if (typeof trialPrice === 'string' && PRICE_ID.test(trialPrice)) {
-        claim = { uid, priceId: trialPrice };
+        const held = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
+          'trialClaimId'
+        ];
+        claim = { uid, priceId: trialPrice, claimId: held === '' ? undefined : held };
       }
       return undefined;
     };
     const answer = await retryOnConflict(syncOnce);
     // Only after the write: a delivery that fails before it has given nothing back, so its repeat cannot free a claim made meanwhile.
-    if (claim !== undefined) await input.trials?.release(claim.uid, claim.priceId);
+    if (claim !== undefined) {
+      await input.trials?.releaseClaim(claim.uid, claim.priceId, claim.claimId);
+    }
     return answer;
   };
   return withModeOnHandlers(mode, { 'checkout.session.expired': onExpired });

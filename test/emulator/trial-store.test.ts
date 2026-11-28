@@ -12,11 +12,13 @@ describe('the Firestore trial store on the emulator', () => {
   it('records the first claim per user and price, refuses the second also from a second store instance, and keeps users and prices apart', async () => {
     const db = emulatorDb();
     const collection = uniqueCollection('trials');
-    expect(await createFirestoreTrialStore(db, { collection }).claim('user_1', SUB)).toBe(true);
+    expect(
+      await createFirestoreTrialStore(db, { collection }).claim('user_1', SUB, 'claim_test'),
+    ).toBe(true);
     const restarted = createFirestoreTrialStore(db, { collection });
-    expect(await restarted.claim('user_1', SUB)).toBe(false);
-    expect(await restarted.claim('user_1', SUB2)).toBe(true);
-    expect(await restarted.claim('user_2', SUB)).toBe(true);
+    expect(await restarted.claim('user_1', SUB, 'claim_test')).toBe(false);
+    expect(await restarted.claim('user_1', SUB2, 'claim_test')).toBe(true);
+    expect(await restarted.claim('user_2', SUB, 'claim_test')).toBe(true);
     expect((await db.collection(collection).get()).size).toBe(3);
   });
 
@@ -29,10 +31,10 @@ describe('the Firestore trial store on the emulator', () => {
         const collection = uniqueCollection('trials');
         const store = createFirestoreTrialStore(db, { collection });
         const answers = await Promise.all([
-          store.claim('user_1', SUB),
-          store.claim('user_1', SUB),
-          createFirestoreTrialStore(db, { collection }).claim('user_1', SUB),
-          createFirestoreTrialStore(db, { collection }).claim('user_1', SUB),
+          store.claim('user_1', SUB, 'claim_test'),
+          store.claim('user_1', SUB, 'claim_test'),
+          createFirestoreTrialStore(db, { collection }).claim('user_1', SUB, 'claim_test'),
+          createFirestoreTrialStore(db, { collection }).claim('user_1', SUB, 'claim_test'),
         ]);
         expect(answers.filter(Boolean), `round ${String(round)}`).toHaveLength(1);
         expect((await db.collection(collection).get()).size).toBe(1);
@@ -44,13 +46,32 @@ describe('the Firestore trial store on the emulator', () => {
     const db = emulatorDb();
     const collection = uniqueCollection('trials');
     const store = createFirestoreTrialStore(db, { collection, now: () => 7 });
-    await store.claim('user_1', SUB);
-    await store.release('user_1', SUB);
+    await store.claim('user_1', SUB, 'claim_test');
+    await store.releaseClaim('user_1', SUB, 'claim_test');
     const docs = (await db.collection(collection).get()).docs;
     expect(docs).toHaveLength(1);
     expect(docs[0]?.data()).toEqual({ uid: 'user_1', priceId: SUB, claimed: false, claimedAt: 7 });
-    const again = await Promise.all([store.claim('user_1', SUB), store.claim('user_1', SUB)]);
+    const again = await Promise.all([
+      store.claim('user_1', SUB, 'claim_test'),
+      store.claim('user_1', SUB, 'claim_test'),
+    ]);
     expect(again.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('frees a claim only for its own id, also when a stale release runs beside a new claim', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('trials');
+    const store = createFirestoreTrialStore(db, { collection });
+    await store.claim('user_1', SUB, 'claim_first');
+    await store.releaseClaim('user_1', SUB, 'claim_first');
+    const [claimed] = await Promise.all([
+      store.claim('user_1', SUB, 'claim_second'),
+      store.releaseClaim('user_1', SUB, 'claim_first'),
+      store.releaseClaim('user_1', SUB, undefined),
+    ]);
+    expect(claimed).toBe(true);
+    const data = (await db.collection(collection).get()).docs[0]?.data();
+    expect(data).toMatchObject({ claimed: true, claimId: 'claim_second' });
   });
 
   it('gives two checkouts for one user from two function instances one session, with the trial', async () => {

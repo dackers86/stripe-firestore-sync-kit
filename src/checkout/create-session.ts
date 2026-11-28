@@ -325,9 +325,9 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
   const trials = input.trials as Partial<TrialStore> | undefined;
   if (
     trials !== undefined &&
-    (typeof trials.claim !== 'function' || typeof trials.release !== 'function')
+    (typeof trials.claim !== 'function' || typeof trials.releaseClaim !== 'function')
   ) {
-    throw new TypeError('trials must provide claim and release');
+    throw new TypeError('trials must provide claim and releaseClaim');
   }
   if (
     trials === undefined &&
@@ -541,8 +541,8 @@ export function createCheckoutSession(
               ? undefined
               : {
                   days,
-                  claim: () => trials.claim(uid, priceId),
-                  release: () => trials.release(uid, priceId),
+                  claim: (claimId) => trials.claim(uid, priceId, claimId),
+                  release: (claimId) => trials.releaseClaim(uid, priceId, claimId),
                 },
           now: config.now ?? Date.now,
           sleep: config.sleep ?? pause,

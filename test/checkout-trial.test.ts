@@ -92,7 +92,7 @@ describe('Checkout trial days', () => {
   it('answers upstream_error when the trial record cannot be read, and creates no session', async () => {
     const broken: TrialStore = {
       claim: () => Promise.reject(new Error('store down')),
-      release: () => Promise.resolve(),
+      releaseClaim: () => Promise.resolve(),
     };
     const t = setup({ trials: broken });
     expect(await t.checkout({ uid: 'user_1', priceId: SUB })).toEqual({

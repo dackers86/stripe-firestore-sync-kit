@@ -67,7 +67,11 @@ describe('Checkout marks the session that claimed a trial', () => {
     await t.checkout({ uid: UID, priceId: SUB });
     await t.client.checkout.sessions.expire('cs_test_fake1');
     await t.checkout({ uid: UID, priceId: SUB }); // the trial is used: no trial, no mark
-    expect(t.sessionCalls[0]?.metadata).toMatchObject({ firebaseUid: UID, trialPriceId: SUB });
+    expect(t.sessionCalls[0]?.metadata).toMatchObject({
+      firebaseUid: UID,
+      trialPriceId: SUB,
+      trialClaimId: expect.any(String) as unknown,
+    });
     expect(t.sessionCalls[0]?.subscription_data?.metadata).toEqual({ firebaseUid: UID });
     expect(t.sessionCalls[1]?.metadata).not.toHaveProperty('trialPriceId');
   });
@@ -76,11 +80,11 @@ describe('Checkout marks the session that claimed a trial', () => {
 describe('an expired Checkout session frees the trial it claimed', () => {
   it('releases the claim, so the user is offered the trial again, and still records the session', async () => {
     const trials = createMemoryTrialStore();
-    await trials.claim(UID, SUB);
-    const h = handlers({ firebaseUid: UID, trialPriceId: SUB }, trials);
+    await trials.claim(UID, SUB, 'claim_test');
+    const h = handlers({ firebaseUid: UID, trialPriceId: SUB, trialClaimId: 'claim_test' }, trials);
     expect(await h.handle?.(expiredEvent)).toBeUndefined();
     expect(h.apply).toHaveBeenCalledTimes(1);
-    expect(await trials.claim(UID, SUB)).toBe(true); // it was free again
+    expect(await trials.claim(UID, SUB, 'claim_test')).toBe(true); // it was free again
   });
 
   it('replays the whole path: a session claims the trial, expires, and the next session has the trial again', async () => {
@@ -97,22 +101,24 @@ describe('an expired Checkout session frees the trial it claimed', () => {
 
   it('releases nothing for a session without the mark, with a bad price id, or when no trial store was given', async () => {
     const trials = createMemoryTrialStore();
-    await trials.claim(UID, SUB);
+    await trials.claim(UID, SUB, 'claim_test');
     for (const metadata of [{ firebaseUid: UID }, { firebaseUid: UID, trialPriceId: 'nope' }]) {
       expect(await handlers(metadata, trials).handle?.(expiredEvent)).toBeUndefined();
     }
     expect(
-      await handlers({ firebaseUid: UID, trialPriceId: SUB }).handle?.(expiredEvent),
+      await handlers({ firebaseUid: UID, trialPriceId: SUB, trialClaimId: 'claim_test' }).handle?.(
+        expiredEvent,
+      ),
     ).toBeUndefined();
-    expect(await trials.claim(UID, SUB)).toBe(false); // still used
+    expect(await trials.claim(UID, SUB, 'claim_test')).toBe(false); // still used
   });
 
   it('is retried, not recorded, when the release fails', async () => {
     const broken: TrialStore = {
       claim: () => Promise.resolve(true),
-      release: () => Promise.reject(new Error('store down')),
+      releaseClaim: () => Promise.reject(new Error('store down')),
     };
-    const h = handlers({ firebaseUid: UID, trialPriceId: SUB }, broken);
+    const h = handlers({ firebaseUid: UID, trialPriceId: SUB, trialClaimId: 'claim_test' }, broken);
     await expect(h.handle?.(expiredEvent)).rejects.toThrow('store down');
     expect(h.apply).toHaveBeenCalledTimes(1);
   });
@@ -122,11 +128,11 @@ describe('an expired Checkout session frees the trial it claimed', () => {
     ['the write fails', () => Promise.reject(new Error('store down')), 'store down'],
   ])('releases nothing in a delivery that fails because %s', async (_, write, message) => {
     const trials = createMemoryTrialStore();
-    await trials.claim(UID, SUB);
-    const h = handlers({ firebaseUid: UID, trialPriceId: SUB }, trials);
+    await trials.claim(UID, SUB, 'claim_test');
+    const h = handlers({ firebaseUid: UID, trialPriceId: SUB, trialClaimId: 'claim_test' }, trials);
     h.apply.mockImplementation(write);
     await expect(h.handle?.(expiredEvent)).rejects.toThrow(message);
-    expect(await trials.claim(UID, SUB)).toBe(false); // still held, so no other session can take it
+    expect(await trials.claim(UID, SUB, 'claim_test')).toBe(false); // still held, so no other session can take it
   });
 
   it('gives no second trial when a failed delivery is sent again after the next checkout', async () => {
@@ -156,11 +162,15 @@ describe('an expired Checkout session frees the trial it claimed', () => {
 
   it('does not touch the trial of an erased user', async () => {
     const trials = createMemoryTrialStore();
-    await trials.claim(UID, SUB);
+    await trials.claim(UID, SUB, 'claim_test');
     const erased = createMemoryErasedStore();
     await erased.mark(UID);
-    const h = handlers({ firebaseUid: UID, trialPriceId: SUB }, trials, erased);
+    const h = handlers(
+      { firebaseUid: UID, trialPriceId: SUB, trialClaimId: 'claim_test' },
+      trials,
+      erased,
+    );
     expect(await h.handle?.(expiredEvent)).toEqual({ skipped: 'user_erased' });
-    expect(await trials.claim(UID, SUB)).toBe(false);
+    expect(await trials.claim(UID, SUB, 'claim_test')).toBe(false);
   });
 });

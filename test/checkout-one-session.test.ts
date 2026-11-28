@@ -82,6 +82,9 @@ describe('one payable Checkout session per user and subscription price', () => {
     expect(old?.metadata['trialPriceId'] ?? '').toBe('');
     expect(next?.metadata['trialPriceId']).toBe(PRICE);
     expect(t.fake.sessionCalls[1]?.subscription_data?.trial_period_days).toBe(7);
+    // the replacement carries the id of the claim, so it alone can give the claim back
+    expect(old?.metadata['trialClaimId']).toMatch(/./);
+    expect(next?.metadata['trialClaimId']).toBe(old?.metadata['trialClaimId']);
   });
 
   it('hands out nothing while a second open session is new, then keeps only the matching one', async () => {

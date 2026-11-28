@@ -115,7 +115,7 @@ The erasure writes the mark first, before it removes anything, and keeps it. A h
 
 Other limits: a subscription event for a customer that has no user id yet is kept as an unlinked record, and is attached later only if its customer is linked to a user who is not marked.
 
-A Checkout session that claimed a trial and expires unused gives the claim back when `createSessionHandlers` is given the trial store (`trials`), so the user is offered the trial again; an expired session of an erased user releases nothing. The claim is given back after the session is recorded, so a delivery that fails before that gives nothing back.
+A Checkout session that claimed a trial and expires unused gives the claim back when `createSessionHandlers` is given the trial store (`trials`), so the user is offered the trial again; an expired session of an erased user releases nothing. The claim is given back after the session is recorded, so a delivery that fails before that gives nothing back, and only the claim that the session carries is freed.
 
 ## A sign-in token from before the erasure
 
