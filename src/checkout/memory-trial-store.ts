@@ -2,17 +2,19 @@ import type { TrialStore } from './types.js';
 
 /** An in-memory trial store for tests and local runs. The first claim for a user and a price wins. */
 export function createMemoryTrialStore(): TrialStore {
-  const claims = new Set<string>();
+  /** The id of each claim that is held. */
+  const claims = new Map<string, string>();
   const keyOf = (uid: string, priceId: string): string => JSON.stringify([uid, priceId]);
   return {
-    claim: (uid, priceId) => {
+    claim: (uid, priceId, claimId) => {
       const key = keyOf(uid, priceId);
       if (claims.has(key)) return Promise.resolve(false);
-      claims.add(key);
+      claims.set(key, claimId);
       return Promise.resolve(true);
     },
-    release: (uid, priceId) => {
-      claims.delete(keyOf(uid, priceId));
+    releaseClaim: (uid, priceId, claimId) => {
+      const key = keyOf(uid, priceId);
+      if (claimId !== undefined && claims.get(key) === claimId) claims.delete(key);
       return Promise.resolve();
     },
   };

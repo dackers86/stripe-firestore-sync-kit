@@ -120,9 +120,11 @@ export interface PriceCatalogue {
 
 /**
  * Where the kit remembers which user has been offered the trial of which price. `claim` resolves true for the first call for a user and a price and false
- * for every later one, so a user gets one trial per price. `release` forgets a claim, so a session that could not be created does not use up the trial.
+ * for every later one, so a user gets one trial per price, and records `claimId`, which the caller made for this claim. `releaseClaim` frees the claim
+ * with that id and no other, so that a session that could not be created, or that expired unused, does not use up the trial, and a late or repeated
+ * release cannot free a claim made since. With `undefined` it frees only a claim stored without an id, by an earlier version of the kit.
  */
 export interface TrialStore {
-  claim(uid: string, priceId: string): Promise<boolean>;
-  release(uid: string, priceId: string): Promise<void>;
+  claim(uid: string, priceId: string, claimId: string): Promise<boolean>;
+  releaseClaim(uid: string, priceId: string, claimId: string | undefined): Promise<void>;
 }
