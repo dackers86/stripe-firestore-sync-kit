@@ -11,7 +11,7 @@ import { createFirestoreSubscriptionStore } from '../../src/subscriptions/firest
 import { createFirestoreUnlinkedStore } from '../../src/subscriptions/unlinked-firestore-store.js';
 import { emulatorDb, uniqueCollection } from './support.js';
 import { createFakeBillingStripe } from '../support/fake-billing-stripe.js';
-import { upsert } from '../support/upsert.js';
+import { put, upsert } from '../support/upsert.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -82,7 +82,7 @@ describe('user erasure on the Firestore emulator', () => {
       },
       NOW,
     );
-    await createFirestoreUnlinkedStore(db, { collection: names.unlinkedSubscriptions }).put({
+    await put(createFirestoreUnlinkedStore(db, { collection: names.unlinkedSubscriptions }), {
       id: `sub_${tag}u`,
       customerId,
       status: 'active',

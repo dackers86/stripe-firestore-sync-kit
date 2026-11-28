@@ -9,6 +9,7 @@ import { createSubscriptionHandlers } from '../../src/subscriptions/sync.js';
 import type { SubscriptionSnapshot, SubscriptionSource } from '../../src/subscriptions/types.js';
 import type { WebhookEvent } from '../../src/webhook/handler.js';
 import { emulatorDb, uniqueCollection } from './support.js';
+import { put } from '../support/upsert.js';
 
 const snap = (over: Partial<SubscriptionSnapshot> = {}): SubscriptionSnapshot => ({
   id: 'sub_test_1',
@@ -30,19 +31,19 @@ const subEvent = (id: string) =>
   }) as unknown as WebhookEvent;
 
 describe('the Firestore unlinked-subscription store on the emulator', () => {
-  it('keeps, lists by customer, keeps the newer state, counts within a limit and removes once', async () => {
+  it('keeps, lists by customer, refuses an earlier revision, counts within a limit and removes once', async () => {
     const db = emulatorDb();
     const store = createFirestoreUnlinkedStore(db, {
       collection: uniqueCollection('unlinked'),
       ttlDays: 5,
     });
     const base = { customerId: 'cus_test_1', status: 'active', priceIds: ['price_test_1'] };
-    expect(await store.put({ ...base, id: 'sub_test_1', observedAtMs: 2_000 })).toBe('written');
-    expect(
-      await store.put({ ...base, id: 'sub_test_1', status: 'incomplete', observedAtMs: 1_000 }),
-    ).toBe('skipped_older');
-    await store.put({ ...base, id: 'sub_test_2', observedAtMs: 1_000 });
-    await store.put({ ...base, id: 'sub_test_3', customerId: 'cus_test_2', observedAtMs: 1_000 });
+    const first = await store.revision('sub_test_1');
+    expect(await put(store, { ...base, id: 'sub_test_1', observedAtMs: 2_000 })).toBe('written');
+    const late = { ...base, id: 'sub_test_1', status: 'incomplete', observedAtMs: 9_000 };
+    expect(await store.put(late, first)).toBe('conflict');
+    await put(store, { ...base, id: 'sub_test_2', observedAtMs: 1_000 });
+    await put(store, { ...base, id: 'sub_test_3', customerId: 'cus_test_2', observedAtMs: 1_000 });
     const own = await store.listForCustomer('cus_test_1', 10);
     expect(own.records.map((r) => [r.id, r.status]).sort()).toEqual([
       ['sub_test_1', 'active'],
@@ -57,7 +58,7 @@ describe('the Firestore unlinked-subscription store on the emulator', () => {
   it('writes the record with only ids, the status, the time and an expiry date', async () => {
     const db = emulatorDb();
     const collection = uniqueCollection('unlinked');
-    await createFirestoreUnlinkedStore(db, { collection, ttlDays: 1 }).put({
+    await put(createFirestoreUnlinkedStore(db, { collection, ttlDays: 1 }), {
       id: 'sub_test_1',
       customerId: 'cus_test_1',
       status: 'active',
@@ -70,6 +71,7 @@ describe('the Firestore unlinked-subscription store on the emulator', () => {
       'expiresAt',
       'observedAtMs',
       'priceIds',
+      'revision',
       'status',
     ]);
   });
@@ -121,4 +123,47 @@ describe('the Firestore unlinked-subscription store on the emulator', () => {
     });
     expect(hooked).toHaveLength(1);
   });
+
+  it('leaves no unlinked record when the user appears while a slower handler still sees none', async () => {
+    const db = emulatorDb();
+    const subscriptions = createFirestoreSubscriptionStore(db, {
+      collection: uniqueCollection('subs'),
+    });
+    const unlinked = createFirestoreUnlinkedStore(db, { collection: uniqueCollection('unlinked') });
+    let uid: string | undefined;
+    let during: (() => Promise<unknown>) | undefined;
+    const codes: string[] = [];
+    const handle = createSubscriptionHandlers({
+      erased: false,
+      store: subscriptions,
+      unlinked,
+      source: {
+        retrieve: async (id) => {
+          const seen = {
+            id,
+            customerId: 'cus_test_1',
+            uid,
+            status: 'active',
+            priceIds: ['price_test_1'],
+            currentPeriodEnd: null,
+            cancelAtPeriodEnd: false,
+            livemode: false,
+          };
+          const run = during;
+          during = undefined;
+          await run?.();
+          return seen;
+        },
+      },
+      log: (entry) => codes.push(entry.code),
+    })['customer.subscription.updated'];
+    during = async () => {
+      uid = 'user_1';
+      await handle(subEvent('sub_test_1'));
+    };
+    await handle(subEvent('sub_test_1'));
+    expect((await unlinked.list(5)).records).toEqual([]);
+    expect((await subscriptions.listForUser('user_1', 5)).subscriptions).toHaveLength(1);
+    expect(codes).toEqual(['written', 'conflict', 'written']);
+  }, 60_000);
 });

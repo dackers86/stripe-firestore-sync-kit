@@ -55,6 +55,13 @@ export interface SubscriptionSyncOptions {
 
 const UNLINKED_LOG_LIMIT = 100;
 
+export function assertUnlinkedRevision(unlinked: unknown): void {
+  const given = unlinked as Partial<UnlinkedStore> | undefined;
+  if (given !== undefined && typeof given.revision !== 'function') {
+    throw new TypeError('unlinked must provide revision');
+  }
+}
+
 export function assertSubscriptionStore(store: unknown): void {
   const given = store as Partial<SubscriptionStore> | undefined;
   if (typeof given?.revision !== 'function' || typeof given.upsert !== 'function') {
@@ -112,7 +119,9 @@ export async function syncSubscription(
 async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string): Promise<string> {
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => undefined);
-  const revision = await options.store.revision(subscriptionId); // read before the fetch
+  // both revisions are read before the fetch
+  const revision = await options.store.revision(subscriptionId);
+  const kept = await options.unlinked?.revision(subscriptionId);
   const fetchedAtMs = now();
   const snapshot = await options.source.retrieve(subscriptionId);
   if (snapshot === null) {
@@ -127,19 +136,28 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     return code; // nothing is written or removed for an object of another mode
   }
   if (snapshot.uid === undefined) {
-    if (options.unlinked === undefined) {
+    if (options.unlinked === undefined || kept === undefined) {
       log({ code: 'no_uid', subscriptionId });
       return 'no_uid';
     }
-    await options.unlinked.put({
-      id: subscriptionId,
-      customerId: snapshot.customerId,
-      status: snapshot.status,
-      priceIds: snapshot.priceIds,
-      observedAtMs: fetchedAtMs,
-    });
-    const kept = await options.unlinked.list(UNLINKED_LOG_LIMIT);
-    log({ code: 'no_uid', subscriptionId, unlinkedCount: kept.records.length });
+    const result = await options.unlinked.put(
+      {
+        id: subscriptionId,
+        customerId: snapshot.customerId,
+        status: snapshot.status,
+        priceIds: snapshot.priceIds,
+        observedAtMs: fetchedAtMs,
+      },
+      kept,
+    );
+    // A write that stored the subscription with a user since the revision was read may have removed the unlinked record before this one was
+    // written. Looked at after the write: a later such write removes the record itself.
+    if (result === 'conflict' || (await options.store.revision(subscriptionId)) !== revision) {
+      log({ code: 'conflict', subscriptionId });
+      return 'conflict';
+    }
+    const unlinked = await options.unlinked.list(UNLINKED_LOG_LIMIT);
+    log({ code: 'no_uid', subscriptionId, unlinkedCount: unlinked.records.length });
     return 'no_uid';
   }
   if (await isErased(options.erased, snapshot.uid)) {
@@ -167,6 +185,7 @@ export function createSubscriptionHandlers(
 ): Record<(typeof SUBSCRIPTION_EVENT_TYPES)[number], EventHandler> {
   assertErasedChoice(options.erased);
   assertSubscriptionStore(options.store);
+  assertUnlinkedRevision(options.unlinked);
   const handle: EventHandler = async (event) => {
     const subscriptionId = subscriptionIdOf(event);
     if (subscriptionId === undefined) {

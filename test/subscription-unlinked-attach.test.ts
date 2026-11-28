@@ -6,7 +6,6 @@ import {
   createUnlinkedAttachHandlers,
   MAX_ATTACH,
 } from '../src/subscriptions/unlinked.js';
-import { createMemoryUnlinkedStore } from '../src/subscriptions/unlinked-memory-store.js';
 import type { WebhookEvent } from '../src/webhook/handler.js';
 import {
   customerEvent,
@@ -15,6 +14,7 @@ import {
   snap,
   subEvent,
 } from './support/unlinked-setup.js';
+import { put } from './support/upsert.js';
 
 function setup() {
   const t = baseSetup();
@@ -94,24 +94,6 @@ describe('unlinked subscriptions are attached when the link appears', () => {
     t.stripe.set('sub_test_1', snap({ status: 'canceled' }));
     await t.attach['customer.updated'](customerEvent());
     expect(t.store.get('sub_test_1')?.status).toBe('canceled');
-    // a late event for an older fetch cannot bring the older state back
-    const late = createMemoryUnlinkedStore();
-    await late.put({
-      id: 'sub_test_1',
-      customerId: 'cus_test_1',
-      status: 'active',
-      priceIds: [],
-      observedAtMs: 500,
-    });
-    expect(
-      await late.put({
-        id: 'sub_test_1',
-        customerId: 'cus_test_1',
-        status: 'incomplete',
-        priceIds: [],
-        observedAtMs: 100,
-      }),
-    ).toBe('skipped_older');
   });
 
   it('leaves the record in place when the write or the hook fails, so the next attach tries again', async () => {
@@ -171,7 +153,7 @@ describe('the attach handlers and the count', () => {
   it('read at most MAX_ATTACH records of a customer and say when there are more', async () => {
     const t = setup();
     for (let i = 0; i < MAX_ATTACH + 1; i += 1) {
-      await t.unlinked.put({
+      await put(t.unlinked, {
         id: `sub_test_${String(i)}`,
         customerId: 'cus_test_1',
         status: 'active',
@@ -187,7 +169,7 @@ describe('the attach handlers and the count', () => {
     const t = setup();
     expect(await countUnlinkedSubscriptions(t.unlinked)).toEqual({ count: 0, atLeast: false });
     for (const id of ['sub_test_1', 'sub_test_2', 'sub_test_3']) {
-      await t.unlinked.put({
+      await put(t.unlinked, {
         id,
         customerId: 'cus_test_1',
         status: 'active',
