@@ -289,7 +289,7 @@ const handlers = { 'payment_intent.succeeded': async () => undefined };`,
       priceIds: [], currentPeriodEnd: null, cancelAtPeriodEnd: false, livemode: false }),
   },
 };
-await getFirestore().collection('stripeSubscriptions').doc('sub_REPLACE_ME').set({ status: 'active', syncedAt: new Date(0) });`,
+await getFirestore().collection('stripeSubscriptions').doc('sub_REPLACE_ME').set({ status: 'active', syncedAt: new Date(Date.now() + 3_600_000) });`,
       ),
     );
     expect(printed.mock.calls).toEqual([['written']]);

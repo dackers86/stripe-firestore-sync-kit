@@ -9,6 +9,7 @@ import { createFirestoreSubscriptionStore } from '../../src/subscriptions/firest
 import { uniqueCollection } from '../emulator/support.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
 import { owned } from './own.js';
+import { upsert } from '../support/upsert.js';
 
 const key = integrationKey();
 const emulators = process.env['FIREBASE_AUTH_EMULATOR_HOST'] !== undefined;
@@ -116,7 +117,7 @@ describe.skipIf(!emulators)(
         [withOther.uid, `sub_${tag}_a`],
         [onlyKit.uid, `sub_${tag}_b`],
       ] as const) {
-        await subscriptions.upsert(sub(user, id), Date.now());
+        await upsert(subscriptions, sub(user, id), Date.now());
         await sync(sub(user, id));
       }
       expect((await auth.getUser(withOther.uid)).customClaims).toEqual({

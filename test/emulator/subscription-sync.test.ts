@@ -86,7 +86,12 @@ describe('subscription sync on the emulator', () => {
     pending[1]?.(snapshot({ status: 'past_due' }));
     await second;
     pending[0]?.(snapshot({ status: 'active' }));
-    await first;
+    // the record changed during the first one's fetch, so it fetches again
+    for (let i = 0; i < 100 && pending.length < 3; i += 1)
+      await new Promise((r) => setTimeout(r, 100));
+    expect(pending).toHaveLength(3);
+    pending[2]?.(snapshot({ status: 'past_due' }));
+    expect((await first).status).toBe(200);
     expect((await subscription())?.['status']).toBe('past_due');
   });
 
