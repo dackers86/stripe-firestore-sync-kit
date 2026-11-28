@@ -91,6 +91,7 @@ describe('invoice events', () => {
       paymentActionRequired: false,
       created: 1_798_765_000,
       observedAt: NOW_MS,
+      revision: expect.any(String) as unknown,
     });
   });
 
@@ -120,7 +121,7 @@ describe('invoice events', () => {
       duplicate: true,
     });
     expect(stripe.calls).toHaveLength(1);
-    expect(db.transactions).toBe(1);
+    expect(db.transactions).toBe(2); // the revision and the write, once
   });
 
   it('keeps the paid state when a late failure event arrives afterwards', async () => {
@@ -197,6 +198,7 @@ describe('invoice events', () => {
       'firebaseUid',
       'observedAt',
       'paymentActionRequired',
+      'revision',
       'status',
       'subscriptionId',
     ]);

@@ -26,13 +26,21 @@ const invoice = (over: Partial<InvoiceObject> = {}): InvoiceObject => ({
 });
 
 function setup(first: InvoiceObject = invoice()) {
-  const state: { retrieved: InvoiceObject; error?: Error } = { retrieved: first };
+  /** `during` runs once, while the next fetch is on its way back with what it already read. */
+  const state: { retrieved: InvoiceObject; error?: Error; during?: () => Promise<unknown> } = {
+    retrieved: first,
+  };
   const calls: string[] = [];
   const client: InvoiceStripeClient = {
     invoices: {
-      retrieve(id) {
+      async retrieve(id) {
         calls.push(id);
-        return state.error ? Promise.reject(state.error) : Promise.resolve(state.retrieved);
+        if (state.error) throw state.error;
+        const seen = state.retrieved;
+        const during = state.during;
+        delete state.during;
+        await during?.();
+        return seen;
       },
     },
   };
@@ -104,16 +112,17 @@ describe.each([
     await t.send('evt_test_c1', type);
     expect((await t.send('evt_test_c1', type)).body).toEqual({ received: true, duplicate: true });
     expect(t.calls).toHaveLength(1);
-    expect(t.db.transactions).toBe(1);
+    expect(t.db.transactions).toBe(2); // the revision and the write, once
   });
 
-  it('keeps a newer state when the event is processed late (out of order)', async () => {
-    const t = setup(invoice({ status: 'paid', amount_paid: 1900 }));
-    await t.send('evt_test_p1', 'invoice.paid');
-    t.state.retrieved = invoice({ status });
-    t.clock.ms -= 60_000; // the late delivery's fetch began before the stored one
-    await t.send('evt_test_c1', type);
-    expect(t.db.docs.get(DOC)).toMatchObject({ status: 'paid', observedAt: NOW_MS });
+  it('keeps a newer state when a fetch that began before it is written later (out of order)', async () => {
+    const t = setup(invoice({ status: 'open' }));
+    t.state.during = async () => {
+      t.state.retrieved = invoice({ status });
+      await t.send('evt_test_c1', type);
+    };
+    await t.send('evt_test_f1', 'invoice.payment_failed');
+    expect(t.db.docs.get(DOC)).toMatchObject({ status });
   });
 
   it('skips an invoice that is not test mode, has no user id or is not the one named, writing nothing', async () => {
@@ -172,7 +181,7 @@ describe('the closing states', () => {
     const handlers = createInvoiceHandlers({
       erased: false,
       stripe: { invoices: { retrieve: noop } },
-      invoices: { apply: noop },
+      invoices: { revision: () => Promise.resolve('absent'), apply: noop },
     });
     expect(Object.keys(handlers).sort()).toEqual([
       'invoice.finalized',

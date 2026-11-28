@@ -11,6 +11,7 @@ import type {
 } from '../src/payments/types.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { FAKE_SECRET, eventBody, header } from './support/sign.js';
+import { applyFlags } from './support/upsert.js';
 
 const NOW_S = Math.floor(Date.parse('2026-11-19T12:00:00Z') / 1000);
 const DOC = 'stripePayments/pi_test_0001';
@@ -34,8 +35,8 @@ describe('the refund flags follow the latest state, not the largest seen', () =>
     const db = createFakePaymentDb();
     db.docs.set('stripePayments/pi_test_1', { ...BASE });
     const store = createFirestorePaymentFlagStore(db);
-    await store.applyFlags('pi_test_1', flags(true, 1900, true, 1000));
-    await store.applyFlags('pi_test_1', flags(false, 0, false, 2000));
+    await applyFlags(store, 'pi_test_1', flags(true, 1900, true, 1000));
+    await applyFlags(store, 'pi_test_1', flags(false, 0, false, 2000));
     expect(db.docs.get('stripePayments/pi_test_1')).toMatchObject({
       refunded: false,
       amountRefunded: 0,
@@ -48,14 +49,18 @@ describe('the refund flags follow the latest state, not the largest seen', () =>
     const db = createFakePaymentDb();
     db.docs.set('stripePayments/pi_test_1', { ...BASE });
     const store = createFirestorePaymentFlagStore(db);
-    await store.applyFlags('pi_test_1', flags(true, 500, false, 2000));
-    await store.applyFlags('pi_test_1', flags(true, 1900, true, 1000)); // an older fetch arriving late
+    const before = await store.revision('pi_test_1');
+    await applyFlags(store, 'pi_test_1', flags(true, 500, false, 2000));
+    // a write of what was fetched before that one, arriving late, also with a later time
+    expect(await store.applyFlags('pi_test_1', flags(true, 1900, true, 9000), before)).toBe(
+      'conflict',
+    );
     expect(db.docs.get('stripePayments/pi_test_1')).toMatchObject({
       amountRefunded: 500,
       fullyRefunded: false,
       refundObservedAt: 2000,
     });
-    await store.applyFlags('pi_test_1', flags(true, 300, false, 3000));
+    await applyFlags(store, 'pi_test_1', flags(true, 300, false, 3000));
     expect(db.docs.get('stripePayments/pi_test_1')).toMatchObject({ amountRefunded: 300 });
   });
 
@@ -63,12 +68,12 @@ describe('the refund flags follow the latest state, not the largest seen', () =>
     const db = createFakePaymentDb();
     db.docs.set('stripePayments/pi_test_1', { ...BASE });
     const store = createFirestorePaymentFlagStore(db);
-    await store.applyFlags('pi_test_1', {
+    await applyFlags(store, 'pi_test_1', {
       disputed: true,
       dispute: { status: 'lost', observedAt: 5 },
     });
-    await store.applyFlags('pi_test_1', flags(true, 500, false, 1000));
-    await store.applyFlags('pi_test_1', flags(false, 0, false, 2000));
+    await applyFlags(store, 'pi_test_1', flags(true, 500, false, 1000));
+    await applyFlags(store, 'pi_test_1', flags(false, 0, false, 2000));
     expect(db.docs.get('stripePayments/pi_test_1')).toMatchObject({
       disputed: true,
       disputeStatus: 'lost',
@@ -105,17 +110,23 @@ const intent: PaymentIntentObject = {
 };
 
 function setup(withRefunds = true) {
-  const state = {
-    charge: charge(),
-    refund: refund() as RefundObject | Error,
-    clock: 1000,
-  };
+  const state: {
+    charge: ChargeObject;
+    refund: RefundObject | Error;
+    clock: number;
+    /** Runs once, while the next charge fetch is on its way back with what it already read. */
+    during?: () => Promise<unknown>;
+  } = { charge: charge(), refund: refund(), clock: 1000 };
   const calls: string[] = [];
   const stripe: FlagStripeClient = {
     charges: {
-      retrieve: (id) => {
+      retrieve: async (id) => {
         calls.push(`charge:${id}`);
-        return Promise.resolve(state.charge);
+        const seen = state.charge;
+        const during = state.during;
+        delete state.during;
+        await during?.();
+        return seen;
       },
     },
     disputes: { retrieve: () => Promise.reject(new Error('unused')) },
@@ -201,7 +212,11 @@ describe('the refund events: refund.created, refund.updated, refund.failed and c
     t.state.charge = charge({ amount_refunded: 0, refunded: false });
     const r = await t.send('evt_test_2', 'refund.failed', { id: 're_test_0001', status: 'failed' });
     expect(r).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
-    expect(t.calls.slice(-2)).toEqual(['refund:re_test_0001', 'charge:ch_test_0001']);
+    expect(t.calls.slice(-3)).toEqual([
+      'refund:re_test_0001',
+      'charge:ch_test_0001',
+      'charge:ch_test_0001',
+    ]);
     expect(t.db.docs.get(DOC)).toMatchObject({
       refunded: false,
       amountRefunded: 0,
@@ -221,11 +236,15 @@ describe('the refund events: refund.created, refund.updated, refund.failed and c
 
   it('an event delivered late cannot undo a newer state', async () => {
     const t = setup();
-    t.state.clock = 3000;
-    t.state.charge = charge({ amount_refunded: 0, refunded: false });
-    await t.send('evt_test_new', 'refund.failed', { id: 're_test_0001' });
-    t.state.clock = 1000; // the older event is fetched with an older clock
     t.state.charge = charge({ amount_refunded: 1900, refunded: true });
+    t.state.during = () => {
+      // the first fetch learns the payment; the second, which would be written, is overtaken
+      t.state.during = async () => {
+        t.state.charge = charge({ amount_refunded: 0, refunded: false });
+        await t.send('evt_test_new', 'refund.failed', { id: 're_test_0001' });
+      };
+      return Promise.resolve();
+    };
     await t.send('evt_test_old', 'charge.refunded', { id: 'ch_test_0001' });
     expect(t.db.docs.get(DOC)).toMatchObject({ refunded: false, amountRefunded: 0 });
   });

@@ -32,22 +32,33 @@ const preview = (over: Partial<InvoiceObject> = {}): InvoiceObject =>
   invoice({ id: 'upcoming_in_test_0001', status: 'draft', ...over });
 
 function setup(options: { retrieved?: InvoiceObject; previewed?: InvoiceObject | Error } = {}) {
-  const state = {
+  /** `during` runs once, while the next fetch is on its way back with what it already read. */
+  const state: {
+    retrieved: InvoiceObject;
+    previewed: InvoiceObject | Error;
+    during?: () => Promise<unknown>;
+  } = {
     retrieved: options.retrieved ?? invoice(),
     previewed: options.previewed ?? preview(),
+  };
+  const answered = async (seen: InvoiceObject): Promise<InvoiceObject> => {
+    const during = state.during;
+    delete state.during;
+    await during?.();
+    return seen;
   };
   const calls: string[] = [];
   const client: InvoiceStripeClient = {
     invoices: {
       retrieve(id) {
         calls.push(`retrieve ${id}`);
-        return Promise.resolve(state.retrieved);
+        return answered(state.retrieved);
       },
       createPreview(params) {
         calls.push(`preview ${params.subscription}`);
         return state.previewed instanceof Error
           ? Promise.reject(state.previewed)
-          : Promise.resolve(state.previewed);
+          : answered(state.previewed);
       },
     },
   };
@@ -115,10 +126,12 @@ describe('invoice.finalized', () => {
 
   it('keeps a newer stored state when an event fetched earlier is written later', async () => {
     const t = setup();
-    await t.send('evt_test_f2', 'invoice.payment_failed', { id: 'in_test_0001' });
-    t.clock.ms -= 60_000; // the clock of a slow delivery: its fetch began before the stored one
+    t.state.during = async () => {
+      t.state.retrieved = invoice({ amount_due: 2500 });
+      await t.send('evt_test_f2', 'invoice.payment_failed', { id: 'in_test_0001' });
+    };
     await t.send('evt_test_a1', 'invoice.finalized', { id: 'in_test_0001' });
-    expect(t.db.docs.get(DOC)).toMatchObject({ observedAt: NOW_MS });
+    expect(t.db.docs.get(DOC)).toMatchObject({ amountDue: 2500 });
   });
 });
 
@@ -196,6 +209,7 @@ describe('invoice.upcoming', () => {
       created: 1_798_765_000,
       observedAt: NOW_MS,
       paymentActionRequired: false,
+      revision: expect.any(String) as unknown,
     });
     expect(t.db.docs.has(DOC)).toBe(false);
   });
@@ -264,10 +278,14 @@ describe('invoice.upcoming', () => {
       amountDue: 2900,
       observedAt: NOW_MS + 10_000,
     });
+    // a slow delivery whose fetch began before the next one is written
     t.state.previewed = preview({ amount_due: 1000 });
-    t.clock.ms -= 20_000; // a slow delivery whose fetch started earlier
+    t.state.during = async () => {
+      t.state.previewed = preview({ amount_due: 3100 });
+      await t.send('evt_test_u4', 'invoice.upcoming', upcomingObject);
+    };
     await t.send('evt_test_u3', 'invoice.upcoming', upcomingObject);
-    expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({ amountDue: 2900 });
+    expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({ amountDue: 3100 });
   });
 
   it('is not registered when the Stripe client cannot preview an invoice', () => {

@@ -111,13 +111,14 @@ describe('charge.refunded', () => {
       refunded: true,
     });
     expect(r).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
-    expect(calls).toEqual(['charge:ch_test_0001']);
+    expect(calls).toEqual(['charge:ch_test_0001', 'charge:ch_test_0001']);
     expect(db.docs.get(DOC)).toEqual({
       ...PAYMENT,
       refunded: true,
       amountRefunded: 500,
       fullyRefunded: false,
       refundObservedAt: NOW_MS,
+      refundRevision: expect.any(String) as unknown,
     });
   });
 
@@ -140,8 +141,8 @@ describe('charge.refunded', () => {
       received: true,
       duplicate: true,
     });
-    expect(calls).toHaveLength(1);
-    expect(db.transactions).toBe(1);
+    expect(calls).toHaveLength(2); // to learn the payment, then to write
+    expect(db.transactions).toBe(2);
   });
 
   it('skips a charge with no payment, a live-mode object, a mismatch and a bad id, writing nothing', async () => {
@@ -205,7 +206,7 @@ describe('charge.dispute.created', () => {
     const { send, db, calls } = setup();
     const r = await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' });
     expect(r.body).toEqual({ received: true, outcome: 'applied' });
-    expect(calls).toEqual(['dispute:dp_test_0001']);
+    expect(calls).toEqual(['dispute:dp_test_0001', 'dispute:dp_test_0001']);
     expect(db.docs.get(DOC)).toEqual({ ...PAYMENT, disputed: true });
   });
 
@@ -214,7 +215,7 @@ describe('charge.dispute.created', () => {
       disputes: { dp_test_0001: dispute({ payment_intent: null }) },
     });
     await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' });
-    expect(calls).toEqual(['dispute:dp_test_0001', 'charge:ch_test_0001']);
+    expect(calls).toEqual(['dispute:dp_test_0001', 'charge:ch_test_0001', 'dispute:dp_test_0001']);
     expect(db.docs.get(DOC)).toMatchObject({ disputed: true });
   });
 

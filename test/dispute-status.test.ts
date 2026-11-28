@@ -27,7 +27,10 @@ const dispute = (over: Partial<DisputeObject> = {}): DisputeObject => ({
 });
 
 function setup(first: DisputeObject = dispute(), withDoc = true) {
-  const state: { dispute: DisputeObject; error?: Error } = { dispute: first };
+  /** `during` runs once, while the next fetch is on its way back with what it already read. */
+  const state: { dispute: DisputeObject; error?: Error; during?: () => Promise<unknown> } = {
+    dispute: first,
+  };
   const calls: string[] = [];
   const charge: ChargeObject = {
     id: 'ch_test_0001',
@@ -50,9 +53,14 @@ function setup(first: DisputeObject = dispute(), withDoc = true) {
   const stripe: FlagStripeClient = {
     charges: { retrieve: () => Promise.resolve(charge) },
     disputes: {
-      retrieve(id) {
+      async retrieve(id) {
         calls.push(id);
-        return state.error ? Promise.reject(state.error) : Promise.resolve(state.dispute);
+        if (state.error) throw state.error;
+        const seen = state.dispute;
+        const during = state.during;
+        delete state.during;
+        await during?.();
+        return seen;
       },
     },
     paymentIntents: { retrieve: () => Promise.resolve(intent) },
@@ -95,12 +103,13 @@ describe.each(['charge.dispute.created', 'charge.dispute.updated', 'charge.dispu
       const t = setup(dispute({ status: 'under_review' }));
       const response = await t.send('evt_test_d1', type, { id: 'dp_test_0001', status: 'won' });
       expect(response.body).toEqual({ received: true, outcome: 'applied' });
-      expect(t.calls).toEqual(['dp_test_0001']);
+      expect(t.calls).toEqual(['dp_test_0001', 'dp_test_0001']); // to learn the payment, then to write
       expect(t.db.docs.get(DOC)).toEqual({
         ...PAYMENT,
         disputed: true,
         disputeStatus: 'under_review',
         disputeObservedAt: NOW_MS,
+        disputeRevision: expect.any(String) as unknown,
       });
     });
 
@@ -108,8 +117,8 @@ describe.each(['charge.dispute.created', 'charge.dispute.updated', 'charge.dispu
       const t = setup();
       await t.send('evt_test_d1', type);
       expect((await t.send('evt_test_d1', type)).body).toEqual({ received: true, duplicate: true });
-      expect(t.calls).toHaveLength(1);
-      expect(t.db.transactions).toBe(1);
+      expect(t.calls).toHaveLength(2);
+      expect(t.db.transactions).toBe(2); // the revisions and the write, once
     });
   },
 );
@@ -132,17 +141,18 @@ describe('the dispute status over time', () => {
     });
   });
 
-  it('keeps the newer status when an event is processed late (out of order)', async () => {
-    const t = setup(dispute({ status: 'won' }));
-    await t.send('evt_test_2', 'charge.dispute.closed');
-    t.state.dispute = dispute({ status: 'needs_response' });
-    t.clock.ms -= 60_000; // the late delivery's fetch began before the stored one
+  it('keeps the newer status when a fetch that began before it is written later (out of order)', async () => {
+    const t = setup(dispute({ status: 'needs_response' }));
+    // the first fetch learns the payment; the second, which would be written, is overtaken
+    t.state.during = () => {
+      t.state.during = async () => {
+        t.state.dispute = dispute({ status: 'won' });
+        await t.send('evt_test_2', 'charge.dispute.closed');
+      };
+      return Promise.resolve();
+    };
     await t.send('evt_test_1', 'charge.dispute.created');
-    expect(t.db.docs.get(DOC)).toMatchObject({
-      disputed: true,
-      disputeStatus: 'won',
-      disputeObservedAt: NOW_MS,
-    });
+    expect(t.db.docs.get(DOC)).toMatchObject({ disputed: true, disputeStatus: 'won' });
   });
 
   it('never lowers the disputed flag, whatever the status', async () => {
@@ -217,7 +227,10 @@ describe('the dispute status over time', () => {
         disputes: { retrieve: noop },
         paymentIntents: { retrieve: noop },
       },
-      flags: { applyFlags: noop },
+      flags: {
+        revision: () => Promise.resolve({ refund: 'absent', dispute: 'absent' }),
+        applyFlags: noop,
+      },
     });
     expect(Object.keys(handlers).sort()).toEqual([
       'charge.dispute.closed',
