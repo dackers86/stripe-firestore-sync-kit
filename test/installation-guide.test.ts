@@ -6,7 +6,7 @@ import * as kit from '../src/index.js';
 import { createFakeFirestore } from './support/fake-firestore.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { FAKE_SECRET } from './support/sign.js';
-import { upsert } from './support/upsert.js';
+import { apply, upsert } from './support/upsert.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const guide = readFileSync(resolve(root, 'docs/installation-guide.md'), 'utf8');
@@ -41,14 +41,14 @@ describe('the installation guide matches the code', () => {
         kit.createPaymentHandlers({
           erased: false,
           stripe: { paymentIntents: { retrieve: noop } },
-          payments: { apply: noop },
+          payments: { revision: () => Promise.resolve('absent'), apply: noop },
         }),
       ),
       'Checkout sessions (`createSessionHandlers`)': Object.keys(
         kit.createSessionHandlers({
           erased: false,
           stripe: { checkout: { sessions: { retrieve: noop } } },
-          sessions: { apply: noop },
+          sessions: { revision: () => Promise.resolve('absent'), apply: noop },
         }),
       ),
       'Refund and dispute flags (`createFlagHandlers`)': Object.keys(
@@ -416,7 +416,7 @@ describe('the installation guide matches the code', () => {
     await kit.createFirestoreInvoiceStore(invoices).apply('in_1', state);
     expect([...invoices.docs.keys()]).toEqual(['stripeInvoices/in_1']);
     const payments = createFakePaymentDb();
-    await kit.createFirestorePaymentStore(payments).apply('pi_1', {
+    await apply(kit.createFirestorePaymentStore(payments), 'pi_1', {
       status: 'succeeded',
       amount: 1,
       currency: 'gbp',
@@ -432,7 +432,7 @@ describe('the installation guide matches the code', () => {
       .apply('u', { customerId: 'cus_1', features: [], truncated: false, observedAt: 1 });
     expect([...entitlements.docs.keys()]).toEqual(['stripeEntitlements/u']);
     const sessions = createFakePaymentDb();
-    await kit.createFirestoreSessionStore(sessions).apply('cs_1', {
+    await apply(kit.createFirestoreSessionStore(sessions), 'cs_1', {
       status: 'expired',
       mode: 'payment',
       firebaseUid: 'u',

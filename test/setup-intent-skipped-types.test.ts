@@ -24,7 +24,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 const handlers = createPaymentHandlers({
   erased: false,
   stripe: { paymentIntents: { retrieve: () => Promise.resolve(null) } },
-  payments: { apply: () => Promise.resolve(undefined) },
+  payments: { revision: () => Promise.resolve('absent'), apply: () => Promise.resolve(undefined) },
 } as never);
 
 describe('setup intent event types the kit records as skipped', () => {

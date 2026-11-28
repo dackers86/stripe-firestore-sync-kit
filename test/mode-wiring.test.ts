@@ -27,6 +27,7 @@ function payments(mode: Mode, writes: string[] = []) {
       },
     } as never,
     payments: {
+      revision: () => Promise.resolve('absent'),
       apply: (id: string) => {
         writes.push(id);
         return Promise.resolve('written');

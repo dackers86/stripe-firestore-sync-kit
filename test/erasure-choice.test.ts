@@ -13,7 +13,7 @@ const PARTS: Record<string, (over: object) => unknown> = {
   createPaymentHandlers: (over) =>
     kit.createPaymentHandlers({
       stripe: { paymentIntents: { retrieve: noop } },
-      payments: { apply: noop },
+      payments: { revision: () => Promise.resolve('absent'), apply: noop },
       ...over,
     } as never),
   createInvoiceHandlers: (over) =>
@@ -25,7 +25,7 @@ const PARTS: Record<string, (over: object) => unknown> = {
   createSessionHandlers: (over) =>
     kit.createSessionHandlers({
       stripe: { checkout: { sessions: { retrieve: noop } } },
-      sessions: { apply: noop },
+      sessions: { revision: () => Promise.resolve('absent'), apply: noop },
       ...over,
     } as never),
   createCustomerRecordHandlers: (over) =>

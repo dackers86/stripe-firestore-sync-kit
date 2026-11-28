@@ -53,7 +53,7 @@ function handlers(
         },
       },
     },
-    sessions: { apply } as never,
+    sessions: { revision: () => Promise.resolve('absent'), apply } as never,
     erased,
     ...(trials === undefined ? {} : { trials }),
   });
