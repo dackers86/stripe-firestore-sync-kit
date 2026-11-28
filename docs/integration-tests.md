@@ -6,13 +6,19 @@
 
 - A Stripe test-mode secret key in the environment variable `STRIPE_TEST_SECRET_KEY`. A live or restricted key is refused before any request. The key goes only to the test process, never to the emulator, and is never printed.
 - The [Stripe CLI](https://docs.stripe.com/stripe-cli) on the path.
-- Java 21 for the Firestore emulator (`JAVA_HOME`). The command starts the Firestore, Auth and Cloud Functions emulators together; the Functions emulator runs the small codebase in `test/functions-fixture`. The Firebase CLI is the `firebase-tools` development dependency (`npm ci` installs it), so nothing else is needed for the emulators. The command builds the package first (the fixture loads `dist`); set `KIT_IT_EMULATOR_LOG` to a file name to keep the emulators' own output.
+- Java 21 for the Firestore emulator (`JAVA_HOME`). The command starts the Firestore, Auth and Cloud Functions emulators together; the Functions emulator runs the small codebase in `test/functions-fixture`. The Firebase CLI is the `firebase-tools` development dependency (`npm ci` installs it), so nothing else is needed for the emulators. The command builds the package first (the fixture loads `dist`).
 
 With any of these missing the command prints one line per missing item and exits 0 without running a test.
 
 ## What the output holds
 
-The integration tests write the names and results of the tests, and for a failure the error's name, its plain code if it has one, its place and, only for the harness's own errors (a timeout, a failed clean-up step, a failed CLI call), its message. No compared value, console line or other error message is written, because any of them can hold an event or a secret. The command also passes the tests' output through `scripts/redact-output.mjs`, which removes API keys in full or masked, signing secrets, ephemeral keys, client secrets, webhook signatures and, whole, an object printed over one or several lines that is marked as an event. A direct Vitest run with `vitest.integration.config.ts` and a key is refused with a message to use the command; without that file Vitest does not run these tests. To see why a test failed beyond this, reproduce it in a unit test with made-up values. The emulators never get the key; their log, kept only when `KIT_IT_EMULATOR_LOG` is set, is not passed through the removal.
+The command prints its own messages, the build's output (the build gets no key) and the report that the integration reporter writes: the names and results of the tests, the clean-up's lines, and for a failure the error's name, its plain code if it has one, its place and, only for the harness's own errors (a timeout, a failed clean-up step, an untagged object a step left, a failed CLI call), its message. No compared value or other error message is written, because any of them can hold an event or a secret.
+
+Both output streams of the test run are discarded, so nothing a test, a library or a child process writes there is printed or kept, whole or in part. The report is a temporary file whose path only the reporter and the final clean-up have (the test files do not get it); the command prints it through `scripts/redact-output.mjs`, which removes API keys, signing secrets, ephemeral keys, client secrets, webhook signatures and objects marked as events, and then deletes it. When a run ends before the reporter wrote anything, the command says so and shows nothing else.
+
+The emulators never get the key. Their output is discarded too, and the command refuses to run with `KIT_IT_EMULATOR_LOG` set, because an emulator log cannot be filtered. The debug logs the emulators write beside the project (`firestore-debug.log` and the like) are removed when the run ends or is asked to stop; a run that is killed outright can leave them, so delete them by hand.
+
+These rules cover the command's output and the files it makes. They cannot stop test code that deliberately writes somewhere else; a unit test fails for an integration file that uses a file-writing call. A direct Vitest run with `vitest.integration.config.ts` and a key is refused with a message to use the command; without that file Vitest does not run these tests. To see why a test failed beyond the report, reproduce it in a unit test with made-up values.
 
 ## What is covered
 
