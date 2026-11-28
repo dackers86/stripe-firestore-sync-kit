@@ -275,6 +275,28 @@ const handlers = { 'payment_intent.succeeded': async () => undefined };`,
     );
     expect(mod['result']).toMatchObject({ listed: 0 });
   },
+  'docs/operations.md#1': async () => {
+    const printed = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    await load(
+      'docs/operations.md#1',
+      given(
+        ['createSubscriptionHandlers', 'createFirestoreSubscriptionStore'],
+        `const subscriptionOptions = {
+  erased: false as const,
+  store: createFirestoreSubscriptionStore(getFirestore()),
+  source: {
+    retrieve: async (id: string) => ({ id, customerId: 'cus_sample', uid: 'user_sample', status: 'canceled',
+      priceIds: [], currentPeriodEnd: null, cancelAtPeriodEnd: false, livemode: false }),
+  },
+};
+await getFirestore().collection('stripeSubscriptions').doc('sub_REPLACE_ME').set({ status: 'active', syncedAt: new Date(0) });`,
+      ),
+    );
+    expect(printed.mock.calls).toEqual([['written']]);
+    printed.mockRestore();
+    const stored = await app().collection('stripeSubscriptions').doc('sub_REPLACE_ME').get();
+    expect(stored.data()).toMatchObject({ status: 'canceled', uid: 'user_sample' });
+  },
 };
 
 describe('every sample against the Firestore emulator', () => {
