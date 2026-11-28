@@ -1,32 +1,58 @@
 // Merge helper (standard library only): merges a pull request only when every gate agrees. It refuses on a missing clearance for this exact head,
-// red, pending or missing checks, unticked acceptance boxes and co-author trailers. While the workflows are switched off (--ci-off) a recorded passing
+// a missing security check of this exact head, red, pending or missing checks, unticked acceptance boxes and co-author trailers. A pull request
+// from a fork is never accepted on local run records, because its code is not run on a maintainer's machine, and with the checks on it needs the
+// gates and emulator jobs of the ci workflow to have succeeded. While the workflows are switched off (--ci-off) a recorded passing
 // local run of this exact head, with an independent full run and its log hashes, takes the place of the missing checks; a check that is reported must still be green. A priority 1
 // change also needs its verification recorded, or a linked open issue for it. A pull request that touches the guidance paths also needs a
 // check run named evals-gate, created by the pinned GitHub App, on this exact head, completed with success, for the current base, harness and
 // baseline. Commit statuses and other apps' checks are never the outcome. The guidance paths are read from main with git.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { withoutGitEnv } from './git-env.mjs';
 import { isMain } from './is-main.mjs';
 
 export const GUIDANCE_CONFIG = 'evals/gate/config.json';
 export const CHECK_NAME = 'evals-gate';
-const SHA40 = /^[0-9a-f]{40}$/;
 // hygiene-allow: H4 the helper detects the co-author trailer that a commit can carry, so the word is needed
 const TRAILER = /^co-authored-by:/im;
 const GREEN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
+export const FORK_WORKFLOW = 'ci';
+export const FORK_JOBS = ['gates', 'emulator'];
 
-/** The head named by the last clearance line for this pull request, or null. A line reads `PR <number> sha <40 hex>`. */
+const CLEARANCE =
+  /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\s+sha\s+([0-9a-f]{40})(?:\s+(?:cleared|reviewed|pass))?\s*$/i;
+const PASS_RECORD =
+  /^\s*(?:[-*]\s*)?PR\s*#?\d+\s+sha\s+[0-9a-f]{40}\s+(?:local-run\s+pass|independent-run\s+pass\s+ci-log\s+[0-9a-f]{64}\s+emulator-log\s+[0-9a-f]{64}|verification\s+pass\s+log\s+[0-9a-f]{64}|security\s+pass)\s*$/i;
+
+/**
+ * False only for a line that is plainly about another pull request: it starts `PR <other number>`, and names neither this pull request number nor this
+ * head anywhere. Every other line may speak about this pull request.
+ */
+function concerns(line, number, head) {
+  const lower = line.toLowerCase();
+  if ((lower.match(/[0-9a-f]{7,}/g) ?? []).some((hash) => head.startsWith(hash))) return true;
+  const first = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)/i.exec(line);
+  if (first === null || Number(first[1]) === number) return true;
+  return lower
+    .replace(/[0-9a-f]{7,}/g, ' ')
+    .split(/[^0-9]+/)
+    .includes(String(number));
+}
+
+/**
+ * The head that the clearances file clears for this pull request, or null. A clearance is exactly `PR <number> sha <40 hex>`, optionally followed by
+ * `cleared`, `reviewed` or `pass`. Any later line that may speak about the pull request withdraws it until a new clearance line, whatever its words;
+ * only a pass record and a line plainly about another pull request leave it. The wording of a withdrawal therefore does not matter.
+ */
 export function clearanceFor(text, number) {
   let found = null;
-  for (const line of String(text ?? '').split('\n')) {
-    // a record of a test run or of a verification is not a clearance
-    if (/\bsha\s+[0-9a-f]{40}\s+(local-run|independent-run|verification)\b/i.test(line)) continue;
-    const m = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\b/i.exec(line);
-    if (!m || Number(m[1]) !== number) continue;
-    const sha = /\b([0-9a-f]{40})\b/.exec(line);
-    if (sha && SHA40.test(sha[1])) found = sha[1];
+  for (const line of String(text ?? '').split(/\r\n|\r|\n/)) {
+    if (line.trim() === '') continue;
+    const m = CLEARANCE.exec(line);
+    if (m !== null && Number(m[1]) === number) found = m[2];
+    else if (found !== null && !PASS_RECORD.test(line) && concerns(line, number, found))
+      found = null;
   }
   return found;
 }
@@ -78,6 +104,26 @@ function verifiedFor(text, number, head) {
   return rest !== null && /^pass\s+log\s+[0-9a-f]{64}$/i.test(rest);
 }
 
+const SECURITY_PASS = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\s+sha\s+([0-9a-f]{40})\s+security\s+pass\s*$/i;
+
+/**
+ * True when the last line that can speak about the security check of this pull request is a pass for this head, in exactly the form
+ * `PR <number> sha <40 hex> security pass`. Every line that names security counts, unless it is plainly about another pull request, so a withdrawal that is
+ * mistyped (`security: fail`, a short hash, no number) still withdraws an earlier pass. The maintainer writes the file, outside the repository, after
+ * checking the diff against the security checklist of the pull request template. Nothing in the pull request itself counts. The helper cannot check
+ * who wrote a line.
+ */
+export function securityCheckedFor(text, number, head) {
+  let passed = false;
+  for (const line of String(text ?? '').split(/\r\n|\r|\n/)) {
+    if (!/security/i.test(line)) continue;
+    if (!concerns(line, number, head)) continue;
+    const m = SECURITY_PASS.exec(line);
+    passed = m !== null && Number(m[1]) === number && m[2] === head;
+  }
+  return passed;
+}
+
 const REFERENCE = /\b(refs|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi;
 
 /**
@@ -123,10 +169,57 @@ async function priorityProblems({ gh, repo, number, pr, recordsText }) {
   ];
 }
 
-/** True when a path is outside the repository root, so a clearance file or the log must not be kept inside the repository. */
+/** The path with every link resolved, also for a file that does not exist yet; null for a link that leads nowhere. */
+function realPath(path) {
+  const full = resolve(path);
+  try {
+    return realpathSync.native(full);
+  } catch {
+    try {
+      if (lstatSync(full).isSymbolicLink()) return null;
+    } catch {
+      // nothing is there yet: resolve the folder that holds it
+    }
+    const parent = dirname(full);
+    if (parent === full) return full;
+    const real = realPath(parent);
+    return real === null ? null : join(real, basename(full));
+  }
+}
+
+const leaves = (from, to) => {
+  const rel = relative(from, to);
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+};
+
+/**
+ * True when a path is outside the repository root, both as written and with its links resolved, so a clearance file or the log must not be kept inside
+ * the repository.
+ */
 export function outsideRepo(path, root) {
-  const rel = relative(resolve(root), resolve(path));
-  return rel.startsWith('..') || isAbsolute(rel);
+  const real = realPath(path);
+  const top = realPath(root);
+  if (real === null || top === null) return false;
+  const written = resolve(path);
+  // the folder of the written path is resolved, so that a linked temporary folder does not hide a path inside the root
+  const folder = realPath(dirname(written));
+  return folder !== null && leaves(top, join(folder, basename(written))) && leaves(top, real);
+}
+
+/** Why the checks of a pull request from a fork do not show that its code ran: each required job needs a run, and every run of it a success. */
+function forkCheckProblems(rollup) {
+  const runs = Array.isArray(rollup) ? rollup : [];
+  return FORK_JOBS.filter((job) => {
+    const mine = runs.filter(
+      (c) => c.__typename === 'CheckRun' && c.workflowName === FORK_WORKFLOW && c.name === job,
+    );
+    return !(
+      mine.length > 0 && mine.every((c) => c.status === 'COMPLETED' && c.conclusion === 'SUCCESS')
+    );
+  }).map(
+    (job) =>
+      `a pull request from a fork needs the ${job} job of the ${FORK_WORKFLOW} workflow to have succeeded on this head`,
+  );
 }
 
 function checkProblems(rollup) {
@@ -243,7 +336,7 @@ async function mergeCommitHasTrailer(gh, repo, number) {
 
 /**
  * Merges pull request `number` only when every gate passes. The owner may override only the guidance gate, with a reason of at least 10 characters,
- * which is appended to the log with the reason it overrode. A missing clearance, another head, red checks, unticked boxes and trailers are never overridden.
+ * which is appended to the log with the reason it overrode. A missing clearance or security check, another head, red checks, unticked boxes, local records for a fork and trailers are never overridden.
  */
 export async function mergeIfCleared({
   number,
@@ -269,7 +362,7 @@ export async function mergeIfCleared({
         '--repo',
         repo,
         '--json',
-        'number,state,isDraft,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits,labels',
+        'number,state,isDraft,isCrossRepository,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits,labels',
       ]),
     );
   } catch (error) {
@@ -280,8 +373,15 @@ export async function mergeIfCleared({
   const clearance = clearanceFor(clearancesText, number);
   if (clearance === null) hard.push('no clearance for this pull request');
   else if (clearance !== pr.headRefOid) hard.push('the clearance is for a different head');
+  if (!securityCheckedFor(clearancesText, number, pr.headRefOid))
+    hard.push('no recorded passing security check by the maintainer for this head');
+  if (ciOff && pr.isCrossRepository !== false)
+    hard.push(
+      'the pull request is not shown to be a branch of this repository: code from a fork is not run locally, so it merges only with the checks on',
+    );
   const reported = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.length : 0;
   if (!ciOff || reported > 0) hard.push(...checkProblems(pr.statusCheckRollup));
+  if (pr.isCrossRepository !== false) hard.push(...forkCheckProblems(pr.statusCheckRollup));
   if (ciOff && localRunFor(localRunsText, number, pr.headRefOid) !== 'pass')
     hard.push(
       'no recorded passing local run for this head, which is required while the checks are off',
@@ -378,7 +478,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     const i = argv.indexOf(name);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  const root = opt('--repo-root') ?? process.cwd();
+  let root = opt('--repo-root') ?? process.cwd();
   const repo = opt('--repo');
   const number = Number(opt('--pr'));
   const clearances = opt('--clearances') ?? env.KIT_CLEARANCES;
@@ -400,6 +500,18 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.error(
       'usage: merge-helper --pr N --repo OWNER/NAME --clearances FILE --log FILE [--ci-off --local-runs FILE] [--app-id ID --harness SHA --baseline SHA] [--override-reason TEXT]',
     );
+    return 2;
+  }
+  try {
+    // the top folder, so that a run from a subfolder does not make the rest of the repository look outside
+    root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: withoutGitEnv(),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).replace(/\n$/, '');
+  } catch {
+    console.error('refused: cannot find the top folder of the repository');
     return 2;
   }
   for (const p of [clearances, logPath, ...(ciOff ? [localRuns] : [])])

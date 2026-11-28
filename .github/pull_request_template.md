@@ -10,7 +10,18 @@
 - [ ] It is one small change, and every commit is atomic (one logical change with its tests and docs)
 - [ ] Commit messages and the branch name follow the standards, and `npm run ci` passes
 - [ ] No secret, personal detail, internal note or label in any file, message or image
-- [ ] It reaches `main` only through this pull request, and is merged only with green checks or, while the workflows are off, with a recorded clearance and a passing local run of this exact head
+- [ ] It reaches `main` only through this pull request, and is merged only with green checks or, while the workflows are off, with a recorded clearance and a passing local run of this exact head, and always after the maintainer's security check
+
+## Security checklist
+
+The maintainer checks each item against the diff before a merge and records the result outside this description. Nothing written here counts as that check.
+
+- Workflows, `package.json` scripts, the lockfile and dependencies are unchanged, or the description gives the reason and every changed line was read
+- No new network call, telemetry, `eval` or other code built at run time, obfuscated code or binary file
+- Instruction files for coding agents (`AGENTS.md`, `.agents/` and other agent folders): a change from outside the repository was read line by line
+- Signature verification, authentication, erasure, security rules and money paths are unchanged, or every change is covered by tests
+- No secret and no real identifier in a file, message or image
+- A pull request from a fork was read and never run on a maintainer's machine; any other was read before it was run
 
 ## Testing
 

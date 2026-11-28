@@ -2,7 +2,7 @@
 
 Instructions for coding agents and people working in this repository: a Firebase function kit for Stripe checkout and webhooks, private, Stripe test mode only, not affiliated with Stripe. Read `okf/index.md` first.
 
-Run `npm ci && npm run ci`; all must pass before a pull request, and never report a command as passing without its output. Never use a live key, a live account or real card data. Deploy only to the dedicated test project that the repository owner names, following `docs/deployment-checklist.md`.
+Run `npm ci && npm run ci`; all must pass before a pull request, and never report a command as passing without its output. Never use a live key, a live account or real card data. Maintainers never run a fork's code; read its diff. Deploy only to the dedicated test project that the repository owner names, following `docs/deployment-checklist.md`.
 
 <!-- standards:start -->
 
