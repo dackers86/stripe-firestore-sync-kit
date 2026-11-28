@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { withoutGitEnv } from './git-env.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -8,6 +11,7 @@ import {
   clearanceFor,
   localRunFor,
   independentRunFor,
+  securityCheckedFor,
   outsideRepo,
   GUIDANCE_CONFIG,
   CHECK_NAME,
@@ -26,13 +30,15 @@ const EXTERNAL = `7:${BASE}:${HARNESS}:${BASELINE}`;
 const GREEN = [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS' }];
 const BODY =
   '## Description\nx\n\n## Acceptance criteria\n- [x] one\n- [x] two\n\n## Testing\nRun `npm run ci`.\n';
-const CLEAR = `PR 7 sha ${SHA} reviewed\n`;
+const SECURITY = `PR 7 sha ${SHA} security pass\n`;
+const CLEAR = `PR 7 sha ${SHA} reviewed\n${SECURITY}`;
 const CONFIG = JSON.stringify({ guidance_paths: ['AGENTS.md', 'okf/'] });
 const PR = (over = {}) => ({
   changedFiles: (over.files ?? [{ path: 'src/a.ts' }]).length,
   number: 7,
   state: 'OPEN',
   isDraft: false,
+  isCrossRepository: false,
   baseRefName: 'main',
   headRefOid: SHA,
   baseRefOid: BASE,
@@ -624,4 +630,239 @@ test('a referenced issue that cannot be read refuses, and one without priority 1
     ghOpts: { issues: { 12: { state: 'open', labels: ['P2'] } } },
   });
   assert.equal(other.merged, true, other.reasons.join('; '));
+});
+
+test('without a recorded security check of this exact head nothing is merged, with the checks on or off, and no override helps', async () => {
+  const cleared = `PR 7 sha ${SHA} reviewed\n`;
+  const reason = /security check by the maintainer/;
+  for (const [label, clearancesText] of [
+    ['none', cleared],
+    ['another head', `${cleared}PR 7 sha ${OTHER} security pass\n`],
+    ['another pull request', `${cleared}PR 8 sha ${SHA} security pass\n`],
+    ['failed', `${cleared}PR 7 sha ${SHA} security fail\n`],
+    ['withdrawn', `${CLEAR}PR 7 sha ${SHA} security fail\n`],
+    ['moved to another head', `${CLEAR}PR 7 sha ${OTHER} security pass\n`],
+    ['more words', `${cleared}PR 7 sha ${SHA} security pass pending\n`],
+    ['no result', `${cleared}PR 7 sha ${SHA} security\n`],
+    ['inside a sentence', `${cleared}the author says PR 7 sha ${SHA} security pass\n`],
+  ]) {
+    for (const over of [
+      { clearancesText },
+      { clearancesText, override: { reason: 'owner says so anyway' } },
+    ]) {
+      const gh = fakeGh(PR());
+      const r = await attempt({ ...over, gh });
+      assert.equal(r.merged, false, label);
+      assert.ok(
+        r.reasons.some((x) => reason.test(x)),
+        label,
+      );
+      assert.equal(gh.merges().length, 0, label);
+    }
+    const off = await offAttempt({ clearancesText });
+    assert.ok(
+      off.reasons.some((x) => reason.test(x)),
+      `${label}, checks off`,
+    );
+  }
+});
+
+test('a tick or a record line in the pull request body or a commit is not a security check', async () => {
+  const line = `PR 7 sha ${SHA} security pass`;
+  const r = await attempt({
+    clearancesText: `PR 7 sha ${SHA} reviewed\n`,
+    pr: PR({
+      body: `${BODY}\n## Security checklist\n- [x] checked\n${line}\n`,
+      commits: [{ messageHeadline: 'feat: x', messageBody: line }],
+    }),
+  });
+  assert.equal(r.merged, false);
+});
+
+test('a security line is read as its own record and never as a clearance', async () => {
+  const only = `PR 7 sha ${SHA} security pass\n`;
+  assert.equal(clearanceFor(only, 7), null);
+  assert.equal(clearanceFor(`PR 7 sha ${SHA}\nPR 7 sha ${OTHER} security pass\n`, 7), SHA);
+  assert.equal(securityCheckedFor(only, 7, SHA), true);
+  assert.equal(securityCheckedFor(`- PR #7 sha ${SHA} Security PASS`, 7, SHA), true);
+  assert.equal(securityCheckedFor(only, 7, OTHER), false);
+  assert.equal(securityCheckedFor(undefined, 7, SHA), false);
+  const r = await attempt({ clearancesText: only });
+  assert.ok(r.reasons.includes('no clearance for this pull request'));
+});
+
+test('a pull request from a fork, or one not shown to be a branch of this repository, is never merged on local run records', async () => {
+  for (const isCrossRepository of [true, undefined, null, 'false']) {
+    for (const override of [null, { reason: 'owner says so anyway' }]) {
+      const pr = PR({ statusCheckRollup: [], isCrossRepository });
+      const gh = fakeGh(pr);
+      const r = await offAttempt({ pr, gh, override });
+      assert.equal(r.merged, false, String(isCrossRepository));
+      assert.ok(r.reasons.some((x) => /from a fork is not run locally/.test(x)));
+      assert.equal(gh.merges().length, 0);
+    }
+  }
+});
+
+const job = (name, over = {}) => ({
+  __typename: 'CheckRun',
+  workflowName: 'ci',
+  name,
+  status: 'COMPLETED',
+  conclusion: 'SUCCESS',
+  ...over,
+});
+const FORK_GREEN = [job('gates'), job('emulator')];
+
+test('a pull request from a fork merges with the checks on and green, after the security check', async () => {
+  const pr = PR({ isCrossRepository: true, statusCheckRollup: FORK_GREEN });
+  const gh = fakeGh(pr);
+  const r = await attempt({ pr, gh });
+  assert.equal(r.merged, true, r.reasons.join('; '));
+  assert.ok(gh.calls[0].at(-1).split(',').includes('isCrossRepository'));
+});
+
+test('a pull request from a fork refuses unless both jobs of the ci workflow ran and succeeded', async () => {
+  for (const [label, statusCheckRollup] of [
+    ['only a skipped check', [job('gates', { conclusion: 'SKIPPED' })]],
+    ['both skipped', FORK_GREEN.map((c) => ({ ...c, conclusion: 'SKIPPED' }))],
+    ['both neutral', FORK_GREEN.map((c) => ({ ...c, conclusion: 'NEUTRAL' }))],
+    [
+      'an unrelated green status',
+      [{ __typename: 'StatusContext', context: 'x', state: 'SUCCESS' }],
+    ],
+    [
+      'green statuses with the job names',
+      ['gates', 'emulator'].map((context) => ({
+        __typename: 'StatusContext',
+        context,
+        state: 'SUCCESS',
+      })),
+    ],
+    ['one job missing', [job('gates')]],
+    ['the other job missing', [job('emulator')]],
+    ['another workflow', FORK_GREEN.map((c) => ({ ...c, workflowName: 'other' }))],
+    ['a second run skipped', [...FORK_GREEN, job('emulator', { conclusion: 'SKIPPED' })]],
+    ['still running', [job('gates'), job('emulator', { status: 'IN_PROGRESS', conclusion: '' })]],
+  ]) {
+    for (const isCrossRepository of [true, undefined]) {
+      const pr = PR({ isCrossRepository, statusCheckRollup });
+      const gh = fakeGh(pr);
+      const r = await attempt({ pr, gh, override: { reason: 'owner says so anyway' } });
+      assert.equal(r.merged, false, label);
+      assert.ok(
+        r.reasons.some((x) => /a pull request from a fork needs the/.test(x)),
+        label,
+      );
+      assert.equal(gh.merges().length, 0, label);
+    }
+  }
+});
+
+test('a mistyped or incomplete withdrawal still withdraws an earlier security pass', async () => {
+  for (const line of [
+    `PR 7 sha ${SHA} security`,
+    `PR 7 sha ${SHA} security: fail`,
+    `PR 7 sha ${SHA} security-fail`,
+    `PR 7 sha ${SHA} security, fail`,
+    `PR 7 sha ${SHA} - security fail`,
+    `PR 7 sha ${SHA.slice(0, 12)} security fail`,
+    `PR 7 ${SHA} security fail`,
+    `**PR 7** sha ${SHA} security fail`,
+    `PR #7: security check withdrawn`,
+    `security fail sha ${SHA}`,
+    `PR 8 and PR 7 security fail`,
+  ]) {
+    for (const end of ['\n', '\r']) {
+      const clearancesText = `${CLEAR}${line}${end}`;
+      assert.equal(securityCheckedFor(clearancesText, 7, SHA), false, line);
+      const r = await attempt({ clearancesText });
+      assert.equal(r.merged, false, line);
+    }
+  }
+  assert.equal(
+    securityCheckedFor(`${CLEAR}PR 70 security fail\nPR 8 sha ${SHA} security fail\n`, 7, SHA),
+    true,
+  );
+  assert.equal(securityCheckedFor(`${CLEAR}PR 7 security: fail\n${SECURITY}`, 7, SHA), true);
+});
+
+test('a line with a security result is never a clearance, however it is written', () => {
+  for (const line of [
+    `PR 7 sha ${SHA} - security fail`,
+    `PR 7 security fail sha ${SHA}`,
+    `PR 7 sha ${SHA}: security fail`,
+    `PR 7 sha ${SHA} security-pass`,
+  ])
+    assert.equal(clearanceFor(line, 7), null, line);
+  assert.equal(clearanceFor(`PR 7 sha ${SHA} cleared, security reviewed`, 7), SHA);
+});
+
+test('the command line refuses a record file inside the repository by any path', () => {
+  const base = mkdtempSync(join(tmpdir(), 'merge-helper-paths-'));
+  try {
+    const root = join(base, 'repo');
+    const outside = join(base, 'outside');
+    for (const d of [join(root, 'sub'), join(root, '..records'), outside])
+      mkdirSync(d, { recursive: true });
+    for (const f of [
+      join(root, 'in.txt'),
+      join(root, '..records', 'in.txt'),
+      join(outside, 'ok.txt'),
+    ])
+      writeFileSync(f, 'x');
+    symlinkSync(join(root, 'in.txt'), join(outside, 'link.txt'));
+    symlinkSync(join(root, 'not-there.txt'), join(outside, 'dangling.txt'));
+    symlinkSync(root, join(outside, 'folder'));
+    symlinkSync(join(outside, 'ok.txt'), join(root, 'out-link.txt'));
+    for (const p of [
+      join(root, 'in.txt'),
+      join(root, 'new.log'),
+      join(root, '..records', 'in.txt'),
+      join(root, 'sub', '..', 'in.txt'),
+      join(outside, 'link.txt'),
+      join(outside, 'dangling.txt'),
+      join(outside, 'folder', 'in.txt'),
+      join(outside, 'folder', 'new.log'),
+      join(root, 'out-link.txt'),
+    ])
+      assert.equal(outsideRepo(p, root), false, p);
+    for (const p of [
+      join(outside, 'ok.txt'),
+      join(outside, 'new', 'merge.log'),
+      join(base, 'repo-records.txt'),
+    ])
+      assert.equal(outsideRepo(p, root), true, p);
+
+    execFileSync('git', ['init', '-q', root], { env: withoutGitEnv() });
+    const script = fileURLToPath(new URL('./merge-helper.mjs', import.meta.url));
+    const run = (cwd, clearances) =>
+      spawnSync(
+        process.execPath,
+        [
+          script,
+          '--pr',
+          '7',
+          '--repo',
+          'owner/repo',
+          '--clearances',
+          clearances,
+          '--log',
+          join(outside, 'merge.log'),
+        ],
+        {
+          cwd,
+          encoding: 'utf8',
+          env: { ...withoutGitEnv(), PATH: process.env.PATH },
+        },
+      );
+    const fromSub = run(join(root, 'sub'), join(root, 'in.txt'));
+    assert.equal(fromSub.status, 2);
+    assert.match(fromSub.stderr, /is inside the repository/);
+    const noRepo = run(outside, join(outside, 'ok.txt'));
+    assert.equal(noRepo.status, 2);
+    assert.match(noRepo.stderr, /cannot find the top folder/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
