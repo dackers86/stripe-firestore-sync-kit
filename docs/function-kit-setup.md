@@ -12,9 +12,22 @@ The steps below were run locally: an empty folder outside the repository, the Fi
 - Both callable functions refuse a caller who is not signed in, with `unauthenticated`, before they read any setting.
 - With a secret named `kit-stripe-STRIPE_API_KEY`, the emulator found no value, and the webhook answered 500 `misconfigured`; the setting is `STRIPE_API_KEY`. The secret file must use the plain names (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`). `ERASED_MARK_KEY`, added since, was not part of that run.
 
+The install command was run separately, with Firebase CLI 15.37.0 and signed in:
+
+```sh
+firebase functions:kits:install --directory stripe --no-configure --non-interactive
+```
+
+The folder `stripe` was written as in step 2, in a project folder whose `firebase.json` was empty. No Firebase project was selected, outgoing network connections were blocked, npm worked offline from packages it already held, and install scripts were off. The run showed:
+
+- The command exits successfully, adds a kit entry named `stripe` to `firebase.json` and creates the empty settings folder `function-kits/stripe/config-stripe`. Apart from the installed packages, it changes only `firebase.json` and `stripe/package-lock.json`.
+- It names `kit-stripe-createCheckoutSession`, `kit-stripe-createPortalSession` and `kit-stripe-stripeWebhook` as the functions a first deploy would create.
+- `firebase functions:kits:list` then lists the kit `stripe` with one instance.
+
 Not proven:
 
-- The install command `firebase functions:kits:install`. It stops with `Failed to authenticate` unless someone is signed in, so it has not been run.
+- The install command with `--package`, which looks the package up in a registry: the kit is not on one.
+- The install command with its questions, without `--no-configure`, with a Firebase project selected, with the network, or with install scripts on. The project it writes was not run in the emulators or deployed.
 - An install of the kit as `npm pack` writes it. It depends on the library through `file:..`, which resolves only inside this repository; step 2 writes a folder that points at the library's package file instead. A repository check installs that folder without the network and loads it; it was not deployed.
 - A deploy, a signed-in user, checkout or the portal with a Stripe key, refunds and disputes.
 - The check of a real App Check token, and the cap on instances: the emulator does not verify tokens and does not apply the cap.
