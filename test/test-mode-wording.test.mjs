@@ -5,15 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 // The product pages say the kit works with test and live keys. "Test mode only" may stay where it is about the repository's own tests and checks.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const HISTORICAL = new Set(['docs/deployed-run.md']);
 const pages = [
   'README.md',
   'SECURITY.md',
   'package.json',
   ...readdirSync(join(root, 'docs'))
     .filter((name) => name.endsWith('.md'))
-    .map((name) => `docs/${name}`)
-    .filter((name) => !HISTORICAL.has(name)),
+    .map((name) => `docs/${name}`),
 ];
 const OLD = /test[- ]mode[- ]only|only in test mode|works in test mode|in test mode only/i;
 const ABOUT_TESTS =
@@ -25,7 +23,7 @@ const SAMPLE_FILES = [
   'SECURITY.md',
   '.env.example',
   ...readdirSync(join(root, 'docs'))
-    .filter((name) => name.endsWith('.md') && name !== 'deployed-run.md')
+    .filter((name) => name.endsWith('.md'))
     .map((name) => `docs/${name}`),
   ...['checkout-and-portal', 'entitlement-claims'].flatMap((dir) => [
     `examples/${dir}/README.md`,

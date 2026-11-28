@@ -107,6 +107,15 @@ The kit's logs carry fixed codes (for example `duplicate`, `handler_skipped`, `p
 
 Stripe's identifiers are not secrets, but they identify customers' Stripe objects. Keep the logs access-controlled: only the people and services that run the kit should read them, and keep them no longer than your own retention rules allow.
 
+## Deployment notes
+
+Seen in a deployment on one test project; your project may differ.
+
+- The deploying account needs these APIs enabled: Cloud Functions, Cloud Build, Artifact Registry, Cloud Run, Secret Manager, Cloud Tasks, Eventarc (asked for with any second-generation function, also an HTTPS one), Cloud Billing, Firebase Rules, Firestore, Identity Toolkit, Cloud Resource Manager and Service Usage. An account that may not enable APIs stops at the first missing one.
+- A `file:` dependency on the packed kit must point inside the functions folder (`file:./kit.tgz`). A path outside it is not uploaded and the cloud build fails.
+- A deploy account without a role that administers Artifact Registry repositories ends with "could not set up cleanup policy", and old function images stay until they are deleted.
+- A time-to-live policy covers one collection group, so a ledger collection with another name needs its own. A new policy took several minutes to become active.
+
 ## Uninstall and clean up
 
 The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler (which first cancels the user's subscriptions in Stripe unless told not to), the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it, and the optional erasure function (`createUserErasure`, off unless you wire it), which removes the records of a user you name from the collections listed in [user-erasure.md](user-erasure.md) and, only when `deleteStripeCustomer` is set, that user's Stripe customer; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
