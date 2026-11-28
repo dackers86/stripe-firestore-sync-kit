@@ -5,9 +5,9 @@
 
 A Firebase function kit: an npm package that exports Cloud Functions factories which keep Stripe and Firestore in sync, for test and live Stripe keys, with the mode read from each key. It holds the webhook handler, the checkout session and billing portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, a key guard that reads the mode of each key, and the build and quality checks.
 
-**Status:** alpha, private, not published.
+**Status:** alpha, not published.
 
-The first release is version 0.0.1. It is not proven in production: the known limits are in [the features page](docs/features.md). Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package) in the repository.
+The first release is version 0.0.1, an alpha under active development. It is not proven in production. Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package) in the repository.
 
 The kit works with Stripe test and live keys. Each client reads the mode from its key, and an event or object is used only in that mode. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 
@@ -78,14 +78,9 @@ export const stripeWebhook = onRequest(
 
 The webhook verifies the signature on the raw body, records each event once and answers with fixed codes.
 
-## Limits of event handling
-
-- **An old preview can remain.** When Stripe has no next invoice for a subscription, for example one that is set to end or has ended, `invoice.upcoming` is recorded as skipped (`no_upcoming_invoice`) and a preview stored earlier under `upcoming_<subscription id>` is not removed. Read it together with the status of the subscription.
-- **Queued flow: nothing replays a record that stays `queued`.** When a job has used up the retries of your queue, its record stays `queued` and the kit does not sweep it. Give the queue a retry setting with backoff (see the [installation guide](docs/installation-guide.md)), watch for such records, and resend the event to the queued endpoint (see `docs/live-setup.md` (in the repository, not in the package)).
-
 ## Configuration
 
-Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does, and its limits, is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` (in the repository, not in the package) in the repository). What a deployment on a real test project showed is in `docs/deployed-run.md` (in the repository, not in the package).
+Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` (in the repository, not in the package) in the repository).
 
 **What the kit creates, and what it does not.** The kit is a package that your own functions call. It creates no function, secret, queue, endpoint, time-to-live policy or security rule; you deploy those (the installation guide shows how, and `node scripts/ttl-policy.mjs command` prints the time-to-live command). At run time the functions you wire write documents to Firestore collections you name and, only through the checkout and Auth functions you wire, create Stripe customers and Checkout sessions in test mode. Removing it deletes nothing: see the uninstall notes in `docs/operations.md`.
 

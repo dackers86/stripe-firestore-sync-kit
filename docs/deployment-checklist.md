@@ -12,7 +12,7 @@ The kit reads the mode from each key and uses only events and sessions in that m
 - Run `npm run doctor`. Its `api_key` check says whether the variable is set and is a test-mode secret key, and it never prints the value. See [doctor.md](doctor.md).
 - A publishable or malformed key makes the kit throw before any request, with a message that does not contain the key.
 
-Checked on a real project: the key and the signing secrets were held as function secrets and were never printed (see [deployed-run.md](deployed-run.md)). Not checked: the refusal of a live or restricted key on the deployed project, which is tested with fake clients only.
+Checked on a real project: the key and the signing secrets were held as function secrets and were never printed. Not checked: the refusal of a live or restricted key on the deployed project, which is tested with fake clients only.
 
 ## 2. The webhook signing secret
 
@@ -75,7 +75,7 @@ Checked: on the Firestore emulator (`test/emulator/security-rules.test.ts`). Che
 - To remove everything: the endpoint, the functions, the function secrets, the time-to-live policy, the collections and the `subscription` claim, in the order given in `okf/playbooks/uninstall-and-clean-up.md`. The same list is in "Uninstall and clean up" in [operations.md](operations.md).
 - On a shared Stripe account, delete or archive only objects you tagged yourself. An untagged object cannot be told from someone else's. See [integration-tests.md](integration-tests.md).
 
-Checked on a real project: the notes were followed up to teardown, and they were corrected where they were incomplete; the test project is kept as an ongoing environment (see [deployed-run.md](deployed-run.md)), so the removal steps are not run on it. Not checked: deleting the functions, the secrets, the endpoints and the project, and what happens to the queue and to a deleted function's trigger.
+Checked on a real project: the notes were followed up to teardown, and they were corrected where they were incomplete; the test project is kept as an ongoing environment, so the removal steps are not run on it. Not checked: deleting the functions, the secrets, the endpoints and the project, and what happens to the queue and to a deleted function's trigger.
 
 ## What is verified, and what is not
 
@@ -83,6 +83,6 @@ Verified, in every pull request: unit tests with fake clients, the Firestore emu
 
 Verified locally against the Stripe test API: `npm run test:integration` with a test key (see [integration-tests.md](integration-tests.md)); it is not run in continuous integration.
 
-Verified on a real test project, in one run: a packed install, real function secrets, signed test deliveries to the plain and the queued endpoint, a resent event, the Auth user-created and user-deleted functions, the time-to-live policy on `stripeEvents`, and the uninstall notes up to teardown. The record of that run is [deployed-run.md](deployed-run.md); read it for what was and was not seen.
+Verified on a real test project, in one run: a packed install, real function secrets, signed test deliveries to the plain and the queued endpoint, a resent event, the Auth user-created and user-deleted functions, the time-to-live policy on `stripeEvents`, and the uninstall notes up to teardown.
 
 Not verified on a real project: checkout, claims, the mobile payment sheets, the backfill and catalogue sync functions, the erasure function, a delivery retried after a failure, a rolled signing secret, the rules as a client meets them, a second run, and anything with a real card. A test-mode project is all the kit supports; nothing here says it is ready for live use. The open items are the L rows in [production-readiness.md](production-readiness.md).
