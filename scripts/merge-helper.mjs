@@ -21,14 +21,35 @@ const GREEN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 export const FORK_WORKFLOW = 'ci';
 export const FORK_JOBS = ['gates', 'emulator'];
 
-/** The head named by the last clearance line for this pull request, or null. A line reads `PR <number> sha <40 hex>`. */
+const WITHDRAWAL =
+  /(?<![a-z])(?:not[\s_*-]+(?:yet[\s_*-]+)?cleared|uncleared|withdr[ae]w[a-z]*|hold|held|fail(?:s|ed|ure)?|revoked?|blocked|do[\s_-]+not[\s_-]+merge)(?![a-z])/i;
+
+/** True when a line that says a head is withdrawn speaks about this pull request and this head. */
+function withdraws(line, number, head) {
+  const named = [...line.matchAll(/\bPR\W*(\d+)/gi)].map((m) => Number(m[1]));
+  const shas = line.toLowerCase().match(/(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/g) ?? [];
+  const namesHead = shas.some((s) => head.startsWith(s));
+  if (named.length === 0) return namesHead;
+  // another full head of the same pull request leaves this one as it is; a line with no full head withdraws whatever was cleared
+  return named.includes(number) && (namesHead || !shas.some((s) => s.length === 40));
+}
+
+/**
+ * The head named by the last clearance line for this pull request, or null. A line reads `PR <number> sha <40 hex>`. A later line that says not
+ * cleared, withdrawn, held or fail (or revoked, blocked, do not merge) about that head withdraws it until a later clearance line, and is never a
+ * clearance itself.
+ */
 export function clearanceFor(text, number) {
   let found = null;
-  for (const line of String(text ?? '').split('\n')) {
+  for (const line of String(text ?? '').split(/\r\n|\r|\n/)) {
     // a record of a test run, of a verification or of a security check is not a clearance
     if (/\bsha\s+[0-9a-f]{40}\s+(local-run|independent-run|verification|security)\b/i.test(line))
       continue;
     if (/\bsecurity\b[\W_]*(?:pass|fail)/i.test(line)) continue;
+    if (WITHDRAWAL.test(line)) {
+      if (found !== null && withdraws(line, number, found)) found = null;
+      continue;
+    }
     const m = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\b/i.exec(line);
     if (!m || Number(m[1]) !== number) continue;
     const sha = /\b([0-9a-f]{40})\b/.exec(line);

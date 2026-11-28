@@ -866,3 +866,59 @@ test('the command line refuses a record file inside the repository by any path',
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('a later line that says not cleared, withdrawn, held or fail withdraws the cleared head', async () => {
+  const cleared = `PR 7 sha ${SHA} cleared\n`;
+  for (const line of [
+    `PR 7 sha ${SHA} not cleared`,
+    `PR 7 sha ${SHA} NOT CLEARED`,
+    `PR 7 sha ${SHA} not-cleared`,
+    `PR 7 sha ${SHA} not yet cleared`,
+    `PR 7 sha ${SHA} withdrawn`,
+    `PR 7 sha ${SHA} clearance withdrawal`,
+    `PR 7 sha ${SHA} held`,
+    `PR 7 sha ${SHA} on hold`,
+    `PR 7 sha ${SHA} fail`,
+    `PR 7 sha ${SHA} failed review`,
+    `PR 7 sha ${SHA} fails security`,
+    `PR 7 sha ${SHA} security_check fail`,
+    `PR 7 sha ${SHA} revoked`,
+    `PR 7 sha ${SHA} blocked`,
+    `PR 7 sha ${SHA}: do not merge`,
+    `PR 7 sha ${SHA.slice(0, 12)} not cleared`,
+    `PR 7 not cleared`,
+    `**PR 7** withdrawn`,
+    `NOT CLEARED: PR 7 sha ${SHA}`,
+    `held: ${SHA}`,
+    `PR 8 and PR 7: held`,
+  ]) {
+    for (const end of ['\n', '\r']) {
+      const text = `${cleared}${line}${end}`;
+      assert.equal(clearanceFor(text, 7), null, line);
+    }
+    // never a clearance on its own
+    assert.equal(clearanceFor(`${line}\n`, 7), null, line);
+    const gh = fakeGh(PR());
+    const r = await attempt({
+      gh,
+      clearancesText: `${cleared}${line}\n${SECURITY}`,
+      override: { reason: 'owner says so anyway' },
+    });
+    assert.equal(r.merged, false, line);
+    assert.equal(gh.merges().length, 0, line);
+  }
+});
+
+test('a withdrawal of another head or another pull request leaves a clearance, and a new line restores it', () => {
+  const cleared = `PR 7 sha ${SHA} cleared\n`;
+  for (const line of [
+    `PR 7 sha ${OTHER} not cleared`,
+    `PR 8 sha ${SHA} withdrawn`,
+    `PR 70 not cleared`,
+    `held for another reason`,
+    `PR 7 sha ${SHA} cleared, the threshold is unchanged`,
+  ])
+    assert.equal(clearanceFor(`${cleared}${line}\n`, 7), SHA, line);
+  assert.equal(clearanceFor(`${cleared}PR 7 sha ${SHA} held\n${cleared}`, 7), SHA);
+  assert.equal(clearanceFor(`PR 7 sha ${OTHER} not cleared\n${cleared}`, 7), SHA);
+});
