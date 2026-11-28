@@ -13,4 +13,4 @@ The watcher opens one issue per change; `okf/concepts/upstream-watcher.md` says 
 5. Run `npm run ci`, and `npm run test:emulator` if a store or the sync is touched.
 6. Close the issue with a comment naming the pull request that answers it.
 
-Test mode only. Opening issues from the watcher live is the owner's decision (`docs/operations.md`); use `node scripts/upstream-watch.mjs --dry-run` to see what a run would open.
+Test mode only. Opening issues from the watcher live is the maintainers' decision (`docs/operations.md`); use `node scripts/upstream-watch.mjs --dry-run` to see what a run would open.
