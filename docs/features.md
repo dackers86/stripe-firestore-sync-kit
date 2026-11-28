@@ -68,4 +68,6 @@ Customer records, entitlements and the catalogue (products and prices) are still
 
 ## What the tests cover
 
+Testing covers the unit tests (`npm test`), the emulator tests (`npm run test:emulator`) and an integration run against the Stripe test-mode API (`npm run test:integration`, see `docs/integration-tests.md` (in the repository, not in the package)), none of which uses a live Stripe account.
+
 Unit tests use fakes for Stripe, Firebase and the queue. The store and sync tests also run against the Firestore emulator (`npm run test:emulator`). A run on a dedicated Firebase test project covered an install from the packed package, function secrets, signed test events to the plain and the queued endpoints, the Auth user-created and user-deleted functions, and the time-to-live policy. It did not cover checkout, claims, the payment sheets, the backfill, catalogue sync, the erasure function, a rolled secret, or a redelivery after a failing handler, which was not forced. In the queued flow, the endpoint and the task-queue worker were deployed, and the queued events were recorded as applied; the record does not say how the worker was triggered. The kit has not been run with a live Stripe account. The deployment checklist says what was checked on a real project and what was not.
