@@ -20,7 +20,8 @@ export interface SessionHandlersInput {
   /**
    * Optional. The trial store of the checkout function. A session that claimed a trial and expired unused gives the claim back, so the user is offered the
    * trial again. The session says which price it claimed in its metadata (`trialPriceId`); a session without it, or an expired session of an erased user,
-   * releases nothing. A failing release makes the event fail, so Stripe delivers it again.
+   * releases nothing. The claim is
+   * given back after the session is recorded, once per delivery; a failing release makes the event fail, so Stripe delivers it again.
    */
   readonly trials?: TrialStore;
 }
@@ -62,7 +63,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   const onExpired: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !SESSION_ID.test(id)) return { skipped: 'no_session_id' };
-    let released = false;
+    let claim: { readonly uid: string; readonly priceId: string } | undefined;
     /** One attempt: the revision, then the fetch, then the write. */
     const syncOnce = async () => {
       const revision = await input.sessions.revision(id); // read before the fetch
@@ -80,11 +81,6 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
       const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
         'trialPriceId'
       ];
-      const claimed = typeof trialPrice === 'string' && PRICE_ID.test(trialPrice);
-      if (input.trials !== undefined && claimed && !released) {
-        await input.trials.release(uid, trialPrice);
-        released = true; // once per delivery, however often the session is fetched
-      }
       const state: SessionState = {
         status: 'expired',
         mode: session.mode,
@@ -94,9 +90,16 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
         observedAt,
       };
       const written = await input.sessions.apply(id, state, revision);
-      return written === 'conflict' ? written : undefined;
+      if (written === 'conflict') return written;
+      if (typeof trialPrice === 'string' && PRICE_ID.test(trialPrice)) {
+        claim = { uid, priceId: trialPrice };
+      }
+      return undefined;
     };
-    return retryOnConflict(syncOnce);
+    const answer = await retryOnConflict(syncOnce);
+    // Only after the write: a delivery that fails before it has given nothing back, so its repeat cannot free a claim made meanwhile.
+    if (claim !== undefined) await input.trials?.release(claim.uid, claim.priceId);
+    return answer;
   };
   return withModeOnHandlers(mode, { 'checkout.session.expired': onExpired });
 }
