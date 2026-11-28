@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireLock, freePorts, writePortedConfig } from './emulator-lock.mjs';
 import { isMain } from './is-main.mjs';
+import { addProcess, closeRun, objectsMayExist, startRun, tidyRuns } from './run-records.mjs';
 import { onStop, removeDebugLogs, runQuiet } from './run-quiet.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
@@ -87,8 +88,66 @@ export function checkPrerequisites({ env, stripeCli, java }) {
   return messages.length === 0 ? { run: true } : { run: false, exitCode: 0, messages };
 }
 
-async function main() {
+const CLEANUP = 'npm run test:integration:cleanup';
+
+/** The lines about earlier runs of this checkout that still need attention. */
+export function runNotices({ pending, running, unreadable = [] }) {
+  return [
+    ...unreadable.map(
+      (id) => `the record of run ${id} cannot be read: it is kept, and nothing is done for it.`,
+    ),
+    ...running.map(
+      ({ id, pids }) =>
+        `run ${id} still has processes (${pids.join(' ')}; a negative number is a process group): left alone. If it was killed, end them first.`,
+    ),
+    ...(pending.length > 0
+      ? [
+          `interrupted run(s) ${pending.join(' ')} can still have objects at Stripe: run \`${CLEANUP}\`.`,
+        ]
+      : []),
+  ];
+}
+
+/** `--cleanup`: removes what ended, interrupted runs left. No emulator, build or Stripe CLI is needed. */
+export async function cleanup(
+  root,
+  env,
+  { tidy = tidyRuns, run = runQuiet, say = console.log } = {},
+) {
+  const verdict = checkPrerequisites({ env, stripeCli: true, java: true });
+  const state = tidy(root); // the logs of ended runs go also without a key
+  const { running, unreadable } = state;
+  for (const line of runNotices({ pending: [], running, unreadable })) say(line);
+  if (state.pending.length === 0) {
+    say('no interrupted run of this checkout has anything to clean up.');
+    return 0;
+  }
+  if (!verdict.run) {
+    for (const line of [
+      ...verdict.messages,
+      ...runNotices({ pending: state.pending, running: [] }),
+    ])
+      say(line);
+    return 2;
+  }
+  const code = await run(
+    join(root, 'node_modules', '.bin', 'vitest'),
+    ['run', '--config', 'vitest.cleanup.config.ts'],
+    { cwd: root, env: { ...env, KIT_IT_FILTERED: '1' } },
+    { secrets: [env['STRIPE_TEST_SECRET_KEY']] },
+  );
+  const { pending } = tidy(root);
+  for (const line of runNotices({ pending, running: [] })) say(line);
+  return pending.length > 0 ? 1 : code;
+}
+
+async function main(args) {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+  if (args.length > 0) {
+    if (args.length === 1 && args[0] === '--cleanup') return cleanup(root, process.env);
+    console.error('usage: test-integration [--cleanup]');
+    return 2;
+  }
   const started = Date.now();
   const env = javaEnv(process.env);
   const id = randomBytes(3).toString('hex'); // one id for the emulators and every test file of this run
@@ -121,6 +180,10 @@ async function main() {
     auth: AUTH_PORT,
     functions: FUNCTIONS_PORT,
   });
+  // Earlier runs that ended lose their logs here; their objects at Stripe are removed only by the clean-up command.
+  for (const line of runNotices(tidyRuns(root))) console.error(`test:integration: ${line}`);
+  // The emulators run in a folder of this run, so their logs are known to be this run's.
+  const logs = startRun(root, id);
   const firebase = join(root, 'node_modules', '.bin', 'firebase');
   // The emulators' own output is discarded: it can hold what was sent to them, and nothing could be sure to filter it.
   // The emulator process never gets the key: it is started with an environment without it, and only the test process has it.
@@ -137,12 +200,13 @@ async function main() {
       '--non-interactive',
     ],
     {
-      cwd: root,
+      cwd: logs,
       env: emulatorEnv(env, id),
       stdio: 'ignore',
       detached: true,
     },
   );
+  if (emulator.pid !== undefined) addProcess(root, id, -emulator.pid);
   const stop = () => {
     try {
       process.kill(-emulator.pid, 'SIGTERM');
@@ -162,6 +226,9 @@ async function main() {
       removeDebugLogs(folder, started);
     config.remove();
     release();
+    if (!closeRun(root, id)) {
+      console.error(`test:integration: ${runNotices({ pending: [id], running: [] })[0]}`);
+    }
   };
   onStop(tidy);
   try {
@@ -175,6 +242,7 @@ async function main() {
         return 1;
       }
     }
+    objectsMayExist(root, id);
     // The tests' own output is discarded: only the reporter's lines are printed (see run-quiet.mjs).
     return await runQuiet(
       join(root, 'node_modules', '.bin', 'vitest'),
@@ -191,7 +259,10 @@ async function main() {
           GCLOUD_PROJECT: PROJECT,
         },
       },
-      { secrets: [process.env['STRIPE_TEST_SECRET_KEY']] },
+      {
+        secrets: [process.env['STRIPE_TEST_SECRET_KEY']],
+        onSpawn: (pid) => addProcess(root, id, pid),
+      },
     );
   } finally {
     tidy();
@@ -199,5 +270,5 @@ async function main() {
 }
 
 if (isMain(import.meta.url)) {
-  process.exitCode = await main();
+  process.exitCode = await main(process.argv.slice(2));
 }

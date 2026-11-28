@@ -32,6 +32,15 @@ interface Tagged {
 const all = <T>(list: { autoPagingToArray(options: { limit: number }): Promise<T[]> }) =>
   list.autoPagingToArray({ limit: MAX });
 
+/** The id of the account the key belongs to, or undefined when it cannot be read. */
+export async function currentAccount(stripe: Stripe): Promise<string | undefined> {
+  try {
+    return (await stripe.accounts.retrieveCurrent()).id;
+  } catch {
+    return undefined; // the error is not printed: its message can hold a value
+  }
+}
+
 /** Lists what the run with this id left among the objects made since `sinceS` (seconds). */
 export async function runObjects(stripe: Stripe, id: string, sinceS: number): Promise<RunObjects> {
   const mine = (object: Tagged): boolean => isOfRun(object.metadata?.[TAG_KEY], id);

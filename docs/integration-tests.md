@@ -16,7 +16,7 @@ The command prints its own messages, the build's output (the build gets no key) 
 
 Both output streams of the test run are discarded, so nothing a test, a library or a child process writes there is printed or kept, whole or in part. The report is a temporary file whose path only the reporter and the final clean-up have (the test files do not get it); the command prints it through `scripts/redact-output.mjs`, which removes API keys, signing secrets, ephemeral keys, client secrets, webhook signatures and objects marked as events, and then deletes it. When a run ends before the reporter wrote anything, the command says so and shows nothing else.
 
-The emulators never get the key. Their output is discarded too, and the command refuses to run with `KIT_IT_EMULATOR_LOG` set, because an emulator log cannot be filtered. The debug logs the emulators write beside the project (`firestore-debug.log` and the like) are removed when the run ends or is asked to stop; a run that is killed outright can leave them, so delete them by hand.
+The emulators never get the key. Their output is discarded too, and the command refuses to run with `KIT_IT_EMULATOR_LOG` set, because an emulator log cannot be filtered. The emulators run in a folder of the run, `.kit-it/<run id>/`, so their debug logs (`firestore-debug.log` and the like) are written there. The folder is removed when the run ends or is asked to stop. A run that is killed outright leaves it; the next run, or the [clean-up command](#interrupted-runs), removes it once no process of that run is left.
 
 These rules cover the command's output and the files it makes. They cannot stop test code that deliberately writes somewhere else; a unit test fails for an integration file that uses a file-writing call. A direct Vitest run with `vitest.integration.config.ts` and a key is refused with a message to use the command; without that file Vitest does not run these tests. To see why a test failed beyond the report, reproduce it in a unit test with made-up values.
 
@@ -48,7 +48,18 @@ Every Stripe object a test creates itself is tagged with the metadata key `kit_i
 
 The kit takes no metadata for a Checkout Session, so a session it makes has no tag. The Checkout tests that would leave one open keep the ids their own create calls got back, check that each was made for the test's user, tag it on that proof and expire it before the customer is removed (deleting a customer does not expire its sessions). The account is never searched for them.
 
-**What stays in the account.** A price cannot be deleted through the API ([manage prices](https://docs.stripe.com/products-prices/manage-prices)), and a product can be [deleted](https://docs.stripe.com/api/products/delete) only when it has no price, so those stay, archived. Finished objects stay too: payments, charges, refunds, disputes, invoices, canceled subscriptions and PaymentIntents, expired sessions, and the events. Objects without the run's tag are never touched. A run that is interrupted before its end skips this, and its objects stay until someone removes them by hand.
+**What stays in the account.** A price cannot be deleted through the API ([manage prices](https://docs.stripe.com/products-prices/manage-prices)), and a product can be [deleted](https://docs.stripe.com/api/products/delete) only when it has no price, so those stay, archived. Finished objects stay too: payments, charges, refunds, disputes, invoices, canceled subscriptions and PaymentIntents, expired sessions, and the events. Objects without the run's tag are never touched. A run that is interrupted before its end skips this; see below.
+
+### Interrupted runs
+
+Each run writes a record, `.kit-it/<run id>.json`, with its id, start time, process ids, the id of the Stripe account its key belongs to and whether its clean-up finished; no key. `npm run test:integration:cleanup`, with the same test-mode key, goes through the records of runs that have no process left and did not finish their clean-up, and does for each what the final clean-up does: it acts only on objects that carry that run's tag, lists them again, and forgets the record when none is left. Objects without the tag are never touched. It needs no emulator or Stripe CLI. `npm run test:integration` only names such runs when it starts; it removes nothing at Stripe for them.
+
+Limits:
+
+- A run with a process still there is left alone, with its process ids; end them first if the run was killed. Stopping only the runner can leave the tests running.
+- Only runs recorded in this checkout are known. Another checkout's or machine's runs are never touched, and deleting `.kit-it` loses the records.
+- A run is marked as cleaned, and its record removed, only when the key in use belongs to the account recorded for the run. With a key of another account, a record with no account id (the id could not be read when the run started, or the run stopped before that) or a key whose account cannot be read, the command does nothing for the run, keeps the record and says why. A record that cannot be read at all is also kept and named. Remove such a record by hand once you have checked the account.
+- An object that the run did not get to tag, such as one the kit made during a test just before the stop, carries no tag and stays.
 
 To check the clean-up, set `KIT_IT_FORCE_FAILURE` to `after-each` (every test fails after its work) or `during` (every wait for a document fails in the middle of a test) and run the command: the run must fail and still report nothing left.
 
