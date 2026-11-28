@@ -1,8 +1,8 @@
-// Package contents check (standard library only): `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules,
+// Package contents check: `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules,
 // package.json and the documents under docs/ and okf/ (every relative link in a packaged document must resolve to a packaged file), the built entry points must be present, and every target of the exports map must be packed.
 // It also checks the manifest (no runtime dependencies, the three peer dependencies, the package fields, private, no install-time scripts, no publishConfig) and that
-// the built files import only Node's own modules and stripe. No workflow may publish except the reviewed release workflow: no publish command, no registry token and no
-// OIDC permission for a registry login anywhere else (publishing needs the owner's explicit go, see docs/releasing.md).
+// the built files import only Node's own modules and stripe. Only the reviewed release workflow may publish: every other workflow is held to listed commands, actions, permissions and
+// secrets (scripts/workflow-guard.mjs) (publishing needs the owner's explicit go, see docs/releasing.md).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
@@ -10,6 +10,7 @@ import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
 import { RELEASE_WORKFLOW, evaluateReleaseWorkflow } from './release-workflow.mjs';
+import { evaluateOtherWorkflow } from './workflow-guard.mjs';
 
 /** The documents that are packed: the installation guide and every page that the packaged documents link to, followed transitively. */
 const DOCUMENTS = [
@@ -200,14 +201,16 @@ const PUBLISH_PATTERNS = [
 ];
 
 /**
- * -> [problem strings] for the text of one workflow file: it must not contain a way to publish. The one exception is the release workflow,
- * which must be exactly the reviewed text (scripts/release-workflow.mjs).
+ * -> [problem strings] for the text of one workflow file. The release workflow must be exactly the reviewed text
+ * (scripts/release-workflow.mjs). Every other workflow must hold no publish command or registry credential and keep to the lists in
+ * scripts/workflow-guard.mjs.
  */
 export function evaluateWorkflow(file, text) {
   if (posix.basename(file) === RELEASE_WORKFLOW) return evaluateReleaseWorkflow(file, text);
-  return PUBLISH_PATTERNS.filter(([re]) => re.test(text)).map(
+  const found = PUBLISH_PATTERNS.filter(([re]) => re.test(text)).map(
     ([, what]) => `${file} contains ${what}: no workflow may publish`,
   );
+  return found.length > 0 ? found : evaluateOtherWorkflow(file, text);
 }
 
 function main() {
