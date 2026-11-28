@@ -51,16 +51,15 @@ describe('a test step changes only what carries this run’s tag', () => {
       );
   });
 
-  it('leaves an untagged object alone in the clean-up and names it; a deleted one needs nothing', async () => {
-    const said: string[] = [];
+  it('leaves an untagged object alone in a clean-up step, which fails with its id; a deleted one needs nothing', async () => {
     let acted = 0;
     const act = () => Promise.resolve(void (acted += 1));
     for (const other of NOT_OURS)
-      await ifOwned(resource(other), 'prod_1', act, (line) => said.push(line));
-    await ifOwned(resource({ deleted: true }), 'cus_2', act, (line) => said.push(line));
+      await expect(ifOwned(resource(other), 'prod_1', act)).rejects.toThrow(
+        'left without the run tag prod_1',
+      );
+    await ifOwned(resource({ deleted: true }), 'cus_2', act);
     expect(acted).toBe(0);
-    expect(said).toHaveLength(NOT_OURS.length);
-    expect(said[0]).toContain('prod_1');
     await ifOwned(resource({ metadata: { kit_integration: runTag() } }), 'prod_3', act);
     expect(acted).toBe(1);
   });
@@ -83,6 +82,18 @@ describe('a test step changes only what carries this run’s tag', () => {
       await expect(claim(target, 'x_1', proof)).rejects.toThrow('refused x_1');
       expect(target.changes).toEqual([]);
     }
+  });
+
+  it('no integration file writes a file of its own, which could keep an event or a secret', () => {
+    const folder = join(import.meta.dirname, 'integration');
+    const writing = readdirSync(folder)
+      .filter((file) => file.endsWith('.ts') && file !== 'quiet-reporter.ts')
+      .filter((file) =>
+        /\b(?:writeFile|appendFile|createWriteStream|writeSync|openSync)(?:Sync)?\b/.test(
+          readFileSync(join(folder, file), 'utf8'),
+        ),
+      );
+    expect(writing).toEqual([]);
   });
 
   it('is the only way an integration file changes anything at Stripe', () => {
