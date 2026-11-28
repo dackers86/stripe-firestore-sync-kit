@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { decideWrite, NO_RECORD, revisionOf } from './order.js';
 import type { UnlinkedStore, UnlinkedSubscription } from './unlinked-types.js';
 
 /** An in-memory store of unlinked subscriptions, for tests and local use. */
@@ -7,14 +9,22 @@ export function createMemoryUnlinkedStore(): UnlinkedStore {
     records: all.slice(0, limit),
     truncated: all.length > limit,
   });
+  const marks = new Map<string, string>();
+  const revision = (id: string): string => {
+    const record = records.get(id);
+    return record === undefined ? NO_RECORD : revisionOf(marks.get(id), record.observedAtMs);
+  };
   return {
-    put(record) {
+    revision: (id) => Promise.resolve(revision(id)),
+    put(record, expected) {
       const existing = records.get(record.id);
-      if (existing !== undefined && existing.observedAtMs > record.observedAtMs) {
-        return Promise.resolve('skipped_older');
+      const stored = existing && { status: existing.status, revision: revision(record.id) };
+      const result = decideWrite(stored, record, expected);
+      if (result === 'written') {
+        marks.set(record.id, randomUUID());
+        records.set(record.id, { ...record, priceIds: [...record.priceIds] });
       }
-      records.set(record.id, { ...record, priceIds: [...record.priceIds] });
-      return Promise.resolve('written');
+      return Promise.resolve(result);
     },
     listForCustomer: (customerId, limit) =>
       Promise.resolve(

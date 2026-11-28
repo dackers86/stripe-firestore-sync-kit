@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { PaymentDatabase } from '../payments/firestore-payment-store.js';
+import { decideWrite, NO_RECORD, revisionOf } from './order.js';
 import type { UnlinkedList, UnlinkedStore } from './unlinked-types.js';
 
 /** A Firestore database that can also run the two reads the store makes. A `Firestore` of `firebase-admin` has this shape. */
@@ -30,8 +32,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * An unlinked-subscription store on Firestore: `stripeUnlinkedSubscriptions/{subscriptionId}` holds the customer id, the status, the price ids, the
- * time the state was observed and `expiresAt`. It is for the server only: no client rule reads or writes it. `put` runs in one transaction and
- * keeps the newer state. `expiresAt` is a date for an optional time-to-live policy; without one, a record stays until its customer is linked.
+ * time the state was observed, `expiresAt` and `revision` (a random mark that every write changes). It is for the server only: no client rule
+ * reads or writes it. `put` runs in one transaction and applies `decideWrite`, the rule of the subscription store. `expiresAt` is a date for an optional time-to-live policy; without one, a record stays until its customer is linked.
  */
 export function createFirestoreUnlinkedStore(
   db: UnlinkedDatabase,
@@ -79,22 +81,37 @@ export function createFirestoreUnlinkedStore(
     if (!SUBSCRIPTION_ID.test(id)) throw new TypeError('not a subscription id');
     return db.collection(collection).doc(id);
   };
+  /** What the write rule needs of a stored document. */
+  const storedOf = (data: Record<string, unknown> | undefined) => {
+    if (data === undefined) return undefined;
+    const at = data['observedAtMs'];
+    return {
+      status: typeof data['status'] === 'string' ? data['status'] : '',
+      revision: revisionOf(data['revision'], typeof at === 'number' ? at : 0),
+    };
+  };
   return {
-    async put(record) {
+    async revision(subscriptionId) {
+      const ref = refOf(subscriptionId);
+      return db.runTransaction(async (transaction) => {
+        return storedOf((await transaction.get(ref)).data())?.revision ?? NO_RECORD;
+      });
+    },
+    async put(record, expected) {
       const ref = refOf(record.id);
       if (!CUSTOMER_ID.test(record.customerId)) throw new TypeError('not a customer id');
       return db.runTransaction(async (transaction) => {
-        const existing = (await transaction.get(ref)).data()?.['observedAtMs'];
-        if (typeof existing === 'number' && existing > record.observedAtMs)
-          return 'skipped_older' as const;
+        const result = decideWrite(storedOf((await transaction.get(ref)).data()), record, expected);
+        if (result !== 'written') return result;
         transaction.set(ref, {
           customerId: record.customerId,
           status: record.status,
           priceIds: [...record.priceIds],
           observedAtMs: record.observedAtMs,
           expiresAt: new Date(record.observedAtMs + ttlDays * DAY_MS),
+          revision: randomUUID(),
         });
-        return 'written' as const;
+        return result;
       });
     },
     async listForCustomer(customerId, limit) {

@@ -76,9 +76,10 @@ export function createUnlinkedAttachHandlers(
     typeof store?.listForCustomer !== 'function' ||
     typeof store.list !== 'function' ||
     typeof store.remove !== 'function' ||
-    typeof store.put !== 'function'
+    typeof store.put !== 'function' ||
+    typeof store.revision !== 'function'
   ) {
-    throw new TypeError('unlinked must provide put, listForCustomer, list and remove');
+    throw new TypeError('unlinked must provide revision, put, listForCustomer, list and remove');
   }
   assertErasedChoice(options.erased);
   assertSubscriptionStore(options.store);
