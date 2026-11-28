@@ -52,13 +52,13 @@ The kit takes no metadata for a Checkout Session, so a session it makes has no t
 
 ### Interrupted runs
 
-Each run writes a record, `.kit-it/<run id>.json`, with its id, start time and process ids and whether its clean-up finished; no key and nothing from Stripe. `npm run test:integration:cleanup`, with the same test-mode key, goes through the records of runs that have no process left and did not finish their clean-up, and does for each what the final clean-up does: it acts only on objects that carry that run's tag, lists them again, and forgets the record when none is left. Objects without the tag are never touched. It needs no emulator or Stripe CLI. `npm run test:integration` only names such runs when it starts; it removes nothing at Stripe for them.
+Each run writes a record, `.kit-it/<run id>.json`, with its id, start time, process ids, the id of the Stripe account its key belongs to and whether its clean-up finished; no key. `npm run test:integration:cleanup`, with the same test-mode key, goes through the records of runs that have no process left and did not finish their clean-up, and does for each what the final clean-up does: it acts only on objects that carry that run's tag, lists them again, and forgets the record when none is left. Objects without the tag are never touched. It needs no emulator or Stripe CLI. `npm run test:integration` only names such runs when it starts; it removes nothing at Stripe for them.
 
 Limits:
 
 - A run with a process still there is left alone, with its process ids; end them first if the run was killed. Stopping only the runner can leave the tests running.
 - Only runs recorded in this checkout are known. Another checkout's or machine's runs are never touched, and deleting `.kit-it` loses the records.
-- With a key of another test account the command finds nothing and forgets the record, so use the key of the run.
+- A run is marked as cleaned, and its record removed, only when the key in use belongs to the account recorded for the run. With a key of another account, a record with no account id (the id could not be read when the run started, or the run stopped before that) or a key whose account cannot be read, the command does nothing for the run, keeps the record and says why. A record that cannot be read at all is also kept and named. Remove such a record by hand once you have checked the account.
 - An object that the run did not get to tag, such as one the kit made during a test just before the stop, carries no tag and stays.
 
 To check the clean-up, set `KIT_IT_FORCE_FAILURE` to `after-each` (every test fails after its work) or `during` (every wait for a document fails in the middle of a test) and run the command: the run must fail and still report nothing left.
