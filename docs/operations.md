@@ -24,6 +24,27 @@ const result = await run(); // counts: listed, applied, skipped, duplicates, ref
 
 Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md` (in the repository, not in the package).
 
+## Repair a stale subscription record
+
+Stripe does not deliver events in the order they were made ([event ordering](https://docs.stripe.com/webhooks)), so the subscription sync fetches the subscription for each event and skips a write whose fetch started before the stored one (`skipped_older`). Each function instance reads that start time from its own clock. **Limit:** when the instance that fetched first is ahead of the one that fetched later by more than the time between the two fetches, the later state is skipped and the older one stays stored, also when the later state is a cancellation. The skipped event is recorded as done, so a repeat delivery does not run it again. The record stays old until another event for the subscription is handled with a later time. The kit does not measure or correct clock differences. A stored `canceled` status is not affected: it is never replaced by another status. The payment, Checkout Session, invoice, entitlement, customer record, catalogue and unlinked subscription stores order their writes by the same kind of time and have the same limit; the steps below cover subscriptions only.
+
+To find a stale record, compare the stored status, prices and period end with the subscription in Stripe. To repair it, run the sync for its id from trusted server code, with the same options as the webhook's subscription handlers, so that the same store and hooks are used. The handler reads only the subscription id from what it is given and fetches the rest:
+
+```ts
+const handlers = createSubscriptionHandlers({
+  ...subscriptionOptions,
+  log: (entry) => console.log(entry.code),
+});
+await handlers['customer.subscription.updated']({
+  id: 'evt_repair',
+  type: 'customer.subscription.updated',
+  livemode: false, // the mode of the key: false for a test-mode key
+  data: { object: { id: 'sub_REPLACE_ME' } },
+});
+```
+
+`written` means the record now holds what Stripe has, and the `afterWrite` hook has run. `skipped_older` means the stored time is still ahead of this machine's clock: run it again after the stored `syncedAt` has passed. This is tested with two made-up clocks on the memory store and the Firestore store over a pretend database; it has not been reproduced on a deployed project.
+
 ## Watch upstream changes
 
 `scripts/upstream-watch.mjs` (in the repository, not in the package) reads ten public sources and opens one GitHub issue, labelled `upstream-change`, for each new change: the release feeds of stripe-node, firebase-functions, firebase-tools and firebase-admin, the Firebase blog feed, the Stripe API changelog and upgrade notes, the Firestore release notes, the Firebase release notes and the Firebase Extensions docs index. Each issue says what changed, links the source, names the part of the kit it may affect and gives the date it was read. See `okf/concepts/upstream-watcher.md` (in the repository, not in the package).

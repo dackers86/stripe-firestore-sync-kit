@@ -45,7 +45,7 @@ The user id is the `firebaseUid` that the checkout function writes into the subs
 Stripe can deliver events more than once and out of order, so the order of arrival never decides the state.
 
 * Every handler fetches the current subscription, so an old event cannot bring old state with it.
-* Each write carries the time its fetch started. A write whose fetch started earlier than the stored one is skipped (`skipped_older`), which covers two events handled at the same time on different function instances. The stored `syncedAt` and the fetch time come from the clock of the machine that ran the function, so the rule assumes those clocks agree within a fraction of a second.
+* Each write carries the time its fetch started. A write whose fetch started earlier than the stored one is skipped (`skipped_older`), which covers two events handled at the same time on different function instances. The stored `syncedAt` and the fetch time come from the clock of the machine that ran the function, so the rule is right only when the clocks of two instances differ by less than the time between their fetches. When they differ by more, the older state can stay stored, also over a cancellation; `docs/operations.md` states the limit and how a stale record is repaired.
 * A canceled subscription stays canceled: canceled is a terminal state that cannot be updated.[^stripe-sub-webhooks] A later fetch that shows another status is skipped (`skipped_terminal`).
 * A repeated delivery is answered by the event record and does no work. A failed fetch or write answers 500 and records nothing, so Stripe sends the event again; the handlers are safe to run twice.
 
