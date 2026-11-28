@@ -27,7 +27,12 @@ const snapshot = (over: Partial<SubscriptionSnapshot> = {}): SubscriptionSnapsho
 });
 
 function setup(kind: 'memory' | 'firestore' = 'memory') {
-  const state = { answer: snapshot(), fetched: 0 };
+  const state: {
+    answer: ReturnType<typeof snapshot>;
+    fetched: number;
+    /** Runs once, while the next fetch is on its way back with what it already read. */
+    during?: () => Promise<unknown>;
+  } = { answer: snapshot(), fetched: 0 };
   const clock = { ms: NOW_MS };
   const db = createFakeFirestore();
   const memory = createMemorySubscriptionStore();
@@ -40,9 +45,13 @@ function setup(kind: 'memory' | 'firestore' = 'memory') {
     handlers: createSubscriptionHandlers({
       erased: false,
       source: {
-        retrieve: () => {
+        retrieve: async () => {
           state.fetched += 1;
-          return Promise.resolve(state.answer);
+          const seen = state.answer;
+          const during = state.during;
+          delete state.during;
+          await during?.();
+          return seen;
         },
       },
       store,
@@ -89,14 +98,17 @@ describe.each(['memory', 'firestore'] as const)(
       expect(t.stored()).toMatchObject({ status: 'active' });
     });
 
-    it('keeps the newer state when a pause event is processed after a resume (out of order)', async () => {
+    it('keeps the newer state when a resume is written while a pause is still being fetched (out of order)', async () => {
       const t = setup(kind);
-      t.state.answer = snapshot({ status: 'active' });
-      await t.deliver('evt_test_r1', 'customer.subscription.resumed');
+      await t.deliver('evt_test_u0', 'customer.subscription.updated');
       t.state.answer = snapshot({ status: 'paused' });
-      t.clock.ms -= 5_000; // the late delivery's fetch began before the stored one
+      t.state.during = async () => {
+        t.state.answer = snapshot({ status: 'active' });
+        await t.deliver('evt_test_r1', 'customer.subscription.resumed');
+      };
       await t.deliver('evt_test_p1', 'customer.subscription.paused');
       expect(t.stored()).toMatchObject({ status: 'active' });
+      expect(t.state.fetched).toBe(4); // the pause fetched again
     });
 
     it('does not undo a cancellation when a resume arrives late', async () => {
@@ -132,12 +144,13 @@ describe.each(['memory', 'firestore'] as const)(
       expect(t.stored()).toMatchObject({ status: 'trialing' });
     });
 
-    it('keeps a later trial end over an earlier fetch of the same notice', async () => {
+    it('keeps a later trial end over a fetch of the same notice that began before it', async () => {
       const t = setup(kind);
-      t.state.answer = snapshot({ status: 'trialing', trialEnd: TRIAL_END + 86_400 });
-      await t.deliver('evt_test_t2', 'customer.subscription.trial_will_end');
       t.state.answer = snapshot({ status: 'trialing', trialEnd: TRIAL_END });
-      t.clock.ms -= 5_000;
+      t.state.during = async () => {
+        t.state.answer = snapshot({ status: 'trialing', trialEnd: TRIAL_END + 86_400 });
+        await t.deliver('evt_test_t2', 'customer.subscription.trial_will_end');
+      };
       await t.deliver('evt_test_t1', 'customer.subscription.trial_will_end');
       expect((t.stored() as { trialEnd: Date }).trialEnd.getTime()).toBe(
         (TRIAL_END + 86_400) * 1000,
@@ -224,12 +237,13 @@ describe.each(['memory', 'firestore'] as const)(
         expect(t.stored()).toEqual(once);
       });
 
-      it(`${type} keeps the newer state when it is processed late (out of order)`, async () => {
+      it(`${type} keeps the newer state when it is overtaken during its fetch (out of order)`, async () => {
         const t = setup(kind);
-        t.state.answer = snapshot({ priceIds: ['price_test_2'] });
-        await t.deliver('evt_test_new', 'customer.subscription.updated');
         t.state.answer = snapshot({ priceIds: ['price_test_1'] });
-        t.clock.ms -= 5_000; // the late delivery's fetch began before the stored one
+        t.state.during = async () => {
+          t.state.answer = snapshot({ priceIds: ['price_test_2'] });
+          await t.deliver('evt_test_new', 'customer.subscription.updated');
+        };
         await t.deliver('evt_test_late', type);
         expect(t.stored()).toMatchObject({ priceIds: ['price_test_2'] });
       });

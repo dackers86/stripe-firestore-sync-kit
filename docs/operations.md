@@ -24,11 +24,22 @@ const result = await run(); // counts: listed, applied, skipped, duplicates, ref
 
 Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md` (in the repository, not in the package).
 
-## Repair a stale subscription record
+## Order of stored state
 
-Stripe does not deliver events in the order they were made ([event ordering](https://docs.stripe.com/webhooks)), so the subscription sync fetches the subscription for each event and skips a write whose fetch started before the stored one (`skipped_older`). Each function instance reads that start time from its own clock. **Limit:** when the instance that fetched first is ahead of the one that fetched later by more than the time between the two fetches, the later state is skipped and the older one stays stored, also when the later state is a cancellation. The skipped event is recorded as done, so a repeat delivery does not run it again. The record stays old until another event for the subscription is handled with a later time. The kit does not measure or correct clock differences. A stored `canceled` status is not affected: it is never replaced by another status. The payment, Checkout Session, invoice, entitlement, customer record, catalogue and unlinked subscription stores order their writes by the same kind of time and have the same limit; the steps below cover subscriptions only.
+Stripe does not deliver events in the order they were made ([event ordering](https://docs.stripe.com/webhooks)), so a handler fetches the object from Stripe for each event, and the store decides whether that fetch may be written.
 
-To find a stale record, compare the stored status, prices and period end with the subscription in Stripe. To repair it, run the sync for its id from trusted server code, with the same options as the webhook's subscription handlers, so that the same store and hooks are used. The handler reads only the subscription id from what it is given and fetches the rest:
+**Subscriptions.** The sync reads the record's revision, then fetches the subscription, then writes only if the revision is unchanged, in one transaction. Firestore's page says that all reads and writes of a transaction can be taken to happen at its commit time ([transaction serializability and isolation](https://firebase.google.com/docs/firestore/transaction-data-contention)). When the record changed meanwhile, the sync logs `conflict`, fetches again and tries again; after five attempts the delivery fails (`WriteConflictError`, answered 500), so that Stripe sends the event again. No clock is compared. A `canceled` state replaces another status whatever the revision and is never replaced by one; between two canceled states the revision decides.
+
+- **Assumption, not verified:** a fetch from Stripe that starts after a change returns that change. The order rests on it, and no Stripe statement that promises it was found; only the webhooks page was searched.
+- Each subscription write needs one more document read, and each conflict another fetch.
+- A custom subscription store must provide `revision(id)` and `upsert(snapshot, fetchedAtMs, expected)`.
+- Deploy all functions that write subscriptions together. An instance of an earlier version still orders by its clock and ignores revisions, so the rule holds only once none is left. Stored documents need no migration.
+
+**Other stores: the clock limit remains.** The payment, refund and dispute flag, Checkout Session, invoice, entitlement, customer record, catalogue and unlinked subscription stores still skip a write whose fetch started before the stored one, by the clock of each function instance. When the instance that fetched first is ahead of the one that fetched later by more than the time between the two fetches, the later state is skipped and the older one stays stored until another event is handled with a later time. The kit does not measure or correct clock differences.
+
+### Repair a stale subscription record
+
+A record that an earlier version left old is corrected by the next event for the subscription. To find a stale record, compare the stored status, prices and period end with the subscription in Stripe. To repair it, run the sync for its id from trusted server code, with the same options as the webhook's subscription handlers, so that the same store and hooks are used. The handler reads only the subscription id from what it is given and fetches the rest:
 
 ```ts
 const handlers = createSubscriptionHandlers({
@@ -43,7 +54,7 @@ await handlers['customer.subscription.updated']({
 });
 ```
 
-`written` means the record now holds what Stripe has, and the `afterWrite` hook has run. `skipped_older` means the stored time is still ahead of this machine's clock: run it again after the stored `syncedAt` has passed. This is tested with two made-up clocks on the memory store and the Firestore store over a pretend database; it has not been reproduced on a deployed project.
+`written` means the record now holds what Stripe has, and the `afterWrite` hook has run. This is tested on the memory store and, with a pretend source, on the Firestore emulator; it has not been tried on a deployed project.
 
 ## Watch upstream changes
 

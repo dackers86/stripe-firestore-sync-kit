@@ -26,7 +26,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 const handlers = createSubscriptionHandlers({
   erased: false,
   source: { retrieve: () => Promise.resolve(null) },
-  store: { upsert: () => Promise.resolve(undefined) },
+  store: { revision: () => Promise.resolve('absent'), upsert: () => Promise.resolve(undefined) },
 } as never);
 
 describe('subscription schedule event types the kit records as skipped', () => {

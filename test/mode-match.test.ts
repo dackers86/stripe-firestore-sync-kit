@@ -38,6 +38,7 @@ function recorder(writes: string[]): never {
                 return Promise.resolve({ records: [{ id: 'sub_1' }], truncated: false });
               }
               if (name === 'list') return Promise.resolve({ records: [], truncated: false });
+              if (name === 'revision') return Promise.resolve('absent'); // a read
               if (name.startsWith('get') || name.startsWith('is'))
                 return Promise.resolve(undefined);
               writes.push(name);

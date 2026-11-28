@@ -15,6 +15,7 @@ import type {
   SubscriptionStore,
   UserSubscription,
 } from '../src/subscriptions/types.js';
+import { upsert } from './support/upsert.js';
 
 const snapshot = (
   over: Partial<Omit<SubscriptionSnapshot, 'uid'>> & { uid?: string } = {},
@@ -60,7 +61,7 @@ function setup(
   /** Stores the state like the sync does, then runs the hook if it was stored. */
   const write = async (snap: SubscriptionSnapshot & { uid: string }) => {
     clock += 1;
-    if ((await memory.upsert(snap, clock)) === 'written') await hook(snap);
+    if ((await upsert(memory, snap, clock)) === 'written') await hook(snap);
   };
   return { users, writes, logs, write, memory, claim: () => users.get('user_1')?.['subscription'] };
 }
@@ -129,7 +130,7 @@ describe('the claim follows all of the user subscriptions, not the last one writ
 
   it('does not mix up two users', async () => {
     const t = setup();
-    await t.memory.upsert(snapshot({ id: 'sub_test_other', uid: 'user_2', status: 'active' }), 1);
+    await upsert(t.memory, snapshot({ id: 'sub_test_other', uid: 'user_2', status: 'active' }), 1);
     await t.write(snapshot({ id: 'sub_test_mine', status: 'canceled' }));
     expect(t.claim()).toBeUndefined();
   });
@@ -264,7 +265,11 @@ describe('bounds, size and concurrency', () => {
         const answer = await memory.listForUser(uid, limit);
         if (first) {
           first = false;
-          await memory.upsert(snapshot({ id: 'sub_test_late', status: 'active', created: 300 }), 9);
+          await upsert(
+            memory,
+            snapshot({ id: 'sub_test_late', status: 'active', created: 300 }),
+            9,
+          );
         }
         return answer;
       },
