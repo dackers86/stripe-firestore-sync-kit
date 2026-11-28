@@ -1,5 +1,8 @@
 # stripe-firestore-sync-kit
 
+> [!IMPORTANT]
+> ⚠️ **This is an independent community project.** It is not affiliated with, endorsed by or maintained by Stripe or Google. Stripe, Firebase and Firestore are trademarks of their respective owners.
+
 A Firebase function kit: an npm package that exports Cloud Functions factories which keep Stripe and Firestore in sync, for test and live Stripe keys, with the mode read from each key. It holds the webhook handler, the checkout session and billing portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, a key guard that reads the mode of each key, and the build and quality checks.
 
 **Status:** alpha, private, not published.

@@ -2,7 +2,7 @@
   "name": "function-kit",
   "version": "0.0.1",
   "private": true,
-  "description": "The ready-made function kit beside the library. Not published yet.",
+  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. The ready-made function kit beside the library. Not published yet.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
