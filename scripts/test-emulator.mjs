@@ -13,6 +13,12 @@ import { isMain } from './is-main.mjs';
 export const PROJECT = 'demo-stripe-kit';
 export const FALLBACK_JAVA_HOME = '/opt/homebrew/opt/openjdk@21';
 
+/** -> a message when the emulator's tools are not installed in this folder, or null. Run `npm ci` first. */
+export function prerequisiteProblem(root, exists = existsSync) {
+  if (exists(join(root, 'node_modules', '.bin', 'firebase'))) return null;
+  return 'test:emulator: firebase is not installed in this folder; run npm ci first, then run this command again';
+}
+
 /** -> the environment for the child process, or null when no Java runtime can be found. */
 export function javaEnv(env, exists = existsSync) {
   const home =
@@ -55,6 +61,11 @@ async function main(argv = []) {
     return 2;
   }
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+  const problem = prerequisiteProblem(root);
+  if (problem !== null) {
+    console.error(problem);
+    return 2;
+  }
   const release = await acquireLock({
     onWait: () => console.error('test:emulator: another emulator run holds the lock; waiting'),
   });
@@ -78,7 +89,12 @@ async function main(argv = []) {
         ],
         { cwd: root, env, stdio: 'inherit' },
       )
-        .on('error', () => done(1))
+        .on('error', () => {
+          console.error(
+            'test:emulator: could not start firebase; run npm ci first, then run this command again',
+          );
+          done(2);
+        })
         .on('exit', (code) => done(code ?? 1));
     });
   } finally {
