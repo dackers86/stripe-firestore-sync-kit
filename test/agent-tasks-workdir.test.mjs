@@ -33,7 +33,8 @@ function fixture() {
     'CONTRIBUTING.md': 'contributing guidance',
     'okf/index.md': 'guide',
     'skills/run/SKILL.md': 'skill',
-    '.claude/skills/run/SKILL.md': 'a skill that Claude Code finds',
+    '.agents/skills/run/SKILL.md': 'a skill that agent clients find',
+    '.claude/skills/run': 'link',
     'evals/agent-tasks/tasks/t01/hidden.test.mjs': 'the hidden test',
     'package.json': '{}',
   })) {
@@ -108,7 +109,14 @@ describe('createWorkdir', () => {
       expect(existsSync(join(plain.dir, name)), `plain ${name}`).toBe(false);
     }
     expect(existsSync(join(plain.dir, 'src/a.txt'))).toBe(true);
-    expect(GUIDANCE).toEqual(['AGENTS.md', 'CONTRIBUTING.md', 'okf', 'skills', '.claude/skills']);
+    expect(GUIDANCE).toEqual([
+      'AGENTS.md',
+      'CONTRIBUTING.md',
+      'okf',
+      'skills',
+      '.agents/skills',
+      '.claude/skills',
+    ]);
   });
 
   it('never holds the evals folder or a hidden test, in either arm', async () => {

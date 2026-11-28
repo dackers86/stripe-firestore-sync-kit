@@ -1,6 +1,6 @@
 # Agent task evaluation
 
-Does the guidance in this repository (`AGENTS.md`, `okf/`, `.claude/skills/`, `CONTRIBUTING.md`) change what an agent does with a real task? This is a small set of tasks and a runner that attempts each one with the guidance present and with it removed, and counts what happened, so that lines that change nothing can be cut. <!-- hygiene-allow: H4 the folder name that agent clients discover skills in -->
+Does the guidance in this repository (`AGENTS.md`, `okf/`, `.agents/skills/`, `CONTRIBUTING.md`) change what an agent does with a real task? This is a small set of tasks and a runner that attempts each one with the guidance present and with it removed, and counts what happened, so that lines that change nothing can be cut. <!-- hygiene-allow: H4 the folder name that agent clients discover skills in -->
 
 ## A task
 
@@ -67,7 +67,7 @@ A model run is refused where the sandbox is missing. It uses the processor and t
 node evals/agent-tasks/run.mjs --agent local --model <name> --owner-approved-model-run --guidance-from <commit> --temperature 0.7 --results-line <file outside the repository>
 ```
 
-`--guidance-from <commit>` (a full hash) gives the guided arm the guidance of that commit instead of the guidance at the start of the tasks: the files at `AGENTS.md`, `CONTRIBUTING.md`, `okf/`, `skills/`, `.claude/skills/`, `scripts/standards-check.mjs` and `.github/pull_request_template.md`, read with `git ls-tree` and `git cat-file` as data and written as plain files. Nothing else comes from that commit: the source, the tasks, the hidden tests and the grader are the ones of this checkout, so a commit cannot change what it is graded by. A symbolic link or a submodule under those paths, a path that is not plain, or a file over 1 MB makes the run refuse. The checker that judges the commit of a run is always the one of this checkout, written over the working copy after the agent has finished, so a candidate that changed the checker to always pass still fails a bad commit. The plain arm has no guidance whatever the commit. The offline check takes the same option.
+`--guidance-from <commit>` (a full hash) gives the guided arm the guidance of that commit instead of the guidance at the start of the tasks: the files at `AGENTS.md`, `CONTRIBUTING.md`, `okf/`, `skills/`, `.agents/skills/`, `scripts/standards-check.mjs` and `.github/pull_request_template.md`, read with `git ls-tree` and `git cat-file` as data and written as plain files. Nothing else comes from that commit: the source, the tasks, the hidden tests and the grader are the ones of this checkout, so a commit cannot change what it is graded by. A symbolic link or a submodule under those paths, a path that is not plain, or a file over 1 MB makes the run refuse. The checker that judges the commit of a run is always the one of this checkout, written over the working copy after the agent has finished, so a candidate that changed the checker to always pass still fails a bad commit. The plain arm has no guidance whatever the commit. The offline check takes the same option.
 
 `--temperature` (0 to 2, default 0) is the sampling temperature. At 0 the repeats of a task and arm are identical, so they add nothing: use a temperature above 0 whenever the repeats are meant to show a spread, and for any baseline that takes the spread into account.
 

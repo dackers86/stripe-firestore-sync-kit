@@ -95,7 +95,7 @@ describe('the guidance paths', () => {
       'CONTRIBUTING.md',
       'okf',
       'skills',
-      '.claude/skills',
+      '.agents/skills',
       'scripts/standards-check.mjs',
       '.github/pull_request_template.md',
     ]);

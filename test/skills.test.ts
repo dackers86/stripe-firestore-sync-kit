@@ -1,10 +1,20 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..');
 // hygiene-allow: H4 the folder name that agent clients discover skills in
-const SKILLS = join(ROOT, '.claude', 'skills');
+// the real folders: agent clients that read .agents/skills (Codex) and, through the links below, Claude Code
+const SKILLS = join(ROOT, '.agents', 'skills');
+// hygiene-allow: H4 the folder name that agent clients discover skills in
+const LINKS = join(ROOT, '.claude', 'skills');
 const NAMES = [
   'kit-add-stripe-event-handler',
   'kit-level2-deploy',
@@ -27,6 +37,17 @@ describe('agent skills', () => {
     expect(readdirSync(SKILLS).sort()).toEqual(NAMES);
     expect(existsSync(join(ROOT, 'skills'))).toBe(false);
     for (const name of NAMES) expect(existsSync(join(SKILLS, name, 'SKILL.md')), name).toBe(true);
+  });
+
+  it('has one relative symbolic link per skill in the second skills folder, each resolving to its folder in .agents/skills', () => {
+    expect(readdirSync(LINKS).sort()).toEqual(NAMES);
+    for (const name of NAMES) {
+      const link = join(LINKS, name);
+      expect(lstatSync(link).isSymbolicLink(), name).toBe(true);
+      expect(readlinkSync(link), name).toBe(join('..', '..', '.agents', 'skills', name));
+      expect(realpathSync(link), name).toBe(realpathSync(join(SKILLS, name)));
+      expect(existsSync(join(link, 'SKILL.md')), name).toBe(true);
+    }
   });
 
   it.each(NAMES)('%s has its name and a "Use when" description in the front matter', (name) => {
@@ -81,7 +102,7 @@ describe('agent skills', () => {
   it('are not pointed to as the old skills folder in AGENTS.md, and the evals guidance list names the new folder', () => {
     expect(readFileSync(join(ROOT, 'AGENTS.md'), 'utf8')).not.toContain('`skills/`');
     expect(readFileSync(join(ROOT, 'evals/agent-tasks/lib/workdir.mjs'), 'utf8')).toContain(
-      "'.claude/skills'", // hygiene-allow: H4 the folder name that agent clients discover skills in
+      "'.agents/skills'",
     );
   });
 
