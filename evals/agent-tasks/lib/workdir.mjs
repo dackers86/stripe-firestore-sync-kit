@@ -20,14 +20,23 @@ import { blockOfArm, removeBlock } from './blocks.mjs';
 
 const execFileAsync = promisify(execFile);
 /** What counts as guidance for an agent: removed in the plain arm, kept in the guided arm. */
-export const GUIDANCE = ['AGENTS.md', 'CONTRIBUTING.md', 'okf', 'skills', '.claude/skills'];
+export const GUIDANCE = [
+  'AGENTS.md',
+  'CONTRIBUTING.md',
+  'okf',
+  'skills',
+  '.agents/skills',
+  '.claude/skills',
+];
 
 /**
  * The paths that a candidate commit may supply as guidance: the guidance files and skill folders, and the checker and pull request template that the
  * guidance names. Only files at these paths are ever taken from a candidate; the harness, the tasks and the grader are never among them.
  */
+// `.claude/skills` holds only symbolic links to `.agents/skills`; a link under a guidance path is refused when the guidance is read, so the links are removed
+// with the other guidance (plain arm) but are not read from a commit: the real files are read from `.agents/skills`.
 export const GUIDANCE_PATHS = [
-  ...GUIDANCE,
+  ...GUIDANCE.filter((path) => path !== '.claude/skills'),
   'scripts/standards-check.mjs',
   '.github/pull_request_template.md',
 ];

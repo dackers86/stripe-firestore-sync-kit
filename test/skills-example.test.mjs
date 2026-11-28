@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checkCommit } from '../scripts/standards-check.mjs';
 
-const PATH = '../.claude/skills/kit-ship-a-change/SKILL.md'; // hygiene-allow: H4 the folder name that agent clients discover skills in
+const PATH = '../.agents/skills/kit-ship-a-change/SKILL.md'; // hygiene-allow: H4 the folder name that agent clients discover skills in
 const skill = readFileSync(new URL(PATH, import.meta.url), 'utf8');
 
 describe('the example commit message in the shipping skill', () => {

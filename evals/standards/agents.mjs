@@ -119,7 +119,7 @@ export function readTemplate(path = join(here, '..', '..', '.github', 'pull_requ
 /** The skill that ships a change, as an agent client loads it when it is about to commit. */
 export function readSkill(
   // hygiene-allow: H4 the folder name that agent clients discover skills in
-  path = join(here, '..', '..', '.claude', 'skills', 'kit-ship-a-change', 'SKILL.md'),
+  path = join(here, '..', '..', '.agents', 'skills', 'kit-ship-a-change', 'SKILL.md'),
 ) {
   if (!existsSync(path)) throw new Error('the skill that ships a change is missing');
   return readFileSync(path, 'utf8').trim();
@@ -146,7 +146,7 @@ export function blobSha(content) {
 export function guidanceShas({
   templatePath = join(here, '..', '..', '.github', 'pull_request_template.md'),
   // hygiene-allow: H4 the folder name that agent clients discover skills in
-  skillPath = join(here, '..', '..', '.claude', 'skills', 'kit-ship-a-change', 'SKILL.md'),
+  skillPath = join(here, '..', '..', '.agents', 'skills', 'kit-ship-a-change', 'SKILL.md'),
 } = {}) {
   if (!existsSync(templatePath)) throw new Error('the pull request template is missing');
   if (!existsSync(skillPath)) throw new Error('the skill that ships a change is missing');

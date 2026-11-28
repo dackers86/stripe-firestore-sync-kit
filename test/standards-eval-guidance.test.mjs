@@ -71,7 +71,7 @@ describe('the fingerprints of the guidance', () => {
     const shas = guidanceShas();
     expect(shas.template).toBe(gitBlob('.github/pull_request_template.md'));
     // hygiene-allow: H4 the folder name that agent clients discover skills in
-    expect(shas.skill).toBe(gitBlob('.claude/skills/kit-ship-a-change/SKILL.md'));
+    expect(shas.skill).toBe(gitBlob('.agents/skills/kit-ship-a-change/SKILL.md'));
     expect(Object.keys(shas).sort()).toEqual(['skill', 'standardsBlock', 'template']);
     for (const sha of Object.values(shas)) expect(sha).toMatch(/^[0-9a-f]{40}$/);
   });
