@@ -113,15 +113,19 @@ describe('subscription sync', () => {
     let clock = 100;
     const { deliver, store } = setup(source, () => clock);
     const first = deliver(subscriptionEvent('evt_test_3', 'customer.subscription.updated'));
-    await Promise.resolve();
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    await tick();
     clock = 200;
     const second = deliver(subscriptionEvent('evt_test_4', 'customer.subscription.updated'));
-    await new Promise((r) => setTimeout(r, 0));
+    await tick();
     expect(pending).toHaveLength(2);
     pending[1]?.(snapshot({ status: 'past_due' }));
     await second;
     pending[0]?.(snapshot({ status: 'active' }));
-    await first;
+    await tick();
+    expect(pending).toHaveLength(3); // the first one's record changed: it fetches again
+    pending[2]?.(snapshot({ status: 'past_due' }));
+    expect((await first).status).toBe(200);
     expect(store.get('sub_test_0001')?.status).toBe('past_due');
   });
 
@@ -166,6 +170,31 @@ describe('subscription sync', () => {
       expect(res.body).toMatchObject({ outcome: 'skipped' });
       expect(store.size()).toBe(0);
     }
+  });
+
+  it('answers 500 and records nothing when the record keeps changing during every fetch', async () => {
+    const t: { store?: ReturnType<typeof createMemorySubscriptionStore> } = {};
+    let fetches = 0;
+    const { source } = fakeSource(async () => {
+      fetches += 1;
+      const store = t.store as ReturnType<typeof createMemorySubscriptionStore>;
+      // another writer gets in during each fetch
+      await store.upsert(
+        { ...snapshot(), uid: 'user_1' },
+        fetches,
+        await store.revision('sub_test_0001'),
+      );
+      return snapshot({ status: 'past_due' });
+    });
+    const world = setup(source);
+    t.store = world.store;
+    const res = await world.deliver(
+      subscriptionEvent('evt_test_12', 'customer.subscription.updated'),
+    );
+    expect(res.status).toBe(500);
+    expect(fetches).toBe(5);
+    expect(world.events.size()).toBe(0);
+    expect(world.store.get('sub_test_0001')?.status).toBe('active');
   });
 
   it('answers 500 and records nothing when the fetch fails, and the retry then succeeds', async () => {

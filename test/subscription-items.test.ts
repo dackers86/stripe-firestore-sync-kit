@@ -4,6 +4,7 @@ import { createFirestoreSubscriptionStore } from '../src/subscriptions/firestore
 import { createMemorySubscriptionStore } from '../src/subscriptions/memory-store.js';
 import { toSnapshot, type RetrievedSubscription } from '../src/subscriptions/stripe-source.js';
 import { createFakeFirestore } from './support/fake-firestore.js';
+import { upsert } from './support/upsert.js';
 
 const FIXTURE = JSON.parse(
   readFileSync(
@@ -80,7 +81,7 @@ describe.each(['memory', 'firestore'] as const)('the %s subscription store', (ki
   }
   it('stores the items and the pause, and no field from outside the listed ones', async () => {
     const t = make();
-    await t.store.upsert(snapshotOf(), 1_000);
+    await upsert(t.store, snapshotOf(), 1_000);
     expect(t.stored()).toMatchObject({
       items: ITEMS,
       pauseCollection: { behavior: 'keep_as_draft', resumesAt: new Date(1_801_300_000_000) },
@@ -97,21 +98,23 @@ describe.each(['memory', 'firestore'] as const)('the %s subscription store', (ki
         'cancelAtPeriodEnd',
         'trialEnd',
         'created',
-        kind === 'memory' ? 'syncedAtMs' : 'syncedAt',
+        ...(kind === 'memory' ? ['syncedAtMs'] : ['syncedAt', 'revision']),
       ].sort(),
     );
     expect(JSON.stringify(t.stored())).not.toContain('not-stored');
     expect(JSON.stringify(t.stored())).not.toContain('not_stored');
   });
 
-  it('leaves the newer state in place for a repeat and for an older delivery', async () => {
+  it('leaves the newer state in place for a repeat and for a write from an earlier revision', async () => {
     const t = make();
     const resumed = snapshotOf({ pause_collection: null });
-    await t.store.upsert(resumed, 2_000);
-    const once = { ...t.stored() };
-    await t.store.upsert(resumed, 2_000);
+    const before = await t.store.revision(SUB.id);
+    await upsert(t.store, resumed, 2_000);
+    const once = { ...t.stored(), revision: expect.anything() as unknown };
+    if (kind === 'memory') delete (once as { revision?: unknown }).revision;
+    await upsert(t.store, resumed, 2_000);
     expect(t.stored()).toEqual(once);
-    expect(await t.store.upsert(snapshotOf(), 1_000)).toBe('skipped_older');
+    expect(await t.store.upsert(snapshotOf(), 9_000, before)).toBe('conflict');
     expect(t.stored()).toEqual(once);
     expect(t.stored()?.['pauseCollection']).toBeNull();
   });
