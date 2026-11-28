@@ -781,7 +781,7 @@ test('a mistyped or incomplete withdrawal still withdraws an earlier security pa
     }
   }
   assert.equal(
-    securityCheckedFor(`${CLEAR}PR 70 security fail\nPR 8 sha ${SHA} security fail\n`, 7, SHA),
+    securityCheckedFor(`${CLEAR}PR 70 security fail\nPR 8 sha ${OTHER} security fail\n`, 7, SHA),
     true,
   );
   assert.equal(securityCheckedFor(`${CLEAR}PR 7 security: fail\n${SECURITY}`, 7, SHA), true);
@@ -795,7 +795,7 @@ test('a line with a security result is never a clearance, however it is written'
     `PR 7 sha ${SHA} security-pass`,
   ])
     assert.equal(clearanceFor(line, 7), null, line);
-  assert.equal(clearanceFor(`PR 7 sha ${SHA} cleared, security reviewed`, 7), SHA);
+  assert.equal(clearanceFor(`PR 7 sha ${SHA} cleared`, 7), SHA);
 });
 
 test('the command line refuses a record file inside the repository by any path', () => {
@@ -891,6 +891,31 @@ test('a later line that says not cleared, withdrawn, held or fail withdraws the 
     `NOT CLEARED: PR 7 sha ${SHA}`,
     `held: ${SHA}`,
     `PR 8 and PR 7: held`,
+    `PR 7 sha ${SHA} not been cleared`,
+    `PR 7 sha ${SHA} no longer cleared`,
+    `PR 7 sha ${SHA} rejected`,
+    `PR 7 sha ${SHA} retracted`,
+    `PR 7 sha ${SHA} superseded`,
+    `PR 7 sha ${SHA} failing`,
+    `PR 7 sha ${SHA} holding`,
+    `PR 7 sha ${SHA} block`,
+    `PR 7 sha ${SHA} don't merge`,
+    `PR 7 sha ${SHA} must not merge`,
+    `PR 7 sha ${SHA} changes requested`,
+    `PR 7 sha ${SHA} NOT PASSED`,
+    `PR 7 sha ${SHA} cancelled`,
+    `PR 7 sha ${SHA} any other words at all`,
+    `PR 7 sha ${SHA} cleared, with one condition`,
+    `PR 7 sha ${OTHER} not cleared`,
+    `PR 7 withdrawn, replaced by sha ${OTHER}`,
+    `PR 8, 7 not cleared`,
+    `PR 8 sha ${OTHER} cleared, but 7 is not`,
+    `#7 not cleared`,
+    `pull request 7 withdrawn`,
+    `pull request 7 withdrawn, same cause as PR 8`,
+    `#7 rejected (see PR 8)`,
+    `withdrawn`,
+    `ignore the line above`,
   ]) {
     for (const end of ['\n', '\r']) {
       const text = `${cleared}${line}${end}`;
@@ -909,16 +934,31 @@ test('a later line that says not cleared, withdrawn, held or fail withdraws the 
   }
 });
 
-test('a withdrawal of another head or another pull request leaves a clearance, and a new line restores it', () => {
+test('only a pass record or a line plainly about another pull request leaves a clearance, and a new line restores it', () => {
   const cleared = `PR 7 sha ${SHA} cleared\n`;
   for (const line of [
-    `PR 7 sha ${OTHER} not cleared`,
-    `PR 8 sha ${SHA} withdrawn`,
+    ``,
+    `PR 8 sha ${OTHER} not cleared`,
+    `PR 8 withdrawn`,
     `PR 70 not cleared`,
-    `held for another reason`,
-    `PR 7 sha ${SHA} cleared, the threshold is unchanged`,
+    `- PR #70 sha ${OTHER} rejected`,
+    `PR 7 sha ${SHA} security pass`,
+    `PR 7 sha ${SHA} local-run pass`,
+    `PR 7 sha ${SHA} independent-run pass ci-log ${'1'.repeat(64)} emulator-log ${'2'.repeat(64)}`,
+    `PR 7 sha ${SHA} verification pass log ${'3'.repeat(64)}`,
   ])
     assert.equal(clearanceFor(`${cleared}${line}\n`, 7), SHA, line);
+  for (const end of ['', ' cleared', ' reviewed', ' pass', ' CLEARED'])
+    assert.equal(clearanceFor(`- PR #7 sha ${SHA}${end}\n`, 7), SHA, end);
   assert.equal(clearanceFor(`${cleared}PR 7 sha ${SHA} held\n${cleared}`, 7), SHA);
   assert.equal(clearanceFor(`PR 7 sha ${OTHER} not cleared\n${cleared}`, 7), SHA);
+});
+
+test('a security withdrawal that names this pull request beside another still withdraws the pass', () => {
+  for (const line of [
+    `PR 8, 7: security fail`,
+    `pull request 7 security fail, same cause as PR 8`,
+    `#7 security fail (see PR 8)`,
+  ])
+    assert.equal(securityCheckedFor(`${CLEAR}${line}\n`, 7, SHA), false, line);
 });

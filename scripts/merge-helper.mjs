@@ -14,46 +14,45 @@ import { isMain } from './is-main.mjs';
 
 export const GUIDANCE_CONFIG = 'evals/gate/config.json';
 export const CHECK_NAME = 'evals-gate';
-const SHA40 = /^[0-9a-f]{40}$/;
 // hygiene-allow: H4 the helper detects the co-author trailer that a commit can carry, so the word is needed
 const TRAILER = /^co-authored-by:/im;
 const GREEN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 export const FORK_WORKFLOW = 'ci';
 export const FORK_JOBS = ['gates', 'emulator'];
 
-const WITHDRAWAL =
-  /(?<![a-z])(?:not[\s_*-]+(?:yet[\s_*-]+)?cleared|uncleared|withdr[ae]w[a-z]*|hold|held|fail(?:s|ed|ure)?|revoked?|blocked|do[\s_-]+not[\s_-]+merge)(?![a-z])/i;
+const CLEARANCE =
+  /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\s+sha\s+([0-9a-f]{40})(?:\s+(?:cleared|reviewed|pass))?\s*$/i;
+const PASS_RECORD =
+  /^\s*(?:[-*]\s*)?PR\s*#?\d+\s+sha\s+[0-9a-f]{40}\s+(?:local-run\s+pass|independent-run\s+pass\s+ci-log\s+[0-9a-f]{64}\s+emulator-log\s+[0-9a-f]{64}|verification\s+pass\s+log\s+[0-9a-f]{64}|security\s+pass)\s*$/i;
 
-/** True when a line that says a head is withdrawn speaks about this pull request and this head. */
-function withdraws(line, number, head) {
-  const named = [...line.matchAll(/\bPR\W*(\d+)/gi)].map((m) => Number(m[1]));
-  const shas = line.toLowerCase().match(/(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/g) ?? [];
-  const namesHead = shas.some((s) => head.startsWith(s));
-  if (named.length === 0) return namesHead;
-  // another full head of the same pull request leaves this one as it is; a line with no full head withdraws whatever was cleared
-  return named.includes(number) && (namesHead || !shas.some((s) => s.length === 40));
+/**
+ * False only for a line that is plainly about another pull request: it starts `PR <other number>`, and names neither this pull request number nor this
+ * head anywhere. Every other line may speak about this pull request.
+ */
+function concerns(line, number, head) {
+  const lower = line.toLowerCase();
+  if ((lower.match(/[0-9a-f]{7,}/g) ?? []).some((hash) => head.startsWith(hash))) return true;
+  const first = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)/i.exec(line);
+  if (first === null || Number(first[1]) === number) return true;
+  return lower
+    .replace(/[0-9a-f]{7,}/g, ' ')
+    .split(/[^0-9]+/)
+    .includes(String(number));
 }
 
 /**
- * The head named by the last clearance line for this pull request, or null. A line reads `PR <number> sha <40 hex>`. A later line that says not
- * cleared, withdrawn, held or fail (or revoked, blocked, do not merge) about that head withdraws it until a later clearance line, and is never a
- * clearance itself.
+ * The head that the clearances file clears for this pull request, or null. A clearance is exactly `PR <number> sha <40 hex>`, optionally followed by
+ * `cleared`, `reviewed` or `pass`. Any later line that may speak about the pull request withdraws it until a new clearance line, whatever its words;
+ * only a pass record and a line plainly about another pull request leave it. The wording of a withdrawal therefore does not matter.
  */
 export function clearanceFor(text, number) {
   let found = null;
   for (const line of String(text ?? '').split(/\r\n|\r|\n/)) {
-    // a record of a test run, of a verification or of a security check is not a clearance
-    if (/\bsha\s+[0-9a-f]{40}\s+(local-run|independent-run|verification|security)\b/i.test(line))
-      continue;
-    if (/\bsecurity\b[\W_]*(?:pass|fail)/i.test(line)) continue;
-    if (WITHDRAWAL.test(line)) {
-      if (found !== null && withdraws(line, number, found)) found = null;
-      continue;
-    }
-    const m = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\b/i.exec(line);
-    if (!m || Number(m[1]) !== number) continue;
-    const sha = /\b([0-9a-f]{40})\b/.exec(line);
-    if (sha && SHA40.test(sha[1])) found = sha[1];
+    if (line.trim() === '') continue;
+    const m = CLEARANCE.exec(line);
+    if (m !== null && Number(m[1]) === number) found = m[2];
+    else if (found !== null && !PASS_RECORD.test(line) && concerns(line, number, found))
+      found = null;
   }
   return found;
 }
@@ -109,7 +108,7 @@ const SECURITY_PASS = /^\s*(?:[-*]\s*)?PR\s*#?(\d+)\s+sha\s+([0-9a-f]{40})\s+sec
 
 /**
  * True when the last line that can speak about the security check of this pull request is a pass for this head, in exactly the form
- * `PR <number> sha <40 hex> security pass`. Every line that names security counts, unless it names only other pull requests, so a withdrawal that is
+ * `PR <number> sha <40 hex> security pass`. Every line that names security counts, unless it is plainly about another pull request, so a withdrawal that is
  * mistyped (`security: fail`, a short hash, no number) still withdraws an earlier pass. The maintainer writes the file, outside the repository, after
  * checking the diff against the security checklist of the pull request template. Nothing in the pull request itself counts. The helper cannot check
  * who wrote a line.
@@ -118,8 +117,7 @@ export function securityCheckedFor(text, number, head) {
   let passed = false;
   for (const line of String(text ?? '').split(/\r\n|\r|\n/)) {
     if (!/security/i.test(line)) continue;
-    const named = [...line.matchAll(/\bPR\W*(\d+)/gi)].map((m) => Number(m[1]));
-    if (named.length > 0 && !named.includes(number)) continue;
+    if (!concerns(line, number, head)) continue;
     const m = SECURITY_PASS.exec(line);
     passed = m !== null && Number(m[1]) === number && m[2] === head;
   }
