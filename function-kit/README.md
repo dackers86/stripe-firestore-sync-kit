@@ -1,5 +1,8 @@
 # Function kit
 
+> [!IMPORTANT]
+> ⚠️ **This is an independent community project.** It is not affiliated with, endorsed by or maintained by Stripe or Google. Stripe, Firebase and Firestore are trademarks of their respective owners.
+
 Status: in development
 
 The ready-made kit beside the library; [the setup page](../docs/function-kit-setup.md) shows how to install it. It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
