@@ -96,9 +96,9 @@ describe('docs/production-readiness.md points only at things that exist', () => 
     const criteria = doc.slice(doc.indexOf('## Criteria for 1.0'));
     expect(criteria).toContain('Items 1 to 18 pass');
     expect(criteria).toContain('Items L1 to L7 pass');
-    expect(criteria).toMatch(/coverage thresholds of item 17/);
-    expect(criteria).toMatch(/mutation limits of item 9/);
-    expect(criteria).toMatch(/`upstream-change` is open/);
+    expect(criteria).toMatch(/Coverage: .*\(item 17\)/);
+    expect(criteria).toMatch(/limits in `mutation-limits.json` hold \(item 9\)/);
+    expect(criteria).toMatch(/no issue labelled `upstream-change` is open/);
     expect(criteria).toMatch(/the owner decides to publish/);
   });
 
@@ -109,5 +109,32 @@ describe('docs/production-readiness.md points only at things that exist', () => 
     expect(row).not.toMatch(/numeric target|percent|%/);
     expect(existsSync(resolve(root, 'mutation-limits.json'))).toBe(true);
     expect(pkg.scripts).toHaveProperty('mutation:limits');
+  });
+});
+
+describe('the criteria for 1.0 state the numbers the configuration holds', () => {
+  const criteria = doc.slice(doc.indexOf('## Criteria for 1.0'));
+  const vitestConfig = readFileSync(resolve(root, 'vitest.config.ts'), 'utf8');
+  const limits = JSON.parse(readFileSync(resolve(root, 'mutation-limits.json'), 'utf8')) as {
+    limits: Record<string, number>;
+  };
+
+  it('gives the coverage thresholds that vitest.config.ts sets', () => {
+    expect(vitestConfig).toMatch(/statements: 90,\s*branches: 90,\s*functions: 90,\s*lines: 90,/);
+    expect(vitestConfig).toMatch(
+      /perFile: \{ statements: 60, branches: 60, functions: 60, lines: 60 \}/,
+    );
+    expect(criteria).toContain('90 percent overall on statements, branches, functions and lines');
+    expect(criteria).toContain('60 percent for each file');
+  });
+
+  it('names the mutation limits file and a folder of src that it limits', () => {
+    expect(criteria).toContain('`mutation-limits.json`');
+    expect(Object.keys(limits.limits).length).toBeGreaterThan(5);
+    for (const folder of Object.keys(limits.limits)) expect(folder.startsWith('src/')).toBe(true);
+  });
+
+  it('names the upstream label that item 5 checks', () => {
+    expect(criteria).toContain('`upstream-change`');
   });
 });
