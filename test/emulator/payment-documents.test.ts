@@ -5,7 +5,7 @@ import { createPaymentHandlers } from '../../src/payments/handlers.js';
 import { createFirestoreInvoiceStore } from '../../src/invoices/firestore-invoice-store.js';
 import type { PaymentState } from '../../src/payments/types.js';
 import { emulatorDb, uniqueCollection } from './support.js';
-import { apply } from '../support/upsert.js';
+import { apply, applyFlags } from '../support/upsert.js';
 
 const PAYMENT: PaymentState = {
   status: 'processing',
@@ -111,7 +111,7 @@ describe('payment and invoice documents on the emulator', () => {
     const flags = createFirestorePaymentFlagStore(db, { collection });
     await apply(payments, 'pi_test_1', PAYMENT);
     expect(
-      await flags.applyFlags('pi_test_1', {
+      await applyFlags(flags, 'pi_test_1', {
         refunded: true,
         amountRefunded: 500,
         fullyRefunded: false,
@@ -131,7 +131,7 @@ describe('payment and invoice documents on the emulator', () => {
     const db = emulatorDb();
     const collection = uniqueCollection('payments');
     await apply(createFirestorePaymentStore(db, { collection }), 'pi_test_1', PAYMENT);
-    await createFirestorePaymentFlagStore(db, { collection }).applyFlags('pi_test_1', {
+    await applyFlags(createFirestorePaymentFlagStore(db, { collection }), 'pi_test_1', {
       disputed: true,
     });
     expect((await db.collection(collection).doc('pi_test_1').get()).data()).toMatchObject({
@@ -154,7 +154,7 @@ describe('payment and invoice documents on the emulator', () => {
       observedAt: 500,
       note: 'kept',
     });
-    await createFirestoreInvoiceStore(db, { collection: invoices }).apply('in_test_1', {
+    await apply(createFirestoreInvoiceStore(db, { collection: invoices }), 'in_test_1', {
       status: 'paid',
       amountDue: 1,
       amountPaid: 1,
@@ -170,7 +170,7 @@ describe('payment and invoice documents on the emulator', () => {
     });
   });
 
-  it('keeps a later upcoming preview over an earlier one and an earlier fetch never replaces it', async () => {
+  it('keeps a later upcoming preview over a write made from an earlier revision', async () => {
     const db = emulatorDb();
     const invoices = uniqueCollection('invoices');
     const store = createFirestoreInvoiceStore(db, { collection: invoices });
@@ -184,9 +184,10 @@ describe('payment and invoice documents on the emulator', () => {
       created: 1,
       observedAt,
     });
-    expect(await store.apply('upcoming_sub_test_1', preview(100, 1_000))).toBe('written');
-    expect(await store.apply('upcoming_sub_test_1', preview(300, 3_000))).toBe('written');
-    expect(await store.apply('upcoming_sub_test_1', preview(200, 2_000))).toBe('stale');
+    expect(await apply(store, 'upcoming_sub_test_1', preview(100, 1_000))).toBe('written');
+    const before = await store.revision('upcoming_sub_test_1');
+    expect(await apply(store, 'upcoming_sub_test_1', preview(300, 1_000))).toBe('written');
+    expect(await store.apply('upcoming_sub_test_1', preview(200, 9_000), before)).toBe('conflict');
     expect((await db.collection(invoices).doc('upcoming_sub_test_1').get()).data()).toMatchObject({
       amountDue: 300,
       status: 'upcoming',
