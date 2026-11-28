@@ -56,7 +56,7 @@ Each run writes a record, `.kit-it/<run id>.json`, with its id, start time, proc
 
 Limits:
 
-- A run with a process still there is left alone, with its process ids; end them first if the run was killed. Stopping only the runner can leave the tests running.
+- A run with a process still there is left alone, with its process ids; end them first if the run was killed. A stop by `SIGINT`, `SIGTERM` or `SIGHUP` also ends the test processes; a runner killed outright cannot, and its tests can go on.
 - Only runs recorded in this checkout are known. Another checkout's or machine's runs are never touched, and deleting `.kit-it` loses the records.
 - A run is marked as cleaned, and its record removed, only when the key in use belongs to the account recorded for the run. With a key of another account, a record with no account id (the id could not be read when the run started, or the run stopped before that) or a key whose account cannot be read, the command does nothing for the run, keeps the record and says why. A record that cannot be read at all is also kept and named. Remove such a record by hand once you have checked the account.
 - An object that the run did not get to tag, such as one the kit made during a test just before the stop, carries no tag and stays.

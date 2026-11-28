@@ -1,8 +1,10 @@
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { setTimeout } from 'node:timers';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { onStop, removeDebugLogs, runQuiet } from '../scripts/run-quiet.mjs';
+import { endTree, onStop, processTree, removeDebugLogs, runQuiet } from '../scripts/run-quiet.mjs';
 import { checkPrerequisites } from '../scripts/test-integration.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'run-quiet-test-'));
@@ -78,12 +80,78 @@ describe('the emulators’ debug logs', () => {
   });
 });
 
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const until = async (done) => {
+  for (let i = 0; i < 400 && !done(); i += 1) await new Promise((next) => setTimeout(next, 25));
+  return done();
+};
+
+describe('the processes of the tests', () => {
+  it('are the process and everything under it, and no other', () => {
+    const table = () => '  1     0\n 10     1\n 11    10\n 12    11\n 13    10\n 20     1\n';
+    expect(processTree(10, table).sort()).toEqual([10, 11, 12, 13]);
+    expect(
+      processTree(10, () => {
+        throw new Error('no ps');
+      }),
+    ).toEqual([10]);
+  });
+
+  it('end all together, also one that ignores the request, started by a child of the first', async () => {
+    const stubborn =
+      "process.on('SIGTERM',()=>{});console.log(process.pid);setInterval(()=>{},1000)";
+    const first = spawn(
+      process.execPath,
+      [
+        '-e',
+        `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(stubborn)}],{stdio:'inherit'});setInterval(()=>{},1000)`,
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    let out = '';
+    first.stdout.on('data', (chunk) => (out += chunk));
+    expect(await until(() => out.includes('\n'))).toBe(true);
+    const second = Number(out);
+    const finish = endTree(first.pid);
+    expect(await until(() => !alive(first.pid) || first.signalCode !== null)).toBe(true);
+    finish();
+    expect(await until(() => !alive(second))).toBe(true);
+  });
+
+  it('are never this process, process 1 or a missing id', () => {
+    const sent = [];
+    for (const pid of [undefined, 0, 1, -5, process.pid])
+      endTree(pid, { kill: (...args) => sent.push(args) })();
+    expect(sent).toEqual([]);
+  });
+});
+
 describe('a run that is asked to stop', () => {
+  it('tidies once however often it is asked, and ends with a failure', () => {
+    const done = [];
+    const handlers = {};
+    onStop(() => done.push('tidied'), {
+      on: (signal, handler) => (handlers[signal] = handler),
+      exit: (code) => done.push(code),
+    });
+    handlers.SIGINT();
+    handlers.SIGINT();
+    handlers.SIGTERM();
+    expect(done).toEqual(['tidied', 1]);
+  });
+
   it('tidies up first and ends with a failure', () => {
     const done = [];
     const handlers = {};
     onStop(() => done.push('tidied'), {
-      once: (signal, handler) => (handlers[signal] = handler),
+      on: (signal, handler) => (handlers[signal] = handler),
       exit: (code) => done.push(code),
     });
     expect(Object.keys(handlers)).toEqual(['SIGINT', 'SIGTERM', 'SIGHUP']);

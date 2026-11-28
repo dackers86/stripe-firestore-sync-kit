@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { acquireLock, freePorts, writePortedConfig } from './emulator-lock.mjs';
 import { isMain } from './is-main.mjs';
 import { addProcess, closeRun, objectsMayExist, startRun, tidyRuns } from './run-records.mjs';
-import { onStop, removeDebugLogs, runQuiet } from './run-quiet.mjs';
+import { endTree, onStop, removeDebugLogs, runQuiet } from './run-quiet.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
 const PROJECT = 'demo-stripe-kit-integration';
@@ -214,14 +214,17 @@ async function main(args) {
       // already gone
     }
   };
+  let tests; // the process id of the tests while they run
   const pause = new Int32Array(new SharedArrayBuffer(4));
   let tidied = false;
   /** Stops the emulators, gives them a moment to end, and removes the logs they wrote in this run. */
   const tidy = () => {
     if (tidied) return;
     tidied = true;
+    const finishTests = endTree(tests); // first, so that they make nothing more at Stripe
     stop();
     Atomics.wait(pause, 0, 0, 3_000);
+    finishTests();
     for (const folder of [root, join(root, 'test', 'functions-fixture')])
       removeDebugLogs(folder, started);
     config.remove();
@@ -244,7 +247,7 @@ async function main(args) {
     }
     objectsMayExist(root, id);
     // The tests' own output is discarded: only the reporter's lines are printed (see run-quiet.mjs).
-    return await runQuiet(
+    const code = await runQuiet(
       join(root, 'node_modules', '.bin', 'vitest'),
       ['run', '--config', 'vitest.integration.config.ts'],
       {
@@ -261,9 +264,14 @@ async function main(args) {
       },
       {
         secrets: [process.env['STRIPE_TEST_SECRET_KEY']],
-        onSpawn: (pid) => addProcess(root, id, pid),
+        onSpawn: (pid) => {
+          tests = pid;
+          addProcess(root, id, pid);
+        },
       },
     );
+    tests = undefined;
+    return code;
   } finally {
     tidy();
   }

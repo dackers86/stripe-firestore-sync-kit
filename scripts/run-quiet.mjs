@@ -1,7 +1,7 @@
 // Runs a test command that prints nothing of its own (standard library only). Both output streams of the child are discarded: a test can write
 // any part of an event or a secret there, which no filter can be sure to know. What is printed is the report file alone, which only the
 // integration reporter writes, passed through the removal of secrets as a second check.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   closeSync,
   existsSync,
@@ -73,12 +73,60 @@ export function runQuiet(
 
 /** Runs `cleanup` once and ends the process when it is asked to stop, so that a stopped run does not leave the emulators' logs behind. */
 export function onStop(cleanup, target = process) {
+  let asked = false;
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-    target.once(signal, () => {
+    // kept in place: a second signal during the clean-up must not end the process in the middle of it
+    target.on(signal, () => {
+      if (asked) return;
+      asked = true;
       cleanup();
       target.exit(1);
     });
   }
+}
+
+const listProcesses = () =>
+  execFileSync('ps', ['-axo', 'pid=,ppid='], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+
+/** The ids of the process and of everything under it; only the process itself when the table cannot be read. */
+export function processTree(pid, list = listProcesses) {
+  let rows;
+  try {
+    rows = list()
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/).map(Number));
+  } catch {
+    return [pid];
+  }
+  const found = new Set([pid]);
+  for (const id of found) {
+    for (const [child, parent] of rows) if (parent === id) found.add(child);
+  }
+  return [...found];
+}
+
+/**
+ * Asks the process and everything under it to end, and returns a function that kills what is still there, to be called a moment later. A signal
+ * sent to the runner reaches no child by itself, so without this the tests would go on working at Stripe after the runner is gone.
+ */
+export function endTree(pid, { kill = process.kill.bind(process), list = listProcesses } = {}) {
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return () => undefined;
+  const send = (ids, signal) => {
+    for (const id of ids) {
+      try {
+        kill(id, signal);
+      } catch {
+        // already gone
+      }
+    }
+  };
+  const first = processTree(pid, list);
+  send(first, 'SIGTERM');
+  // looked at again: a process may have started another meanwhile
+  return () => send(new Set(first.flatMap((id) => processTree(id, list))), 'SIGKILL');
 }
 
 /** Removes the debug logs the emulators wrote into the folder since `sinceMs`; they can hold what was sent to them. Returns their names. */
