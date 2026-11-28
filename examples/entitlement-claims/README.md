@@ -24,6 +24,10 @@ Replace the placeholder `price_REPLACE_ME` in `PLANS` with a test-mode price id 
 
 The keys come from three Firebase secrets, and no value belongs in this folder: `STRIPE_KEY` (a test-mode secret key, starting with `sk_test_`), `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret, starting with `whsec_`) and `ERASED_MARK_KEY` (a made-up secret of at least 16 characters that names the marks of erased users; an erasure function must use the same one).
 
+## Run it with a fake Stripe client
+
+`npm run examples:run` runs this example's sample run against the Firestore emulator, with a fake Stripe client, the emulator's Auth stand-in and no Stripe account or key. It needs a Java 21 runtime, as the emulator tests do. The run is part of `npm run test:emulator` too.
+
 ## Run it in test mode
 
 1. Follow [the quickstart](../../docs/quickstart.md) for the Stripe CLI and the test-mode setup.

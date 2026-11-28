@@ -25,6 +25,10 @@ The keys are read from three Firebase secrets, and no value belongs in this fold
 
 The billing portal must be configured in the Stripe Dashboard in test mode before `openPortal` can return a link.
 
+## Run it with a fake Stripe client
+
+`npm run examples:run` runs this example's sample run against the Firestore emulator, with a fake Stripe client, the emulator's Auth stand-in and no Stripe account or key. It needs a Java 21 runtime, as the emulator tests do. The run is part of `npm run test:emulator` too.
+
 ## Run it in test mode
 
 1. Follow [the quickstart](../../docs/quickstart.md) for the Stripe CLI and the test-mode setup.

@@ -64,6 +64,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:emulator": "node scripts/test-emulator.mjs",
+    "examples:run": "node scripts/test-emulator.mjs --examples",
     "doctor": "node scripts/doctor.mjs",
     "test:integration": "node scripts/test-integration.mjs",
     "build": "tsup",

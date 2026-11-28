@@ -22,7 +22,31 @@ export function javaEnv(env, exists = existsSync) {
   return { ...env, JAVA_HOME: home, PATH: [join(home, 'bin'), env['PATH'] ?? ''].join(delimiter) };
 }
 
-async function main() {
+/**
+ * The arguments after `vitest` for the emulator run: no option runs every emulator test, as before; `--examples` runs the sample runs of the
+ * examples only. Any other option is refused (null), so the command can run no other file.
+ */
+export function vitestArgs(argv) {
+  if (argv.length === 0) return ['run', '--config', 'vitest.emulator.config.ts'];
+  if (argv.length === 1 && argv[0] === '--examples') {
+    return [
+      'run',
+      '--config',
+      'vitest.emulator.config.ts',
+      'test/emulator/samples-run.test.ts',
+      '-t',
+      'examples/',
+    ];
+  }
+  return null;
+}
+
+async function main(argv = []) {
+  const args = vitestArgs(argv);
+  if (args === null) {
+    console.error('usage: node scripts/test-emulator.mjs [--examples]');
+    return 2;
+  }
   const env = javaEnv(process.env);
   if (!env) {
     console.error(
@@ -50,7 +74,7 @@ async function main() {
           '--project',
           PROJECT,
           '--non-interactive',
-          'vitest run --config vitest.emulator.config.ts',
+          ['vitest', ...vitestArgs(argv)].join(' '),
         ],
         { cwd: root, env, stdio: 'inherit' },
       )
@@ -64,5 +88,5 @@ async function main() {
 }
 
 if (isMain(import.meta.url)) {
-  process.exitCode = await main();
+  process.exitCode = await main(process.argv.slice(2));
 }
