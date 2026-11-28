@@ -1,4 +1,4 @@
-// Tests of the changes this repository makes to the vendored checker (see docs/vendored-checker-patch.md).
+// Tests of the checker's main guard, its reading of a git range, the commands a Testing section may name and the lockfile rule; and the hash pin.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -147,17 +147,13 @@ test('the line cap skips package-lock.json only, by its exact file name', () => 
   }
 });
 
-test('the vendored checker is the copy that its documentation describes: the documented SHA-256 matches the file', () => {
-  const here = new URL('.', import.meta.url);
-  const doc = readFileSync(new URL('../docs/vendored-checker-patch.md', here), 'utf8');
-  const documented = /gives the copy here, SHA-256 `([0-9a-f]{64})`/.exec(doc)?.[1];
-  assert.ok(documented, 'docs/vendored-checker-patch.md must name the SHA-256 of the copy');
+test('the checker changes only together with its pinned SHA-256', () => {
   const actual = createHash('sha256')
-    .update(readFileSync(new URL('standards-check.mjs', here)))
+    .update(readFileSync(new URL('standards-check.mjs', import.meta.url)))
     .digest('hex');
   assert.equal(
     actual,
-    documented,
-    'scripts/standards-check.mjs changed without docs/vendored-checker-patch.md: update the patch and the documented SHA-256 together',
+    '767e5c3dd95efc0b532a30e48195875c8919113784806bcdd52510a928c64e13',
+    'scripts/standards-check.mjs changed: update the pinned SHA-256 in this test',
   );
 });

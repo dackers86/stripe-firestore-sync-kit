@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// Vendored copy of the standards checker. Source: the engineering-standards repository, branch add-hygiene-rule, commit ccf5633.
-// Four changes for this repository (see docs/vendored-checker-patch.md): the shared main guard from ./is-main.mjs, readRange(range, cwd) that
-// drops the GIT_* variables through ./git-env.mjs, a wider command check in the pull request Testing section, and a line cap that skips package-lock.json.
-// The file is replaced by the merged upstream version once it exists; the changes are re-applied only if they are still needed.
+// This repository's standards checker. Its tests are scripts/standards-check.test.mjs and scripts/standards-check.kit.test.mjs.
+// It is left out of the formatter and the linter, and its SHA-256 is pinned by a test, so a change to it is always deliberate.
 // standards-check: deterministic checks for the engineering standards (standard library only, no network, no model, writes nothing).
 //   node scripts/standards-check.mjs commit  "<message>" | @file     semantic commit message
 //   node scripts/standards-check.mjs branch  <name> [--usernames a,b]   branch name rule (main exempt)
