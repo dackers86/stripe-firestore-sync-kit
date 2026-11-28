@@ -18,7 +18,7 @@ The install command was run separately, with Firebase CLI 15.37.0 and signed in:
 firebase functions:kits:install --directory stripe --no-configure --non-interactive
 ```
 
-The folder `stripe` was written as in step 2, in a project folder whose `firebase.json` was empty. No Firebase project was selected, outgoing network connections were blocked, npm worked offline from packages it already held, and install scripts were off. The run showed:
+The folder `stripe` was written by the bundle command of step 2, in a project folder whose `firebase.json` was empty; the `npm ci` of step 2 was not run in it. No Firebase project was selected, network connections to other computers were blocked, npm worked offline from packages it already held, and install scripts were off. The command used a sign-in made beforehand, which it could not check online. The run showed:
 
 - The command exits successfully, adds a kit entry named `stripe` to `firebase.json` and creates the empty settings folder `function-kits/stripe/config-stripe`. Apart from the installed packages, it changes only `firebase.json` and `stripe/package-lock.json`.
 - It names `kit-stripe-createCheckoutSession`, `kit-stripe-createPortalSession` and `kit-stripe-stripeWebhook` as the functions a first deploy would create.
