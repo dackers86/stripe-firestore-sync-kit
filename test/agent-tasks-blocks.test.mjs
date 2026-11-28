@@ -1,12 +1,15 @@
 // The block study: arms that leave one block of AGENTS.md out of the working copy. No model: recorded replies stand in for one.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { userPrompt } from '../evals/agent-tasks/lib/agent.mjs';
 import { blockOfArm, parseBlocks, removeBlock } from '../evals/agent-tasks/lib/blocks.mjs';
 import { loadTasks } from '../evals/agent-tasks/lib/tasks.mjs';
 import { createWorkdir } from '../evals/agent-tasks/lib/workdir.mjs';
+import { withoutGitEnv } from '../scripts/git-env.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const tasks = loadTasks(join(repo, 'evals', 'agent-tasks', 'tasks'));
@@ -81,25 +84,48 @@ describe('the blocks of a text', () => {
 });
 
 describe('the working copy of a block arm', () => {
+  // A repository of its own holding the guidance of this one: the pinned starting commit of a task is not in a shallow checkout.
+  let fixture;
+  beforeAll(() => {
+    const root = mkdtempSync(join(tmpdir(), 'blocks-fixture-'));
+    const git = (...args) =>
+      execFileSync('git', args, { cwd: root, encoding: 'utf8', env: withoutGitEnv() }).trim();
+    git('init', '-q');
+    git('config', 'user.name', 't');
+    git('config', 'user.email', 't@example.invalid');
+    for (const [path, text] of Object.entries({
+      'AGENTS.md': real,
+      'okf/index.md': readFileSync(join(repo, 'okf', 'index.md'), 'utf8'),
+      'src/a.txt': 'one\n',
+    })) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    git('add', '-A');
+    git('commit', '-q', '-m', 'start');
+    const patchPath = `${root}.patch`;
+    writeFileSync(
+      patchPath,
+      'diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-one\n+two\n',
+    );
+    fixture = { repoRoot: root, start: git('rev-parse', 'HEAD'), patchPath };
+  });
+  afterAll(() => {
+    rmSync(fixture.repoRoot, { recursive: true, force: true });
+    rmSync(fixture.patchPath, { force: true });
+  });
+
   it('leaves the block out of its own AGENTS.md and keeps the rest of the guidance; the repository keeps its file', async () => {
-    const guided = await createWorkdir({
-      repoRoot: repo,
-      start: task.start,
-      patchPath: task.patchPath,
-      arm: 'guided',
-    });
-    const minus = await createWorkdir({
-      repoRoot: repo,
-      start: task.start,
-      patchPath: task.patchPath,
-      arm: 'minus-b02',
-    });
+    const guided = await createWorkdir({ ...fixture, arm: 'guided' });
+    const minus = await createWorkdir({ ...fixture, arm: 'minus-b02' });
     try {
       const full = readFileSync(join(guided.dir, 'AGENTS.md'), 'utf8');
       expect(readFileSync(join(minus.dir, 'AGENTS.md'), 'utf8')).toBe(removeBlock(full, 'b02'));
       expect(readFileSync(join(minus.dir, 'okf', 'index.md'), 'utf8')).toBe(
         readFileSync(join(guided.dir, 'okf', 'index.md'), 'utf8'),
       );
+      expect(full).toBe(real);
+      expect(readFileSync(join(fixture.repoRoot, 'AGENTS.md'), 'utf8')).toBe(real);
       expect(readFileSync(join(repo, 'AGENTS.md'), 'utf8')).toBe(real);
     } finally {
       await guided.cleanup();
@@ -112,9 +138,7 @@ describe('the working copy of a block arm', () => {
       ['minus-b99', 'there is no block b99'],
       ['minus-all', 'arm must be guided, plain or minus-bNN'],
     ]) {
-      await expect(
-        createWorkdir({ repoRoot: repo, start: task.start, patchPath: task.patchPath, arm }),
-      ).rejects.toThrow(why);
+      await expect(createWorkdir({ ...fixture, arm })).rejects.toThrow(why);
     }
   });
 
