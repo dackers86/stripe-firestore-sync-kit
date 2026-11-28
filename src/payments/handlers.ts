@@ -4,6 +4,7 @@ import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
+import { retryOnConflict } from '../retry-on-conflict.js';
 
 export interface PaymentHandlersInput {
   readonly stripe: PaymentStripeClient;
@@ -49,8 +50,9 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
   ) {
     throw new TypeError('stripe must provide paymentIntents.retrieve');
   }
-  if (typeof (input.payments as Partial<PaymentStore> | undefined)?.apply !== 'function') {
-    throw new TypeError('payments must provide apply');
+  const given = input.payments as Partial<PaymentStore> | undefined;
+  if (typeof given?.revision !== 'function' || typeof given.apply !== 'function') {
+    throw new TypeError('payments must provide revision and apply');
   }
   assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
@@ -58,7 +60,13 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
 
   async function syncPayment(id: unknown) {
     if (typeof id !== 'string' || !PAYMENT_ID.test(id)) return { skipped: 'no_payment_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+    return retryOnConflict(() => syncOnce(id));
+  }
+
+  /** One attempt: the revision, then the fetch, then the write. */
+  async function syncOnce(id: string) {
+    const revision = await input.payments.revision(id); // read before the fetch
+    const observedAt = now();
     const intent = await input.stripe.paymentIntents.retrieve(id);
     const refused = modeRefusal(intent.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
@@ -77,8 +85,8 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
       observedAt,
       failureCode: typeof code === 'string' && ERROR_CODE.test(code) ? code : null,
     };
-    await input.payments.apply(id, state);
-    return undefined;
+    const written = await input.payments.apply(id, state, revision);
+    return written === 'conflict' ? written : undefined;
   }
 
   const onPaymentIntent: EventHandler = (event) => syncPayment(objectOf(event)?.['id']);

@@ -5,6 +5,7 @@ import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import type { TrialStore } from '../checkout/types.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
+import { retryOnConflict } from '../retry-on-conflict.js';
 
 export interface SessionHandlersInput {
   readonly stripe: SessionStripeClient;
@@ -50,8 +51,9 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   if (typeof client?.checkout?.sessions?.retrieve !== 'function') {
     throw new TypeError('stripe must provide checkout.sessions.retrieve');
   }
-  if (typeof (input.sessions as Partial<SessionStore> | undefined)?.apply !== 'function') {
-    throw new TypeError('sessions must provide apply');
+  const given = input.sessions as Partial<SessionStore> | undefined;
+  if (typeof given?.revision !== 'function' || typeof given.apply !== 'function') {
+    throw new TypeError('sessions must provide revision and apply');
   }
   assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
@@ -60,33 +62,41 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   const onExpired: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !SESSION_ID.test(id)) return { skipped: 'no_session_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-    const session = await input.stripe.checkout.sessions.retrieve(id);
-    const refused = modeRefusal(session.livemode, mode);
-    if (refused !== undefined) return { skipped: refused };
-    if (session.id !== id) return { skipped: 'object_mismatch' };
-    if (session.status !== 'expired') return { skipped: 'not_expired' };
-    const uid = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
-      'firebaseUid'
-    ];
-    if (!isUserId(uid)) return { skipped: 'no_user_id' };
-    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-    const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
-      'trialPriceId'
-    ];
-    if (input.trials !== undefined && typeof trialPrice === 'string' && PRICE_ID.test(trialPrice)) {
-      await input.trials.release(uid, trialPrice);
-    }
-    const state: SessionState = {
-      status: 'expired',
-      mode: session.mode,
-      firebaseUid: uid,
-      created: session.created,
-      expiresAt: session.expires_at,
-      observedAt,
+    let released = false;
+    /** One attempt: the revision, then the fetch, then the write. */
+    const syncOnce = async () => {
+      const revision = await input.sessions.revision(id); // read before the fetch
+      const observedAt = now();
+      const session = await input.stripe.checkout.sessions.retrieve(id);
+      const refused = modeRefusal(session.livemode, mode);
+      if (refused !== undefined) return { skipped: refused };
+      if (session.id !== id) return { skipped: 'object_mismatch' };
+      if (session.status !== 'expired') return { skipped: 'not_expired' };
+      const uid = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
+        'firebaseUid'
+      ];
+      if (!isUserId(uid)) return { skipped: 'no_user_id' };
+      if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
+      const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
+        'trialPriceId'
+      ];
+      const claimed = typeof trialPrice === 'string' && PRICE_ID.test(trialPrice);
+      if (input.trials !== undefined && claimed && !released) {
+        await input.trials.release(uid, trialPrice);
+        released = true; // once per delivery, however often the session is fetched
+      }
+      const state: SessionState = {
+        status: 'expired',
+        mode: session.mode,
+        firebaseUid: uid,
+        created: session.created,
+        expiresAt: session.expires_at,
+        observedAt,
+      };
+      const written = await input.sessions.apply(id, state, revision);
+      return written === 'conflict' ? written : undefined;
     };
-    await input.sessions.apply(id, state);
-    return undefined;
+    return retryOnConflict(syncOnce);
   };
   return withModeOnHandlers(mode, { 'checkout.session.expired': onExpired });
 }

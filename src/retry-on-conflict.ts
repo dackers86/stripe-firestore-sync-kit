@@ -14,13 +14,13 @@ export class WriteConflictError extends Error {
  * Runs `attempt` until it answers something other than `conflict`. One attempt reads the record's revision, fetches from Stripe and writes only
  * if the revision is unchanged, so every try starts over with a new fetch.
  */
-export async function retryOnConflict<T extends string>(
+export async function retryOnConflict<T>(
   attempt: () => Promise<T>,
   attempts: number = WRITE_ATTEMPTS,
-): Promise<T> {
+): Promise<Exclude<T, 'conflict'>> {
   for (let tried = 0; tried < attempts; tried += 1) {
     const answer = await attempt();
-    if (answer !== 'conflict') return answer;
+    if (answer !== 'conflict') return answer as Exclude<T, 'conflict'>;
   }
   throw new WriteConflictError();
 }
