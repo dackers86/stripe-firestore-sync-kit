@@ -152,6 +152,13 @@ describe('ci.yml', () => {
     expect(on.schedule).toHaveLength(1);
   });
 
+  it('cancels the older run of the same ref when a newer one starts', () => {
+    expect(wf[n].concurrency).toEqual({
+      group: 'ci-${{ github.ref }}',
+      'cancel-in-progress': true,
+    });
+  });
+
   it('runs the gates on Node 22 only, and writes the health summary and the artifact on every run', () => {
     expect(wf[n].jobs.gates.strategy).toBeUndefined();
     const setup = steps(n, 'gates').find((s) => String(s.uses).startsWith('actions/setup-node@'));
