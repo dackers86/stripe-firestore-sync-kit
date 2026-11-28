@@ -7,6 +7,8 @@ import { processAlive, processStart } from './emulator-lock.mjs';
 
 const ID = /^[a-f0-9]{6}$/;
 const SLACK_MS = 2_000;
+const ACCOUNT = /^acct_[A-Za-z0-9]{6,64}$/;
+const isAccount = (value) => typeof value === 'string' && ACCOUNT.test(value);
 
 export const recordsFolder = (root) => join(root, '.kit-it');
 const fileOf = (root, id) => join(recordsFolder(root), `${id}.json`);
@@ -58,11 +60,25 @@ export function addProcess(root, id, pid, { now = Date.now } = {}) {
 /** From now on the run can have objects at Stripe that need removing. */
 export const objectsMayExist = (root, id) => change(root, id, () => ({ cleaned: false }));
 
-/** The run's objects are cleaned up. */
-export const markCleaned = (root, id) => change(root, id, () => ({ cleaned: true }));
+/** Records the Stripe account the run works in, once: an id that is not readable is not recorded. */
+export function recordAccount(root, id, account) {
+  if (isAccount(account)) {
+    change(root, id, (record) => (isAccount(record.account) ? {} : { account }));
+  }
+}
 
-/** -> [{ id, since, cleaned, running }] for every readable record; `running` holds the process ids that are still the run's. */
-export function readRuns(root, { alive = processAlive, startOf = processStart } = {}) {
+/**
+ * Marks the run's objects as cleaned up, only when `account`, the account of the key that looked, is the one recorded for the run. Returns false,
+ * and changes nothing, for another account or when either id is missing.
+ */
+export function markCleaned(root, id, account) {
+  if (!isAccount(account) || read(root, id)?.account !== account) return false;
+  change(root, id, () => ({ cleaned: true }));
+  return true;
+}
+
+/** The ids that have a record file, readable or not. */
+function recordIds(root) {
   let names;
   try {
     names = readdirSync(recordsFolder(root));
@@ -71,19 +87,29 @@ export function readRuns(root, { alive = processAlive, startOf = processStart } 
   }
   return names
     .filter((name) => name.endsWith('.json') && ID.test(name.slice(0, -5)))
-    .sort()
-    .flatMap((name) => {
-      const record = read(root, name.slice(0, -5));
-      if (record === undefined) return [];
-      const running = record.processes
-        .filter(({ pid, at }) => {
-          if (!alive(pid)) return false;
-          const began = startOf(Math.abs(pid));
-          return began === undefined || began <= at + SLACK_MS; // later: the id was given to another process
-        })
-        .map(({ pid }) => pid);
-      return [{ id: record.id, since: record.since, cleaned: record.cleaned, running }];
-    });
+    .map((name) => name.slice(0, -5))
+    .sort();
+}
+
+/**
+ * -> [{ id, since, cleaned, account, running }] for every readable record; `running` holds the process ids that are still the run's, and `account`
+ * is undefined when the record holds no readable one.
+ */
+export function readRuns(root, { alive = processAlive, startOf = processStart } = {}) {
+  return recordIds(root).flatMap((id) => {
+    const record = read(root, id);
+    if (record === undefined) return [];
+    const running = record.processes
+      .filter(({ pid, at }) => {
+        if (!alive(pid)) return false;
+        const began = startOf(Math.abs(pid));
+        return began === undefined || began <= at + SLACK_MS; // later: the id was given to another process
+      })
+      .map(({ pid }) => pid);
+    const { since, cleaned } = record;
+    const account = isAccount(record.account) ? record.account : undefined;
+    return [{ id, since, cleaned, account, running }];
+  });
 }
 
 /** Removes the logs of a run, and its record too when nothing is left to clean. */
@@ -95,7 +121,10 @@ export function closeRun(root, id) {
   return record.cleaned;
 }
 
-/** Closes every run that has ended. -> { pending: ids whose objects still need cleaning, running: [{ id, pids }] } */
+/**
+ * Closes every run that has ended. -> { pending: ids whose objects still need cleaning, running: [{ id, pids }], unreadable: ids whose record
+ * cannot be read and is left as it is }
+ */
 export function tidyRuns(root, probes) {
   const pending = [];
   const running = [];
@@ -103,5 +132,6 @@ export function tidyRuns(root, probes) {
     if (run.running.length > 0) running.push({ id: run.id, pids: run.running });
     else if (!closeRun(root, run.id)) pending.push(run.id);
   }
-  return { pending, running };
+  const unreadable = recordIds(root).filter((id) => read(root, id) === undefined);
+  return { pending, running, unreadable };
 }

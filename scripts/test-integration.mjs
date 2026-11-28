@@ -91,8 +91,11 @@ export function checkPrerequisites({ env, stripeCli, java }) {
 const CLEANUP = 'npm run test:integration:cleanup';
 
 /** The lines about earlier runs of this checkout that still need attention. */
-export function runNotices({ pending, running }) {
+export function runNotices({ pending, running, unreadable = [] }) {
   return [
+    ...unreadable.map(
+      (id) => `the record of run ${id} cannot be read: it is kept, and nothing is done for it.`,
+    ),
     ...running.map(
       ({ id, pids }) =>
         `run ${id} still has processes (${pids.join(' ')}; a negative number is a process group): left alone. If it was killed, end them first.`,
@@ -113,7 +116,8 @@ export async function cleanup(
 ) {
   const verdict = checkPrerequisites({ env, stripeCli: true, java: true });
   const state = tidy(root); // the logs of ended runs go also without a key
-  for (const line of runNotices({ pending: [], running: state.running })) say(line);
+  const { running, unreadable } = state;
+  for (const line of runNotices({ pending: [], running, unreadable })) say(line);
   if (state.pending.length === 0) {
     say('no interrupted run of this checkout has anything to clean up.');
     return 0;

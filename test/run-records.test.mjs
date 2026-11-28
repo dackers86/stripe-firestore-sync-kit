@@ -7,6 +7,7 @@ import {
   markCleaned,
   objectsMayExist,
   readRuns,
+  recordAccount,
   recordsFolder,
   startRun,
   tidyRuns,
@@ -21,6 +22,7 @@ afterEach(() => {
 });
 
 const NOW = 1_800_000_000_000;
+const ACCOUNT = 'acct_madeup0001';
 const none = { alive: () => false, startOf: () => undefined };
 const only = (...pids) => ({ alive: (pid) => pids.includes(pid), startOf: () => undefined });
 
@@ -39,8 +41,38 @@ describe('the record of an integration run', () => {
     ]);
     objectsMayExist(root, 'aaaaaa');
     expect(readRuns(root, none)[0].cleaned).toBe(false);
-    markCleaned(root, 'aaaaaa');
+    recordAccount(root, 'aaaaaa', ACCOUNT);
+    expect(readRuns(root, none)[0]).toMatchObject({ account: ACCOUNT, cleaned: false });
+    expect(markCleaned(root, 'aaaaaa', ACCOUNT)).toBe(true);
     expect(readRuns(root, none)[0].cleaned).toBe(true);
+  });
+
+  it('is not marked cleaned for another account, so it stays', () => {
+    start('aaaaaa');
+    objectsMayExist(root, 'aaaaaa');
+    recordAccount(root, 'aaaaaa', ACCOUNT);
+    expect(markCleaned(root, 'aaaaaa', 'acct_another01')).toBe(false);
+    expect(tidyRuns(root, none).pending).toEqual(['aaaaaa']);
+    expect(readRuns(root, none)[0]).toMatchObject({ account: ACCOUNT, cleaned: false });
+  });
+
+  it('is not marked cleaned while it or the key has no readable account id', () => {
+    start('aaaaaa');
+    objectsMayExist(root, 'aaaaaa');
+    for (const given of [undefined, ACCOUNT])
+      expect(markCleaned(root, 'aaaaaa', given)).toBe(false);
+    for (const bad of [undefined, '', 'cus_1', 7]) recordAccount(root, 'aaaaaa', bad);
+    expect(readRuns(root, none)[0].account).toBeUndefined();
+    recordAccount(root, 'aaaaaa', ACCOUNT);
+    expect(markCleaned(root, 'aaaaaa', undefined)).toBe(false);
+    expect(tidyRuns(root, none).pending).toEqual(['aaaaaa']);
+  });
+
+  it('keeps the account recorded first', () => {
+    start('aaaaaa');
+    recordAccount(root, 'aaaaaa', ACCOUNT);
+    recordAccount(root, 'aaaaaa', 'acct_another01');
+    expect(readRuns(root, none)[0].account).toBe(ACCOUNT);
   });
 
   it('counts a run as running while any process it recorded is there, also a process group', () => {
@@ -66,7 +98,7 @@ describe('the record of an integration run', () => {
     ])
       writeFileSync(join(recordsFolder(root), name), text);
     expect(readRuns(root, none).map((run) => run.id)).toEqual(['aaaaaa']);
-    expect(() => markCleaned(root, 'eeeeee')).not.toThrow();
+    expect(markCleaned(root, 'eeeeee', ACCOUNT)).toBe(false);
     expect(() => startRun(root, '../x')).toThrow();
   });
 });
@@ -82,6 +114,7 @@ describe('tidying the records of earlier runs', () => {
     expect(tidyRuns(root, only(102))).toEqual({
       pending: ['aaaaaa'],
       running: [{ id: 'cccccc', pids: [102] }],
+      unreadable: [],
     });
     expect([ended, clean, active].map((folder) => existsSync(folder))).toEqual([
       false,
@@ -93,6 +126,14 @@ describe('tidying the records of earlier runs', () => {
   });
 
   it('has nothing to do where no run was ever recorded', () => {
-    expect(tidyRuns(root, none)).toEqual({ pending: [], running: [] });
+    expect(tidyRuns(root, none)).toEqual({ pending: [], running: [], unreadable: [] });
+  });
+
+  it('keeps a record it cannot read, with its logs, and names it', () => {
+    const logs = start('aaaaaa');
+    writeFileSync(join(recordsFolder(root), 'aaaaaa.json'), 'not json');
+    expect(tidyRuns(root, none)).toEqual({ pending: [], running: [], unreadable: ['aaaaaa'] });
+    expect(existsSync(logs)).toBe(true);
+    expect(existsSync(join(recordsFolder(root), 'aaaaaa.json'))).toBe(true);
   });
 });

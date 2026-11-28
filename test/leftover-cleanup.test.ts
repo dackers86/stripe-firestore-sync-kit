@@ -10,11 +10,13 @@ const EMPTY = {
   prices: [],
   products: [],
 };
+const ACCOUNT = 'acct_madeup0001';
 const run = (id: string, more: object = {}) => ({
   id,
   since: 5,
   cleaned: false,
   running: [] as number[],
+  account: ACCOUNT as string | undefined,
   ...more,
 });
 
@@ -26,11 +28,12 @@ describe('the clean-up of interrupted runs', () => {
     const ok = await cleanLeftovers(
       [run('aaaaaa'), run('bbbbbb', { running: [7] }), run('cccccc', { cleaned: true })],
       {
+        account: ACCOUNT,
         remove: (id, since) => {
           asked.push([id, since]);
           return Promise.resolve({ acted: 2, left: EMPTY, untagged: ['cus_1'] });
         },
-        mark: (id) => marked.push(id),
+        mark: (id) => marked.push(id) > 0,
         say: (line) => lines.push(line),
       },
     );
@@ -47,12 +50,13 @@ describe('the clean-up of interrupted runs', () => {
     const marked: string[] = [];
     const lines: string[] = [];
     const ok = await cleanLeftovers([run('aaaaaa'), run('bbbbbb'), run('cccccc')], {
+      account: ACCOUNT,
       remove: (id) => {
         if (id === 'aaaaaa') return Promise.reject(new TypeError('a message with a value'));
         const left = id === 'bbbbbb' ? { ...EMPTY, customers: ['cus_2'] } : EMPTY;
         return Promise.resolve({ acted: 0, left, untagged: [] });
       },
-      mark: (id) => marked.push(id),
+      mark: (id) => marked.push(id) > 0,
       say: (line) => lines.push(line),
     });
     expect(ok).toBe(false);
@@ -60,5 +64,34 @@ describe('the clean-up of interrupted runs', () => {
     expect(lines).toContain('run aaaaaa: the clean-up failed (TypeError); its record is kept');
     expect(lines).toContain('run bbbbbb: still in the account: customers cus_2');
     expect(lines.join(' ')).not.toContain('a message');
+  });
+
+  it.each([
+    ['another account', ACCOUNT, 'acct_another01', 'belongs to another Stripe account'],
+    ['a record with no account id', undefined, ACCOUNT, 'holds no readable account id'],
+    [
+      'a key whose account cannot be read',
+      ACCOUNT,
+      undefined,
+      'account of this key could not be read',
+    ],
+  ])('does nothing and keeps the record for %s, and says so', async (_, recorded, current, why) => {
+    const calls: unknown[] = [];
+    const lines: string[] = [];
+    const ok = await cleanLeftovers([run('aaaaaa', { account: recorded })], {
+      account: current,
+      remove: (id) => {
+        calls.push(id);
+        return Promise.resolve({ acted: 0, left: EMPTY, untagged: [] });
+      },
+      mark: (id) => calls.push(id) > 0,
+      say: (line) => lines.push(line),
+    });
+    expect(ok).toBe(false);
+    expect(calls).toEqual([]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(why);
+    expect(lines[0]).toContain('record is kept');
+    expect(lines[0]).not.toContain('acct_');
   });
 });

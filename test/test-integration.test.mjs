@@ -83,7 +83,7 @@ describe('emulatorEnv', () => {
 });
 
 describe('the clean-up command', () => {
-  const state = (pending, running = []) => ({ pending, running });
+  const state = (pending, running = [], unreadable = []) => ({ pending, running, unreadable });
   const call = async (env, states, code = 0) => {
     const said = [];
     const ran = [];
@@ -121,6 +121,11 @@ describe('the clean-up command', () => {
     const kept = await call(ok.env, [state(['aaaaaa']), state(['aaaaaa'])]);
     expect(kept.exit).toBe(1);
     expect(kept.said).toContain('test:integration:cleanup');
+  });
+
+  it('names a record it cannot read, which is kept', async () => {
+    const out = await call(ok.env, [state([], [], ['dddddd'])]);
+    expect(out.said).toMatch(/dddddd.*cannot be read.*kept/);
   });
 
   it('says nothing when there is nothing to say', () => {
