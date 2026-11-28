@@ -161,8 +161,23 @@ describe.skipIf(key === undefined)(
 
     it('answers a second delivery of the same event as a duplicate and leaves the stored state as it was', async () => {
       const sub = await subscribe();
-      const before = await doc(sub.id, (d) => d['status'] === 'active', 'the active subscription');
+      await doc(sub.id, (d) => d['status'] === 'active', 'the active subscription');
+      // Both events of the new subscription write it, each with its own fetch time, so the state to compare with is read only after both.
+      await waitFor(
+        () => {
+          const types = new Set(received.map(typeOf));
+          return Promise.resolve(
+            types.has('customer.subscription.created') && types.has('invoice.paid')
+              ? true
+              : undefined,
+          );
+        },
+        'both events of the new subscription',
+        60_000,
+      );
       await idle();
+      const before = (await emulatorDb().collection(collection).doc(sub.id).get()).data();
+      expect(before, 'the stored subscription is active').toMatchObject({ status: 'active' });
       const first = received.find((r) => typeOf(r) === 'customer.subscription.created');
       expect(first, 'the created event was delivered').toBeDefined();
       const again = await deliver(first as WebhookRequest);
