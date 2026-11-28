@@ -11,7 +11,7 @@ import { createFirestoreSubscriptionStore } from '../../src/subscriptions/firest
 import { createFirestoreUnlinkedStore } from '../../src/subscriptions/unlinked-firestore-store.js';
 import { emulatorDb, uniqueCollection } from './support.js';
 import { createFakeBillingStripe } from '../support/fake-billing-stripe.js';
-import { put, upsert } from '../support/upsert.js';
+import { apply, put, upsert } from '../support/upsert.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -41,7 +41,7 @@ describe('user erasure on the Firestore emulator', () => {
   async function fill(uid: string, customerId: string, tag: string) {
     await store.putIfAbsent(uid, customerId);
     const common = { firebaseUid: uid, customerId, created: 1_700_000_000, observedAt: NOW };
-    await createFirestorePaymentStore(db, { collection: names.payments }).apply(`pi_${tag}1`, {
+    await apply(createFirestorePaymentStore(db, { collection: names.payments }), `pi_${tag}1`, {
       ...common,
       status: 'succeeded',
       amount: 1900,
@@ -56,7 +56,8 @@ describe('user erasure on the Firestore emulator', () => {
       currency: 'gbp',
       paymentActionRequired: false,
     });
-    await createFirestoreSessionStore(db, { collection: names.checkoutSessions }).apply(
+    await apply(
+      createFirestoreSessionStore(db, { collection: names.checkoutSessions }),
       `cs_${tag}1`,
       {
         status: 'complete',

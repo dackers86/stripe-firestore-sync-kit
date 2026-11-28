@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createFirestorePaymentFlagStore } from '../../src/payments/firestore-payment-flags.js';
 import { createFirestorePaymentStore } from '../../src/payments/firestore-payment-store.js';
+import { createPaymentHandlers } from '../../src/payments/handlers.js';
 import { createFirestoreInvoiceStore } from '../../src/invoices/firestore-invoice-store.js';
 import type { PaymentState } from '../../src/payments/types.js';
 import { emulatorDb, uniqueCollection } from './support.js';
+import { apply } from '../support/upsert.js';
 
 const PAYMENT: PaymentState = {
   status: 'processing',
@@ -16,31 +18,98 @@ const PAYMENT: PaymentState = {
 };
 
 describe('payment and invoice documents on the emulator', () => {
-  it('takes a payment from processing to succeeded, refuses an older observation and never moves a finished payment back', async () => {
+  it('takes a payment from processing to succeeded, refuses an earlier revision and never moves a finished payment back', async () => {
     const db = emulatorDb();
     const collection = uniqueCollection('payments');
     const store = createFirestorePaymentStore(db, { collection });
-    expect(await store.apply('pi_test_1', PAYMENT)).toBe('written');
-    expect(
-      await store.apply('pi_test_1', { ...PAYMENT, status: 'succeeded', observedAt: 2_000 }),
-    ).toBe('written');
-    expect(
-      await store.apply('pi_test_1', { ...PAYMENT, status: 'requires_action', observedAt: 1_500 }),
-    ).toBe('stale');
-    expect(
-      await store.apply('pi_test_1', { ...PAYMENT, status: 'processing', observedAt: 9_000 }),
-    ).toBe('stale');
+    const first = await store.revision('pi_test_1');
+    expect(await apply(store, 'pi_test_1', PAYMENT)).toBe('written');
+    const late = { ...PAYMENT, status: 'requires_action', observedAt: 9_000 };
+    expect(await store.apply('pi_test_1', late, first)).toBe('conflict');
+    expect(await store.apply('pi_test_1', { ...PAYMENT, status: 'succeeded' }, first)).toBe(
+      'written',
+    );
+    expect(await apply(store, 'pi_test_1', late)).toBe('stale');
     expect((await db.collection(collection).doc('pi_test_1').get()).data()).toMatchObject({
       status: 'succeeded',
     });
   });
+
+  it('accepts one of two writes made from the same revision, and lets the revision decide between two finished states', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('payments');
+    const store = createFirestorePaymentStore(db, { collection });
+    for (const [id, statuses] of [
+      ['pi_test_1', ['processing', 'requires_action']],
+      ['pi_test_2', ['succeeded', 'canceled']],
+    ] as const) {
+      await apply(store, id, PAYMENT);
+      if (id === 'pi_test_2') await apply(store, id, { ...PAYMENT, status: 'succeeded' });
+      const revision = await store.revision(id);
+      const results = await Promise.all(
+        statuses.map((status) => store.apply(id, { ...PAYMENT, status }, revision)),
+      );
+      expect([...results].sort()).toEqual(['conflict', 'written']);
+      expect((await db.collection(collection).doc(id).get()).data()?.['status']).toBe(
+        statuses[results.indexOf('written')],
+      );
+    }
+  });
+
+  it('ends in the newer state when a slow payment handler with a clock far ahead overlaps a later one', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('payments');
+    let status = 'processing';
+    let during: (() => Promise<unknown>) | undefined;
+    const handlers = (offset: number) =>
+      createPaymentHandlers({
+        erased: false,
+        payments: createFirestorePaymentStore(db, { collection }),
+        now: () => Date.now() + offset,
+        stripe: {
+          paymentIntents: {
+            retrieve: async (id) => {
+              const seen = status;
+              const run = during;
+              during = undefined;
+              await run?.();
+              return {
+                id,
+                status: seen,
+                amount: 100,
+                currency: 'eur',
+                livemode: false,
+                created: 1,
+                customer: null,
+                metadata: { firebaseUid: 'user_test_1' },
+              };
+            },
+          },
+        },
+      })['payment_intent.succeeded'];
+    const event = {
+      id: 'evt_test_1',
+      type: 'payment_intent.succeeded',
+      livemode: false,
+      data: { object: { id: 'pi_test_1' } },
+    };
+    await handlers(0)?.(event);
+    during = async () => {
+      status = 'requires_action';
+      await handlers(0)?.(event);
+    };
+    await handlers(3_600_000)?.(event);
+    expect((await db.collection(collection).doc('pi_test_1').get()).data()).toMatchObject({
+      status: 'requires_action',
+    });
+  }, 60_000);
 
   it('keeps the flags that other events set when the payment state is written again', async () => {
     const db = emulatorDb();
     const collection = uniqueCollection('payments');
     const payments = createFirestorePaymentStore(db, { collection });
     const flags = createFirestorePaymentFlagStore(db, { collection });
-    await payments.apply('pi_test_1', PAYMENT);
+    await apply(payments, 'pi_test_1', PAYMENT);
     expect(
       await flags.applyFlags('pi_test_1', {
         refunded: true,
@@ -49,7 +118,7 @@ describe('payment and invoice documents on the emulator', () => {
         disputed: true,
       }),
     ).toBe('written');
-    await payments.apply('pi_test_1', { ...PAYMENT, status: 'succeeded', observedAt: 2_000 });
+    await apply(payments, 'pi_test_1', { ...PAYMENT, status: 'succeeded' });
     expect((await db.collection(collection).doc('pi_test_1').get()).data()).toMatchObject({
       status: 'succeeded',
       refunded: true,
@@ -61,7 +130,7 @@ describe('payment and invoice documents on the emulator', () => {
   it('keeps the payment fields when a flag is raised', async () => {
     const db = emulatorDb();
     const collection = uniqueCollection('payments');
-    await createFirestorePaymentStore(db, { collection }).apply('pi_test_1', PAYMENT);
+    await apply(createFirestorePaymentStore(db, { collection }), 'pi_test_1', PAYMENT);
     await createFirestorePaymentFlagStore(db, { collection }).applyFlags('pi_test_1', {
       disputed: true,
     });
