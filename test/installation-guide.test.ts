@@ -269,7 +269,7 @@ describe('the installation guide matches the code', () => {
       prices: { price_pay: 'payment' as const, price_sub: 'subscription' as const },
       successUrls: ['https://app.example.test/done'],
       cancelUrls: ['https://app.example.test/back'],
-      trials: { claim: noop, release: noop },
+      trials: { claim: noop, releaseClaim: noop },
     };
     const accepted = (config: Record<string, unknown>): boolean => {
       try {

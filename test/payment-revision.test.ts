@@ -118,7 +118,7 @@ describe('overlapping Checkout session handlers', () => {
         now: () => 1_800_000_000_000 + offset,
         trials: {
           claim: () => Promise.resolve(true),
-          release: (uid, price) => Promise.resolve(void released.push(`${uid} ${price}`)),
+          releaseClaim: (uid, price) => Promise.resolve(void released.push(`${uid} ${price}`)),
         },
         stripe: {
           checkout: {

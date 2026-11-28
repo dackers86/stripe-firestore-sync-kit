@@ -43,7 +43,7 @@ describe('Checkout refuses a second subscription to the same price', () => {
       code: 'already_subscribed',
     });
     expect(t.sessionCalls).toHaveLength(0);
-    expect(await t.trials.claim('user_1', SUB)).toBe(true); // the refusal did not claim the trial
+    expect(await t.trials.claim('user_1', SUB, 'claim_test')).toBe(true); // the refusal did not claim the trial
     expect(t.subscriptionCalls).toEqual([{ customer: 'cus_existing', price: SUB }]);
   });
 
@@ -61,7 +61,7 @@ describe('Checkout refuses a second subscription to the same price', () => {
       code: 'payment_pending',
     });
     expect(t.sessionCalls).toHaveLength(0);
-    expect(await t.trials.claim('user_1', SUB)).toBe(true);
+    expect(await t.trials.claim('user_1', SUB, 'claim_test')).toBe(true);
   });
 
   it('lets a user buy again after a cancelled or an expired attempt', async () => {
@@ -98,7 +98,7 @@ describe('Checkout refuses a second subscription to the same price', () => {
       code: 'upstream_error',
     });
     expect(t.sessionCalls).toHaveLength(0);
-    expect(await t.trials.claim('user_1', SUB)).toBe(true);
+    expect(await t.trials.claim('user_1', SUB, 'claim_test')).toBe(true);
   });
 
   it('applies to a catalogue price sold as a subscription, and logs the fixed code only', async () => {

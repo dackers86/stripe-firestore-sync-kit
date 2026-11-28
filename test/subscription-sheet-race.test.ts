@@ -25,7 +25,7 @@ describe('createSubscriptionSheet: a double tap on a trial price', () => {
     expect(fake.createCalls).toHaveLength(1);
     expect(fake.createCalls[0]?.params.trial_period_days).toBe(14);
     expect(fake.held).toHaveLength(1);
-    expect(await trials.claim(UID, PRICE)).toBe(false); // claimed once, by the winner only
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false); // claimed once, by the winner only
   });
 
   it('answers any number of simultaneous calls with one subscription', async () => {
@@ -63,7 +63,7 @@ describe('createSubscriptionSheet: a double tap on a trial price', () => {
   it('does not wait when the user has had a subscription to the price before: the trial is simply used up', async () => {
     let slept = 0;
     const { fake, sheet, trials } = withTrial({ sleep: () => ((slept += 1), Promise.resolve()) });
-    await trials.claim(UID, PRICE);
+    await trials.claim(UID, PRICE, 'claim_test');
     fake.seed('cus_fake1', PRICE, 'canceled', 'sub_old');
     expect(await sheet({ uid: UID, priceId: PRICE })).toMatchObject({
       ok: true,
@@ -77,7 +77,7 @@ describe('createSubscriptionSheet: a double tap on a trial price', () => {
   it('waits a few times, then creates a subscription without the trial, when the trial is claimed but nothing is being created', async () => {
     let slept = 0;
     const { fake, sheet, trials } = withTrial({ sleep: () => ((slept += 1), Promise.resolve()) });
-    await trials.claim(UID, PRICE); // for example a Checkout session that was started and never finished
+    await trials.claim(UID, PRICE, 'claim_test'); // for example a Checkout session that was started and never finished
     expect(await sheet({ uid: UID, priceId: PRICE })).toMatchObject({
       ok: true,
       intentType: 'payment',
@@ -96,7 +96,7 @@ describe('createSubscriptionSheet: a double tap on a trial price', () => {
         return Promise.resolve();
       },
     });
-    await trials.claim(UID, PRICE);
+    await trials.claim(UID, PRICE, 'claim_test');
     expect(await sheet({ uid: UID, priceId: PRICE })).toEqual({
       ok: false,
       code: 'already_subscribed',
@@ -111,7 +111,7 @@ describe('createSubscriptionSheet: a double tap on a trial price', () => {
     expect(withIt).not.toBe(without);
     expect(subscriptionIdempotencyKey(UID, PRICE, NOW, [])).toBe(without);
     const { fake, sheet, trials } = withTrial();
-    await trials.claim(UID, PRICE);
+    await trials.claim(UID, PRICE, 'claim_test');
     await sheet({ uid: UID, priceId: PRICE });
     expect(fake.createCalls[0]?.idempotencyKey).toBe(without);
   });

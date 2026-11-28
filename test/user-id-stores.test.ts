@@ -43,8 +43,12 @@ describe('every store takes every user id that the rule accepts', () => {
       createFirestoreTrialStore(createFakePaymentDb()),
     ]) {
       for (const uid of GOOD) {
-        expect(await store.claim(uid, 'price_test_1'), JSON.stringify(uid)).toBe(true);
-        expect(await store.claim(uid, 'price_test_1'), JSON.stringify(uid)).toBe(false);
+        expect(await store.claim(uid, 'price_test_1', 'claim_test'), JSON.stringify(uid)).toBe(
+          true,
+        );
+        expect(await store.claim(uid, 'price_test_1', 'claim_test'), JSON.stringify(uid)).toBe(
+          false,
+        );
       }
     }
   });

@@ -206,7 +206,7 @@ describe('createSubscriptionSheet: trials', () => {
     const again = await sheet({ uid: UID, priceId: PRICE });
     expect(again).toMatchObject({ ok: true, intentType: 'setup' });
     expect(fake.createCalls).toHaveLength(1);
-    expect(await trials.claim(UID, PRICE)).toBe(false); // claimed once, by the first call only
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false); // claimed once, by the first call only
   });
 
   it('releases the trial when creating the subscription fails, so a retry still has it', async () => {
@@ -219,7 +219,7 @@ describe('createSubscriptionSheet: trials', () => {
       ok: false,
       code: 'upstream_error',
     });
-    expect(await trials.claim(UID, PRICE)).toBe(true); // the failed call did not use the trial up
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(true); // the failed call did not use the trial up
   });
 
   it('keeps the trial used when the subscription was made and a later step fails, because a retry reuses that subscription', async () => {
@@ -232,7 +232,7 @@ describe('createSubscriptionSheet: trials', () => {
       ok: false,
       code: 'upstream_error',
     });
-    expect(await trials.claim(UID, PRICE)).toBe(false);
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false);
   });
 });
 
