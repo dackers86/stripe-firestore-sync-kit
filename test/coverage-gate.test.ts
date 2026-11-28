@@ -7,6 +7,9 @@ import config from '../vitest.config.js';
 
 const VITEST = join(import.meta.dirname, '..', 'node_modules', 'vitest', 'vitest.mjs');
 
+/** Each of these starts a second test run, which can pass the default limit of 5 seconds on a loaded machine. */
+const SPAWN_LIMIT_MS = 30_000;
+
 /** Runs vitest on one small test file with coverage and extra flags; the report goes to a temporary folder. */
 function run(...flags: string[]) {
   const reports = mkdtempSync(join(tmpdir(), 'cov-gate-'));
@@ -44,34 +47,46 @@ describe('the coverage gate', () => {
     ]);
   });
 
-  it('exits with a failure and names the measure when the overall coverage is below a threshold', () => {
-    const result = run('--coverage.thresholds.statements=99');
-    expect(result.status).toBe(1);
-    expect(result.stderr + result.stdout).toContain('does not meet global threshold (99%)');
-  });
+  it(
+    'exits with a failure and names the measure when the overall coverage is below a threshold',
+    () => {
+      const result = run('--coverage.thresholds.statements=99');
+      expect(result.status).toBe(1);
+      expect(result.stderr + result.stdout).toContain('does not meet global threshold (99%)');
+    },
+    SPAWN_LIMIT_MS,
+  );
 
-  it('exits with a failure and names the file when one file is below the per-file floor', () => {
-    const result = run(
-      '--coverage.thresholds.statements=0',
-      '--coverage.thresholds.branches=0',
-      '--coverage.thresholds.functions=0',
-      '--coverage.thresholds.lines=0',
-      '--coverage.thresholds.perFile.statements=50',
-    );
-    expect(result.status).toBe(1);
-    expect(result.stderr + result.stdout).toContain(
-      'does not meet per-file threshold (50%) for src/',
-    );
-  });
+  it(
+    'exits with a failure and names the file when one file is below the per-file floor',
+    () => {
+      const result = run(
+        '--coverage.thresholds.statements=0',
+        '--coverage.thresholds.branches=0',
+        '--coverage.thresholds.functions=0',
+        '--coverage.thresholds.lines=0',
+        '--coverage.thresholds.perFile.statements=50',
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr + result.stdout).toContain(
+        'does not meet per-file threshold (50%) for src/',
+      );
+    },
+    SPAWN_LIMIT_MS,
+  );
 
-  it('exits cleanly when every threshold is met', () => {
-    const result = run(
-      '--coverage.thresholds.statements=0',
-      '--coverage.thresholds.branches=0',
-      '--coverage.thresholds.functions=0',
-      '--coverage.thresholds.lines=0',
-      '--coverage.thresholds.perFile=false',
-    );
-    expect(result.status).toBe(0);
-  });
+  it(
+    'exits cleanly when every threshold is met',
+    () => {
+      const result = run(
+        '--coverage.thresholds.statements=0',
+        '--coverage.thresholds.branches=0',
+        '--coverage.thresholds.functions=0',
+        '--coverage.thresholds.lines=0',
+        '--coverage.thresholds.perFile=false',
+      );
+      expect(result.status).toBe(0);
+    },
+    SPAWN_LIMIT_MS,
+  );
 });

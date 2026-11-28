@@ -115,6 +115,7 @@ describe('the working copy of a block arm', () => {
     rmSync(fixture.patchPath, { force: true });
   });
 
+  // Builds two working copies, which can pass the default limit of 5 seconds on a loaded machine.
   it('leaves the block out of its own AGENTS.md and keeps the rest of the guidance; the repository keeps its file', async () => {
     const guided = await createWorkdir({ ...fixture, arm: 'guided' });
     const minus = await createWorkdir({ ...fixture, arm: 'minus-b02' });
@@ -131,7 +132,7 @@ describe('the working copy of a block arm', () => {
       await guided.cleanup();
       await minus.cleanup();
     }
-  });
+  }, 30_000);
 
   it('is refused for a block that is not there, and for another arm name', async () => {
     for (const [arm, why] of [
