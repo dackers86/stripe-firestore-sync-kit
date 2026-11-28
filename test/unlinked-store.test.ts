@@ -3,6 +3,7 @@ import { createFirestoreUnlinkedStore } from '../src/subscriptions/unlinked-fire
 import { createMemoryUnlinkedStore } from '../src/subscriptions/unlinked-memory-store.js';
 import type { UnlinkedStore, UnlinkedSubscription } from '../src/subscriptions/unlinked-types.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
+import { put } from './support/upsert.js';
 
 const record = (over: Partial<UnlinkedSubscription> = {}): UnlinkedSubscription => ({
   id: 'sub_test_1',
@@ -21,8 +22,8 @@ const kinds: [string, () => UnlinkedStore][] = [
 describe.each(kinds)('the %s unlinked store', (_name, make) => {
   it('keeps a record and lists it by customer and in all', async () => {
     const store = make();
-    expect(await store.put(record())).toBe('written');
-    await store.put(record({ id: 'sub_test_2', customerId: 'cus_test_2' }));
+    expect(await put(store, record())).toBe('written');
+    await put(store, record({ id: 'sub_test_2', customerId: 'cus_test_2' }));
     expect((await store.listForCustomer('cus_test_1', 10)).records).toEqual([record()]);
     expect((await store.list(10)).records.map((r) => r.id).sort()).toEqual([
       'sub_test_1',
@@ -34,20 +35,54 @@ describe.each(kinds)('the %s unlinked store', (_name, make) => {
     });
   });
 
-  it('keeps the newer state: an older put changes nothing, a newer one replaces', async () => {
+  it('writes only on the revision read before the fetch, whatever the times say', async () => {
     const store = make();
-    await store.put(record({ status: 'active', observedAtMs: 2_000 }));
-    expect(await store.put(record({ status: 'incomplete', observedAtMs: 1_000 }))).toBe(
-      'skipped_older',
+    const first = await store.revision('sub_test_1');
+    expect(await store.put(record({ observedAtMs: 2_000 }), first)).toBe('written');
+    expect(await store.put(record({ status: 'incomplete', observedAtMs: 9_000 }), first)).toBe(
+      'conflict',
     );
     expect((await store.list(5)).records[0]?.status).toBe('active');
-    expect(await store.put(record({ status: 'canceled', observedAtMs: 3_000 }))).toBe('written');
+    // an earlier time on the current revision is the newer state
+    expect(await put(store, record({ status: 'past_due', observedAtMs: 1 }))).toBe('written');
+    expect((await store.list(5)).records[0]?.status).toBe('past_due');
+  });
+
+  it('takes a cancellation over another status whatever the revision, and never leaves it', async () => {
+    const store = make();
+    await put(store, record({ status: 'active' }));
+    expect(await store.put(record({ status: 'canceled' }), 'earlier')).toBe('written');
+    expect(await put(store, record({ status: 'active', observedAtMs: 9_000 }))).toBe(
+      'skipped_terminal',
+    );
     expect((await store.list(5)).records[0]?.status).toBe('canceled');
+  });
+
+  it('lets the revision decide between two canceled states', async () => {
+    const store = make();
+    await put(store, record({ status: 'canceled', priceIds: ['price_old'] }));
+    const before = await store.revision('sub_test_1');
+    await put(store, record({ status: 'canceled', priceIds: ['price_new'] }));
+    expect(await store.put(record({ status: 'canceled', priceIds: ['price_old'] }), before)).toBe(
+      'conflict',
+    );
+    expect((await store.list(5)).records[0]?.priceIds).toEqual(['price_new']);
+  });
+
+  it('gives a removed record the revision of one that never was', async () => {
+    const store = make();
+    const never = await store.revision('sub_test_1');
+    await put(store, record());
+    const kept = await store.revision('sub_test_1');
+    expect(kept).not.toBe(never);
+    await store.remove('sub_test_1');
+    expect(await store.revision('sub_test_1')).toBe(never);
+    expect(await store.put(record(), kept)).toBe('conflict');
   });
 
   it('keeps to the limit and says when there are more', async () => {
     const store = make();
-    for (const id of ['sub_test_1', 'sub_test_2', 'sub_test_3']) await store.put(record({ id }));
+    for (const id of ['sub_test_1', 'sub_test_2', 'sub_test_3']) await put(store, record({ id }));
     expect(await store.list(3)).toMatchObject({ truncated: false });
     const cut = await store.list(2);
     expect([cut.records.length, cut.truncated]).toEqual([2, true]);
@@ -57,7 +92,7 @@ describe.each(kinds)('the %s unlinked store', (_name, make) => {
 
   it('removes a record once and answers false for a repeat', async () => {
     const store = make();
-    await store.put(record());
+    await put(store, record());
     expect(await store.remove('sub_test_1')).toBe(true);
     expect(await store.remove('sub_test_1')).toBe(false);
     expect((await store.list(5)).records).toEqual([]);
@@ -67,20 +102,21 @@ describe.each(kinds)('the %s unlinked store', (_name, make) => {
 describe('createFirestoreUnlinkedStore', () => {
   it('writes one document with the customer id, status, price ids, time and an expiry date, and nothing else', async () => {
     const db = createFakePaymentDb();
-    await createFirestoreUnlinkedStore(db, { ttlDays: 10 }).put(record());
+    await put(createFirestoreUnlinkedStore(db, { ttlDays: 10 }), record());
     expect(db.docs.get('stripeUnlinkedSubscriptions/sub_test_1')).toEqual({
       customerId: 'cus_test_1',
       status: 'active',
       priceIds: ['price_test_1'],
       observedAtMs: 1_000,
       expiresAt: new Date(1_000 + 10 * 86_400_000),
+      revision: expect.any(String) as unknown,
     });
   });
 
   it('refuses bad ids, a bad limit, a bad collection, a bad ttl and a bad database', async () => {
     const store = createFirestoreUnlinkedStore(createFakePaymentDb());
-    await expect(store.put(record({ id: 'nope' }))).rejects.toThrow(TypeError);
-    await expect(store.put(record({ customerId: 'nope' }))).rejects.toThrow(TypeError);
+    await expect(store.put(record({ id: 'nope' }), 'absent')).rejects.toThrow(TypeError);
+    await expect(put(store, record({ customerId: 'nope' }))).rejects.toThrow(TypeError);
     await expect(store.listForCustomer('nope', 5)).rejects.toThrow(TypeError);
     await expect(store.list(0)).rejects.toThrow(TypeError);
     await expect(store.remove('nope')).rejects.toThrow(TypeError);
@@ -96,11 +132,13 @@ describe('createFirestoreUnlinkedStore', () => {
     const db = createFakePaymentDb();
     const store = createFirestoreUnlinkedStore(db);
     for (const id of ['sub_test_1/other', 'x/sub_test_1', 'sub_test_1 ', 'sub_']) {
-      await expect(store.put(record({ id })), id).rejects.toThrow('not a subscription id');
+      await expect(store.put(record({ id }), 'absent'), id).rejects.toThrow(
+        'not a subscription id',
+      );
       await expect(store.remove(id), id).rejects.toThrow('not a subscription id');
     }
     for (const customerId of ['cus_test_1/x', 'x/cus_test_1', 'cus_test_1 ']) {
-      await expect(store.put(record({ customerId })), customerId).rejects.toThrow(
+      await expect(store.put(record({ customerId }), 'absent'), customerId).rejects.toThrow(
         'not a customer id',
       );
       await expect(store.listForCustomer(customerId, 5), customerId).rejects.toThrow(
@@ -123,7 +161,7 @@ describe('createFirestoreUnlinkedStore', () => {
   it('skips a document that does not have the kept fields', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreUnlinkedStore(db);
-    await store.put(record());
+    await put(store, record());
     db.docs.set('stripeUnlinkedSubscriptions/sub_test_bad', { customerId: 'cus_test_1' });
     expect((await store.list(5)).records.map((r) => r.id)).toEqual(['sub_test_1']);
   });
