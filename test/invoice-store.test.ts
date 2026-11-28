@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createFirestoreInvoiceStore } from '../src/invoices/firestore-invoice-store.js';
 import type { InvoiceState } from '../src/invoices/types.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
+import { apply } from './support/upsert.js';
 
 const STATE: InvoiceState = {
   status: 'paid',
@@ -19,46 +20,88 @@ const STATE: InvoiceState = {
 describe('createFirestoreInvoiceStore', () => {
   it('writes the invoice under its id and answers written', async () => {
     const db = createFakePaymentDb();
-    expect(await createFirestoreInvoiceStore(db).apply('in_test_1', STATE)).toBe('written');
-    expect(db.docs.get('stripeInvoices/in_test_1')).toEqual(STATE);
+    expect(await apply(createFirestoreInvoiceStore(db), 'in_test_1', STATE)).toBe('written');
+    expect(db.docs.get('stripeInvoices/in_test_1')).toEqual({
+      ...STATE,
+      revision: expect.any(String) as unknown,
+    });
   });
 
   it('writes the same state twice without changing it', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreInvoiceStore(db);
-    await store.apply('in_test_1', STATE);
-    await store.apply('in_test_1', STATE);
+    await apply(store, 'in_test_1', STATE);
+    await apply(store, 'in_test_1', STATE);
     expect(db.docs.size).toBe(1);
-    expect(db.docs.get('stripeInvoices/in_test_1')).toEqual(STATE);
+    expect(db.docs.get('stripeInvoices/in_test_1')).toEqual({
+      ...STATE,
+      revision: expect.any(String) as unknown,
+    });
   });
 
-  it('refuses to overwrite newer state with an older observation', async () => {
+  it('writes only on the revision read before the fetch, whatever the times say', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreInvoiceStore(db);
-    await store.apply('in_test_1', { ...STATE, status: 'open', observedAt: 2_000 });
-    expect(await store.apply('in_test_1', { ...STATE, status: 'draft', observedAt: 1_500 })).toBe(
-      'stale',
-    );
+    const first = await store.revision('in_test_1');
+    await apply(store, 'in_test_1', { ...STATE, status: 'open', observedAt: 2_000 });
+    const late = { ...STATE, status: 'draft', observedAt: 9_000 };
+    expect(await store.apply('in_test_1', late, first)).toBe('conflict');
     expect(db.docs.get('stripeInvoices/in_test_1')?.['status']).toBe('open');
+    expect(await apply(store, 'in_test_1', { ...late, observedAt: 1 })).toBe('written');
   });
 
-  it('never moves a paid or void invoice back, even with a later observation', async () => {
-    for (const final of ['paid', 'void']) {
+  it.each(['paid', 'void'])(
+    'writes %s over an unfinished invoice whatever the revision, and never leaves it',
+    async (status) => {
       const db = createFakePaymentDb();
       const store = createFirestoreInvoiceStore(db);
-      await store.apply('in_test_1', { ...STATE, status: final });
-      expect(await store.apply('in_test_1', { ...STATE, status: 'open', observedAt: 5_000 })).toBe(
-        'stale',
-      );
-      expect(db.docs.get('stripeInvoices/in_test_1')?.['status']).toBe(final);
-    }
+      await apply(store, 'in_test_1', { ...STATE, status: 'open' });
+      expect(await store.apply('in_test_1', { ...STATE, status }, 'earlier')).toBe('written');
+      const open = { ...STATE, status: 'open', observedAt: 5_000 };
+      expect(await apply(store, 'in_test_1', open)).toBe('stale');
+      expect(await store.apply('in_test_1', open, 'earlier')).toBe('stale');
+      expect(db.docs.get('stripeInvoices/in_test_1')?.['status']).toBe(status);
+    },
+  );
+
+  it.each([
+    ['paid', 'paid'],
+    ['void', 'void'],
+    ['paid', 'void'],
+    ['void', 'paid'],
+  ])('lets the revision decide between a stored %s and a %s', async (stored, incoming) => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreInvoiceStore(db);
+    await apply(store, 'in_test_1', { ...STATE, status: 'open' });
+    const before = await store.revision('in_test_1');
+    await apply(store, 'in_test_1', { ...STATE, status: stored, amountPaid: 2_000 });
+    const late = { ...STATE, status: incoming, amountPaid: 1_000, observedAt: 9_000 };
+    expect(await store.apply('in_test_1', late, before)).toBe('conflict');
+    expect(db.docs.get('stripeInvoices/in_test_1')).toMatchObject({
+      status: stored,
+      amountPaid: 2_000,
+    });
+  });
+
+  it('takes an invoice written without a revision, and sees a later write of that kind', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreInvoiceStore(db);
+    db.docs.set('stripeInvoices/in_test_1', { ...STATE, status: 'open', observedAt: 9_000 });
+    expect(await apply(store, 'in_test_1', { ...STATE, status: 'open' })).toBe('written');
+    const before = await store.revision('in_test_1');
+    db.docs.set('stripeInvoices/in_test_1', {
+      ...db.docs.get('stripeInvoices/in_test_1'),
+      observedAt: 9_999,
+    });
+    expect(await store.apply('in_test_1', STATE, 'earlier')).toBe('written'); // paid over open
+    expect(await store.apply('in_test_1', STATE, before)).toBe('conflict');
   });
 
   it('lets an open invoice become paid', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreInvoiceStore(db);
-    await store.apply('in_test_1', { ...STATE, status: 'open', amountPaid: 0 });
-    expect(await store.apply('in_test_1', { ...STATE, observedAt: 2_000 })).toBe('written');
+    await apply(store, 'in_test_1', { ...STATE, status: 'open', amountPaid: 0 });
+    expect(await apply(store, 'in_test_1', STATE)).toBe('written');
     expect(db.docs.get('stripeInvoices/in_test_1')).toMatchObject({
       status: 'paid',
       amountPaid: 1900,
@@ -68,7 +111,7 @@ describe('createFirestoreInvoiceStore', () => {
   it('keeps fields it does not own', async () => {
     const db = createFakePaymentDb();
     db.docs.set('stripeInvoices/in_test_1', { ...STATE, observedAt: 500, note: 'kept' });
-    await createFirestoreInvoiceStore(db).apply('in_test_1', STATE);
+    await apply(createFirestoreInvoiceStore(db), 'in_test_1', STATE);
     expect(db.docs.get('stripeInvoices/in_test_1')?.['note']).toBe('kept');
   });
 
@@ -76,11 +119,14 @@ describe('createFirestoreInvoiceStore', () => {
     const db = createFakePaymentDb();
     expect(() => createFirestoreInvoiceStore(db, { collection: '../x' })).toThrow(TypeError);
     expect(() => createFirestoreInvoiceStore({} as never)).toThrow(TypeError);
-    await expect(createFirestoreInvoiceStore(db).apply('a/b', STATE)).rejects.toThrow(TypeError);
-    db.failNextCommit = new Error('store down');
-    await expect(createFirestoreInvoiceStore(db).apply('in_test_1', STATE)).rejects.toThrow(
-      'store down',
+    await expect(createFirestoreInvoiceStore(db).apply('a/b', STATE, 'absent')).rejects.toThrow(
+      TypeError,
     );
+    await expect(createFirestoreInvoiceStore(db).revision('a/b')).rejects.toThrow(TypeError);
+    db.failNextCommit = new Error('store down');
+    await expect(
+      createFirestoreInvoiceStore(db).apply('in_test_1', STATE, 'absent'),
+    ).rejects.toThrow('store down');
     expect(db.docs.size).toBe(0);
   });
 });
