@@ -47,12 +47,13 @@ These cannot be checked on the Firestore emulator or with a fake Stripe client. 
 
 ## Criteria for 1.0
 
-The version moves from 0.x to 1.0 when all of these hold, and the owner decides to publish (`docs/releasing.md`):
+The version moves from 0.x to 1.0 when all of these hold, and the owner decides to publish (`docs/releasing.md`). Each condition says how it is checked.
 
-1. Items 1 to 18 pass.
+1. Items 1 to 18 pass, and every box in the readiness checklist is ticked. The checklist is kept on the readiness issue; the items are the table above.
 2. Items L1 to L7 pass, each with its result recorded on the readiness issue.
-3. The coverage thresholds of item 17 hold, and the mutation limits of item 9 hold.
-4. No issue labelled `upstream-change` is open (item 5).
-5. The conditions for a safe publish in `docs/releasing.md` are set up by the owner.
+3. Coverage: `npm run test:coverage` exits 0 with the thresholds in `vitest.config.ts`: 90 percent overall on statements, branches, functions and lines, and 60 percent for each file on each of the four measures (item 17).
+4. Mutation: the survivor limits in `mutation-limits.json` hold (item 9). Check them on a run of Stryker over every file of `src` (`npx stryker run`, with `stryker.config.json`, which writes `reports/mutation/mutation.json`), then `npm run mutation:limits`; no folder may be reported `over limit`. The limits are counts of survivors per folder. The repository sets no mutation score target. The limits script always exits 0, so the printed output is the check, not the exit code.
+5. Upstream drift: no issue labelled `upstream-change` is open (item 5).
+6. The conditions for a safe publish in `docs/releasing.md` are set up by the owner.
 
 [^security-policy]: Adding a security policy to your repository (GitHub documentation, read 23 Nov 2026): a `SECURITY.md` file should say which versions of the project are supported and how to report a vulnerability.
