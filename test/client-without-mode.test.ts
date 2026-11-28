@@ -32,6 +32,7 @@ function modeLessPayments(livemode: boolean) {
       },
     },
     payments: {
+      revision: () => Promise.resolve('absent'),
       apply: () => Promise.resolve(undefined),
     },
   };

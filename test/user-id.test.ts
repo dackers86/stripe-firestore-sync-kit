@@ -51,7 +51,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
             }),
         },
       } as never,
-      payments: { apply: ok } as never,
+      payments: { revision: () => Promise.resolve('absent'), apply: ok } as never,
     });
     return !skippedNoUser(
       await handlers['payment_intent.succeeded']?.(
@@ -78,7 +78,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
           },
         },
       },
-      sessions: { apply: ok } as never,
+      sessions: { revision: () => Promise.resolve('absent'), apply: ok } as never,
     });
     return !skippedNoUser(
       await handlers['checkout.session.expired']?.(

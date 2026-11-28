@@ -106,7 +106,7 @@ describe('checkout.session.async_payment_succeeded', () => {
       duplicate: true,
     });
     expect(calls).toHaveLength(1);
-    expect(db.transactions).toBe(1);
+    expect(db.transactions).toBe(2); // the revision and the write, once
   });
 
   it('does not let a late success event undo a refund flag or a finished payment', async () => {

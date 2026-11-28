@@ -18,12 +18,12 @@ const PAYMENT_EVENT_TYPES = Object.keys({
   ...createPaymentHandlers({
     erased: false,
     stripe: { paymentIntents: { retrieve: unused } },
-    payments: { apply: unused },
+    payments: { revision: () => Promise.resolve('absent'), apply: unused },
   }),
   ...createSessionHandlers({
     erased: false,
     stripe: { checkout: { sessions: { retrieve: unused } } },
-    sessions: { apply: unused },
+    sessions: { revision: () => Promise.resolve('absent'), apply: unused },
   }),
   ...createFlagHandlers({
     erased: false,

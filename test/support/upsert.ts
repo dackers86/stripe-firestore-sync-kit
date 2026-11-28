@@ -17,3 +17,15 @@ export async function upsert(
 export async function put(store: UnlinkedStore, record: UnlinkedSubscription) {
   return store.put(record, await store.revision(record.id));
 }
+
+/** The same for the payment and Checkout session stores. */
+export async function apply<State, Result>(
+  store: {
+    revision(id: string): Promise<string>;
+    apply(id: string, state: State, expected: string): Promise<Result>;
+  },
+  id: string,
+  state: State,
+) {
+  return store.apply(id, state, await store.revision(id));
+}

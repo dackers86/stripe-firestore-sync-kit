@@ -91,6 +91,7 @@ describe('checkout.session.expired', () => {
       created: 1_798_765_000,
       expiresAt: 1_798_851_400,
       observedAt: NOW_MS,
+      revision: expect.any(String) as unknown,
     });
   });
 
@@ -108,7 +109,7 @@ describe('checkout.session.expired', () => {
       duplicate: true,
     });
     expect(calls).toHaveLength(1);
-    expect(db.transactions).toBe(1);
+    expect(db.transactions).toBe(2); // the revision and the write, once
   });
 
   it('does not record a session that Stripe says is not expired, whatever the event body says', async () => {
@@ -195,6 +196,7 @@ describe('checkout.session.expired', () => {
       'firebaseUid',
       'mode',
       'observedAt',
+      'revision',
       'status',
     ]);
   });

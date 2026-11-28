@@ -24,13 +24,21 @@ const intent = (over: Partial<PaymentIntentObject> = {}): PaymentIntentObject =>
 });
 
 function setup(first: PaymentIntentObject = intent()) {
-  const state: { answer: PaymentIntentObject; error?: Error } = { answer: first };
+  /** `during` runs once, while the next fetch is on its way back with what it already read. */
+  const state: { answer: PaymentIntentObject; error?: Error; during?: () => Promise<unknown> } = {
+    answer: first,
+  };
   const calls: string[] = [];
   const client: PaymentStripeClient = {
     paymentIntents: {
-      retrieve(id) {
+      async retrieve(id) {
         calls.push(id);
-        return state.error ? Promise.reject(state.error) : Promise.resolve(state.answer);
+        if (state.error) throw state.error;
+        const seen = state.answer;
+        const during = state.during;
+        delete state.during;
+        await during?.();
+        return seen;
       },
     },
   };
@@ -83,6 +91,7 @@ describe('payment_intent.canceled', () => {
       created: 1_798_765_000,
       observedAt: NOW_MS,
       failureCode: null,
+      revision: expect.any(String) as unknown,
     });
   });
 
@@ -113,19 +122,15 @@ describe('payment_intent.canceled', () => {
     expect(t.db.docs.get(DOC)).toMatchObject({ status: 'canceled', failureCode: null });
   });
 
-  it('keeps a newer state when the event is processed late (out of order)', async () => {
-    const t = setup(intent({ status: 'requires_payment_method' }));
-    await t.send('evt_test_f1', 'payment_intent.payment_failed');
-    t.state.answer = intent({
-      status: 'requires_payment_method',
-      last_payment_error: { code: 'card_declined' },
-    });
-    t.clock.ms -= 60_000;
+  it('keeps a newer state when a fetch that began before it arrives late (out of order)', async () => {
+    const t = setup(intent({ status: 'processing' }));
+    t.state.during = async () => {
+      t.state.answer = intent({ status: 'requires_payment_method' });
+      await t.send('evt_test_f1', 'payment_intent.payment_failed');
+    };
     await t.send('evt_test_k1', 'payment_intent.canceled');
-    expect(t.db.docs.get(DOC)).toMatchObject({
-      status: 'requires_payment_method',
-      observedAt: NOW_MS,
-    });
+    expect(t.db.docs.get(DOC)).toMatchObject({ status: 'requires_payment_method' });
+    expect(t.calls).toHaveLength(3);
   });
 
   it('is repeat-safe: a repeat delivery fetches and writes nothing more', async () => {
@@ -136,7 +141,7 @@ describe('payment_intent.canceled', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(1);
-    expect(t.db.transactions).toBe(1);
+    expect(t.db.transactions).toBe(2); // the revision and the write, once
   });
 
   it('skips a payment that is live, has no user id, is not the one named, or has no usable id, writing nothing', async () => {
@@ -171,7 +176,7 @@ describe('payment_intent.canceled', () => {
     const handlers = createPaymentHandlers({
       erased: false,
       stripe: { paymentIntents: { retrieve: noop } },
-      payments: { apply: noop },
+      payments: { revision: () => Promise.resolve('absent'), apply: noop },
     });
     expect(Object.keys(handlers)).toContain('payment_intent.canceled');
   });

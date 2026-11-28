@@ -16,9 +16,10 @@ const expiredEvent = {
   data: { object: { id: 'cs_test_1' } },
 } as unknown as WebhookEvent;
 
-function checkoutWith(trials: TrialStore) {
-  const fake = createFakeStripe();
+function checkoutWith(trials: TrialStore, now?: () => number) {
+  const fake = createFakeStripe(now === undefined ? {} : { clock: now });
   const checkout = createCheckoutSession({
+    ...(now === undefined ? {} : { now, sleep: () => Promise.resolve() }),
     stripe: fake.client,
     store: createMemoryCustomerStore(),
     trials,
@@ -53,7 +54,7 @@ function handlers(
         },
       },
     },
-    sessions: { apply } as never,
+    sessions: { revision: () => Promise.resolve('absent'), apply } as never,
     erased,
     ...(trials === undefined ? {} : { trials }),
   });
@@ -113,7 +114,44 @@ describe('an expired Checkout session frees the trial it claimed', () => {
     };
     const h = handlers({ firebaseUid: UID, trialPriceId: SUB }, broken);
     await expect(h.handle?.(expiredEvent)).rejects.toThrow('store down');
-    expect(h.apply).not.toHaveBeenCalled();
+    expect(h.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the record changes during every fetch', () => Promise.resolve('conflict'), 'kept changing'],
+    ['the write fails', () => Promise.reject(new Error('store down')), 'store down'],
+  ])('releases nothing in a delivery that fails because %s', async (_, write, message) => {
+    const trials = createMemoryTrialStore();
+    await trials.claim(UID, SUB);
+    const h = handlers({ firebaseUid: UID, trialPriceId: SUB }, trials);
+    h.apply.mockImplementation(write);
+    await expect(h.handle?.(expiredEvent)).rejects.toThrow(message);
+    expect(await trials.claim(UID, SUB)).toBe(false); // still held, so no other session can take it
+  });
+
+  it('gives no second trial when a failed delivery is sent again after the next checkout', async () => {
+    const trials = createMemoryTrialStore();
+    let time = Date.parse('2026-11-28T10:00:00Z');
+    const t = checkoutWith(trials, () => time);
+    const checkout = async () => {
+      time += 3_600_000;
+      await t.checkout({ uid: UID, priceId: SUB });
+      return t.sessionCalls.at(-1)?.subscription_data?.trial_period_days;
+    };
+    expect(await checkout()).toBe(14);
+    await t.client.checkout.sessions.expire('cs_test_fake1');
+    const h = handlers(t.sessionCalls[0]?.metadata ?? null, trials);
+    h.apply.mockImplementationOnce(() => Promise.reject(new Error('store down')));
+    await expect(h.handle?.(expiredEvent)).rejects.toThrow('store down');
+    expect(await checkout()).toBeUndefined(); // the claim is still held
+    await h.handle?.(expiredEvent); // sent again: it frees the claim of session 1, which no later session took
+    t.pay('cs_test_fake2', 'trialing');
+    for (const subscription of t.subscriptions)
+      (subscription as { status: string }).status = 'canceled';
+    expect(await checkout()).toBe(14); // the one trial, still unused
+    expect(t.sessionCalls.filter((call) => call.subscription_data?.trial_period_days)).toHaveLength(
+      2, // session 1, which expired unused, and this one
+    );
   });
 
   it('does not touch the trial of an erased user', async () => {

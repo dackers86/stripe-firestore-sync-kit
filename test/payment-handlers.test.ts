@@ -90,6 +90,7 @@ describe('payment_intent events', () => {
       created: 1_798_765_000,
       observedAt: NOW_MS,
       failureCode: null,
+      revision: expect.any(String) as unknown,
     });
   });
 
@@ -112,7 +113,7 @@ describe('payment_intent events', () => {
     const again = await send('evt_test_a1', 'payment_intent.succeeded', { id: 'pi_test_0001' });
     expect(again.body).toEqual({ received: true, duplicate: true });
     expect(stripe.calls).toHaveLength(1);
-    expect(db.transactions).toBe(1);
+    expect(db.transactions).toBe(2); // the revision and the write, once
   });
 
   it('keeps the newer state when events arrive out of order', async () => {
@@ -232,6 +233,7 @@ describe('payment_intent events', () => {
       'failureCode',
       'firebaseUid',
       'observedAt',
+      'revision',
       'status',
     ]);
   });

@@ -29,7 +29,7 @@ export interface PaymentState {
   readonly customerId?: string;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
-  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  /** The time in milliseconds when the kit started fetching this state. It orders nothing. */
   readonly observedAt: number;
   /** Stripe's short error code for a failed attempt, such as `card_declined`, or null. Always written, so a later success clears an earlier code. */
   readonly failureCode: string | null;
@@ -38,10 +38,20 @@ export interface PaymentState {
 /** Where payment documents live. */
 export interface PaymentStore {
   /**
-   * Writes the state for one payment unless a newer or more final state is already stored. Resolves `written` or `stale`.
-   * Fields that other events set on the same document are kept.
+   * The revision of the stored payment, or of its absence: an opaque string that every `apply` changes. Read it before the payment is fetched
+   * from Stripe and give it to `apply`.
    */
-  apply(paymentIntentId: string, state: PaymentState): Promise<'written' | 'stale'>;
+  revision(paymentIntentId: string): Promise<string>;
+  /**
+   * Writes the state in one atomic step when the document still has the revision `expected`, else answers `conflict` and writes nothing. A
+   * `succeeded` or `canceled` payment is never replaced by an unfinished state (`stale`), and replaces one whatever the revision. Fields that
+   * other events set on the same document are kept.
+   */
+  apply(
+    paymentIntentId: string,
+    state: PaymentState,
+    expected: string,
+  ): Promise<'written' | 'conflict' | 'stale'>;
 }
 
 /** Flags that refund and dispute events set on a payment document. They only ever go up; no money is moved or decided here. */
@@ -139,14 +149,26 @@ export interface SessionState {
   readonly firebaseUid: string;
   readonly created: number;
   readonly expiresAt: number;
-  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  /** The time in milliseconds when the kit started fetching this state. It orders nothing. */
   readonly observedAt: number;
 }
 
 /** Where Checkout Session documents live. */
 export interface SessionStore {
-  /** Writes the state unless a newer one, or a completed session, is already stored. Resolves `written` or `stale`. */
-  apply(sessionId: string, state: SessionState): Promise<'written' | 'stale'>;
+  /**
+   * The revision of the stored session, or of its absence: an opaque string that every `apply` changes. Read it before the session is fetched
+   * from Stripe and give it to `apply`.
+   */
+  revision(sessionId: string): Promise<string>;
+  /**
+   * Writes the state in one atomic step when the document still has the revision `expected`, else answers `conflict` and writes nothing. A
+   * `complete` session is never replaced by an `expired` one (`stale`), and replaces one whatever the revision.
+   */
+  apply(
+    sessionId: string,
+    state: SessionState,
+    expected: string,
+  ): Promise<'written' | 'conflict' | 'stale'>;
 }
 
 /** The one Stripe call the session handlers make. The event body is never trusted for state: the session is fetched again. */

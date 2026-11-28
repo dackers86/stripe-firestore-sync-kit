@@ -10,7 +10,7 @@ import { createMemorySubscriptionStore } from '../src/subscriptions/memory-store
 import { createFakeFirestore } from './support/fake-firestore.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { GOOD } from './support/user-ids.js';
-import { upsert } from './support/upsert.js';
+import { apply, upsert } from './support/upsert.js';
 
 const snapshot = (uid: string) => ({
   id: 'sub_test_1',
@@ -65,7 +65,7 @@ describe('every store takes every user id that the rule accepts', () => {
         JSON.stringify(uid),
       ).toBe('written');
       await expect(
-        payments.apply('pi_test_1', {
+        apply(payments, 'pi_test_1', {
           status: 'succeeded',
           amount: 100,
           currency: 'gbp',

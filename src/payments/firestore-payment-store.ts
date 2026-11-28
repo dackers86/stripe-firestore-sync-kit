@@ -1,4 +1,6 @@
-import type { PaymentState, PaymentStore } from './types.js';
+import { randomUUID } from 'node:crypto';
+import { decideRevision, NO_RECORD, revisionOf } from '../revision.js';
+import type { PaymentStore } from './types.js';
 
 /*
  * The smallest part of a Firestore database that the payment store uses. A `Firestore` instance from `firebase-admin` has this shape,
@@ -38,8 +40,9 @@ const PAYMENT_ID = /^[A-Za-z0-9_]{1,200}$/;
 const FINAL = new Set(['succeeded', 'canceled']);
 
 /**
- * A payment store on Firestore. One transaction reads the document and writes the new state only when it is not older (by the time
- * the kit started fetching it) and does not undo a finished payment. Writing is a merge, so flags that other events add stay.
+ * A payment store on Firestore. One transaction reads the document and writes the new state only on the revision read before the fetch, and
+ * never over a finished payment with an unfinished state (see `decideRevision`). Writing is a merge, so flags that other events add stay; each
+ * write of the payment sets a new `revision`, and the flags leave it as it is.
  */
 export function createFirestorePaymentStore(
   db: PaymentDatabase,
@@ -51,20 +54,35 @@ export function createFirestorePaymentStore(
   const collection = options.collection ?? 'stripePayments';
   if (!COLLECTION.test(collection))
     throw new TypeError('collection is not a valid collection name');
+  const refOf = (id: string) => {
+    if (!PAYMENT_ID.test(id)) throw new TypeError('not a payment id');
+    return db.collection(collection).doc(id);
+  };
+  /** What the write rule needs of a stored document. */
+  const storedOf = (data: Record<string, unknown> | undefined) => {
+    if (data === undefined) return undefined;
+    const status = data['status'];
+    const at = data['observedAt'];
+    return {
+      final: typeof status === 'string' && FINAL.has(status),
+      revision: revisionOf(data['revision'], typeof at === 'number' ? at : 0),
+    };
+  };
   return {
-    async apply(paymentIntentId: string, state: PaymentState) {
-      if (!PAYMENT_ID.test(paymentIntentId)) throw new TypeError('not a payment id');
-      const ref = db.collection(collection).doc(paymentIntentId);
+    async revision(paymentIntentId) {
+      const ref = refOf(paymentIntentId);
       return db.runTransaction(async (transaction) => {
-        const current = (await transaction.get(ref)).data();
-        if (current !== undefined) {
-          const seen = current['observedAt'];
-          if (typeof seen === 'number' && seen > state.observedAt) return 'stale';
-          const was = current['status'];
-          if (typeof was === 'string' && FINAL.has(was) && !FINAL.has(state.status)) return 'stale';
-        }
-        transaction.set(ref, { ...state }, { merge: true });
-        return 'written';
+        return storedOf((await transaction.get(ref)).data())?.revision ?? NO_RECORD;
+      });
+    },
+    async apply(paymentIntentId, state, expected) {
+      const ref = refOf(paymentIntentId);
+      return db.runTransaction(async (transaction) => {
+        const stored = storedOf((await transaction.get(ref)).data());
+        const result = decideRevision(stored, FINAL.has(state.status), expected);
+        if (result !== 'written') return result === 'final' ? 'stale' : result;
+        transaction.set(ref, { ...state, revision: randomUUID() }, { merge: true });
+        return result;
       });
     },
   };

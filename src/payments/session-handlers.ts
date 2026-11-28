@@ -5,6 +5,7 @@ import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import type { TrialStore } from '../checkout/types.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
+import { retryOnConflict } from '../retry-on-conflict.js';
 
 export interface SessionHandlersInput {
   readonly stripe: SessionStripeClient;
@@ -19,7 +20,8 @@ export interface SessionHandlersInput {
   /**
    * Optional. The trial store of the checkout function. A session that claimed a trial and expired unused gives the claim back, so the user is offered the
    * trial again. The session says which price it claimed in its metadata (`trialPriceId`); a session without it, or an expired session of an erased user,
-   * releases nothing. A failing release makes the event fail, so Stripe delivers it again.
+   * releases nothing. The claim is
+   * given back after the session is recorded, once per delivery; a failing release makes the event fail, so Stripe delivers it again.
    */
   readonly trials?: TrialStore;
 }
@@ -50,8 +52,9 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   if (typeof client?.checkout?.sessions?.retrieve !== 'function') {
     throw new TypeError('stripe must provide checkout.sessions.retrieve');
   }
-  if (typeof (input.sessions as Partial<SessionStore> | undefined)?.apply !== 'function') {
-    throw new TypeError('sessions must provide apply');
+  const given = input.sessions as Partial<SessionStore> | undefined;
+  if (typeof given?.revision !== 'function' || typeof given.apply !== 'function') {
+    throw new TypeError('sessions must provide revision and apply');
   }
   assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
@@ -60,33 +63,43 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   const onExpired: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !SESSION_ID.test(id)) return { skipped: 'no_session_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-    const session = await input.stripe.checkout.sessions.retrieve(id);
-    const refused = modeRefusal(session.livemode, mode);
-    if (refused !== undefined) return { skipped: refused };
-    if (session.id !== id) return { skipped: 'object_mismatch' };
-    if (session.status !== 'expired') return { skipped: 'not_expired' };
-    const uid = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
-      'firebaseUid'
-    ];
-    if (!isUserId(uid)) return { skipped: 'no_user_id' };
-    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-    const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
-      'trialPriceId'
-    ];
-    if (input.trials !== undefined && typeof trialPrice === 'string' && PRICE_ID.test(trialPrice)) {
-      await input.trials.release(uid, trialPrice);
-    }
-    const state: SessionState = {
-      status: 'expired',
-      mode: session.mode,
-      firebaseUid: uid,
-      created: session.created,
-      expiresAt: session.expires_at,
-      observedAt,
+    let claim: { readonly uid: string; readonly priceId: string } | undefined;
+    /** One attempt: the revision, then the fetch, then the write. */
+    const syncOnce = async () => {
+      const revision = await input.sessions.revision(id); // read before the fetch
+      const observedAt = now();
+      const session = await input.stripe.checkout.sessions.retrieve(id);
+      const refused = modeRefusal(session.livemode, mode);
+      if (refused !== undefined) return { skipped: refused };
+      if (session.id !== id) return { skipped: 'object_mismatch' };
+      if (session.status !== 'expired') return { skipped: 'not_expired' };
+      const uid = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
+        'firebaseUid'
+      ];
+      if (!isUserId(uid)) return { skipped: 'no_user_id' };
+      if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
+      const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
+        'trialPriceId'
+      ];
+      const state: SessionState = {
+        status: 'expired',
+        mode: session.mode,
+        firebaseUid: uid,
+        created: session.created,
+        expiresAt: session.expires_at,
+        observedAt,
+      };
+      const written = await input.sessions.apply(id, state, revision);
+      if (written === 'conflict') return written;
+      if (typeof trialPrice === 'string' && PRICE_ID.test(trialPrice)) {
+        claim = { uid, priceId: trialPrice };
+      }
+      return undefined;
     };
-    await input.sessions.apply(id, state);
-    return undefined;
+    const answer = await retryOnConflict(syncOnce);
+    // Only after the write: a delivery that fails before it has given nothing back, so its repeat cannot free a claim made meanwhile.
+    if (claim !== undefined) await input.trials?.release(claim.uid, claim.priceId);
+    return answer;
   };
   return withModeOnHandlers(mode, { 'checkout.session.expired': onExpired });
 }

@@ -49,7 +49,7 @@ function lateEvents(erased?: ErasedUserStore) {
   const paymentHandlers = createPaymentHandlers({
     erased: false,
     stripe: { paymentIntents: { retrieve: () => Promise.resolve(intent) } } as never,
-    payments: { apply: payments } as never,
+    payments: { revision: () => Promise.resolve('absent'), apply: payments } as never,
     ...withErased,
   });
   const invoiceHandlers = createInvoiceHandlers({
@@ -90,7 +90,7 @@ function lateEvents(erased?: ErasedUserStore) {
         },
       },
     },
-    sessions: { apply: sessions } as never,
+    sessions: { revision: () => Promise.resolve('absent'), apply: sessions } as never,
     ...withErased,
   });
   const customerHandlers = createCustomerRecordHandlers({
