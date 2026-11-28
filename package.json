@@ -67,6 +67,7 @@
     "examples:run": "node scripts/test-emulator.mjs --examples",
     "doctor": "node scripts/doctor.mjs",
     "test:integration": "node scripts/test-integration.mjs",
+    "test:integration:cleanup": "node scripts/test-integration.mjs --cleanup",
     "build": "tsup",
     "pack:check": "node scripts/check-pack.mjs",
     "pack:install": "node scripts/check-install.mjs && npm run kit:check && npm run kit:install-check",

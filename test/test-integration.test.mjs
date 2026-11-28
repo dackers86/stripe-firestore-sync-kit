@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkPrerequisites,
+  cleanup,
   emulatorEnv,
+  runNotices,
   withRunId,
   withoutKey,
 } from '../scripts/test-integration.mjs';
@@ -77,5 +79,51 @@ describe('emulatorEnv', () => {
     };
     expect(emulatorEnv(more, 'a1b2c3')).toEqual({ PATH: '/usr/bin', KIT_IT_RUN_ID: 'a1b2c3' });
     expect(env.STRIPE_TEST_SECRET_KEY).toBe(GOOD_KEY);
+  });
+});
+
+describe('the clean-up command', () => {
+  const state = (pending, running = []) => ({ pending, running });
+  const call = async (env, states, code = 0) => {
+    const said = [];
+    const ran = [];
+    const exit = await cleanup('/kit', env, {
+      tidy: () => states.shift(),
+      run: (...args) => {
+        ran.push(args);
+        return Promise.resolve(code);
+      },
+      say: (line) => said.push(line),
+    });
+    return { exit, said: said.join('\n'), ran };
+  };
+
+  it('starts nothing when no ended run has anything left, and names a running one', async () => {
+    const out = await call(ok.env, [state([], [{ id: 'cccccc', pids: [7] }])]);
+    expect(out).toMatchObject({ exit: 0, ran: [] });
+    expect(out.said).toMatch(/run cccccc still has processes \(7;.*left alone/);
+  });
+
+  it('refuses without a test key, before anything starts, and never prints a value', async () => {
+    for (const key of [undefined, 'sk_live_' + 'b'.repeat(24)]) {
+      const out = await call({ STRIPE_TEST_SECRET_KEY: key }, [state(['aaaaaa'])]);
+      expect(out).toMatchObject({ exit: 2, ran: [] });
+      expect(out.said).not.toContain('sk_live_b');
+    }
+  });
+
+  it('runs with the output rules and succeeds only when nothing stays pending', async () => {
+    const out = await call(ok.env, [state(['aaaaaa']), state([])]);
+    expect(out.exit).toBe(0);
+    const [, args, options] = out.ran[0];
+    expect(args).toEqual(['run', '--config', 'vitest.cleanup.config.ts']);
+    expect(options.env.KIT_IT_FILTERED).toBe('1');
+    const kept = await call(ok.env, [state(['aaaaaa']), state(['aaaaaa'])]);
+    expect(kept.exit).toBe(1);
+    expect(kept.said).toContain('test:integration:cleanup');
+  });
+
+  it('says nothing when there is nothing to say', () => {
+    expect(runNotices(state([]))).toEqual([]);
   });
 });

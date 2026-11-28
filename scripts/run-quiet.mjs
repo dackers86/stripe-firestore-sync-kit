@@ -19,7 +19,12 @@ import { clearInterval, setInterval } from 'node:timers';
 import { redactedLines } from './redact-output.mjs';
 
 /** Resolves the exit code of the command, or 1 when it could not run or was stopped. `KIT_IT_REPORT` in its environment names the report. */
-export function runQuiet(command, args, options, { secrets = [], out, pollMs = 500 } = {}) {
+export function runQuiet(
+  command,
+  args,
+  options,
+  { secrets = [], out, pollMs = 500, onSpawn } = {},
+) {
   const write = out ?? ((text) => process.stdout.write(text));
   const folder = mkdtempSync(join(tmpdir(), 'kit-report-'));
   const report = join(folder, 'report.txt');
@@ -44,6 +49,7 @@ export function runQuiet(command, args, options, { secrets = [], out, pollMs = 5
       env: { ...(options.env ?? process.env), KIT_IT_REPORT: report },
       stdio: 'ignore',
     });
+    if (child.pid !== undefined) onSpawn?.(child.pid);
     const timer = setInterval(follow, pollMs);
     let done = false;
     const end = (code) => {

@@ -1,7 +1,9 @@
 // Runs once around all integration files: after the last one, also after failures, it removes what this run still has in the Stripe test account
 // and fails the run when something is left (see run-cleanup.ts).
 import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import Stripe from 'stripe';
+import { markCleaned } from '../../scripts/run-records.mjs';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
 import { RUN_ID_ENV, integrationKey, oldClocks, oldCustomers, runId } from './support.js';
 import { describeLeft, removeRun } from './run-cleanup.js';
@@ -34,6 +36,6 @@ export default function setup(): (() => Promise<void>) | undefined {
     if (rest !== '') {
       say(`run clean-up: still in the account: ${rest}`);
       process.exitCode = 1;
-    }
+    } else markCleaned(join(import.meta.dirname, '..', '..'), id);
   };
 }
