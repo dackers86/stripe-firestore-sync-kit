@@ -37,7 +37,7 @@ tags: [webhook, invoices, firestore]
 | `invoice.paid` | The invoice is fetched from Stripe and its state is written. Stripe sends it when a payment attempt succeeds or the invoice is marked as paid outside Stripe.[^stripe-event-types] |
 | `invoice.payment_failed` | The same. Stripe sends it when a payment attempt fails.[^stripe-event-types] |
 | `invoice.finalized` | The same. Stripe sends it when a draft invoice becomes open and ready to be paid.[^stripe-event-types] |
-| `invoice.voided` | The same, with the status `void`. Stripe sends it when an open invoice is voided.[^stripe-event-types][^stripe-invoice-transitions] A void invoice is final: a later fetch that shows an older state does not replace it. |
+| `invoice.voided` | The same, with the status `void`. Stripe sends it when an open invoice is voided.[^stripe-event-types][^stripe-invoice-transitions] A void invoice is final: a later fetch that shows an unfinished state does not replace it. |
 | `invoice.marked_uncollectible` | The same, with the status `uncollectible`. Stripe sends it when an open invoice is marked uncollectible.[^stripe-event-types][^stripe-invoice-transitions] The invoice can still be paid or voided afterwards, so it is not final. |
 | `invoice.payment_action_required` | The same, with `paymentActionRequired` set to true. Stripe sends it when a payment attempt needs the customer to act, such as a 3D Secure check. The invoice stays open.[^stripe-event-types] |
 | `invoice.upcoming` | Stripe sends it a few days before a subscription renews; the days are set under Upcoming renewal events in the Dashboard.[^stripe-subscription-webhooks] The object in the event carries no invoice id, so there is nothing to fetch by id. The handler reads only the subscription id from the event, asks Stripe for a preview of that subscription's next invoice (the create-preview call, which creates and charges nothing),[^stripe-create-preview] and writes it under the document id `upcoming_` plus the subscription id, with the status `upcoming`. The next preview replaces it. Only when the Stripe client has `createPreview`; `createInvoiceStripeClient` has it. Stripe does not send the event for invoices sent by email (`send_invoice`). |
@@ -52,7 +52,7 @@ The current API puts the subscription id and a snapshot of the subscription meta
 
 ## Why the invoice is fetched again, order and repeats
 
-Stripe does not guarantee the order of events and may send one more than once.[^stripe-webhooks] The event body is used only to learn which invoice changed. The same rules as for payments apply: a second delivery does no work, a write from an earlier fetch never replaces one from a later fetch, a `paid` or `void` invoice is never moved back to an earlier status, and writing is a merge.
+Stripe does not guarantee the order of events and may send one more than once.[^stripe-webhooks] The event body is used only to learn which invoice changed. The same rules as for payments apply: a second delivery does no work, the handler reads the document's revision before it fetches and a write is accepted only on that revision, with no clock compared (`observedAt` orders nothing), a `paid` or `void` invoice replaces an unfinished one whatever the revision and is never moved back to an unfinished status, between two final states the revision decides, and writing is a merge.
 
 ## Wiring it with the subscription sync
 
