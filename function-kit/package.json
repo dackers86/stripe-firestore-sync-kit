@@ -2,7 +2,7 @@
   "name": "function-kit",
   "version": "0.0.1",
   "private": true,
-  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. The ready-made function kit beside the library. Not published yet.",
+  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. The ready-made function kit for the stripe-firestore-sync-kit library.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

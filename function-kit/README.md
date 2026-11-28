@@ -9,7 +9,7 @@ The ready-made kit beside the library; [the setup page](../docs/function-kit-set
 
 ## Install
 
-The kit is not on a registry, and as packed by `npm pack` it does not install: its dependency on the library is a path into the repository (`file:..`). Until publication, make the installable folder from the repository. Look up neither package name in a registry.
+Neither this kit nor the library is on a package registry, so do not install either of them by name. As packed by `npm pack` the kit does not install: its dependency on the library is a path into the repository (`file:..`). Make the installable folder from the repository.
 
 1. In the repository: `npm ci && npm run build`.
 2. Write the folder; it must be new or empty:
@@ -67,4 +67,4 @@ The kit logs fixed codes and the Stripe event id and type, and the subscription 
 
 ## Development
 
-Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The package is private. Its dependency on the library is a path to this repository (`file:..`), and no install from a package registry is run for either of the two packages. The registry version of the dependency comes back only at publication.
+Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The package is marked private. Its dependency on the library is a path to this repository (`file:..`), so the two are built and tested together and neither is installed from a package registry.
