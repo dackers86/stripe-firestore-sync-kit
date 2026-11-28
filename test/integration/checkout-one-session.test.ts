@@ -7,7 +7,7 @@ import {
 import { createMemoryTrialStore } from '../../src/checkout/memory-trial-store.js';
 import { STRIPE_API_VERSION, createStripeClient } from '../../src/checkout/stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
-import { ifOwned, runCustomerStore } from './own.js';
+import { expireRecorded, ifOwned, recordingSessions, runCustomerStore } from './own.js';
 
 const key = integrationKey();
 const DONE = 'https://example.test/done';
@@ -49,7 +49,7 @@ describe.skipIf(key === undefined)(
       await cleanup.run();
     }, 120_000);
 
-    /** A user with a tagged customer of its own, deleted at the end (which also ends its open sessions). */
+    /** A user with a tagged customer of its own, deleted at the end. The sessions the kit makes for it are expired first: deleting does not. */
     async function user(name: string, over: Partial<CheckoutConfigInput> = {}) {
       const uid = `user_${tag}_${name}`;
       const customer = await stripe.customers.create({
@@ -61,8 +61,11 @@ describe.skipIf(key === undefined)(
       const store = runCustomerStore(() => stripe);
       await store.putIfAbsent(uid, customer.id);
       let ahead = 0;
+      // the ids of the sessions this test's own calls got back; added after the customer's removal, so it runs before it
+      const recorded = recordingSessions(createStripeClient(key));
+      cleanup.add('expire own sessions', () => expireRecorded(stripe, recorded.made, uid));
       const checkout = createCheckoutSession({
-        stripe: createStripeClient(key),
+        stripe: recorded.client,
         store,
         prices: { [price]: 'subscription' },
         successUrls: [DONE, APP],
@@ -75,6 +78,7 @@ describe.skipIf(key === undefined)(
         aMinuteLater: () => {
           ahead = 61_000;
         },
+        made: recorded.made,
         sessions: async () =>
           (await stripe.checkout.sessions.list({ customer: customer.id, limit: 100 })).data,
       };
@@ -97,6 +101,8 @@ describe.skipIf(key === undefined)(
       expect([open.length, old.length]).toEqual([1, 1]);
       expect(open[0]?.metadata?.['trialPriceId']).toBe(price);
       expect(old[0]?.metadata?.['trialPriceId'] ?? '').toBe('');
+      // the proof for the clean-up: every session of this customer was answered to this test's own calls
+      expect(all.map((session) => session.id).sort()).toEqual([...t.made].sort());
     }, 120_000);
 
     it('leaves at most one open session when calls race, and hands out only that one', async () => {
@@ -108,6 +114,7 @@ describe.skipIf(key === undefined)(
         if (result.ok) expect(result.url).toBe(open[0]?.url);
         else expect(['session_conflict', 'upstream_error']).toContain(result.code);
       }
+      for (const session of open) expect(t.made).toContain(session.id);
     }, 120_000);
   },
 );

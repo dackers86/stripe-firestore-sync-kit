@@ -175,3 +175,46 @@ export function runErasureClient<Client extends ErasureStripeClient & BillingStr
     },
   };
 }
+
+interface MakesSessions {
+  readonly checkout: {
+    readonly sessions: { create(...args: never[]): Promise<unknown> };
+  };
+}
+
+/**
+ * The Checkout client a test gives the kit, which keeps the id of every session that one of its own create calls answered: the proof that the
+ * test made it. The kit takes no metadata for a session, so the sessions it makes carry no tag.
+ */
+export function recordingSessions<Client extends MakesSessions>(
+  client: Client,
+): { client: Client; made: Set<string> } {
+  const made = new Set<string>();
+  const { sessions } = client.checkout;
+  const create = async (...args: never[]) => {
+    const answer = await sessions.create(...args);
+    const id = (answer as { id?: unknown }).id;
+    if (typeof id === 'string') made.add(id);
+    return answer;
+  };
+  return {
+    client: { ...client, checkout: { ...client.checkout, sessions: { ...sessions, create } } },
+    made,
+  };
+}
+
+/**
+ * Expires the open sessions among exactly the recorded ones, each tagged first on its proof: its id was answered to this test's own call, and it
+ * was made for the test's user id. Nothing is looked up in the account.
+ */
+export async function expireRecorded(
+  stripe: Stripe,
+  made: ReadonlySet<string>,
+  uid: string,
+): Promise<void> {
+  for (const id of made) {
+    const found = await stripe.checkout.sessions.retrieve(id);
+    if (found.status !== 'open') continue;
+    await stripe.checkout.sessions.expire(await claim(stripe.checkout.sessions, id, madeFor(uid)));
+  }
+}
