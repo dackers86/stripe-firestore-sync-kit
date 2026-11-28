@@ -69,13 +69,24 @@ export interface UserSubscriptions {
   readonly truncated: boolean;
 }
 
-export type WriteResult = 'written' | 'skipped_older' | 'skipped_terminal';
+export type WriteResult = 'written' | 'conflict' | 'skipped_terminal';
 
 /** Where subscription state lives. `upsert` keeps newer state: see `decideWrite`. */
 export interface SubscriptionStore {
+  /**
+   * The revision of the stored record, or of its absence: an opaque string that every write changes. Read it before the subscription is
+   * fetched from Stripe and give it to `upsert`.
+   */
+  revision(subscriptionId: string): Promise<string>;
+  /**
+   * Writes the fetched state in one atomic step when the record still has the revision `expected`, else answers `conflict` and writes nothing. A
+   * canceled state is never replaced by another status, and replaces another status whatever the revision. `fetchedAtMs` is stored with the
+   * state and orders nothing.
+   */
   upsert(
     snapshot: SubscriptionSnapshot & { readonly uid: string },
     fetchedAtMs: number,
+    expected: string,
   ): Promise<WriteResult>;
   /** Reads at most `limit` stored subscriptions of the user, in no particular order. */
   listForUser(uid: string, limit: number): Promise<UserSubscriptions>;

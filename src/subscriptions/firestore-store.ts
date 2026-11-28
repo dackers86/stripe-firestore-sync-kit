@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { FirestoreDatabase } from '../webhook/firestore-store.js';
-import { decideWrite } from './order.js';
+import { decideWrite, NO_RECORD, revisionOf } from './order.js';
 import type { SubscriptionStore } from './types.js';
 
 /** A Firestore database that can also run the one query the store makes: the documents of one user. A `Firestore` of `firebase-admin` has this shape. */
@@ -45,8 +46,8 @@ function millisOf(value: unknown): number {
 
 /**
  * A subscription store on Firestore. `upsert` reads the document and writes it in one transaction, applying `decideWrite`, so state
- * from an older fetch or a revived cancellation never replaces what is stored. The document is `stripeSubscriptions/{subscriptionId}`
- * and holds the user id, customer id, status, price ids, the items with their quantities, the pause of payment collection, current period end, the cancel flag and `syncedAt` (the fetch time).
+ * fetched before the stored write or a revived cancellation never replaces what is stored. The document is `stripeSubscriptions/{subscriptionId}`
+ * and holds the user id, customer id, status, price ids, the items with their quantities, the pause of payment collection, current period end, the cancel flag `syncedAt` (the fetch time) and `revision` (a random mark that every write changes).
  * Clients are expected to read only their own documents, and none to write: that is a Firestore security rule, not code here.
  */
 export function createFirestoreSubscriptionStore(
@@ -59,7 +60,22 @@ export function createFirestoreSubscriptionStore(
   const collection = options.collection ?? 'stripeSubscriptions';
   if (!COLLECTION.test(collection))
     throw new TypeError('collection is not a valid collection name');
+  /** What the write rule needs of a stored document. */
+  const storedOf = (data: Record<string, unknown> | undefined) =>
+    data === undefined
+      ? undefined
+      : {
+          status: typeof data['status'] === 'string' ? data['status'] : '',
+          revision: revisionOf(data['revision'], millisOf(data['syncedAt'])),
+        };
   return {
+    revision(subscriptionId) {
+      const ref = db.collection(collection).doc(subscriptionId);
+      return db.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        return storedOf(current.exists ? current.data() : undefined)?.revision ?? NO_RECORD;
+      });
+    },
     async listForUser(uid, limit) {
       if (typeof uid !== 'string' || uid === '') throw new TypeError('not a user id');
       if (!Number.isInteger(limit) || limit < 1)
@@ -86,19 +102,12 @@ export function createFirestoreSubscriptionStore(
       });
       return { subscriptions: rows.slice(0, limit), truncated: result.docs.length > limit };
     },
-    upsert(snapshot, fetchedAtMs) {
+    upsert(snapshot, fetchedAtMs, expected) {
       const ref = db.collection(collection).doc(snapshot.id);
       return db.runTransaction(async (transaction) => {
         const current = await transaction.get(ref);
         const data = current.exists ? current.data() : undefined;
-        const stored =
-          data === undefined
-            ? undefined
-            : {
-                status: typeof data['status'] === 'string' ? data['status'] : '',
-                syncedAtMs: millisOf(data['syncedAt']),
-              };
-        const result = decideWrite(stored, snapshot, fetchedAtMs);
+        const result = decideWrite(storedOf(data), snapshot, expected);
         if (result === 'written') {
           transaction.set(ref, {
             uid: snapshot.uid,
@@ -127,6 +136,7 @@ export function createFirestoreSubscriptionStore(
             trialEnd: snapshot.trialEnd == null ? null : new Date(snapshot.trialEnd * 1000),
             created: snapshot.created == null ? null : new Date(snapshot.created * 1000),
             syncedAt: new Date(fetchedAtMs),
+            revision: randomUUID(),
           });
         }
         return result;

@@ -1,4 +1,5 @@
-import { decideWrite } from './order.js';
+import { randomUUID } from 'node:crypto';
+import { decideWrite, NO_RECORD, revisionOf } from './order.js';
 import type { StoredSubscription, SubscriptionStore } from './types.js';
 
 /** An in-memory subscription store, for tests and local use. It applies the same ordering rule as any other store. */
@@ -9,10 +10,19 @@ export interface MemorySubscriptionStore extends SubscriptionStore {
 
 export function createMemorySubscriptionStore(): MemorySubscriptionStore {
   const docs = new Map<string, StoredSubscription>();
+  const marks = new Map<string, string>();
+  const revision = (id: string): string => {
+    const doc = docs.get(id);
+    return doc === undefined ? NO_RECORD : revisionOf(marks.get(id), doc.syncedAtMs);
+  };
   return {
-    upsert(snapshot, fetchedAtMs) {
-      const result = decideWrite(docs.get(snapshot.id), snapshot, fetchedAtMs);
+    revision: (id) => Promise.resolve(revision(id)),
+    upsert(snapshot, fetchedAtMs, expected) {
+      const doc = docs.get(snapshot.id);
+      const stored = doc && { status: doc.status, revision: revision(snapshot.id) };
+      const result = decideWrite(stored, snapshot, expected);
       if (result === 'written') {
+        marks.set(snapshot.id, randomUUID());
         docs.set(snapshot.id, {
           uid: snapshot.uid,
           customerId: snapshot.customerId,
