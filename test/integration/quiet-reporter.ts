@@ -1,10 +1,32 @@
 // The output of the integration tests: names, results and places, never a value. A failing assertion, an error of Stripe or a console line can
 // print a whole event or a secret, so only an error's name, its plain code, its place and the message of this harness's own errors are written.
+import { appendFileSync } from 'node:fs';
 import type { Reporter, SerializedError, TestModule } from 'vitest/node';
+
+/** Where the main process keeps the path of the report, once it is taken out of the environment the test files get. */
+const REPORT = Symbol.for('kit.integration.report');
+const kept = globalThis as { [REPORT]?: string };
+
+/** The report file of the command, if this process was given one. Taken once, so that no test worker inherits it. */
+function reportFile(): string | undefined {
+  const given = process.env['KIT_IT_REPORT'];
+  if (given !== undefined && given !== '') {
+    kept[REPORT] = given;
+    Reflect.deleteProperty(process.env, 'KIT_IT_REPORT');
+  }
+  return kept[REPORT];
+}
+
+/** Writes one line of the main process: into the report of the command, which prints nothing else of the run. */
+export function say(line: string): void {
+  const report = reportFile();
+  if (report === undefined) process.stdout.write(`${line}\n`);
+  else appendFileSync(report, `${line}\n`);
+}
 
 /** The messages the harness itself throws: fixed words around names of what was waited for or cleaned up. */
 const OWN =
-  /^(?:timed out waiting for [A-Za-z0-9 ,'-]{1,120}|cleanup failed for: [A-Za-z0-9 ,'-]{1,200}|stripe (?:listen|trigger) [A-Za-z0-9 ._-]{1,80}failed|no signing secret|the Stripe CLI (?:did not become ready|stopped)|failure forced [A-Za-z0-9 ,'-]{1,120})$/;
+  /^(?:timed out waiting for [A-Za-z0-9 ,'-]{1,120}|cleanup failed for: [A-Za-z0-9 ,'-]{1,200}|stripe (?:listen|trigger) [A-Za-z0-9 ._-]{1,80}failed|left without the run tag [A-Za-z0-9_]{1,200}|no signing secret|the Stripe CLI (?:did not become ready|stopped)|failure forced [A-Za-z0-9 ,'-]{1,120})$/;
 const TOKEN = /^[A-Za-z][A-Za-z0-9_]{0,60}$/;
 
 /** One line for an error, from its name, code, place and, only for the harness's own errors, message. */
@@ -41,12 +63,8 @@ export default class QuietReporter implements Reporter {
 
   /** Vitest makes the reporter with its options, which are not used; a test gives a function that takes the lines. */
   constructor(sink?: unknown) {
-    this.write =
-      typeof sink === 'function'
-        ? (sink as (line: string) => void)
-        : (line) => {
-            process.stdout.write(`${line}\n`);
-          };
+    reportFile(); // before any test worker starts
+    this.write = typeof sink === 'function' ? (sink as (line: string) => void) : say;
   }
 
   onTestModuleEnd(module: TestModule): void {

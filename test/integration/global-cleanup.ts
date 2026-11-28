@@ -3,8 +3,9 @@
 import { randomBytes } from 'node:crypto';
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../../src/checkout/stripe-client.js';
-import { RUN_ID_ENV, integrationKey, runId } from './support.js';
+import { RUN_ID_ENV, integrationKey, oldClocks, oldCustomers, runId } from './support.js';
 import { describeLeft, removeRun } from './run-cleanup.js';
+import { say } from './quiet-reporter.js';
 
 export default function setup(): (() => Promise<void>) | undefined {
   const key = integrationKey();
@@ -21,16 +22,17 @@ export default function setup(): (() => Promise<void>) | undefined {
   const since = Math.floor(Date.now() / 1000) - 60;
   return async () => {
     const stripe = new Stripe(key, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 3 });
+    const old = [...(await oldCustomers(stripe)), ...(await oldClocks(stripe))];
+    if (old.length > 0)
+      say(`run clean-up: old tagged objects of other runs, left: ${old.join(' ')}`);
     const { acted, left, untagged } = await removeRun(stripe, id, since);
     if (untagged.length > 0) {
-      console.log(`run clean-up: left as they are, without the run tag: ${untagged.join(' ')}`);
+      say(`run clean-up: left as they are, without the run tag: ${untagged.join(' ')}`);
     }
-    console.log(
-      `run clean-up: ${String(acted)} object(s) the files left were removed, ended or archived`,
-    );
+    say(`run clean-up: ${String(acted)} object(s) the files left were removed, ended or archived`);
     const rest = describeLeft(left);
     if (rest !== '') {
-      console.error(`run clean-up: still in the account: ${rest}`);
+      say(`run clean-up: still in the account: ${rest}`);
       process.exitCode = 1;
     }
   };

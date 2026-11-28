@@ -43,23 +43,17 @@ export async function owned(resource: Readable, id: string): Promise<string> {
 }
 
 /**
- * For a step of the clean-up: runs `act` on an object that carries this run's tag, does nothing for one that is already deleted, and leaves any
- * other as it is, naming it in the output.
+ * For a step of the clean-up: runs `act` on an object that carries this run's tag and does nothing for one that is already deleted. Any other is
+ * left as it is, and the step fails with its id.
  */
 export async function ifOwned(
   resource: Readable,
   id: string,
   act: (one: string) => PromiseLike<unknown>,
-  say: (line: string) => void = (line) => {
-    process.stdout.write(`${line}\n`);
-  },
 ): Promise<void> {
   const object = await read(resource, id);
   if (object.deleted === true) return;
-  if (!carriesRun(object)) {
-    say(`left as it is, without the run tag: ${id}`);
-    return;
-  }
+  if (!carriesRun(object)) throw new Error(`left without the run tag ${id}`);
   await act(id);
 }
 
