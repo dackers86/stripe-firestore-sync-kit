@@ -1,6 +1,6 @@
 # Production readiness
 
-What has to be true before this package can be called production ready, and the command or file that shows it. The package is pre-release and private, so every item here is a condition for a later decision to publish, which is the owner's (see `docs/releasing.md`). This page holds criteria, not results: a result goes stale, so it is recorded where the item is ticked (the production readiness issue), with the commit it was checked on.
+What has to be true before this package can be called production ready, and the command or file that shows it. The package is pre-release, so every item here is a condition for a later decision to publish, which is the owner's (see `docs/releasing.md`). This page holds criteria, not results: a result goes stale, so it is recorded where the item is ticked (the production readiness issue), with the commit it was checked on.
 
 For the person who installs the kit, the steps and what is checked on a real project are in [deployment-checklist.md](deployment-checklist.md).
 

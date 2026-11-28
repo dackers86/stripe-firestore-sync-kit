@@ -14,4 +14,4 @@ Emulator tests live in `test/emulator/`. They run only through `npm run test:emu
 6. Break the code on purpose once (change one condition in `src/`), see the new test fail, restore it.
 7. Security rules are tested as a client would meet them in `test/emulator/security-rules.test.ts`; the Admin SDK used by the kit bypasses the rules.
 
-Test mode only: the emulator uses a demo project and cannot reach a real one. Never put a key in a test. The Stripe test API tests are a different command (`npm run test:integration`) and need an owner-supplied test key.
+Test mode only: the emulator uses a demo project and cannot reach a real one. Never put a key in a test. The Stripe test API tests are a different command (`npm run test:integration`) and need a Stripe test-mode key of your own.

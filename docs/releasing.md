@@ -1,6 +1,6 @@
 # Releasing
 
-How a release of this package works. The package is private (`"private": true`, no `publishConfig`), there is no registry login and no workflow publishes it. **Publishing needs the repository owner's explicit go.** Version `0.0.1` is prepared and not released: there is no tag and no published package, and the rules below describe how a release is made once it is allowed.
+How a release of this package works. The package is marked `"private": true`, has no `publishConfig` and no workflow publishes it, so it cannot be published by accident. **Publishing needs the repository owner's explicit go.** Until then version `0.0.1` is prepared and not released, with no tag and no published package. The rules below describe how a release is made.
 
 ## Version
 
@@ -38,7 +38,7 @@ These are the standard for publishing this package; none of them is set up in th
 
 The packaged documents also name repository files in code spans that are not packed and are not links: more `okf` pages, `okf/playbooks/run-the-tests.md`, `docs/smoke-test.md` and the scripts `scripts/smoke-checkout.mjs`, `scripts/smoke-server.mjs` and `scripts/upstream-watch.mjs`. A reader of the package cannot open them; they are in the repository. The packaged installation guide says so in one sentence.
 
-`package.json` has the `repository`, `homepage`, `bugs` and `keywords` fields and stays `"private": true`; `npm run pack:check` fails when a field is missing or the package is not private.
+`package.json` has the `repository`, `homepage`, `bugs` and `keywords` fields and keeps `"private": true` until the owner publishes; `npm run pack:check` fails when a field is missing or the mark is gone.
 
 [^npm-trusted]: Trusted publishing for npm packages (npm documentation, read 19 Nov 2026).
 

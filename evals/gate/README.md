@@ -2,6 +2,8 @@
 
 The files that a gate run reads from the main branch, and the rule that compares a run with its baseline. A gate run tries a pull request that changes the guidance for an agent (the guidance paths below) with a local model, and reports one generic line to the pull request. The comparison is `scripts/evals-gate-compare.mjs`; it is pure, so it can be tested without a model, a network or a file.
 
+This is a maintainer tool: a contributor does not need it to make a change, and it does nothing unless `config.json` enables it.
+
 ## Files
 
 - `config.json`: `enabled` (the gate does nothing unless it is exactly `true`; it starts as `false`), `harness_path` (the list of paths that identify the harness: the two evaluations, the comparison with the two files it imports, and the checker that grades with its two helpers; a change to any of them, or a run whose harness changed before it ran, is not evaluated against the old baseline), `guidance_paths` (the paths a candidate commit may change as guidance; the same list as `GUIDANCE_PATHS` in `evals/agent-tasks/lib/workdir.mjs`, which a test compares) and `max_per_day` (at most 6 runs a day). `config.json` is changed only by a pull request that says why.
