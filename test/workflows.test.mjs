@@ -17,8 +17,8 @@ const runText = (n) =>
     .join('\n');
 
 describe('every workflow', () => {
-  it('is one of the three that exist, so a new one is looked at here too', () => {
-    expect(names).toEqual(['ci.yml', 'integration-tests.yml', 'upstream-watch.yml']);
+  it('is one of the four that exist, so a new one is looked at here too', () => {
+    expect(names).toEqual(['ci.yml', 'integration-tests.yml', 'release.yml', 'upstream-watch.yml']);
   });
 
   it('gives the token read access to the contents and nothing else at the top, and a time limit to every job', () => {
