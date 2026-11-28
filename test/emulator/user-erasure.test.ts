@@ -48,7 +48,7 @@ describe('user erasure on the Firestore emulator', () => {
       currency: 'gbp',
       failureCode: null,
     });
-    await createFirestoreInvoiceStore(db, { collection: names.invoices }).apply(`in_${tag}1`, {
+    await apply(createFirestoreInvoiceStore(db, { collection: names.invoices }), `in_${tag}1`, {
       ...common,
       status: 'paid',
       amountDue: 1900,

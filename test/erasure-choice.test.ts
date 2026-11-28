@@ -19,7 +19,7 @@ const PARTS: Record<string, (over: object) => unknown> = {
   createInvoiceHandlers: (over) =>
     kit.createInvoiceHandlers({
       stripe: { invoices: { retrieve: noop } },
-      invoices: { apply: noop },
+      invoices: { revision: () => Promise.resolve('absent'), apply: noop },
       ...over,
     } as never),
   createSessionHandlers: (over) =>
@@ -50,8 +50,14 @@ const PARTS: Record<string, (over: object) => unknown> = {
         invoicePayments: { list: noop },
         invoices: { retrieve: noop },
       },
-      flags: { applyFlags: noop },
-      invoiceFlags: { applyFlags: noop },
+      flags: {
+        revision: () => Promise.resolve({ refund: 'absent', dispute: 'absent' }),
+        applyFlags: noop,
+      },
+      invoiceFlags: {
+        revision: () => Promise.resolve({ refund: 'absent', dispute: 'absent' }),
+        applyFlags: noop,
+      },
       ...over,
     } as never),
   createSubscriptionHandlers: (over) =>

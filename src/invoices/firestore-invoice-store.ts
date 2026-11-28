@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { decideRevision, NO_RECORD, revisionOf } from '../revision.js';
 import type { PaymentDatabase } from '../payments/firestore-payment-store.js';
-import type { InvoiceState, InvoiceStore } from './types.js';
+import type { InvoiceStore } from './types.js';
 
 export interface FirestoreInvoiceStoreOptions {
   /** The collection that holds one document per invoice. Default `stripeInvoices`. */
@@ -26,20 +28,35 @@ export function createFirestoreInvoiceStore(
   const collection = options.collection ?? 'stripeInvoices';
   if (!COLLECTION.test(collection))
     throw new TypeError('collection is not a valid collection name');
+  const refOf = (id: string) => {
+    if (!INVOICE_ID.test(id)) throw new TypeError('not an invoice id');
+    return db.collection(collection).doc(id);
+  };
+  /** What the write rule needs of a stored document. */
+  const storedOf = (data: Record<string, unknown> | undefined) => {
+    if (data === undefined) return undefined;
+    const status = data['status'];
+    const at = data['observedAt'];
+    return {
+      final: typeof status === 'string' && FINAL.has(status),
+      revision: revisionOf(data['revision'], typeof at === 'number' ? at : 0),
+    };
+  };
   return {
-    async apply(invoiceId: string, state: InvoiceState) {
-      if (!INVOICE_ID.test(invoiceId)) throw new TypeError('not an invoice id');
-      const ref = db.collection(collection).doc(invoiceId);
+    async revision(invoiceId) {
+      const ref = refOf(invoiceId);
       return db.runTransaction(async (transaction) => {
-        const current = (await transaction.get(ref)).data();
-        if (current !== undefined) {
-          const seen = current['observedAt'];
-          if (typeof seen === 'number' && seen > state.observedAt) return 'stale';
-          const was = current['status'];
-          if (typeof was === 'string' && FINAL.has(was) && !FINAL.has(state.status)) return 'stale';
-        }
-        transaction.set(ref, { ...state }, { merge: true });
-        return 'written';
+        return storedOf((await transaction.get(ref)).data())?.revision ?? NO_RECORD;
+      });
+    },
+    async apply(invoiceId, state, expected) {
+      const ref = refOf(invoiceId);
+      return db.runTransaction(async (transaction) => {
+        const stored = storedOf((await transaction.get(ref)).data());
+        const result = decideRevision(stored, FINAL.has(state.status), expected);
+        if (result !== 'written') return result === 'final' ? 'stale' : result;
+        transaction.set(ref, { ...state, revision: randomUUID() }, { merge: true });
+        return result;
       });
     },
   };

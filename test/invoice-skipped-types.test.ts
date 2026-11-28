@@ -25,7 +25,7 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 const handlers = createInvoiceHandlers({
   erased: false,
   stripe: { invoices: { retrieve: () => Promise.resolve(null) } },
-  invoices: { apply: () => Promise.resolve(undefined) },
+  invoices: { revision: () => Promise.resolve('absent'), apply: () => Promise.resolve(undefined) },
 } as never);
 
 describe('invoice event types the kit records as skipped', () => {

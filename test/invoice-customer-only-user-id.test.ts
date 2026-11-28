@@ -38,7 +38,7 @@ function setup(options: { composed: boolean }) {
   const invoiceHandlers = createInvoiceHandlers({
     erased: false,
     stripe,
-    invoices: { apply } as never,
+    invoices: { revision: () => Promise.resolve('absent'), apply } as never,
   });
   const subscriptionHandlers = createSubscriptionHandlers({
     erased: false,

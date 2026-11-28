@@ -44,15 +44,25 @@ export interface InvoiceState {
   readonly paymentActionRequired: boolean;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
-  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  /** The time in milliseconds when the kit started fetching this state. It orders nothing. */
   readonly observedAt: number;
 }
 
 /** Where invoice documents live. */
 export interface InvoiceStore {
   /**
-   * Writes the state for one invoice unless a newer or more final state is already stored. Resolves `written` or `stale`.
-   * Fields that other code sets on the same document are kept.
+   * The revision of the stored invoice, or of its absence: an opaque string that every `apply` changes. Read it before the invoice is fetched
+   * from Stripe and give it to `apply`.
    */
-  apply(invoiceId: string, state: InvoiceState): Promise<'written' | 'stale'>;
+  revision(invoiceId: string): Promise<string>;
+  /**
+   * Writes the state in one atomic step when the document still has the revision `expected`, else answers `conflict` and writes nothing. A
+   * `paid` or `void` invoice is never replaced by an unfinished state (`stale`), and replaces one whatever the revision. Fields that other code
+   * sets on the same document are kept.
+   */
+  apply(
+    invoiceId: string,
+    state: InvoiceState,
+    expected: string,
+  ): Promise<'written' | 'conflict' | 'stale'>;
 }

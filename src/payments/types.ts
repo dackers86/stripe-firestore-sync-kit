@@ -64,22 +64,41 @@ export interface PaymentFlags {
   readonly fullyRefunded?: boolean;
   /**
    * The time in milliseconds when the kit started fetching the charge that the refund fields come from. With it the refund fields REPLACE the stored
-   * ones (so a failed refund brings them back down) unless a later fetch is already stored; without it they only go up, as before.
+   * ones (so a failed refund brings them back down), written only on the refund revision read before that fetch; without it they only go up.
    */
   readonly refundObservedAt?: number;
   /** True once a customer has disputed the payment. */
   readonly disputed?: boolean;
   /**
-   * The dispute's status as Stripe reported it when the kit started the fetch, and that time in milliseconds. A write from an earlier fetch never
-   * replaces a later one. `status` is a known Stripe status word, or null for any other.
+   * The dispute's status as Stripe reported it when the kit started the fetch, and that time in milliseconds. It is written only on the dispute
+   * revision read before the fetch. `status` is a known Stripe status word, or null for any other.
    */
   readonly dispute?: { readonly status: string | null; readonly observedAt: number };
 }
 
+/**
+ * The revisions of a document's two groups of ordered flags, each an opaque string that every write of that group changes. A refund write and a
+ * dispute write do not disturb each other, and neither changes the revision of the payment or invoice itself.
+ */
+export interface FlagRevisions {
+  readonly refund: string;
+  readonly dispute: string;
+}
+
 /** Where the flags are written: on the payment document, never on a document that does not exist. */
 export interface PaymentFlagStore {
-  /** Writes the flags on one payment: they only go up, except the refund fields of a flag set with `refundObservedAt`, which follow the latest state. Resolves `missing`, writing nothing, when the payment has no document yet. */
-  applyFlags(paymentIntentId: string, flags: PaymentFlags): Promise<'written' | 'missing'>;
+  /** The flag revisions of the document, or of its absence. Read them before the charge or dispute is fetched and give them to `applyFlags`. */
+  revision(paymentIntentId: string): Promise<FlagRevisions>;
+  /**
+   * Writes the flags on one document in one atomic step. Flags only go up, except the refund fields of a flag set with `refundObservedAt` and the
+   * dispute status, which follow the latest state: such a write is made only when its group still has the revision in `expected`, else it
+   * answers `conflict` and writes nothing. Resolves `missing`, writing nothing, when there is no document yet.
+   */
+  applyFlags(
+    paymentIntentId: string,
+    flags: PaymentFlags,
+    expected: FlagRevisions,
+  ): Promise<'written' | 'conflict' | 'missing'>;
 }
 
 /** The Charge fields the flag handlers read. */

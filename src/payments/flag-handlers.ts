@@ -1,9 +1,10 @@
 import type { EventHandler, HandlerSkip, WebhookEvent } from '../webhook/handler.js';
-import type { PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.js';
+import type { DisputeObject, PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
+import { retryOnConflict } from '../retry-on-conflict.js';
 
 export interface FlagHandlersInput {
   readonly stripe: FlagStripeClient;
@@ -70,29 +71,44 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   ) {
     throw new TypeError('stripe must provide charges, disputes and paymentIntents retrieve');
   }
-  if (typeof (input.flags as Partial<PaymentFlagStore> | undefined)?.applyFlags !== 'function') {
-    throw new TypeError('flags must provide applyFlags');
+  const usable = (store: unknown): boolean => {
+    const given = store as Partial<PaymentFlagStore> | undefined;
+    return typeof given?.revision === 'function' && typeof given.applyFlags === 'function';
+  };
+  if (!usable(input.flags)) throw new TypeError('flags must provide revision and applyFlags');
+  if (input.invoiceFlags !== undefined && !usable(input.invoiceFlags)) {
+    throw new TypeError('invoiceFlags must provide revision and applyFlags');
   }
 
   assertErasedChoice(input.erased);
   const mode = clientMode(input.stripe);
 
-  async function flag(paymentId: string, flags: PaymentFlags): Promise<HandlerSkip | undefined> {
-    if ((await input.flags.applyFlags(paymentId, flags)) === 'written') return undefined;
+  /** The flags as Stripe has them now, or why nothing is to be written. */
+  type Read = () => Promise<PaymentFlags | HandlerSkip>;
+
+  /** Reads the revisions, then Stripe, then writes; starts over when the document's flags changed meanwhile. */
+  const write = (store: PaymentFlagStore, id: string, read: Read) =>
+    retryOnConflict(async () => {
+      const expected = await store.revision(id); // read before the fetch
+      const flags = await read();
+      return 'skipped' in flags ? flags : store.applyFlags(id, flags, expected);
+    });
+
+  async function flag(paymentId: string, read: Read): Promise<HandlerSkip | undefined> {
+    const written = await write(input.flags, paymentId, read);
+    if (written === 'written') return undefined;
+    if (written !== 'missing') return written;
     const intent = await input.stripe.paymentIntents.retrieve(paymentId);
     const refused = modeRefusal(intent.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
-    if (!isUserId(uid)) return flagInvoice(paymentId, flags);
+    if (!isUserId(uid)) return flagInvoice(paymentId, read);
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
   }
 
   /** A payment with no user id may have paid a subscription invoice: the user is then the one on the invoice's subscription metadata. */
-  async function flagInvoice(
-    paymentId: string,
-    flags: PaymentFlags,
-  ): Promise<HandlerSkip | undefined> {
+  async function flagInvoice(paymentId: string, read: Read): Promise<HandlerSkip | undefined> {
     const lookup = input.stripe.invoices?.forPayment.bind(input.stripe.invoices);
     if (lookup === undefined || input.invoiceFlags === undefined) return { skipped: 'no_user_id' };
     const invoice = await lookup(paymentId);
@@ -104,26 +120,48 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     ];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-    if ((await input.invoiceFlags.applyFlags(invoice.id, flags)) === 'written') return undefined;
+    // the invoice is known only now: its revisions are read, and then Stripe is asked again
+    const written = await write(input.invoiceFlags, invoice.id, read);
+    if (written === 'written') return undefined;
+    if (written !== 'missing') return written;
     throw new Error('the invoice has no document yet'); // not recorded: Stripe delivers the event again
   }
 
   const now = input.now ?? Date.now;
 
-  /** Flags the payment from the charge as Stripe says it now: the refund fields follow this state, down as well as up. */
-  async function flagFromCharge(chargeId: string): Promise<HandlerSkip | undefined> {
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+  /** The charge as Stripe says it now, with the payment it belongs to, or why it is not used. */
+  async function readCharge(
+    chargeId: string,
+  ): Promise<HandlerSkip | { readonly paymentId: string; readonly flags: PaymentFlags }> {
+    const observedAt = now();
     const charge = await input.stripe.charges.retrieve(chargeId);
     const refused = modeRefusal(charge.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
     if (charge.id !== chargeId) return { skipped: 'object_mismatch' };
     if (typeof charge.payment_intent !== 'string' || !PAYMENT_ID.test(charge.payment_intent))
       return { skipped: 'no_payment_id' };
-    return flag(charge.payment_intent, {
-      refunded: charge.amount_refunded > 0,
-      amountRefunded: charge.amount_refunded,
-      fullyRefunded: charge.refunded,
-      refundObservedAt: observedAt,
+    return {
+      paymentId: charge.payment_intent,
+      flags: {
+        refunded: charge.amount_refunded > 0,
+        amountRefunded: charge.amount_refunded,
+        fullyRefunded: charge.refunded,
+        refundObservedAt: observedAt,
+      } satisfies PaymentFlags,
+    };
+  }
+
+  /**
+   * Flags the payment from the charge as Stripe says it now: the refund fields follow this state, down as well as up. The first read names the
+   * payment; what is written is read again, after the document's revision.
+   */
+  async function flagFromCharge(chargeId: string): Promise<HandlerSkip | undefined> {
+    const first = await readCharge(chargeId);
+    if ('skipped' in first) return first;
+    return flag(first.paymentId, async () => {
+      const charge = await readCharge(chargeId);
+      if ('skipped' in charge) return charge;
+      return charge.paymentId === first.paymentId ? charge.flags : { skipped: 'object_mismatch' };
     });
   }
 
@@ -146,25 +184,17 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     return flagFromCharge(refund.charge);
   };
 
-  const onDispute: EventHandler = async (event) => {
-    const id = objectId(event);
-    if (typeof id !== 'string' || !DISPUTE_ID.test(id)) return { skipped: 'no_dispute_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
+  /** The dispute as Stripe says it now, or why it is not used. */
+  async function readDispute(
+    id: string,
+  ): Promise<HandlerSkip | { readonly dispute: DisputeObject; readonly flags: PaymentFlags }> {
+    const observedAt = now();
     const dispute = await input.stripe.disputes.retrieve(id);
     const refused = modeRefusal(dispute.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
     if (dispute.id !== id) return { skipped: 'object_mismatch' };
-    let paymentId: string | null = dispute.payment_intent;
-    if (paymentId === null && CHARGE_ID.test(dispute.charge)) {
-      const charge = await input.stripe.charges.retrieve(dispute.charge);
-      const chargeRefused = modeRefusal(charge.livemode, mode);
-      if (chargeRefused !== undefined) return { skipped: chargeRefused };
-      paymentId = charge.payment_intent;
-    }
-    if (typeof paymentId !== 'string' || !PAYMENT_ID.test(paymentId))
-      return { skipped: 'no_payment_id' };
     const status = dispute.status;
-    return flag(paymentId, {
+    const flags: PaymentFlags = {
       disputed: true,
       ...(status === undefined
         ? {}
@@ -174,6 +204,28 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
               observedAt,
             },
           }),
+    };
+    return { dispute, flags };
+  }
+
+  const onDispute: EventHandler = async (event) => {
+    const id = objectId(event);
+    if (typeof id !== 'string' || !DISPUTE_ID.test(id)) return { skipped: 'no_dispute_id' };
+    const first = await readDispute(id);
+    if ('skipped' in first) return first;
+    const { dispute } = first;
+    let paymentId: string | null = dispute.payment_intent;
+    if (paymentId === null && CHARGE_ID.test(dispute.charge)) {
+      const charge = await input.stripe.charges.retrieve(dispute.charge);
+      const chargeRefused = modeRefusal(charge.livemode, mode);
+      if (chargeRefused !== undefined) return { skipped: chargeRefused };
+      paymentId = charge.payment_intent;
+    }
+    if (typeof paymentId !== 'string' || !PAYMENT_ID.test(paymentId))
+      return { skipped: 'no_payment_id' };
+    return flag(paymentId, async () => {
+      const again = await readDispute(id);
+      return 'skipped' in again ? again : again.flags;
     });
   };
 

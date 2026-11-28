@@ -60,7 +60,10 @@ describe('the installation guide matches the code', () => {
             paymentIntents: { retrieve: noop },
             refunds: { retrieve: noop },
           },
-          flags: { applyFlags: noop },
+          flags: {
+            revision: () => Promise.resolve({ refund: 'absent', dispute: 'absent' }),
+            applyFlags: noop,
+          },
         }),
       ),
       'Subscription sync (`createSubscriptionHandlers`)': Object.keys(
@@ -74,7 +77,7 @@ describe('the installation guide matches the code', () => {
         kit.createInvoiceHandlers({
           erased: false,
           stripe: { invoices: { retrieve: noop, createPreview: noop } },
-          invoices: { apply: noop },
+          invoices: { revision: () => Promise.resolve('absent'), apply: noop },
         }),
       ),
       'Entitlements (`createEntitlementHandlers`)': Object.keys(
@@ -413,7 +416,7 @@ describe('the installation guide matches the code', () => {
       observedAt: 1,
     };
     const invoices = createFakePaymentDb();
-    await kit.createFirestoreInvoiceStore(invoices).apply('in_1', state);
+    await apply(kit.createFirestoreInvoiceStore(invoices), 'in_1', state);
     expect([...invoices.docs.keys()]).toEqual(['stripeInvoices/in_1']);
     const payments = createFakePaymentDb();
     await apply(kit.createFirestorePaymentStore(payments), 'pi_1', {

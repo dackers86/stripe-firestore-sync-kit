@@ -129,7 +129,10 @@ function registeredTypes(): string[] {
         paymentIntents: { retrieve: unused },
         refunds: { retrieve: unused },
       },
-      flags: { applyFlags: unused },
+      flags: {
+        revision: () => Promise.resolve({ refund: 'absent', dispute: 'absent' }),
+        applyFlags: unused,
+      },
     }),
     createCustomerRecordHandlers({
       erased: false,

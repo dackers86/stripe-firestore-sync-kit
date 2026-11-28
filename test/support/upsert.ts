@@ -1,3 +1,4 @@
+import type { PaymentFlags, PaymentFlagStore } from '../../src/payments/types.js';
 import type {
   UnlinkedStore,
   UnlinkedSubscription,
@@ -28,4 +29,9 @@ export async function apply<State, Result>(
   state: State,
 ) {
   return store.apply(id, state, await store.revision(id));
+}
+
+/** The same for the flags on a payment or invoice document. */
+export async function applyFlags(store: PaymentFlagStore, id: string, flags: PaymentFlags) {
+  return store.applyFlags(id, flags, await store.revision(id));
 }

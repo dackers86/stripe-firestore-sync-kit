@@ -135,6 +135,7 @@ describe('refunds and disputes on a subscription invoice', () => {
       amountRefunded: 500,
       fullyRefunded: false,
       refundObservedAt: NOW_MS,
+      refundRevision: expect.any(String) as unknown,
     });
   });
 

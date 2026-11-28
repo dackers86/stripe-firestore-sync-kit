@@ -69,7 +69,7 @@ function lateEvents(erased?: ErasedUserStore) {
           }),
       },
     } as never,
-    invoices: { apply: invoices } as never,
+    invoices: { revision: () => Promise.resolve('absent'), apply: invoices } as never,
     ...withErased,
   });
   const sessionHandlers = createSessionHandlers({
@@ -138,7 +138,10 @@ function lateEvents(erased?: ErasedUserStore) {
       disputes: { retrieve: () => Promise.resolve({}) },
       paymentIntents: { retrieve: () => Promise.resolve(intent) },
     } as never,
-    flags: { applyFlags } as never,
+    flags: {
+      revision: () => Promise.resolve({ refund: 'absent', dispute: 'absent' }),
+      applyFlags,
+    } as never,
     ...withErased,
   });
   const subscriptionHandlers = createSubscriptionHandlers({
