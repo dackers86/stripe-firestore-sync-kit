@@ -13,4 +13,5 @@ ui-debug.log*
 !.env.example
 .stryker-tmp/
 reports/
+.kit-it/
 evals/agent-tasks/results/
