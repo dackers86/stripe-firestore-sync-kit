@@ -64,7 +64,8 @@ Stripe does not guarantee the order of events and may send one more than once.[^
 ## Order and repeats
 
 * A second delivery of an event is answered by the event record and does no work.
-* `observedAt` is the time the kit started the fetch. A write from an earlier fetch never replaces one from a later fetch.
+* The handler reads the document's revision before it fetches, and a write is accepted only on that revision; else it fetches again, up to five times, then the delivery fails and Stripe sends it again. No clock is compared: `observedAt`, the time the fetch started, orders nothing. This assumes, unverified, that a fetch begun after a change returns it (see `docs/operations.md`).
+* A `succeeded` or `canceled` payment replaces an unfinished one whatever the revision; between two finished states the revision decides.
 * A payment that is `succeeded` or `canceled` is never moved back to an unfinished state.
 * Writing is a merge, so fields that other events add to the same document are kept.
 
@@ -87,7 +88,7 @@ A refund object can carry more than the handlers read, for example the `applicat
 
 ## Delayed payment methods
 
-Stripe sends `checkout.session.async_payment_succeeded` when a delayed payment method finally succeeds and `checkout.session.async_payment_failed` when it fails.[^stripe-event-types] Both events carry the session, and both take the same path as the completion: the handler reads the PaymentIntent id from the session, fetches the PaymentIntent and writes its state. The state in the event body is never used. The same rules hold as for the other payment events: a repeat is answered by the event record, a write from an earlier fetch never replaces a later one, a succeeded or canceled payment never moves back, and a late failure event cannot undo a success. A session in another mode, one with no payment id and a payment with no user id are skipped with a code.
+Stripe sends `checkout.session.async_payment_succeeded` when a delayed payment method finally succeeds and `checkout.session.async_payment_failed` when it fails.[^stripe-event-types] Both events carry the session, and both take the same path as the completion: the handler reads the PaymentIntent id from the session, fetches the PaymentIntent and writes its state. The state in the event body is never used. The same rules hold as for the other payment events: a repeat is answered by the event record, a payment fetched before the stored write is not written, a succeeded or canceled payment never moves back, and a late failure event cannot undo a success. A session in another mode, one with no payment id and a payment with no user id are skipped with a code.
 
 ## Expired sessions
 
