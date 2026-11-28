@@ -57,7 +57,7 @@ const PARTS: Record<string, (over: object) => unknown> = {
   createSubscriptionHandlers: (over) =>
     kit.createSubscriptionHandlers({
       source: { retrieve: noop },
-      store: { upsert: noop },
+      store: { revision: noop, upsert: noop },
       ...over,
     } as never),
   createUnlinkedAttachHandlers: (over) =>
@@ -97,9 +97,9 @@ describe('an event that arrives while a user is being erased', () => {
       source: { retrieve: () => Promise.resolve(snap({ uid: 'user_1', status: 'canceled' })) },
       store: {
         ...subscriptions,
-        upsert: (state, at) => {
+        upsert: (state, at, expected) => {
           upserts.push(state.id);
-          return subscriptions.upsert(state, at);
+          return subscriptions.upsert(state, at, expected);
         },
       },
     });

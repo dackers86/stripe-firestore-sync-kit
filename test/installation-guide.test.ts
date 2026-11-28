@@ -6,6 +6,7 @@ import * as kit from '../src/index.js';
 import { createFakeFirestore } from './support/fake-firestore.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { FAKE_SECRET } from './support/sign.js';
+import { upsert } from './support/upsert.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const guide = readFileSync(resolve(root, 'docs/installation-guide.md'), 'utf8');
@@ -386,7 +387,8 @@ describe('the installation guide matches the code', () => {
     await kit.createFirestoreCustomerStore(customers).putIfAbsent('user_1', 'cus_1');
     expect([...customers.docs.keys()].map((k) => k.split('/')[0])).toEqual(['stripeCustomers']);
     const subscriptions = createFakeFirestore();
-    await kit.createFirestoreSubscriptionStore(subscriptions).upsert(
+    await upsert(
+      kit.createFirestoreSubscriptionStore(subscriptions),
       {
         id: 'sub_1',
         customerId: 'cus_1',

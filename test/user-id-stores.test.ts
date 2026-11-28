@@ -10,6 +10,7 @@ import { createMemorySubscriptionStore } from '../src/subscriptions/memory-store
 import { createFakeFirestore } from './support/fake-firestore.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { GOOD } from './support/user-ids.js';
+import { upsert } from './support/upsert.js';
 
 const snapshot = (uid: string) => ({
   id: 'sub_test_1',
@@ -74,8 +75,8 @@ describe('every store takes every user id that the rule accepts', () => {
           failureCode: null,
         }),
       ).resolves.toBeDefined();
-      expect(await memory.upsert(snapshot(uid), 1), JSON.stringify(uid)).toBe('written');
-      expect(await firestore.upsert(snapshot(uid), 1), JSON.stringify(uid)).toBe('written');
+      expect(await upsert(memory, snapshot(uid), 1), JSON.stringify(uid)).toBe('written');
+      expect(await upsert(firestore, snapshot(uid), 1), JSON.stringify(uid)).toBe('written');
       expect((await firestore.listForUser(uid, 5)).subscriptions, JSON.stringify(uid)).toHaveLength(
         1,
       );
