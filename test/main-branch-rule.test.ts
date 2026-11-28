@@ -15,8 +15,11 @@ describe('the rule for changes to main', () => {
     expect(guide).toMatch(/recorded passing `npm run ci` on that head/);
   });
 
-  it('says plainly that it is not enforced by the platform, how to set up the hook and what gets past it', () => {
-    expect(guide).toMatch(/the platform does not enforce it/);
+  it('says plainly what the platform enforces and what it does not, how to set up the hook and what gets past it', () => {
+    expect(guide).toMatch(
+      /GitHub requires a pull request for `main` with a successful `gates` check, and blocks force pushes/,
+    );
+    expect(guide).toMatch(/The platform does not enforce the other checks or the security check/);
     expect(guide).toContain('npm run hooks:install');
     for (const way of ['--no-verify', 'a clone without the hook', 'the web interface', 'the API'])
       expect(guide).toContain(way);

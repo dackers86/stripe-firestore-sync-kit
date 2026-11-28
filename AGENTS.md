@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Instructions for coding agents and people working in this repository: a Firebase function kit for Stripe checkout and webhooks, private, Stripe test mode only, not affiliated with Stripe. Read `okf/index.md` first.
+Instructions for coding agents and people working in this repository: a Firebase function kit for Stripe checkout and webhooks, an alpha, not affiliated with Stripe or Google. Read `okf/index.md` first.
 
-Run `npm ci && npm run ci`; all must pass before a pull request, and never report a command as passing without its output. Never use a live key, a live account or real card data. Maintainers never run a fork's code; read its diff. Deploy only to the dedicated test project that the repository owner names, following `docs/deployment-checklist.md`.
+Run `npm ci && npm run ci`; all must pass before a pull request, and never report a command as passing without its output. Use test keys only; never a live key, a live account or real card data. Maintainers never run a fork's code; read its diff. Deploy only to the test project set up for that, following `docs/deployment-checklist.md`.
 
 <!-- standards:start -->
 
@@ -15,7 +15,7 @@ Run `npm ci && npm run ci`; all must pass before a pull request, and never repor
 5. NO INTERNAL NOTES ON GITHUB: never write slice, sprint or ticket labels, names of agents, teams or people from internal chat, chatter about who reviewed or approved the work, internal file paths, or tool and model names in a commit message, branch name, pull request, issue or comment. Describe the system and the change only.
 6. NO SECRETS: never put a key, token or password in code, a file, a log, a fixture, a message, a pull request or an image.
 7. MERGING: a pull request is squash-merged when every acceptance criterion is ticked on verified facts and the checks are green: one clean commit on main with a conventional title (a trailing `(#number)` is fine) and a body that says what changed and why, with no list of intermediate commits.
-8. NOTHING IS PUBLIC until the repository owner says so.
+8. NOTHING IS PUBLISHED as a release or a package except by the repository owner.
 9. WORKING REPOSITORIES ARE TIMELESS: only product, code and timeless documentation. Never commit dated test or audit reports, run logs, run-time stamps, personal notes or anecdotes, first-person narration, status commentary beyond a one-line maturity label, names of people or agents, or process chatter; keep a report in an issue or a pull request, not in the tree. A changelog, a sources list with read-on dates, a table of supported and planned features, and dates or pronouns in code examples are fine. The hygiene check looks at file names, dates and run stamps in a README, first-person pronouns in documentation, internal wording, names on the private list, to-do markers (any case, also in comments), and a README status label longer than 40 characters after `Status:` (one sentence, first status line only). Names of individual people are not detected unless they are on the private list, and anecdotes, status stories and personal notes are not judged: the author and reviewer do. A justified exception is a `.hygiene-allow` line (`RULE path-glob reason`) or a `hygiene-allow: RULE reason` marker next to the line.
 
 BEFORE YOU OPEN A PULL REQUEST run these and fix every violation (each prints `0 violation(s)` when clean): `node scripts/standards-check.mjs commits origin/main..HEAD`; `node scripts/standards-check.mjs branch "$(git branch --show-current)"`; `node scripts/standards-check.mjs pr pr-body.md`; `node scripts/standards-check.mjs terms pr-body.md` and `node scripts/standards-check.mjs secrets pr-body.md`; `node scripts/standards-check.mjs hygiene .` (the files, not the pull request text). For the squash merge: `node scripts/standards-check.mjs squash title.txt body.txt`. A clean result is not a review: the checks look for patterns and cannot judge whether a change is right.
