@@ -104,7 +104,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
             }),
         },
       } as never,
-      invoices: { apply: ok } as never,
+      invoices: { revision: () => Promise.resolve('absent'), apply: ok } as never,
     });
     return !skippedNoUser(
       await handlers['invoice.paid']?.(asEvent('invoice.paid', { id: 'in_test_1' })),

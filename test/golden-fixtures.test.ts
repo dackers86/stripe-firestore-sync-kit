@@ -33,7 +33,10 @@ const PAYMENT_EVENT_TYPES = Object.keys({
       paymentIntents: { retrieve: unused },
       refunds: { retrieve: unused },
     },
-    flags: { applyFlags: unused },
+    flags: {
+      revision: () => Promise.resolve({ refund: 'absent', dispute: 'absent' }),
+      applyFlags: unused,
+    },
   }),
 }).sort();
 /** The customer record, tax ID, catalogue, entitlement and invoice types, read from their registries too. */
@@ -50,7 +53,7 @@ const RECORD_EVENT_TYPES = Object.keys({
   ...createInvoiceHandlers({
     erased: false,
     stripe: { invoices: { retrieve: unused, createPreview: unused } },
-    invoices: { apply: unused },
+    invoices: { revision: () => Promise.resolve('absent'), apply: unused },
   }),
   ...createEntitlementHandlers({
     erased: false,
