@@ -10,6 +10,21 @@ How to check each feature of the kit with this app. Set it up and start the emul
 - To receive Stripe's own test events on the local functions, forward them with the [Stripe CLI](https://docs.stripe.com/stripe-cli) and use the signing secret it gives as `STRIPE_WEBHOOK_SECRET`.
 - Call a signed-in function as a user of the Auth emulator, and read the documents in the Firestore emulator.
 
+## Sample data and the task functions
+
+1. The Checkout and sheet functions sell only the prices listed in the document `sampleConfig/prices`. With the Firestore emulator running, create it with one field per price (the price id as the field name, `"payment"` or `"subscription"` as the value):
+
+```sh
+curl -s -X POST "http://localhost:8080/v1/projects/PROJECT_ID/databases/(default)/documents/sampleConfig?documentId=prices" \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer owner' \
+  -d '{"fields":{"price_REPLACE_ME":{"stringValue":"subscription"}}}'
+```
+
+Replace `PROJECT_ID` with the project id of the emulator (the one in `firebase emulators:start --project`). The `Authorization: Bearer owner` header is for the emulator only: it lets the command write past the rules of the app. Never use it against a deployed project.
+
+2. `backfill` and `catalogueSync` are task functions, so only trusted code may start them. From trusted server code, enqueue each one with the Admin SDK: `getFunctions().taskQueue("backfill").enqueue({})` and `getFunctions().taskQueue("catalogueSync").enqueue({})` (the functions are in `functions/src/maintenance.ts`).
+
 ## Checks by feature
 
 For each feature record **pass**, **fail** or **not tested**, with what you saw. A feature with no run is not tested.
