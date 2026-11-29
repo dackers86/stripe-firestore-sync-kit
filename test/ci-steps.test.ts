@@ -7,6 +7,7 @@ const root = resolve(import.meta.dirname, '..');
 /** Steps that only the workflow has: installing the dependencies and writing the weekly health summary into the run page. */
 const WORKFLOW_ONLY: readonly string[] = [
   'npm ci',
+  'npm run okf:check:stale', // scheduled run only: a page past its date fails the weekly run, not a pull request
   'node scripts/health-report.mjs >> "$GITHUB_STEP_SUMMARY"',
 ];
 

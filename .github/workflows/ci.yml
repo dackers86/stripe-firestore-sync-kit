@@ -2,6 +2,7 @@ name: ci
 
 on:
   push:
+    branches: [main] # a pull request runs once, through pull_request; a push to a branch would run the same checks a second time
   pull_request:
   schedule:
     - cron: '17 5 * * 1' # weekly on the default branch: catches upstream drift
@@ -18,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
@@ -28,6 +29,9 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run okf:check
+      - name: Pages past their date (weekly run only)
+        if: ${{ github.event_name == 'schedule' }}
+        run: npm run okf:check:stale
       - run: npm run test:okf
       - run: npm run test:coverage
       - name: Health summary
@@ -35,7 +39,7 @@ jobs:
         run: node scripts/health-report.mjs >> "$GITHUB_STEP_SUMMARY"
       - name: Coverage report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: |
@@ -57,6 +61,7 @@ jobs:
       - run: npm run hygiene
       - run: npm run test:standards
       - run: npm run test:evals
+      - run: npm run test:merge-helper
       - run: npm run eval:standards
 
   emulator:
@@ -64,14 +69,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
       - run: npm ci
       - run: npm run test:emulator
+
+  pr-checks:
+    # Only for a pull request: the rules that nothing else can hold to (acceptance boxes, authors, trailers, tracked paths). Dependabot's own pull
+    # requests are not by the owner and have no acceptance boxes, so they are left out.
+    if: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the commits of the pull request and its base are needed
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Pull request checks
+        env:
+          # The description and the expected author reach the script through the environment, never through the command line.
+          PR_BODY: ${{ github.event.pull_request.body }}
+          EXPECTED_AUTHOR: ${{ vars.EXPECTED_AUTHOR }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/pr-checks.mjs --base "$BASE_SHA" --head "$HEAD_SHA"
