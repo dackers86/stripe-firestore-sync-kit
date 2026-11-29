@@ -11,10 +11,7 @@ describe('CONTRIBUTING.md on merging', () => {
     expect(text).toMatch(/pull request body/i);
   });
 
-  it('records the verification with the two merged pull requests and names the case that is untested', () => {
-    expect(text).toContain('#308');
-    expect(text).toContain('#311');
-    expect(text).toMatch(/no co-author trailer/i);
-    expect(text).toMatch(/untested/i);
+  it('says that a co-author trailer stops a merge', () => {
+    expect(text).toMatch(/co-author trailer on any commit stops a merge/i);
   });
 });

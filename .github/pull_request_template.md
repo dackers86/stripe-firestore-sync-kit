@@ -10,7 +10,7 @@
 - [ ] It is one small change, and every commit is atomic (one logical change with its tests and docs)
 - [ ] Commit messages and the branch name follow the standards, and `npm run ci` passes
 - [ ] No secret, personal detail, internal note or label in any file, message or image
-- [ ] It reaches `main` only through this pull request, and is merged only with green checks or, while the workflows are off, with a recorded clearance and a passing local run of this exact head, and always after the maintainer's security check
+- [ ] It reaches `main` only through this pull request, and is merged only with a recorded clearance and the maintainer's security check of this exact head, and with green checks or, while the workflows are off, passing local runs of this exact head
 
 ## Security checklist
 

@@ -65,7 +65,9 @@ describe('the contributing guide and the agent instructions', () => {
     expect(guide).toMatch(/`--ci-off`\) are only for branches of this repository/);
     expect(guide).toMatch(/While the workflows are off it cannot be merged/);
     expect(guide).toMatch(/`gates` and `emulator` jobs of the `ci` workflow/);
-    expect(template).toMatch(/always after the maintainer's security check/);
+    expect(template).toMatch(
+      /recorded clearance and the maintainer's security check of this exact head/,
+    );
     expect(read('AGENTS.md')).toMatch(/Maintainers never run a fork's code; read its diff\./);
   });
 });

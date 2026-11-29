@@ -55,7 +55,7 @@ const KEPT: readonly string[] = [
   'acceptance criterion is ticked',
   '(#number)',
   'no list of intermediate commits',
-  'NOTHING IS PUBLIC',
+  'NOTHING IS PUBLISHED',
   // 9 timeless
   'TIMELESS',
   'dated test or audit reports',
