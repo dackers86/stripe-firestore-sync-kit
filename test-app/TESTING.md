@@ -12,8 +12,15 @@ How to check each feature of the kit with this app. Set it up and start the emul
 
 ## Sample data and the task functions
 
-1. The Checkout and sheet functions sell only the prices listed in the document `sampleConfig/prices`. In the Emulator UI (the Firestore tab, usually http://localhost:4000), create that document with one field per price: the price id as the field name, and `"payment"` or `"subscription"` as the value.
-2. `backfill` and `catalogueSync` are task functions, so only trusted code may start them. From trusted server code, enqueue each one with the Admin SDK: `getFunctions().taskQueue("backfill").enqueue({})` and `getFunctions().taskQueue("catalogueSync").enqueue({})` (the functions are in `functions/src/maintenance.ts`).
+1. The Checkout and sheet functions sell only the prices listed in the document `sampleConfig/prices`. With the Firestore emulator running, create it with one field per price (the price id as the field name, `"payment"` or `"subscription"` as the value):
+
+```sh
+curl -s -X POST "http://localhost:8080/v1/projects/PROJECT_ID/databases/(default)/documents/sampleConfig?documentId=prices" \
+  -H 'Content-Type: application/json' \
+  -d '{"fields":{"price_REPLACE_ME":{"stringValue":"subscription"}}}'
+```
+
+Replace `PROJECT_ID` with the project id of the emulator (the one in `firebase emulators:start --project`). 2. `backfill` and `catalogueSync` are task functions, so only trusted code may start them. From trusted server code, enqueue each one with the Admin SDK: `getFunctions().taskQueue("backfill").enqueue({})` and `getFunctions().taskQueue("catalogueSync").enqueue({})` (the functions are in `functions/src/maintenance.ts`).
 
 ## Checks by feature
 
