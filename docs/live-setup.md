@@ -1,6 +1,6 @@
 # What a live setup needs
 
-What to settle before the kit runs with live keys, besides the [deployment checklist](deployment-checklist.md). Nothing here makes the kit fit for live payments, and none of it has been run in live mode: the kit is developed and tested in Stripe test mode only. Stripe and Firebase pages were read on 26 Nov 2026.
+What to settle before the kit runs with live keys, besides the [deployment checklist](deployment-checklist.md). The kit is developed and tested in Stripe test mode only. Stripe and Firebase pages were read on 26 Nov 2026.
 
 ## Separate projects
 
@@ -71,7 +71,7 @@ The kit does not send alerts, keep metrics or sweep records that stay queued.
 - `createBackfill` lists undelivered events of the last 30 days and runs them through the processor; see "Recover missed events" in [operations.md](operations.md).
 - A record that stays `queued`: resend the event to the queued endpoint, which puts the job on the queue again. The backfill's processor leaves an event that already has a record alone.
 
-An event recorded as `skipped`, for example for a missing user id, is not run again by a resend or a backfill: it is a duplicate. The kit does not offer a way to run a recorded event again. Replays have not been run in live mode.
+An event recorded as `skipped`, for example for a missing user id, is not run again by a resend or a backfill: it is a duplicate. The kit does not offer a way to run a recorded event again.
 
 ## Expiry and backups
 

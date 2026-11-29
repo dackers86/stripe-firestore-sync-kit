@@ -2,7 +2,7 @@
   "name": "stripe-firestore-sync-kit",
   "version": "0.0.1",
   "private": true,
-  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. A Firebase function kit that keeps Stripe and Firestore in sync for test and live keys, with the mode read from each key. Alpha.",
+  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. A Firebase function kit that keeps Stripe and Firestore in sync for test and live keys, with the mode read from each key.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

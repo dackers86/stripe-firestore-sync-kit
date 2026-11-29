@@ -9,7 +9,7 @@ The ready-made kit beside the library; [the setup page](../docs/function-kit-set
 
 ## Install
 
-Neither this kit nor the library is on a package registry, so do not install either of them by name. As packed by `npm pack` the kit does not install: its dependency on the library is a path into the repository (`file:..`). Make the installable folder from the repository.
+Do not install either package by name. As packed by `npm pack` the kit does not install: its dependency on the library is a path into the repository (`file:..`). Make the installable folder from the repository.
 
 1. In the repository: `npm ci && npm run build`.
 2. Write the folder; it must be new or empty:

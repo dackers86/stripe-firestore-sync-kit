@@ -1,6 +1,6 @@
 # Contributing
 
-The kit is an alpha. It is an independent community project, not affiliated with or endorsed by Stripe or Google. Issues are open to everyone. Pull requests are welcome; the maintainer and invited collaborators merge them. Report a security problem as [the security policy](SECURITY.md) says, not in a public issue. Read `AGENTS.md` and `okf/index.md` first.
+The kit is an independent community project, not affiliated with or endorsed by Stripe or Google. Issues are open to everyone. Pull requests are welcome; the maintainer and invited collaborators merge them. Report a security problem as [the security policy](SECURITY.md) says, not in a public issue. Read `AGENTS.md` and `okf/index.md` first.
 
 ## Setting up as an outside contributor
 

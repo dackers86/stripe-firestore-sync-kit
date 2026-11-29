@@ -5,9 +5,7 @@
 
 A Firebase function kit: an npm package that exports Cloud Functions factories which keep Stripe and Firestore in sync, for test and live Stripe keys, with the mode read from each key. It holds the webhook handler, the checkout session and billing portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, a key guard that reads the mode of each key, and the build and quality checks.
 
-**Status:** alpha, not published.
-
-The first release is version 0.0.1, an alpha under active development. It is not proven in production. Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package) in the repository.
+The first release is version 0.0.1. Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package) in the repository.
 
 The kit works with Stripe test and live keys. Each client reads the mode from its key, and an event or object is used only in that mode. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 
@@ -27,7 +25,7 @@ Not affiliated with or endorsed by Stripe or Google.
 
 ## Install
 
-The package is marked private in `package.json` and is not on a registry. Build it, put the tarball inside your Firebase `functions/` folder, and install it there:
+Build it, put the tarball inside your Firebase `functions/` folder, and install it there:
 
 ```sh
 npm ci && npm run build && npm pack
