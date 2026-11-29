@@ -24,5 +24,6 @@ Notable changes to this repository, newest first.
 - Refunds and disputes are recorded and change no access: the app decides.
 - Customer records, entitlements and the catalogue are still ordered by the clock of each function instance: when clocks differ by more than the time between two fetches, the later state is skipped and the older one stays stored until another event is handled with a later time.
 - In the queued flow, when a job runs out of attempts, or the queue loses it, its record stays `queued` although Stripe was answered: the event has to be sent again, and nothing sweeps it.
+- When Stripe has no next invoice for a subscription, a preview stored earlier under `upcoming_<subscription id>` is not removed: read it together with the status of the subscription.
 - The functions do no rate limiting. The kit creates no time-to-live policy, and never deploys rules.
 - Neither package is on a package registry.
