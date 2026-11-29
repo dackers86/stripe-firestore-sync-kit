@@ -4,7 +4,7 @@ description: Deploy or check the kit on a real Firebase test project. Use when a
 ---
 # Deploy to a real test project
 
-Read step 9 of `docs/installation-guide.md`, "Keeping a test environment" in `docs/operations.md` and `docs/deployment-checklist.md` first. Use a test project of your own with no production data. Only its owner enables APIs, changes roles or approves a new project.
+Read step 9 of `docs/installation-guide.md`, "Deployment notes" in `docs/operations.md` and `docs/deployment-checklist.md` first. Use a test project of your own with no production data. Only its owner enables APIs, changes roles or approves a new project.
 
 1. The deploying account's key goes only into the environment of the single command (`GOOGLE_APPLICATION_CREDENTIALS`), never into a file, a repository, a shell profile or a log. Do not use the broad Firebase login. Pass `--project <id>` on every command; never switch projects.
 2. Build a throwaway functions folder outside the repository that depends on the packed kit (`npm pack`, with the tarball inside that folder).
