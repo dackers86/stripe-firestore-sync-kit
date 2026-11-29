@@ -1,6 +1,6 @@
 # Deployment checklist
 
-What to settle before you run the kit on a real Firebase project, and for each item what shows it, and whether it has been checked on a real project or only on the emulator and with fake clients. The kit works with Stripe test and live keys, and the mode comes from each key. This list is written for a first project in a Stripe sandbox. For the conditions for a 1.0 release see [production-readiness.md](production-readiness.md); this page is for the person who installs the kit.
+What to settle before you run the kit on a real Firebase project, and for each item what shows it, and whether it has been checked on a real project or only on the emulator and with fake clients. The kit works with Stripe test and live keys, and the mode comes from each key. This list is written for a first project in a Stripe sandbox. This page is for the person who installs the kit.
 
 ## Modes and projects
 
@@ -85,4 +85,4 @@ Verified locally against the Stripe test API: `npm run test:integration` with a 
 
 Verified on a real test project, in one run: a packed install, real function secrets, signed test deliveries to the plain and the queued endpoint, a resent event, the Auth user-created and user-deleted functions, the time-to-live policy on `stripeEvents`, and the uninstall notes up to teardown.
 
-Not verified on a real project: checkout, claims, the mobile payment sheets, the backfill and catalogue sync functions, the erasure function, a delivery retried after a failure, a rolled signing secret, the rules as a client meets them, a second run, and anything with a real card. A test-mode project is all the kit supports; nothing here says it is ready for live use. The open items are the L rows in [production-readiness.md](production-readiness.md).
+Not verified on a real project: checkout, claims, the mobile payment sheets, the backfill and catalogue sync functions, the erasure function, a delivery retried after a failure, a rolled signing secret, the rules as a client meets them, a second run, and anything with a real card. A test-mode project is all the kit supports.
