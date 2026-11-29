@@ -32,6 +32,17 @@ describe('the rule for changes to main', () => {
     );
   });
 
+  it('says in both places that a merge needs a clearance and the security check, and local runs only while the workflows are off', () => {
+    expect(guide).toMatch(
+      /Every merge needs a clearance and a security pass for the exact head, with the workflows on or off/,
+    );
+    expect(guide).toMatch(/local run records are needed only while the workflows are off/);
+    expect(template).toMatch(
+      /recorded clearance and the maintainer's security check of this exact head/,
+    );
+    expect(template).toMatch(/while the workflows are off, passing local runs of this exact head/);
+  });
+
   it('names scripts that exist', () => {
     const { scripts } = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
     for (const name of ['hooks:install', 'check:pr']) expect(scripts[name]).toBeDefined();
