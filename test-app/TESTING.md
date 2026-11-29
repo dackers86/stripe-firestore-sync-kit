@@ -17,10 +17,13 @@ How to check each feature of the kit with this app. Set it up and start the emul
 ```sh
 curl -s -X POST "http://localhost:8080/v1/projects/PROJECT_ID/databases/(default)/documents/sampleConfig?documentId=prices" \
   -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer owner' \
   -d '{"fields":{"price_REPLACE_ME":{"stringValue":"subscription"}}}'
 ```
 
-Replace `PROJECT_ID` with the project id of the emulator (the one in `firebase emulators:start --project`). 2. `backfill` and `catalogueSync` are task functions, so only trusted code may start them. From trusted server code, enqueue each one with the Admin SDK: `getFunctions().taskQueue("backfill").enqueue({})` and `getFunctions().taskQueue("catalogueSync").enqueue({})` (the functions are in `functions/src/maintenance.ts`).
+Replace `PROJECT_ID` with the project id of the emulator (the one in `firebase emulators:start --project`). The `Authorization: Bearer owner` header is for the emulator only: it lets the command write past the rules of the app. Never use it against a deployed project.
+
+2. `backfill` and `catalogueSync` are task functions, so only trusted code may start them. From trusted server code, enqueue each one with the Admin SDK: `getFunctions().taskQueue("backfill").enqueue({})` and `getFunctions().taskQueue("catalogueSync").enqueue({})` (the functions are in `functions/src/maintenance.ts`).
 
 ## Checks by feature
 
