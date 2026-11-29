@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    // scripts/okf-check.mjs and scripts/standards-check.mjs are vendored checkers, kept as shipped, so they are not linted here.
+    // scripts/okf-check.mjs and scripts/standards-check.mjs are standalone checkers with their own tests, so they are not linted here.
     ignores: [
       'dist/**',
       'function-kit/lib/**',

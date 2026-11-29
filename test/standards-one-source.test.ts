@@ -28,7 +28,6 @@ const RULES: readonly { readonly id: string; readonly re: RegExp }[] = [
 const ALLOWED: Readonly<Record<string, string>> = {
   'AGENTS.md': 'the one prose block that an agent reads',
   '.github/pull_request_template.md': 'the pull request template is a source',
-  'docs/vendored-checker-patch.md': 'describes the code of the checker itself',
   'evals/standards/README.md': 'says what the standards evaluation grades',
 };
 

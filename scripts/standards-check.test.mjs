@@ -1,5 +1,4 @@
-// Verbatim copy of scripts/standards-check.test.mjs from the engineering-standards repository, branch add-hygiene-rule, commit ccf5633.
-// The tests of the three kit-only changes are in standards-check.kit.test.mjs.
+// Tests of the standards checker. Further tests of it are in standards-check.kit.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
