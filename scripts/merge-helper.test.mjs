@@ -33,12 +33,23 @@ const BODY =
 const SECURITY = `PR 7 sha ${SHA} security pass\n`;
 const CLEAR = `PR 7 sha ${SHA} reviewed\n${SECURITY}`;
 const CONFIG = JSON.stringify({ guidance_paths: ['AGENTS.md', 'okf/'] });
+const review = (over = {}) => ({
+  id: 1,
+  user: { login: 'owner', type: 'User' },
+  author_association: 'OWNER',
+  state: 'COMMENTED',
+  commit_id: SHA,
+  body: `Approved at ${SHA}`,
+  submitted_at: '2026-11-23T07:30:00Z',
+  ...over,
+});
 const PR = (over = {}) => ({
   changedFiles: (over.files ?? [{ path: 'src/a.ts' }]).length,
   number: 7,
   state: 'OPEN',
   isDraft: false,
   isCrossRepository: false,
+  author: { login: 'owner', is_bot: false },
   baseRefName: 'main',
   headRefOid: SHA,
   baseRefOid: BASE,
@@ -64,7 +75,13 @@ const RUN = (over = {}) => ({
 // --paginate is given), the head commit time and the merge commit; records every merge.
 function fakeGh(
   pr,
-  { checkRuns = [RUN()], headTime = HEAD_TIME, message = 'feat: x\n', issues = {} } = {},
+  {
+    checkRuns = [RUN()],
+    headTime = HEAD_TIME,
+    message = 'feat: x\n',
+    issues = {},
+    reviews = [review()],
+  } = {},
 ) {
   const calls = [];
   const gh = async (args) => {
@@ -79,6 +96,12 @@ function fakeGh(
       const issue = issues[path.split('/issues/')[1]];
       if (issue === undefined) throw new Error('not found');
       return JSON.stringify(issue);
+    }
+    if (args[0] === 'api' && path.includes('/pulls/') && path.includes('/reviews')) {
+      if (reviews === null) throw new Error('cannot list reviews');
+      return (args.includes('--paginate') ? reviews : reviews.slice(0, 30))
+        .map((r) => JSON.stringify(r))
+        .join('\n');
     }
     if (args[0] === 'api' && path.includes('/pulls/') && path.includes('/files')) {
       const all = (pr.files ?? []).map((f) => f.path);
@@ -716,7 +739,7 @@ const FORK_GREEN = [job('gates'), job('emulator')];
 
 test('a pull request from a fork merges with the checks on and green, after the security check', async () => {
   const pr = PR({ isCrossRepository: true, statusCheckRollup: FORK_GREEN });
-  const gh = fakeGh(pr);
+  const gh = fakeGh(pr, { reviews: [approve()] });
   const r = await attempt({ pr, gh });
   assert.equal(r.merged, true, r.reasons.join('; '));
   assert.ok(gh.calls[0].at(-1).split(',').includes('isCrossRepository'));
@@ -961,4 +984,189 @@ test('a security withdrawal that names this pull request beside another still wi
     `#7 security fail (see PR 8)`,
   ])
     assert.equal(securityCheckedFor(`${CLEAR}${line}\n`, 7, SHA), false, line);
+});
+
+const person = (login, association = 'COLLABORATOR', type = 'User') => ({
+  user: { login, type },
+  author_association: association,
+});
+const approve = (over = {}) =>
+  review({ state: 'APPROVED', body: '', ...person('helper'), ...over });
+const outside = (over = {}) => PR({ author: { login: 'visitor', is_bot: false }, ...over });
+const refusal = /no approval of this head|requested changes|cannot read the reviews/;
+
+async function judged(pr, reviews) {
+  const gh = fakeGh(pr, { reviews });
+  const r = await attempt({ pr, gh, override: { reason: 'owner says so anyway' } });
+  return { ...r, merges: gh.merges().length, approval: r.reasons.filter((x) => refusal.test(x)) };
+}
+
+test('the owner approves a branch of their own with a review comment on the head that starts with the approval line', async () => {
+  for (const body of [
+    `Approved at ${SHA}`,
+    `Approved at ${SHA}\n\nLooks right.`,
+    `Approved at ${SHA}.`,
+  ]) {
+    const r = await judged(PR(), [review({ body })]);
+    assert.equal(r.merged, true, `${body}: ${r.reasons.join('; ')}`);
+  }
+});
+
+test('anything else does not approve a branch of the owner', async () => {
+  for (const [label, reviews] of [
+    ['no review at all (a plain comment is not one)', []],
+    ['an older commit', [review({ commit_id: OTHER })]],
+    [
+      'an older commit named for the new head',
+      [review({ commit_id: OTHER, body: `Approved at ${SHA}` })],
+    ],
+    ['the old head in the body', [review({ body: `Approved at ${OTHER}` })]],
+    ['a short head', [review({ body: `Approved at ${SHA.slice(0, 12)}` })]],
+    ['a longer word', [review({ body: `Approved at ${SHA}0` })]],
+    ['words before the line', [review({ body: `Not yet. Approved at ${SHA}` })]],
+    ['another case', [review({ body: `approved at ${SHA}` })]],
+    ['another text', [review({ body: 'Looks good' })]],
+    ['a collaborator with the line', [review({ ...person('helper') })]],
+    ['a stranger with the line', [review({ ...person('visitor', 'NONE') })]],
+    ['a bot with the owner association', [review({ user: { login: 'owner', type: 'Bot' } })]],
+    ['a pending review', [review({ state: 'PENDING' })]],
+    ['a collaborator approval only', [approve()]],
+    [
+      'changes requested after it',
+      [
+        review(),
+        approve({ id: 2, state: 'CHANGES_REQUESTED', submitted_at: '2026-11-23T07:40:00Z' }),
+      ],
+    ],
+    ['a dismissed review with the line', [review({ state: 'DISMISSED' })]],
+    ['an approval state with the line', [review({ state: 'APPROVED' })]],
+    ['another login with the owner association', [review({ ...person('other', 'OWNER') })]],
+    ['the owner login without the owner association', [review({ ...person('owner') })]],
+    ['unreadable', null],
+  ]) {
+    const r = await judged(PR(), reviews);
+    assert.equal(r.merged, false, label);
+    assert.equal(r.merges, 0, label);
+    assert.ok(r.approval.length > 0, `${label}: ${r.reasons.join('; ')}`);
+  }
+});
+
+test('the owner or a collaborator approves a pull request of someone else, a fork or a bot', async () => {
+  const fork = outside({ isCrossRepository: true, statusCheckRollup: FORK_GREEN });
+  for (const [label, pr, reviews] of [
+    ['a collaborator', outside(), [approve()]],
+    ['the owner', outside(), [approve({ ...person('owner', 'OWNER') })]],
+    ['a fork', fork, [approve()]],
+    [
+      'a fork opened by the owner',
+      PR({ isCrossRepository: true, statusCheckRollup: FORK_GREEN }),
+      [approve()],
+    ],
+    [
+      'a bot',
+      PR({ author: { login: 'app/dependabot', is_bot: true } }),
+      [approve({ ...person('owner', 'OWNER') })],
+    ],
+    [
+      'a later comment',
+      outside(),
+      [approve(), approve({ id: 2, state: 'COMMENTED', submitted_at: '2026-11-23T07:40:00Z' })],
+    ],
+    [
+      'changes requested, then approved',
+      outside(),
+      [
+        approve({ id: 1, state: 'CHANGES_REQUESTED' }),
+        approve({ id: 2, submitted_at: '2026-11-23T07:40:00Z' }),
+      ],
+    ],
+    [
+      'changes requested by a stranger',
+      outside(),
+      [approve(), approve({ id: 2, ...person('visitor', 'NONE'), state: 'CHANGES_REQUESTED' })],
+    ],
+    [
+      'found on the second page',
+      outside(),
+      [
+        ...Array.from({ length: 35 }, (_, n) => approve({ id: n + 1, state: 'COMMENTED' })),
+        approve({ id: 99 }),
+      ],
+    ],
+  ]) {
+    const r = await judged(pr, reviews);
+    assert.equal(r.merged, true, `${label}: ${r.reasons.join('; ')}`);
+  }
+});
+
+test('a pull request of someone else is refused without a standing approval of this head by a maintainer', async () => {
+  for (const [label, pr, reviews] of [
+    ['none', outside(), []],
+    ['the owner comment form', outside(), [review()]],
+    ['a stale commit', outside(), [approve({ commit_id: OTHER })]],
+    ['dismissed', outside(), [approve({ state: 'DISMISSED' })]],
+    [
+      'an earlier approval, then a dismissed one',
+      outside(),
+      [approve(), approve({ id: 2, state: 'DISMISSED', submitted_at: '2026-11-23T07:40:00Z' })],
+    ],
+    [
+      'changes requested later',
+      outside(),
+      [
+        approve(),
+        approve({ id: 2, state: 'CHANGES_REQUESTED', submitted_at: '2026-11-23T07:40:00Z' }),
+      ],
+    ],
+    [
+      'changes requested later, listed first',
+      outside(),
+      [
+        approve({ id: 2, state: 'CHANGES_REQUESTED', submitted_at: '2026-11-23T07:40:00Z' }),
+        approve(),
+      ],
+    ],
+    [
+      'changes requested by another maintainer',
+      outside(),
+      [approve(), approve({ id: 2, ...person('owner', 'OWNER'), state: 'CHANGES_REQUESTED' })],
+    ],
+    ['not a collaborator', outside(), [approve({ ...person('visitor', 'NONE') })]],
+    ['a past contributor', outside(), [approve({ ...person('visitor', 'CONTRIBUTOR') })]],
+    ['a member only', outside(), [approve({ ...person('visitor', 'MEMBER') })]],
+    ['a bot reviewer', outside(), [approve({ ...person('robot', 'COLLABORATOR', 'Bot') })]],
+    ['the author', outside(), [approve({ ...person('visitor') })]],
+    ['an unknown author', PR({ author: undefined }), [approve()]],
+    ['unreadable', outside(), null],
+  ]) {
+    const r = await judged(pr, reviews);
+    assert.equal(r.merged, false, label);
+    assert.equal(r.merges, 0, label);
+    assert.ok(r.approval.length > 0, `${label}: ${r.reasons.join('; ')}`);
+  }
+});
+
+test('the approval refusal cannot be overridden, while the evaluation gate still can', async () => {
+  const pr = PR({ files: [{ path: 'AGENTS.md' }] });
+  const refused = fakeGh(pr, { reviews: [], checkRuns: [] });
+  const no = await attempt({ pr, gh: refused, override: { reason: 'owner says so anyway' } });
+  assert.equal(no.merged, false);
+  assert.equal(refused.merges().length, 0);
+  const allowed = fakeGh(pr, { checkRuns: [] });
+  const yes = await attempt({ pr, gh: allowed, override: { reason: 'owner says so anyway' } });
+  assert.equal(yes.merged, true, yes.reasons.join('; '));
+  assert.ok(allowed.calls.some((c) => c.some((a) => String(a).includes('/reviews?'))));
+  assert.ok(allowed.calls[0].at(-1).split(',').includes('author'));
+});
+
+test('a pending review changes no verdict', async () => {
+  const pending = approve({ id: 2, state: 'PENDING', submitted_at: '2026-11-23T07:40:00Z' });
+  const r = await judged(outside(), [approve(), pending]);
+  assert.equal(r.merged, true, r.reasons.join('; '));
+});
+
+test('a branch of this repository opened by a bot under the owner login does not pass with the comment form', async () => {
+  const r = await judged(PR({ author: { login: 'owner', is_bot: true } }), [review()]);
+  assert.equal(r.merged, false);
+  assert.ok(r.approval.length > 0);
 });

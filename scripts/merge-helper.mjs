@@ -1,5 +1,5 @@
 // Merge helper (standard library only): merges a pull request only when every gate agrees. It refuses on a missing clearance for this exact head,
-// a missing security check of this exact head, red, pending or missing checks, unticked acceptance boxes and co-author trailers. A pull request
+// a missing security check of this exact head, a missing approval posted on the pull request for this exact head, red, pending or missing checks, unticked acceptance boxes and co-author trailers. A pull request
 // from a fork is never accepted on local run records, because its code is not run on a maintainer's machine, and with the checks on it needs the
 // gates and emulator jobs of the ci workflow to have succeeded. While the workflows are switched off (--ci-off) a recorded passing
 // local run of this exact head, with an independent full run and its log hashes, takes the place of the missing checks; a check that is reported must still be green. A priority 1
@@ -334,9 +334,79 @@ async function mergeCommitHasTrailer(gh, repo, number) {
   }
 }
 
+const MAINTAINERS = new Set(['OWNER', 'COLLABORATOR']);
+const lower = (login) => String(login ?? '').toLowerCase();
+
+/**
+ * Why the reviews of a pull request do not approve this head; empty when they do. The approval of a pull request that someone else opened, from a fork
+ * or by a bot is a review in the state APPROVED on this commit by the owner or a collaborator who is not its author. The platform does not let an author
+ * approve, so for a branch of the owner's own the approval is a review of type COMMENTED by the owner on this commit whose body starts
+ * `Approved at <full sha>`. In both cases the latest verdict of every maintainer must not be a request for changes. A plain comment is not a review.
+ */
+export function approvalProblems({ reviews, pr, owner }) {
+  const head = pr.headRefOid;
+  const ordered = [...reviews].sort(
+    (a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)) || a.id - b.id,
+  );
+  const mine = ordered.filter(
+    (r) =>
+      MAINTAINERS.has(r.author_association) && r.user?.type === 'User' && r.state !== 'PENDING',
+  );
+  // a comment changes no verdict; an approval, a request for changes and a dismissal do
+  const verdicts = new Map();
+  for (const r of mine) if (r.state !== 'COMMENTED') verdicts.set(lower(r.user.login), r);
+  const problems = [];
+  if ([...verdicts.values()].some((r) => r.state === 'CHANGES_REQUESTED'))
+    problems.push('a maintainer has requested changes on this pull request');
+  const author = lower(pr.author?.login);
+  const own =
+    author === lower(owner) && pr.author?.is_bot === false && pr.isCrossRepository === false;
+  const approved = own
+    ? mine.some(
+        (r) =>
+          r.state === 'COMMENTED' &&
+          lower(r.user.login) === lower(owner) &&
+          r.author_association === 'OWNER' &&
+          r.commit_id === head &&
+          new RegExp(`^Approved at ${head}(?![0-9A-Za-z])`).test(String(r.body)),
+      )
+    : author !== '' &&
+      [...verdicts.values()].some(
+        (r) => r.state === 'APPROVED' && r.commit_id === head && lower(r.user.login) !== author,
+      );
+  if (!approved)
+    problems.push(
+      own
+        ? 'no approval of this head: the owner posts a review comment on this commit that starts "Approved at <full sha>"'
+        : 'no approval of this head: the owner or a collaborator approves this commit in a review',
+    );
+  return problems;
+}
+
+/** The reviews of the pull request, page by page, checked against the approval rule. A list that cannot be read refuses. */
+async function reviewProblems({ gh, repo, number, pr }) {
+  let reviews;
+  try {
+    const raw = await gh([
+      'api',
+      '--paginate',
+      `repos/${repo}/pulls/${String(number)}/reviews?per_page=100`,
+      '--jq',
+      '.[]',
+    ]);
+    reviews = String(raw)
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line));
+  } catch {
+    return ['cannot read the reviews of the pull request, so no approval is shown'];
+  }
+  return approvalProblems({ reviews, pr, owner: String(repo).split('/')[0] });
+}
+
 /**
  * Merges pull request `number` only when every gate passes. The owner may override only the guidance gate, with a reason of at least 10 characters,
- * which is appended to the log with the reason it overrode. A missing clearance or security check, another head, red checks, unticked boxes, local records for a fork and trailers are never overridden.
+ * which is appended to the log with the reason it overrode. A missing clearance, security check or posted approval, another head, red checks, unticked boxes, local records for a fork and trailers are never overridden.
  */
 export async function mergeIfCleared({
   number,
@@ -362,7 +432,7 @@ export async function mergeIfCleared({
         '--repo',
         repo,
         '--json',
-        'number,state,isDraft,isCrossRepository,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits,labels',
+        'number,state,isDraft,isCrossRepository,author,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits,labels',
       ]),
     );
   } catch (error) {
@@ -391,6 +461,7 @@ export async function mergeIfCleared({
       'no recorded passing independent full run for this head with its two log hashes, which is required while the checks are off',
     );
   hard.push(...(await priorityProblems({ gh, repo, number, pr, recordsText: localRunsText })));
+  hard.push(...(await reviewProblems({ gh, repo, number, pr })));
   const boxes = acceptanceBoxes(pr.body);
   if (boxes.unticked > 0) hard.push(`${String(boxes.unticked)} acceptance box(es) unticked`);
   if (boxes.total === 0) hard.push('no acceptance boxes in the pull request body');

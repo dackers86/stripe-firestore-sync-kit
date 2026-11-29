@@ -43,6 +43,15 @@ describe('the rule for changes to main', () => {
     expect(template).toMatch(/while the workflows are off, passing local runs of this exact head/);
   });
 
+  it('says that every merge needs an approval posted on the pull request for the exact head', () => {
+    expect(guide).toMatch(
+      /every merge needs an approval posted on the pull request for its exact head/,
+    );
+    expect(guide).toContain('`Approved at <full sha>`');
+    expect(guide).toMatch(/Plain comments do not count/);
+    expect(template).toMatch(/an approval posted on this pull request for the exact head/);
+  });
+
   it('names scripts that exist', () => {
     const { scripts } = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
     for (const name of ['hooks:install', 'check:pr']) expect(scripts[name]).toBeDefined();
