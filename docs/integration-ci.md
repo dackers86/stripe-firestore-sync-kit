@@ -11,13 +11,6 @@
 - Runs one at a time (a concurrency group), with a time limit of 45 minutes.
 - On a failure, a separate job with no secret and the permission to write issues opens one issue labelled `integration-ci`, or adds a comment to the one that is open. It holds the address of the run and nothing from its output; close the issue when the cause is fixed.
 
-## Setting it up (the owner)
-
-1. Create a test-mode key for this use and store it as the repository secret `STRIPE_TEST_SECRET_KEY`. The kit accepts a test-mode secret key (`sk_test_`) only.
-2. Set the repository variable `INTEGRATION_CI_ENABLED` to `true`.
-3. Start the workflow once by hand (Actions, integration-tests, Run workflow) and read the result before relying on the schedule.
-4. Until the first scheduled run on GitHub is green, keep running the suite on a machine of your own as the fallback.
-
 ## The key: rotation and what a leak could do
 
 Rotate the key every 30 days: create a new key in the Stripe Dashboard, replace the secret, delete the old key. The key is for test mode only, so a leak cannot move real money and cannot touch a live account; it could create, change and delete test objects in the account, including the ones of other tests, and read its test data. Revoke it in the Dashboard the moment a leak is suspected.

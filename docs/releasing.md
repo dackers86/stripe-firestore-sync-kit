@@ -1,6 +1,6 @@
 # Releasing
 
-How a release of this package works. The package is marked `"private": true` and has no `publishConfig`, so it cannot be published by accident. **Publishing needs the repository owner's explicit go.** Until then version `0.0.1` is prepared and not published, with no tag and no published package.
+How a release of this package works. The package is marked `"private": true` and has no `publishConfig`, so it cannot be published by accident. **Publishing needs the repository owner's explicit go.**
 
 ## Version
 
@@ -13,7 +13,7 @@ The version is in `package.json` and in `src/index.ts` (`VERSION`); a test keeps
 
 ## Changelog and tag
 
-`CHANGELOG.md` keeps one `Unreleased` heading, which `npm run check:changelog` requires. A version that is prepared but not released is headed `not yet released` instead of a date. Each release has a tag `v<version>` on the commit on `main` that was released.
+`CHANGELOG.md` keeps one `Unreleased` heading, which `npm run check:changelog` requires. Each release has a tag `v<version>` on the commit on `main` that was released.
 
 ## The first version
 
