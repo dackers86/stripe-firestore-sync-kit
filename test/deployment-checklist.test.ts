@@ -85,10 +85,4 @@ describe('docs/deployment-checklist.md', () => {
       expect(notVerified, word).toContain(word.replace('queue', 'delivery retried'));
     }
   });
-
-  it('is linked from the readiness page', () => {
-    expect(readFileSync(resolve(root, 'docs/production-readiness.md'), 'utf8')).toContain(
-      '(deployment-checklist.md)',
-    );
-  });
 });

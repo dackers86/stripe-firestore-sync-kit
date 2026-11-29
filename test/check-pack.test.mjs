@@ -55,7 +55,7 @@ describe('check-pack', () => {
       'NOTICE.txt',
       'package-lock.json',
       'firebase.json',
-      'docs/releasing.md',
+      'docs/extra.md',
     ]) {
       expect(evaluatePack([...good, extra], pkg), extra).toEqual([
         `unexpected file in the package: ${extra}`,

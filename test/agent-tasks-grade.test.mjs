@@ -271,7 +271,6 @@ describe('the files that need the folder that a working copy leaves out', () => 
   it('are left out of the suite check in both arms: the tests that read the evals folder', () => {
     expect(HARNESS_EXCLUDES).toEqual([
       'test/agent-tasks-*.test.mjs',
-      'test/production-readiness.test.ts',
       'test/standards-one-source.test.ts',
     ]);
     for (const arm of ['guided', 'plain', undefined]) {

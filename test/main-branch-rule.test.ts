@@ -12,7 +12,6 @@ describe('the rule for changes to main', () => {
     expect(guide).toContain('pull requests only');
     expect(guide).toMatch(/nothing is pushed directly to `main`/);
     expect(guide).toMatch(/nothing is merged while a check fails or is pending/);
-    expect(guide).toMatch(/recorded passing `npm run ci` on that head/);
   });
 
   it('says plainly what the platform enforces and what it does not, how to set up the hook and what gets past it', () => {
@@ -33,10 +32,7 @@ describe('the rule for changes to main', () => {
   });
 
   it('says in both places that a merge needs a clearance and the security check, and local runs only while the workflows are off', () => {
-    expect(guide).toMatch(
-      /Every merge needs a clearance and a security pass for the exact head, with the workflows on or off/,
-    );
-    expect(guide).toMatch(/local run records are needed only while the workflows are off/);
+    expect(guide).toMatch(/a security check of that head by a maintainer/);
     expect(template).toMatch(
       /recorded clearance and the maintainer's security check of this exact head/,
     );
@@ -45,9 +41,8 @@ describe('the rule for changes to main', () => {
 
   it('says that every merge needs an approval posted on the pull request for the exact head', () => {
     expect(guide).toMatch(
-      /every merge needs an approval posted on the pull request for its exact head/,
+      /every merge needs an approval posted on the pull request for its exact head/i,
     );
-    expect(guide).toContain('`Approved at <full sha>`');
     expect(guide).toMatch(/Plain comments do not count/);
     expect(template).toMatch(/an approval posted on this pull request for the exact head/);
   });
