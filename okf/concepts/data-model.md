@@ -62,7 +62,7 @@ Create the policy once per project and database, for the event collection group:
 gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --enable-ttl --database='(default)' --project=<project id>
 ```
 
-`node scripts/ttl-policy.mjs command --project <project id>` prints the same command. `node scripts/ttl-policy.mjs check --project <project id>` lists the policies with your own gcloud sign-in (one read-only call) and prints whether `expiresAt` has an active policy on the collection group. It exits 0 only for an active policy.
+`node scripts/ttl-policy.mjs command --project <project id>` (in the repository, not in the package) prints the same command. `node scripts/ttl-policy.mjs check --project <project id>` lists the policies with your own gcloud sign-in (one read-only call) and prints whether `expiresAt` has an active policy on the collection group. It exits 0 only for an active policy.
 
 The check reads the `ttlConfig.state` of the field resource in the list that gcloud prints as JSON. The gcloud pages do not document that output, so the check is tested with a fake listing only and has not been run against a project.
 

@@ -98,7 +98,7 @@ If the customers cannot be found (`discovery`) or their billing cannot be ended 
 A webhook event that arrives during or after the erasure can write a payment, invoice, subscription, customer record or Checkout session record again; cancelling the subscriptions itself causes such events. So `erased` is required: give the erasure and the handlers the same erased-user store, `createFirestoreErasedStore(db, { key })` (or `createMemoryErasedStore()` for tests):
 
 ```ts
-const erased = createFirestoreErasedStore(db, { key: process.env.ERASED_MARK_KEY }); // a secret of at least 16 characters
+const erased = createFirestoreErasedStore(db, { key: process.env.ERASED_MARK_KEY ?? '' }); // the secret of 16 or more characters // a secret of at least 16 characters
 const erase = createUserErasure({ db, store, stripe, erased });
 createPaymentHandlers({ stripe: paymentClient, payments, erased });
 ```

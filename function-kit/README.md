@@ -26,7 +26,51 @@ It holds the built kit, the library's package file, a manifest that points at th
 npm ci --no-audit --no-fund
 ```
 
-Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a tool runs, would otherwise send an audit request. Then follow the [setup page](../docs/function-kit-setup.md) (in the repository) for `firebase.json`, settings, secrets and rules.
+Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a tool runs, would otherwise send an audit request.
+
+4. In your Firebase project, write `firebase.json` with the kit entry (the shape is from Firebase CLI 15.37.0):
+
+```json
+{
+  "functions": [
+    {
+      "kit": "stripe",
+      "source": "function-kits/stripe/source",
+      "instances": { "stripe": "function-kits/stripe/config-stripe" }
+    }
+  ],
+  "firestore": { "rules": "firestore.rules" },
+  "emulators": {
+    "functions": { "port": 5001 },
+    "firestore": { "port": 8080 },
+    "singleProjectMode": true
+  }
+}
+```
+
+5. Write the settings in `function-kits/stripe/config-stripe/.env.local`. The emulator writes any missing defaults into the same file:
+
+```text
+SUBSCRIPTION_PRICE_IDS=price_REPLACE_ME
+PAYMENT_PRICE_IDS=
+CHECKOUT_SUCCESS_URLS=http://localhost:3000/done
+CHECKOUT_CANCEL_URLS=http://localhost:3000/cancel
+PORTAL_RETURN_URLS=http://localhost:3000/account
+ENFORCE_APP_CHECK=off
+CALLABLE_MAX_INSTANCES=10
+```
+
+6. Write the secrets in `function-kits/stripe/source/.secret.local` with the plain names. Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint (`whsec_`). `ERASED_MARK_KEY` is a random value of at least 16 characters that you make up.
+
+```text
+STRIPE_API_KEY=sk_test_REPLACE_ME
+STRIPE_WEBHOOK_SECRET=whsec_REPLACE_ME
+ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
+```
+
+7. Merge the kit's `rules/firestore.rules` into your project's rules file. A rules deploy replaces what is there.
+
+8. Start the emulators with `firebase emulators:start --only functions,firestore --project demo-<name>` and wait for `All emulators ready`. The [setup page](../docs/function-kit-setup.md) (in the repository) has the webhook check and the rest of the steps.
 
 ## App Check and the cap on instances
 

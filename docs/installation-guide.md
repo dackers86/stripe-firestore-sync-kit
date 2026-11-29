@@ -505,7 +505,7 @@ Every part below except `createCatalogueHandlers`, and `createSubscriptionHandle
 | `createCatalogueHandlers`      | `stripe` (`createCatalogueStripeClient`), `catalogue` (store)       | `products.retrieve` and `prices.retrieve`; `applyProduct` and `applyPrice`                                                                   |
 | `createCustomerRecordHandlers` | `stripe` (`createCustomerRecordsStripeClient`), `customers` (store) | `customers.retrieve`; `apply` and `markDeleted`                                                                                              |
 
-Every Stripe client factory takes a secret or restricted key of test or live mode, sets the client's `mode` from it and throws for anything else. A subscription or object without a user id, not in the mode of the client, or not the object the event named is skipped with a code and nothing is written.
+Every Stripe client factory takes a secret or restricted key of test or live mode, sets the client's `mode` from it and throws for anything else. A subscription or object without a user id, not in the mode of the client, or not the object the event named is skipped with a code and nothing is written. A restricted key needs `Read` or `Write` on each Stripe resource that the functions you use call; the live setup page `docs/live-setup.md` (in the repository, not in the package) lists those calls for each function, and Stripe names a missing permission in its error.
 
 ### Catalogue sync (`syncCatalogue`) and backfill (`createBackfill`)
 
@@ -526,7 +526,7 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 
 This runs the webhook function of section 5 on your machine with the installed package, signs a test event and reads the record. Nothing is deployed. The steps up to "What needs a real test-mode key" need no Stripe account and send nothing to Stripe. You need Node.js 22, the Firebase CLI, and Java 21 or later for the Firestore emulator. The steps were run on 26 Nov 2026 with a packed package, Node.js 22 and Firebase CLI 15.37.0. The install line was changed afterwards to keep the package file in `functions/`; that version of the line was not run.
 
-**1. The project.** Take the package file of the kit (`stripe-firestore-sync-kit-<version>.tgz`; the kit has no release, so you get the file from whoever has the repository, where `npm run build && npm pack` makes it). In an empty folder, with the package file next to it:
+**1. The project.** Take the package file of the kit (`stripe-firestore-sync-kit-<version>.tgz`), made in the repository with `npm run build && npm pack`. In an empty folder, with the package file next to it:
 
 ```sh
 mkdir functions
@@ -631,7 +631,7 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/read-record.mjs
 
 It prints the type, the time received, `expiresAt` and the outcome `skipped`, and no event body. In the run above a `MetadataLookupWarning` was printed first; the record was read all the same.
 
-**What needs a real test-mode key.** Put a test-mode key (`sk_test_`) in `functions/.secret.local` and restart the emulators for any of these. None of them was run for this walkthrough, so treat this part as not verified.
+**What needs a real test-mode key.** Put a test-mode key (`sk_test_`) in `functions/.secret.local` and restart the emulators for any of these. None of them is run by this walkthrough, so treat this part as not verified.
 
 | Part                                                                                  | Why                                                                                                              |
 | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
