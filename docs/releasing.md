@@ -1,6 +1,6 @@
 # Releasing
 
-How a release of this package works. The package is marked `"private": true`, has no `publishConfig` and no workflow publishes it, so it cannot be published by accident. **Publishing needs the repository owner's explicit go.** Until then version `0.0.1` is prepared and not released, with no tag and no published package. The rules below describe how a release is made.
+How a release of this package works. The package is marked `"private": true` and has no `publishConfig`, so it cannot be published by accident. **Publishing needs the repository owner's explicit go.** Until then version `0.0.1` is prepared and not published, with no tag and no published package.
 
 ## Version
 
@@ -13,20 +13,34 @@ The version is in `package.json` and in `src/index.ts` (`VERSION`); a test keeps
 
 ## Changelog and tag
 
-Each release has an entry in `CHANGELOG.md`: the `Unreleased` list becomes a heading with the version and the date, and a new empty `Unreleased` list starts. A version that is prepared but not released is headed `not yet released` instead of a date. Each release has an annotated tag `v<version>` on the commit on `main` that was released.
+`CHANGELOG.md` keeps one `Unreleased` heading, which `npm run check:changelog` requires. A version that is prepared but not released is headed `not yet released` instead of a date. Each release has a tag `v<version>` on the commit on `main` that was released.
+
+## The first version
+
+The owner publishes `0.0.1` of the library by hand, together with its GitHub Release: the change that removes `"private": true` is merged, then `npm publish --access public` runs on that commit. The release workflow serves the versions after it. The function kit is not published.
+
+## The release workflow
+
+`.github/workflows/release.yml` runs on a push to `main` only, and its jobs are skipped unless the repository variable `RELEASE_ENABLED` is `true`.
+
+1. release-please opens a release pull request that raises the version and writes the changelog, as `release-please-config.json` and `.release-please-manifest.json` say. Merging it, under the rules for every pull request, creates the tag and the GitHub Release.
+2. The checks (`npm run ci`) and the emulator tests run on that commit, which is then packed.
+3. The publish job runs in the environment `npm-publish`, after its required reviewer approves. It checks out no code and publishes that package file with trusted publishing, which uses OpenID Connect and no stored registry token.[^npm-trusted]
+
+A failed publish leaves the GitHub Release in place; run the failed job again once the cause is fixed.
+
+Before the first run: allow the release-please action in the repository's Actions settings, let GitHub Actions create pull requests, set up the trusted publisher on the registry for this repository, `release.yml` and `npm-publish`, and set `RELEASE_ENABLED`. Not tried: any run of these jobs, including whether the required check starts on the release pull request.
+
+The text of the workflow is fixed in `scripts/release-workflow.mjs`: `npm run pack:check` fails when `release.yml` differs from it, or when another workflow holds a way to publish. A change to the release workflow changes both files in a reviewed pull request.
 
 ## Conditions for a safe publish
 
-These are the standard for publishing this package; none of them is set up in this repository.
-
-1. `main` is protected, with required checks and review.
+1. `main` takes changes through pull requests with a required check, and is protected from force pushes and deletion.
 2. The pipeline builds once and publishes that build, not a rebuild.
-3. Publishing uses short-lived credentials: trusted publishing, which uses OpenID Connect and removes the need for long-lived registry tokens, or a scoped token held in the platform's secret store and never in the repository.[^npm-trusted]
-4. The package is published with provenance, which records where it was built. It needs a supported cloud CI provider on a hosted runner and a `repository` field in `package.json` that matches the publishing repository.[^npm-provenance]
+3. Publishing uses short-lived credentials: trusted publishing, which removes the need for long-lived registry tokens.[^npm-trusted]
+4. The package is published with provenance, which records where it was built. It needs a supported cloud CI provider on a hosted runner and a `repository` field in `package.json` that matches the publishing repository.[^npm-provenance] A publish by hand has none.
 5. A failed check blocks the publish.
 6. The release has a version, a changelog entry and a tag.
-
-`npm run pack:check` fails if any workflow contains a publish command, a registry token or the `id-token: write` permission, so a publish path cannot be added by accident. Adding one is the owner's decision, made together with removing `"private": true`.
 
 ## Dry run
 
@@ -34,7 +48,7 @@ These are the standard for publishing this package; none of them is set up in th
 
 ## Package contents
 
-`npm pack --dry-run --ignore-scripts` lists `LICENSE`, `NOTICE`, `README.md`, `package.json`, `firestore.rules`, `dist/index.js`, `dist/index.cjs`, `dist/index.d.ts`, `dist/index.d.cts`, and the packaged documents: `docs/installation-guide.md`, `docs/features.md`, `docs/operations.md`, `docs/SOURCES.md`, `okf/concepts/auth-customer.md`, `okf/concepts/data-model.md` and `okf/playbooks/uninstall-and-clean-up.md`. The documents are the installation guide and every page that the packaged documents link to, followed through every link. `npm run pack:check` asserts exactly this list and that every relative markdown link in a packaged document names a packaged file (a link inside the `okf` bundle that starts with a slash is read from the bundle root); a link to a file that is not packed fails the check.
+`npm pack --dry-run --ignore-scripts` lists `LICENSE`, `NOTICE`, `README.md`, `package.json`, `firestore.rules`, `dist/index.js`, `dist/index.cjs`, `dist/index.d.ts`, `dist/index.d.cts`, `firestore.catalogue-display.rules`, and the packaged documents: `docs/installation-guide.md`, `docs/features.md`, `docs/operations.md`, `docs/client-readable-catalogue.md`, `docs/mobile-payment-sheet.md`, `docs/user-erasure.md`, `docs/SOURCES.md`, `okf/concepts/auth-customer.md`, `okf/concepts/data-model.md` and `okf/playbooks/uninstall-and-clean-up.md`. The documents are the installation guide and every page that the packaged documents link to, followed through every link. `npm run pack:check` asserts exactly this list and that every relative markdown link in a packaged document names a packaged file (a link inside the `okf` bundle that starts with a slash is read from the bundle root); a link to a file that is not packed fails the check.
 
 The packaged documents also name repository files in code spans that are not packed and are not links: more `okf` pages, `okf/playbooks/run-the-tests.md`, `docs/smoke-test.md` and the scripts `scripts/smoke-checkout.mjs`, `scripts/smoke-server.mjs` and `scripts/upstream-watch.mjs`. A reader of the package cannot open them; they are in the repository. The packaged installation guide says so in one sentence.
 
