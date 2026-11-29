@@ -340,8 +340,9 @@ const lower = (login) => String(login ?? '').toLowerCase();
 /**
  * Why the reviews of a pull request do not approve this head; empty when they do. The approval of a pull request that someone else opened, from a fork
  * or by a bot is a review in the state APPROVED on this commit by the owner or a collaborator who is not its author. The platform does not let an author
- * approve, so for a branch of the owner's own the approval is a review of type COMMENTED by the owner on this commit whose body starts
- * `Approved at <full sha>`. In both cases the latest verdict of every maintainer must not be a request for changes. A plain comment is not a review.
+ * approve, so for a branch of the owner's own the owner's latest review of this commit decides: it is a review of type COMMENTED whose first line is
+ * `Approved at <full sha>`, with a full stop at most. Any later review of this commit by the owner replaces it. In both cases a maintainer's request
+ * for changes stands until the same maintainer approves; a comment or a dismissed later review does not lift it. A plain comment is not a review.
  */
 export function approvalProblems({ reviews, pr, owner }) {
   const head = pr.headRefOid;
@@ -355,21 +356,23 @@ export function approvalProblems({ reviews, pr, owner }) {
   // a comment changes no verdict; an approval, a request for changes and a dismissal do
   const verdicts = new Map();
   for (const r of mine) if (r.state !== 'COMMENTED') verdicts.set(lower(r.user.login), r);
+  // only an approval lifts a request for changes
+  const asking = new Set();
+  for (const r of mine) {
+    if (r.state === 'CHANGES_REQUESTED') asking.add(lower(r.user.login));
+    if (r.state === 'APPROVED') asking.delete(lower(r.user.login));
+  }
   const problems = [];
-  if ([...verdicts.values()].some((r) => r.state === 'CHANGES_REQUESTED'))
-    problems.push('a maintainer has requested changes on this pull request');
+  if (asking.size > 0) problems.push('a maintainer has requested changes on this pull request');
   const author = lower(pr.author?.login);
   const own =
     author === lower(owner) && pr.author?.is_bot === false && pr.isCrossRepository === false;
+  const last = mine.findLast((r) => lower(r.user.login) === lower(owner) && r.commit_id === head);
   const approved = own
-    ? mine.some(
-        (r) =>
-          r.state === 'COMMENTED' &&
-          lower(r.user.login) === lower(owner) &&
-          r.author_association === 'OWNER' &&
-          r.commit_id === head &&
-          new RegExp(`^Approved at ${head}(?![0-9A-Za-z])`).test(String(r.body)),
-      )
+    ? last !== undefined &&
+      last.state === 'COMMENTED' &&
+      last.author_association === 'OWNER' &&
+      new RegExp(`^Approved at ${head}\\.?[ \\t]*(?:\\r?\\n|$)`).test(String(last.body))
     : author !== '' &&
       [...verdicts.values()].some(
         (r) => r.state === 'APPROVED' && r.commit_id === head && lower(r.user.login) !== author,
@@ -377,7 +380,7 @@ export function approvalProblems({ reviews, pr, owner }) {
   if (!approved)
     problems.push(
       own
-        ? 'no approval of this head: the owner posts a review comment on this commit that starts "Approved at <full sha>"'
+        ? 'no approval of this head: the latest review of this commit by the owner is a comment review whose first line is "Approved at <full sha>"'
         : 'no approval of this head: the owner or a collaborator approves this commit in a review',
     );
   return problems;

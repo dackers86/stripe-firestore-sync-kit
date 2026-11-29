@@ -1170,3 +1170,82 @@ test('a branch of this repository opened by a bot under the owner login does not
   assert.equal(r.merged, false);
   assert.ok(r.approval.length > 0);
 });
+
+const later = (over = {}) => review({ id: 2, submitted_at: '2026-11-23T07:40:00Z', ...over });
+
+test("on a branch of the owner, the owner's latest review of the head decides", async () => {
+  for (const [label, next] of [
+    ['withdrawn', later({ body: 'Withdrawn' })],
+    ['a denial', later({ body: `Not approved at ${SHA}` })],
+    ['changes needed', later({ body: 'Changes needed' })],
+    ['an empty comment review', later({ body: '' })],
+    ['a dismissed one', later({ state: 'DISMISSED' })],
+    ['a request for changes', later({ state: 'CHANGES_REQUESTED', body: '' })],
+  ]) {
+    for (const reviews of [
+      [review(), next],
+      [next, review()],
+    ]) {
+      const r = await judged(PR(), reviews);
+      assert.equal(r.merged, false, label);
+      assert.equal(r.merges, 0, label);
+      assert.ok(r.approval.length > 0, label);
+    }
+  }
+});
+
+test('a later approval line, a later review of an older commit or of someone else, and a pending one leave the approval', async () => {
+  for (const [label, reviews] of [
+    ['withdrawn, then approved again', [review({ body: 'Withdrawn' }), later()]],
+    [
+      'a later comment on an older commit',
+      [review(), later({ commit_id: OTHER, body: 'Withdrawn' })],
+    ],
+    [
+      'a later comment by a collaborator',
+      [review(), later({ ...person('helper'), body: 'A question' })],
+    ],
+    ['a pending review', [review(), later({ state: 'PENDING', body: '' })]],
+  ]) {
+    const r = await judged(PR(), reviews);
+    assert.equal(r.merged, true, `${label}: ${r.reasons.join('; ')}`);
+  }
+});
+
+test('the first line of the approval is the approval line and nothing more', async () => {
+  for (const body of [`Approved at ${SHA}\r\n\r\nLooks right.`, `Approved at ${SHA}.  \nMore.`]) {
+    const r = await judged(PR(), [review({ body })]);
+    assert.equal(r.merged, true, `${body}: ${r.reasons.join('; ')}`);
+  }
+  for (const body of [
+    `Approved at ${SHA}? NO, do not merge`,
+    `Approved at ${SHA} is wrong`,
+    `Approved at ${SHA}, not yet`,
+    `Approved at ${SHA}. Not.`,
+    `Approved at ${SHA}..`,
+    `\nApproved at ${SHA}`,
+    ` Approved at ${SHA}`,
+  ]) {
+    const r = await judged(PR(), [review({ body })]);
+    assert.equal(r.merged, false, body);
+    assert.ok(r.approval.length > 0, body);
+  }
+});
+
+test("a dismissed or comment review does not lift a maintainer's request for changes; their later approval does", async () => {
+  const asked = approve({ id: 1, state: 'CHANGES_REQUESTED' });
+  const at = (id, over) => approve({ id, submitted_at: `2026-11-23T07:4${id}:00Z`, ...over });
+  for (const pr of [PR(), outside()]) {
+    const standing =
+      pr.author.login === 'owner'
+        ? review({ id: 9, submitted_at: '2026-11-23T07:50:00Z' })
+        : at(9, { ...person('owner', 'OWNER') });
+    for (const after of [[at(2, { state: 'DISMISSED' })], [at(2, { state: 'COMMENTED' })], []]) {
+      const r = await judged(pr, [asked, ...after, standing]);
+      assert.equal(r.merged, false);
+      assert.ok(r.reasons.includes('a maintainer has requested changes on this pull request'));
+    }
+    const lifted = await judged(pr, [asked, at(2, {}), standing]);
+    assert.equal(lifted.merged, true, lifted.reasons.join('; '));
+  }
+});
