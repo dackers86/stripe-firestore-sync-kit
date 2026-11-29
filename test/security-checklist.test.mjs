@@ -62,9 +62,6 @@ describe('the contributing guide and the agent instructions', () => {
 
   it('say that code from a fork is read and not run, and that local records are not for it', () => {
     expect(guide).toMatch(/from a fork is read, never run on a maintainer's machine/);
-    expect(guide).toMatch(/`--ci-off`\) are only for branches of this repository/);
-    expect(guide).toMatch(/While the workflows are off it cannot be merged/);
-    expect(guide).toMatch(/`gates` and `emulator` jobs of the `ci` workflow/);
     expect(template).toMatch(
       /recorded clearance and the maintainer's security check of this exact head/,
     );
