@@ -5,6 +5,8 @@ export default tseslint.config(
   {
     // scripts/okf-check.mjs and scripts/standards-check.mjs are standalone checkers with their own tests, so they are not linted here.
     ignores: [
+      // the test app is an app of its own, installed and type checked in its own folder
+      'test-app/**',
       'dist/**',
       'function-kit/lib/**',
       'test/functions-fixture/**',

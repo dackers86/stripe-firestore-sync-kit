@@ -1,0 +1,22 @@
+{
+  "name": "kit-test-app-functions",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0",
+    "stripe": "^23.2.0",
+    "stripe-firestore-sync-kit": "file:stripe-firestore-sync-kit-0.0.1.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "~5.9"
+  }
+}
