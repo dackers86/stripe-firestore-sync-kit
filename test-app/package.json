@@ -1,0 +1,13 @@
+{
+  "name": "kit-test-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix functions run build",
+    "emulators": "npm run build && GCE_METADATA_HOST=127.0.0.1:9 firebase emulators:start --project demo-kit-app",
+    "send": "node test/send-test-event.mjs"
+  },
+  "devDependencies": {
+    "firebase-tools": "15.37.0"
+  }
+}
