@@ -188,7 +188,7 @@ export const IMPACT_MAP = [
     sources: ['firebase-extensions'],
     keywords: ['extension', 'extensions', 'publish', 'npm'],
     src: ['scripts/check-pack.mjs', 'package.json'],
-    concepts: ['docs/releasing.md'],
+    concepts: ['CHANGELOG.md'],
     tests: ['test/check-pack.test.mjs'],
     suggest:
       'Run `npm run pack:check` and `npm run pack:install`; read the page for a migration or function kit path.',

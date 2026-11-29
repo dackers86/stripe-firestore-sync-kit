@@ -40,7 +40,6 @@ export const SUITE_EXCLUDES = [
  */
 export const HARNESS_EXCLUDES = [
   'test/agent-tasks-*.test.mjs',
-  'test/production-readiness.test.ts',
   'test/standards-one-source.test.ts',
 ];
 
