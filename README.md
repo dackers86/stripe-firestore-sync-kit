@@ -27,7 +27,7 @@ Not affiliated with or endorsed by Stripe or Google.
 
 ## Install
 
-The package is private and is not on a registry. Build it, put the tarball inside your Firebase `functions/` folder, and install it there:
+The package is marked private in `package.json` and is not on a registry. Build it, put the tarball inside your Firebase `functions/` folder, and install it there:
 
 ```sh
 npm ci && npm run build && npm pack
