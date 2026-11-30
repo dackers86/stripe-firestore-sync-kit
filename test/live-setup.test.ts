@@ -72,3 +72,18 @@ describe('docs/live-setup.md: operating', () => {
     expect(read('docs/deployment-checklist.md')).toContain('(live-setup.md)');
   });
 });
+
+describe('the shipped installation guide', () => {
+  const section = (page: string, heading: string, next: string) =>
+    page.slice(page.indexOf(heading) + heading.length, page.indexOf(next)).trim();
+
+  it('lists the same restricted key permissions as the live setup page', () => {
+    const guide = read('docs/installation-guide.md');
+    const live = read('docs/live-setup.md');
+    const shipped = section(guide, '### Restricted key permissions', '\n## 2. Secrets');
+    expect(shipped).toContain('| Erasure and the user-deleted handler');
+    expect(shipped).toBe(
+      section(live, '## Restricted key permissions', '## Rotate keys and signing secrets'),
+    );
+  });
+});
