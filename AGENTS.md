@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for coding agents and people working in this repository: a Firebase function kit for Stripe checkout and webhooks, an alpha, not affiliated with Stripe or Google. Read `okf/index.md` first.
+Instructions for coding agents and people: a Firebase function kit for Stripe checkout and webhooks, not affiliated with Stripe or Google. Read `okf/index.md` first. Task procedures are in `.agents/skills/*/SKILL.md`.
 
 Run `npm ci && npm run ci`; all must pass before a pull request, and never report a command as passing without its output. Use test keys only; never a live key, a live account or real card data. Maintainers never run a fork's code; read its diff. Deploy only to the test project set up for that, following `docs/deployment-checklist.md`.
 
