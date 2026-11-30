@@ -5,7 +5,7 @@
 
 A Firebase function kit: an npm package that exports Cloud Functions factories which keep Stripe and Firestore in sync, for test and live Stripe keys, with the mode read from each key. It holds the webhook handler, the checkout session and billing portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, a key guard that reads the mode of each key, and the build and quality checks.
 
-The first release is version 0.0.1. Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package) in the repository.
+The first release is version 0.0.1. Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package).
 
 The kit works with Stripe test and live keys. Each client reads the mode from its key, and an event or object is used only in that mode. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 
@@ -78,7 +78,7 @@ The webhook verifies the signature on the raw body, records each event once and 
 
 ## Configuration
 
-Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` (in the repository, not in the package) in the repository).
+Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` (in the repository, not in the package)).
 
 **What the kit creates, and what it does not.** The kit is a package that your own functions call. It creates no function, secret, queue, endpoint, time-to-live policy or security rule; you deploy those (the installation guide shows how, and `node scripts/ttl-policy.mjs command` (in the repository, not in the package) prints the time-to-live command). At run time the functions you wire write documents to Firestore collections you name and, only through the checkout and Auth functions you wire, create Stripe customers and Checkout sessions in the mode of the key they are given. Removing it deletes nothing: see the uninstall notes in `docs/operations.md`.
 
@@ -101,4 +101,4 @@ A miss on any gate fails the run. `npm run test:emulator` runs the store and syn
 
 ## Security and licence
 
-Tests and checks use Stripe test mode only: no live keys, no accounts and no card data. See `SECURITY.md` (in the repository, not in the package) in the repository to report a problem. Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Tests and checks use Stripe test mode only: no live keys, no accounts and no card data. To report a problem, see `SECURITY.md` (in the repository, not in the package). Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

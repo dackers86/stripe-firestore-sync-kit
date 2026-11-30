@@ -41,6 +41,14 @@ describe('version 0.0.1', () => {
   });
 });
 
+describe('the readme', () => {
+  it('says each repository path once', () => {
+    expect(read('README.md')).not.toContain(
+      '(in the repository, not in the package) in the repository',
+    );
+  });
+});
+
 describe('the package fields', () => {
   it('are complete and pass the packaging check', () => {
     expect(manifest(pkg)).toEqual([]);
