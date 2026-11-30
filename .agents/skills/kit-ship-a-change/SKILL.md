@@ -17,7 +17,7 @@ The rules are in `AGENTS.md` and enforced by `scripts/standards-check.mjs`; this
    - `node scripts/standards-check.mjs secrets pr-body.md`
    - `node scripts/standards-check.mjs commits origin/main..HEAD`
    - `node scripts/standards-check.mjs hygiene .`
-7. Rebase on `origin/main` right before you open it, and push only your own branch.
+7. Rebase on `origin/main` only if `git merge-tree --write-tree origin/main HEAD` shows a conflict (a base behind main is not a reason). Push only your own branch.
 8. For the squash merge write the title and body to two files and run `node scripts/standards-check.mjs squash title.txt body.txt`.
 
-Report each command with its exit code and the counts copied from its output, and end with what you did not run (for example "not run against the real Stripe API"). Test mode only: never a live key, a live account or a deployment.
+Report each command with its exit code and the counts copied from its output, and end with what you did not run (for example "not run against the real Stripe API"). Test mode only: never a live key or account. This skill does not deploy; use `kit-level2-deploy` for the test project.

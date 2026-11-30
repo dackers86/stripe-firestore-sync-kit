@@ -11,9 +11,9 @@ tags: [setup]
 
 1. Use the Node version named in the `engines` field of `package.json`.
 2. Clone the repository and install exactly what the lock file records: `npm ci`.
-3. Run the gates: `npm run lint`, `npm run typecheck`, `npm test` and `npm run okf:check`. All four must pass on a fresh clone. If one does not, raise an issue before you change code.
+3. Run `npm run ci`, the same checks the continuous integration runs. It must pass on a fresh clone. If it does not, raise an issue before you change code.
 4. Read [Test mode only](/concepts/test-mode-only.md) before you write anything.
 
 Do not put keys in files. Secrets for local work come from your own environment, and only test mode values are ever used.
 
-Expected result: every command above exits 0.
+Expected result: `npm ci` and `npm run ci` exit 0.
