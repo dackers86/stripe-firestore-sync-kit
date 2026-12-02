@@ -35,7 +35,7 @@ function missingPackages(code) {
 
 describe('the erasure sample on the user-erasure page', () => {
   const code = sampleUnder(page, '## Set it up').replace(
-    "'stripe-firestore-sync-kit'",
+    "'@dacks_developer/stripe-firestore-sync-kit'",
     "'../../src/index.js'",
   );
   const missing = missingPackages(code);

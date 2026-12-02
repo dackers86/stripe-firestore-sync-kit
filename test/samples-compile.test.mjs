@@ -46,7 +46,7 @@ describe('the samples', () => {
         const options = {
           ...parsed.options,
           noEmit: true,
-          paths: { 'stripe-firestore-sync-kit': ['./src/index.ts'] },
+          paths: { '@dacks_developer/stripe-firestore-sync-kit': ['./src/index.ts'] },
         };
         const program = ts.createProgram([file], options);
         const diagnostics = ts
