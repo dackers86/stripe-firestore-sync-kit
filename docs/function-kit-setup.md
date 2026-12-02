@@ -116,3 +116,7 @@ Any other value of either setting makes both callable functions answer `misconfi
 - Test and live use separate Firebase projects. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 - The kit has no rate limiting. It has no App Check until `ENFORCE_APP_CHECK` is `on`.
 - Refunds and disputes do not change entitlements. The kit writes the refund and dispute fields on the payment or invoice record. An entitlement changes only when Stripe sends `entitlements.active_entitlement_summary.updated`, or when the customer is deleted (`customer.deleted`), which empties its stored features.
+
+## Function names, updating and uninstalling
+
+A kit instance deploys its functions with the prefix `kit-<instance>-`: for an instance named `stripe`, `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession`. Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and call the two callable functions by their prefixed names. The [kit readme](../function-kit/README.md#function-names) lists the commands to deploy, update and uninstall an instance, and what stays after an uninstall.

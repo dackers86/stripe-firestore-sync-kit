@@ -107,6 +107,36 @@ The function kit has no erasure function and no user-deleted trigger. Erasing a 
 
 The kit logs fixed codes and the Stripe event id and type, and the subscription id on subscription lines. It never logs a key, a secret, a signature, a request body or personal data. Those ids identify Stripe objects, so keep the function logs access-controlled.
 
+## Function names
+
+A kit instance deploys its functions with the prefix `kit-<instance>-`. For an instance named `stripe` they are `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession` ([deploying a kit](https://firebase.google.com/docs/extensions/migration-best-practices)). Use these names:
+
+- Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe. On the emulator it is `http://127.0.0.1:5001/<project id>/<region>/kit-<instance>-stripeWebhook`.
+- A client calls the two callable functions by the same prefixed names, for example `httpsCallable(functions, 'kit-stripe-createCheckoutSession')`.
+- `firebase functions:list` lists them, and `firebase deploy --only functions:<instance>` deploys one instance.
+
+## Updating
+
+Read the changelog of the new version first.
+
+- A kit installed by name: in `function-kits/<kit>/source` run `npm outdated` to see the newer version, `npm update <package> --save` to take it (for a new major version, `npm update <package>@latest --save`), then deploy the instance again with `firebase deploy --only functions:<instance>` ([updating a kit](https://firebase.google.com/docs/extensions/migration-best-practices)).
+- A kit installed from a folder that `npm run kit:bundle` wrote: write a new folder with the new version of the repository, install it as above and deploy the instance again.
+
+The settings of the instance stay in its config folder.
+
+## Uninstalling
+
+`firebase functions:kits:uninstall --instance <instance>` removes one instance: the functions it deployed and its config folder. `firebase functions:kits:uninstall --kit <kit>` removes the kit with all its instances and takes its source folder off the disk ([uninstalling a kit](https://firebase.google.com/docs/extensions/migration-best-practices)).
+
+What stays, and what to remove by hand if you want it gone:
+
+- the Firestore collections the kit wrote and the rules entries you merged;
+- the function secrets (`firebase functions:secrets:destroy STRIPE_API_KEY`, and the same for `STRIPE_WEBHOOK_SECRET` and `ERASED_MARK_KEY`, once no deployed function uses them);
+- the time-to-live policy on `stripeEvents`, and the webhook endpoint in the Stripe Dashboard;
+- the customers, sessions and subscriptions in Stripe.
+
+The [uninstall notes](../docs/operations.md#uninstall-and-clean-up) of the library give the commands and the list of collections.
+
 ## Development
 
 Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The package is marked private. Its dependency on the library is a path to this repository (`file:..`), so the two are built and tested together and neither is installed from a package registry.
