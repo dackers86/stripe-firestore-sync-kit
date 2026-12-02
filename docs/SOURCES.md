@@ -110,6 +110,7 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 26 Nov 2026
 | Stripe: invoice workflow transitions | https://docs.stripe.com/invoicing/integration/workflow-transitions | status after finalize and failed payment; voided and marked uncollectible transitions | 2026-11-20 |
 | Firebase: manage functions | https://firebase.google.com/docs/functions/manage-functions | `firebase functions:delete`, and that a deleted function must also leave the source | 2026-11-20 |
 | Firebase: configure your environment | https://firebase.google.com/docs/functions/config-env | `functions:secrets:destroy` and that functions using a deleted secret fail silently | 2026-11-20 |
+| Firebase: use a function kit from npm | https://firebase.google.com/docs/extensions/migration-best-practices | the `kit-<instance>-` prefix of deployed functions, `npm outdated` and `npm update` to update a kit, `functions:kits:uninstall --instance` and `--kit` | 2026-12-02 |
 | Firestore: delete data | https://firebase.google.com/docs/firestore/manage-data/delete-data | `firebase firestore:delete`, subcollections are not deleted with a document | 2026-11-20 |
 | Firebase: custom claims | https://firebase.google.com/docs/auth/admin/custom-claims | setting claims to null clears them | 2026-11-20 |
 | Stripe: delete a webhook endpoint | https://docs.stripe.com/api/webhook_endpoints/delete | `DELETE /v1/webhook_endpoints/{id}` | 2026-11-20 |
