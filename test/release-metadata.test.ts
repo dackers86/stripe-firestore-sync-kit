@@ -36,7 +36,7 @@ describe('version 0.0.1', () => {
   });
 
   it('is the version in the package file name the documents use', () => {
-    for (const page of ['README.md', 'docs/installation-guide.md']) {
+    for (const page of ['CONTRIBUTING.md']) {
       const names =
         read(page).match(/dacks_developer-stripe-firestore-sync-kit-\d+\.\d+\.\d+\.tgz/g) ?? [];
       expect(names.length, page).toBeGreaterThan(0);
@@ -45,11 +45,14 @@ describe('version 0.0.1', () => {
   });
 });
 
-describe('the readme', () => {
-  it('says each repository path once', () => {
-    expect(read('README.md')).not.toContain(
-      '(in the repository, not in the package) in the repository',
-    );
+describe('the readme of the published package', () => {
+  const readme = read('README.md');
+  const install = readme.slice(readme.indexOf('## Install'), readme.indexOf('## Usage'));
+
+  it('shows the install from the registry and says each repository path once', () => {
+    expect(readme).not.toMatch(/not published|marked private|not on a registry/);
+    expect(readme).not.toContain('(in the repository, not in the package) in the repository');
+    expect(install).toContain(`npm install ${libraryName}`);
   });
 });
 
