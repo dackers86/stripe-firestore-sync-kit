@@ -58,7 +58,19 @@ The `emulators` script sets `GCE_METADATA_HOST` to a local address where nothing
 | Catalogue sync and backfill                | `catalogueSync`, `backfill`         | `functions/src/maintenance.ts` | yes                     |
 | Firestore rules                            | the shipped `firestore.rules`       | copied during set-up           | no                      |
 
-Prices that Checkout and the sheets may sell are read from the Firestore document `sampleConfig/prices`, as `{ "<price id>": "payment" }` or `"subscription"`. The billing portal also needs a portal configuration in the Stripe account.
+Prices that Checkout and the sheets may sell are read from the Firestore document `sampleConfig/prices`, as `{ "<price id>": "payment" }` or `"subscription"`. Until the document lists a price, the signed-in functions answer `INTERNAL`. List one before you call them, with the emulators running:
+
+```sh
+npm run price -- price_REPLACE_ME subscription
+```
+
+The billing portal also needs a portal configuration in the Stripe account.
+
+`catalogueSync` and `backfill` are task functions. Start one from trusted code, here with:
+
+```sh
+npm run task -- backfill
+```
 
 The ready-made function kit is a separate package with its own install steps in `function-kit/README.md` of the repository.
 
