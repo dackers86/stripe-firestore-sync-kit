@@ -1,7 +1,7 @@
 // Features: Checkout, the billing portal and both mobile payment sheets. The user id comes from the verified sign-in.
 import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import * as kit from 'stripe-firestore-sync-kit';
+import * as kit from '@dacks_developer/stripe-firestore-sync-kit';
 import { allowedPrices, erasedStore, log, returnUrls, secrets, stripeKey } from './shared.js';
 
 const refuse = (code: string) => new HttpsError('failed-precondition', code);
