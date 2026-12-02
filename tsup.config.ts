@@ -14,6 +14,7 @@ export default defineConfig([
   {
     entry: ['function-kit/src/index.ts'],
     format: ['esm'],
+    dts: true,
     clean: true,
     sourcemap: false,
     target: 'node22',

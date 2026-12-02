@@ -9,6 +9,15 @@
     "node": "22"
   },
   "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json",
+    "./rules/firestore.rules": "./rules/firestore.rules"
+  },
   "files": [
     "lib",
     "rules",

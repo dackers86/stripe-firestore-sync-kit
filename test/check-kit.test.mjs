@@ -7,12 +7,22 @@ import {
   evaluateKitManifest,
   evaluateKitPack,
   evaluateLibraryImport,
+  evaluateWrapperBuild,
+  wrapperIndex,
 } from '../scripts/check-kit.mjs';
 
-const PACKED = ['README.md', 'package.json', 'rules/firestore.rules', 'lib/index.js'];
+const PACKED = [
+  'README.md',
+  'package.json',
+  'rules/firestore.rules',
+  'lib/index.js',
+  'lib/index.d.ts',
+];
 const kit = {
   private: true,
   main: 'lib/index.js',
+  types: 'lib/index.d.ts',
+  exports: { '.': { types: './lib/index.d.ts', default: './lib/index.js' } },
   engines: { node: '22' },
   dependencies: { 'firebase-admin': '^14.2.0', 'stripe-firestore-sync-kit': 'file:..' },
 };
@@ -50,10 +60,52 @@ describe('manifest of the function kit', () => {
     expect(problems).toEqual([
       'the kit package must be private until publication',
       'main must be lib/index.js',
+      'types must be lib/index.d.ts',
+      'exports must map "." to ./lib/index.d.ts and ./lib/index.js',
       'stripe-firestore-sync-kit must be a path to this repository (file:..)',
       'the script postinstall runs when the package is installed or published',
       'publishConfig must not be set',
     ]);
+  });
+});
+
+describe('declarations of the function kit', () => {
+  it('accepts the declarations beside the built entry and no other file of lib', () => {
+    expect(evaluateKitPack([...PACKED, 'lib/chunk.js', 'lib/chunk.d.ts'])).toEqual([]);
+    expect(evaluateKitPack([...PACKED, 'lib/index.js.map'])).toEqual([
+      'unexpected file in the kit package: lib/index.js.map',
+    ]);
+  });
+
+  it('wants the types entry and the exports map of the manifest', () => {
+    const without = { ...kit, types: undefined, exports: undefined };
+    expect(evaluateKitManifest(without, library)).toEqual([
+      'types must be lib/index.d.ts',
+      'exports must map "." to ./lib/index.d.ts and ./lib/index.js',
+    ]);
+    expect(
+      evaluateKitManifest({ ...kit, exports: { '.': { default: './lib/index.js' } } }, library),
+    ).toEqual(['exports must map "." to ./lib/index.d.ts and ./lib/index.js']);
+  });
+
+  it('accepts a wrapper that builds and names the first error of one that does not', () => {
+    expect(evaluateWrapperBuild(0, '')).toEqual([]);
+    const output = [
+      "/tmp/x/wrapper/src/index.ts(36,15): error TS7016: Could not find a declaration file for module 'kit'.",
+      'Found 1 error.',
+    ].join('\n');
+    expect(evaluateWrapperBuild(2, output)).toEqual([
+      "the wrapper that firebase-tools writes does not build against the packed kit: TS7016: Could not find a declaration file for module 'kit'.",
+    ]);
+    expect(evaluateWrapperBuild(1, '')).toEqual([
+      'the wrapper that firebase-tools writes does not build against the packed kit: no message',
+    ]);
+  });
+
+  it('writes the package name into the wrapper template', () => {
+    expect(wrapperIndex('export * from "{{PACKAGE_NAME}}"; // {{PACKAGE_NAME}}', 'a-kit')).toBe(
+      'export * from "a-kit"; // a-kit',
+    );
   });
 });
 
