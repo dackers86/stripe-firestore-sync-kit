@@ -26,7 +26,7 @@ describe('function kit package', () => {
       './package.json': './package.json',
       './rules/firestore.rules': './rules/firestore.rules',
     });
-    expect(kit['files']).toEqual(['lib', 'rules', 'README.md']);
+    expect(kit['files']).toEqual(['lib', 'rules', 'README.md', 'npm-shrinkwrap.json']);
   });
 
   it('depends on the library by its exact version, and on the ranges of its other packages', () => {
