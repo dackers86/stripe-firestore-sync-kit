@@ -62,6 +62,8 @@ export function evaluateKitManifest(kit, library) {
   if (kit.private !== true) problems.push('the kit package must be private until publication');
   if (kit.main !== 'lib/index.js') problems.push('main must be lib/index.js');
   if (kit.types !== 'lib/index.d.ts') problems.push('types must be lib/index.d.ts');
+  if (kit.peerDependencies?.['firebase-functions'] !== kit.dependencies?.['firebase-functions'])
+    problems.push('the peer range of firebase-functions must equal its dependency range');
   const entry = kit.exports?.['.'];
   if (entry?.types !== './lib/index.d.ts' || entry.default !== './lib/index.js')
     problems.push('exports must map "." to ./lib/index.d.ts and ./lib/index.js');

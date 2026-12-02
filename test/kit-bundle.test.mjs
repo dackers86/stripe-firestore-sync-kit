@@ -13,6 +13,7 @@ const KIT = {
   name: 'kit',
   version: '1.0.0',
   engines: { node: '22' },
+  peerDependencies: { p: '^1' },
   dependencies: { a: '^1', lib: 'file:lib.tgz' },
 };
 const LIBRARY = {
@@ -51,6 +52,7 @@ describe('the lock file of the installable function kit', () => {
     ]);
     expect(JSON.stringify(lock)).not.toMatch(/"(dev|devOptional|peer)":/);
     expect(lock.packages['node_modules/lib']).toEqual(LIBRARY);
+    expect(lock.packages['']).toMatchObject({ peerDependencies: { p: '^1' } });
   });
 
   it('refuses a required package that the root lock does not hold', () => {

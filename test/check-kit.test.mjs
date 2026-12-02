@@ -24,7 +24,12 @@ const kit = {
   types: 'lib/index.d.ts',
   exports: { '.': { types: './lib/index.d.ts', default: './lib/index.js' } },
   engines: { node: '22' },
-  dependencies: { 'firebase-admin': '^14.2.0', 'stripe-firestore-sync-kit': 'file:..' },
+  peerDependencies: { 'firebase-functions': '^7.4.0' },
+  dependencies: {
+    'firebase-admin': '^14.2.0',
+    'firebase-functions': '^7.4.0',
+    'stripe-firestore-sync-kit': 'file:..',
+  },
 };
 const library = { name: 'stripe-firestore-sync-kit', engines: { node: '>=22' } };
 
@@ -106,6 +111,20 @@ describe('declarations of the function kit', () => {
     expect(wrapperIndex('export * from "{{PACKAGE_NAME}}"; // {{PACKAGE_NAME}}', 'a-kit')).toBe(
       'export * from "a-kit"; // a-kit',
     );
+  });
+});
+
+describe('the SDK peer range of the function kit', () => {
+  it('equals the dependency range of firebase-functions, and is wanted', () => {
+    expect(
+      evaluateKitManifest(
+        { ...kit, peerDependencies: { 'firebase-functions': '^7.0.0' } },
+        library,
+      ),
+    ).toEqual(['the peer range of firebase-functions must equal its dependency range']);
+    expect(evaluateKitManifest({ ...kit, peerDependencies: undefined }, library)).toEqual([
+      'the peer range of firebase-functions must equal its dependency range',
+    ]);
   });
 });
 
