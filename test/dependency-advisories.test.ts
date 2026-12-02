@@ -15,12 +15,17 @@ const locked = (
 const record = read('okf/playbooks/run-the-tests.md');
 
 describe('the advisories of the development tools', () => {
-  it('overrides only the qs that one tool pins, with a version already used elsewhere', () => {
-    expect(pkg.overrides).toEqual({ 'typed-rest-client': { qs: '6.16.2' } });
-    const versions = Object.entries(locked)
-      .filter(([path]) => path.endsWith('node_modules/qs'))
-      .map(([, entry]) => entry.version);
-    expect(new Set(versions)).toEqual(new Set(['6.16.2']));
+  it('overrides only the qs that one tool pins and the tar that two tools ask for in a version without a patch', () => {
+    expect(pkg.overrides).toEqual({ tar: '8.0.5', 'typed-rest-client': { qs: '6.16.2' } });
+    const lockedVersions = (name: string) =>
+      new Set(
+        Object.entries(locked)
+          .filter(([path]) => path.endsWith(`node_modules/${name}`))
+          .map(([, entry]) => entry.version),
+      );
+    // qs: a version already used elsewhere. tar: the 7 line has no patched release, so every copy is the one version.
+    expect(lockedVersions('qs')).toEqual(new Set(['6.16.2']));
+    expect(lockedVersions('tar')).toEqual(new Set(['8.0.5']));
   });
 
   it('records each advisory that stays, with the package that carries it', () => {
