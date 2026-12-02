@@ -7,7 +7,17 @@ The ready-made kit beside the library; [the setup page](../docs/function-kit-set
 
 ## Install
 
-Do not install either package by name. As packed by `npm pack` the kit does not install: its dependency on the library is a path into the repository (`file:..`). Make the installable folder from the repository.
+You need a Firebase project, Node.js 22 and firebase-tools 15.32.0 or later. In the project folder:
+
+```sh
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-function-kit
+```
+
+The command installs the package into `function-kits/<kit>/source`, asks for the name of the kit and of an instance, writes the instance's settings under `function-kits/<kit>/config-<instance>/` and adds the kit to `firebase.json`. It lists the functions that the first deploy creates, `kit-<instance>-stripeWebhook` among them. The package is not one of Firebase's own kits, so the command shows a warning and asks you to confirm. Then set the settings and secrets as [the setup page](../docs/function-kit-setup.md) lists them, and deploy the instance.
+
+## Try a change from the repository
+
+To use a change that is not released, write an installable folder from a clone of the repository. The kit as packed names the library by its version; the folder points at the library's own package file instead, so it installs without a registry.
 
 1. In the repository: `npm ci && npm run build`.
 2. Write the folder; it must be new or empty:
@@ -146,4 +156,4 @@ The [uninstall notes](../docs/operations.md#uninstall-and-clean-up) of the libra
 
 ## Development
 
-Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The package is marked private. Its dependency on the library is a path to this repository (`file:..`), so the two are built and tested together and neither is installed from a package registry.
+Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The kit depends on the library by its exact version, and `npm run kit:bundle` writes the folder that installs the two from this repository's build.
