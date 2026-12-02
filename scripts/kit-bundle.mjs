@@ -1,6 +1,7 @@
 // The installable function kit (standard library only). `node scripts/kit-bundle.mjs <new folder>` writes a folder that installs with
 // `npm ci --no-audit --no-fund` and needs no edit: the packed kit, the packed library beside it, a manifest that points at that file, npm
-// settings with the audit and funding requests off, and a lock file taken from this repository's own. `--check` makes such a folder in a
+// settings with the audit and funding requests off, and a lock file taken from this repository's own. The packed kit names the library by
+// its exact version; the folder replaces that with the packed file, so a change that is not released can be tried. `--check` makes such a folder in a
 // scratch place, installs it with `--offline` and loads it. Nothing is published, and the library is never looked up in a registry.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FUNCTIONS } from './check-kit.mjs';
 import { isMain } from './is-main.mjs';
@@ -126,7 +127,7 @@ export function writeBundle(root, work, into) {
   const libraryFile = pack(root, work);
   mkdirSync(into, { recursive: true });
   run('tar', ['-xzf', kitFile, '--strip-components=1', '-C', into], work);
-  const file = `${library.name}-${library.version}.tgz`;
+  const file = basename(libraryFile);
   cpSync(libraryFile, join(into, file));
   const manifest = json(join(into, 'package.json'));
   manifest.dependencies[library.name] = `file:${file}`;
