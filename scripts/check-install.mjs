@@ -35,12 +35,12 @@ const run = (cmd, args, cwd, env = process.env) =>
 const NAMES =
   'createWebhookHandler, createFirestoreEventStore, createSubscriptionHandlers, VERSION';
 const TYPES = 'EventStore, WebhookConfigInput, SubscriptionStore';
-const ESM_USE = `import { ${NAMES} } from 'stripe-firestore-sync-kit';
-import type { ${TYPES} } from 'stripe-firestore-sync-kit';
+const ESM_USE = `import { ${NAMES} } from '@dacks_developer/stripe-firestore-sync-kit';
+import type { ${TYPES} } from '@dacks_developer/stripe-firestore-sync-kit';
 export const version: string = VERSION;
 export type Used = [typeof createWebhookHandler, typeof createFirestoreEventStore, typeof createSubscriptionHandlers, EventStore, WebhookConfigInput, SubscriptionStore];
 `;
-const CJS_USE = `import kit = require('stripe-firestore-sync-kit');
+const CJS_USE = `import kit = require('@dacks_developer/stripe-firestore-sync-kit');
 export const version: string = kit.VERSION;
 export type Used = [typeof kit.createWebhookHandler, typeof kit.createFirestoreEventStore, typeof kit.createSubscriptionHandlers, kit.EventStore, kit.WebhookConfigInput, kit.SubscriptionStore];
 `;
@@ -84,7 +84,7 @@ async function main() {
         [
           '--input-type=module',
           '-e',
-          "import * as m from 'stripe-firestore-sync-kit'; console.log(JSON.stringify(Object.keys(m).sort()))",
+          "import * as m from '@dacks_developer/stripe-firestore-sync-kit'; console.log(JSON.stringify(Object.keys(m).sort()))",
         ],
         project,
       ),
@@ -94,7 +94,7 @@ async function main() {
         'node',
         [
           '-e',
-          "console.log(JSON.stringify(Object.keys(require('stripe-firestore-sync-kit')).sort()))",
+          "console.log(JSON.stringify(Object.keys(require('@dacks_developer/stripe-firestore-sync-kit')).sort()))",
         ],
         project,
       ),

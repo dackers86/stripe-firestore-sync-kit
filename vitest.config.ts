@@ -6,7 +6,7 @@ export default defineConfig({
     // The function kit imports the library by its public name; its tests run against the library's source.
     alias: [
       {
-        find: /^stripe-firestore-sync-kit$/,
+        find: /^@dacks_developer\/stripe-firestore-sync-kit$/,
         replacement: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
       },
     ],
