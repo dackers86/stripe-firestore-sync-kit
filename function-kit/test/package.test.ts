@@ -13,6 +13,12 @@ describe('function kit package', () => {
     expect(kit['private']).toBe(true);
     expect(kit['engines']).toEqual({ node: '22' });
     expect(kit['main']).toBe('lib/index.js');
+    expect(kit['types']).toBe('lib/index.d.ts');
+    expect(kit['exports']).toEqual({
+      '.': { types: './lib/index.d.ts', default: './lib/index.js' },
+      './package.json': './package.json',
+      './rules/firestore.rules': './rules/firestore.rules',
+    });
     expect(kit['files']).toEqual(['lib', 'rules', 'README.md']);
   });
 
@@ -21,6 +27,9 @@ describe('function kit package', () => {
     expect(dependencies[library['name'] as string]).toBe('file:..');
     expect(dependencies['firebase-admin']).toBe('^14.2.0');
     expect(dependencies['firebase-functions']).toBe('^7.4.0');
+    expect(kit['peerDependencies']).toEqual({
+      'firebase-functions': dependencies['firebase-functions'],
+    });
     expect(dependencies['stripe']).toBe(
       (library['peerDependencies'] as Record<string, string>)['stripe'],
     );

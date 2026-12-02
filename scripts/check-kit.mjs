@@ -1,17 +1,34 @@
 // Function kit package check (standard library only). After the build: `npm pack --dry-run` of function-kit/ must list only the built
-// code, the rules, the guide and the manifest; the manifest stays private, depends on the library by path and runs nothing at install;
+// code and its declarations, the rules, the guide and the manifest; the manifest stays private, depends on the library by path and runs nothing at install;
 // engines.node is one exact major that the library and the kit's dependencies admit; the built code imports only declared packages.
 // Then both packages are packed, unpacked with tar into a scratch folder beside links to this repository's node_modules, and the kit's
-// entry is loaded there. No package is installed and no registry is asked for anything.
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+// entry is loaded there. Last, the wrapper that `firebase functions:kits:install --package` writes (the template files of the pinned
+// firebase-tools: its tsconfig and `index.ts`) is built against the packed kit, which needs the declarations. No package is installed and no
+// registry is asked for anything.
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
 
-const REQUIRED = ['README.md', 'package.json', 'rules/firestore.rules', 'lib/index.js'];
+const REQUIRED = [
+  'README.md',
+  'package.json',
+  'rules/firestore.rules',
+  'lib/index.js',
+  'lib/index.d.ts',
+];
 
 /** The functions that deploying the kit creates. */
 export const FUNCTIONS = ['createCheckoutSession', 'createPortalSession', 'stripeWebhook'];
@@ -33,7 +50,7 @@ const INSTALL_SCRIPTS = [
 export function evaluateKitPack(paths) {
   return [
     ...paths
-      .filter((p) => !REQUIRED.includes(p) && !/^lib\/[^/]+\.js$/.test(p))
+      .filter((p) => !REQUIRED.includes(p) && !/^lib\/[^/]+\.(js|d\.ts)$/.test(p))
       .map((p) => `unexpected file in the kit package: ${p}`),
     ...REQUIRED.filter((p) => !paths.includes(p)).map((p) => `missing from the kit package: ${p}`),
   ];
@@ -44,6 +61,12 @@ export function evaluateKitManifest(kit, library) {
   const problems = [];
   if (kit.private !== true) problems.push('the kit package must be private until publication');
   if (kit.main !== 'lib/index.js') problems.push('main must be lib/index.js');
+  if (kit.types !== 'lib/index.d.ts') problems.push('types must be lib/index.d.ts');
+  if (kit.peerDependencies?.['firebase-functions'] !== kit.dependencies?.['firebase-functions'])
+    problems.push('the peer range of firebase-functions must equal its dependency range');
+  const entry = kit.exports?.['.'];
+  if (entry?.types !== './lib/index.d.ts' || entry.default !== './lib/index.js')
+    problems.push('exports must map "." to ./lib/index.d.ts and ./lib/index.js');
   if (kit.dependencies?.[library.name] !== 'file:..')
     problems.push(`${library.name} must be a path to this repository (file:..)`);
   for (const name of INSTALL_SCRIPTS) {
@@ -107,6 +130,20 @@ export function evaluateExports(names) {
   return found === expected ? [] : [`the packed kit exports ${found}; expected ${expected}`];
 }
 
+/** -> [problem strings] for the compiler output of the wrapper build: a build with any error stops the installer, so none is accepted. */
+export function evaluateWrapperBuild(status, output) {
+  if (status === 0) return [];
+  const message = /error (TS\d+: .*)/.exec(output)?.[1];
+  return [
+    `the wrapper that firebase-tools writes does not build against the packed kit: ${message ?? 'no message'}`,
+  ];
+}
+
+/** The wrapper's `index.ts` as firebase-tools writes it for a kit installed from npm. */
+export function wrapperIndex(template, packageName) {
+  return template.replace(/{{PACKAGE_NAME}}/g, packageName);
+}
+
 const run = (cmd, args, cwd) =>
   execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -167,9 +204,35 @@ function main() {
     );
     problems.push(...evaluateExports(JSON.parse(loaded)));
 
+    // The wrapper: the kit's source folder as the CLI writes it, built with its own tsconfig and the compiler of this repository.
+    const templates = join(
+      root,
+      'node_modules',
+      'firebase-tools',
+      'templates',
+      'init',
+      'functions',
+      'typescript',
+    );
+    const wrapper = join(work, 'wrapper');
+    mkdirSync(join(wrapper, 'src'), { recursive: true });
+    mkdirSync(join(wrapper, 'node_modules'));
+    copyFileSync(join(templates, 'tsconfig.json'), join(wrapper, 'tsconfig.json'));
+    writeFileSync(
+      join(wrapper, 'src', 'index.ts'),
+      wrapperIndex(readFileSync(join(templates, 'index-kit.ts'), 'utf8'), kit.name),
+    );
+    symlinkSync(project, join(wrapper, 'node_modules', kit.name));
+    for (const sdk of ['firebase-functions', 'firebase-admin'])
+      symlinkSync(join(root, 'node_modules', sdk), join(wrapper, 'node_modules', sdk));
+    const build = spawnSync(join(root, 'node_modules', '.bin', 'tsc'), ['-p', wrapper], {
+      encoding: 'utf8',
+    });
+    problems.push(...evaluateWrapperBuild(build.status, `${build.stdout}${build.stderr}`));
+
     for (const p of problems) console.error(p);
     console.log(
-      `kit:check: ${String(paths.length)} packed files, Node ${String(kit.engines?.node)}, entry loaded from the packed kit and library: ${problems.length ? 'FAILED' : 'ok'}`,
+      `kit:check: ${String(paths.length)} packed files, Node ${String(kit.engines?.node)}, entry loaded from the packed kit and library, wrapper built: ${problems.length ? 'FAILED' : 'ok'}`,
     );
     return problems.length ? 1 : 0;
   } catch (error) {

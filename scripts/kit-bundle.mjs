@@ -54,6 +54,7 @@ export function bundleLock(rootLock, kit, libraryName, libraryEntry) {
       name: kit.name,
       version: kit.version,
       dependencies: kit.dependencies,
+      peerDependencies: kit.peerDependencies,
       engines: kit.engines,
     },
   };
