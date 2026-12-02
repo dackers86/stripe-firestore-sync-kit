@@ -25,15 +25,21 @@ Not affiliated with or endorsed by Stripe or Google.
 
 ## Install
 
-Build it, put the tarball inside your Firebase `functions/` folder, and install it there:
+In your Firebase `functions/` folder:
 
 ```sh
-npm ci && npm run build && npm pack
-cp dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz functions/
-(cd functions && npm install --no-audit --no-fund ./dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz)
+npm install @dacks_developer/stripe-firestore-sync-kit
 ```
 
-The ready-made function kit (`function-kit/` in the repository) is a separate package with its own install steps, in its README. `stripe` 23.2.0 or later below 24 is a required peer dependency. `firebase-admin` and `firebase-functions` are optional peers. The full setup is in the [installation guide](docs/installation-guide.md).
+`stripe` 23.2.0 or later below 24 is a required peer dependency. `firebase-admin` and `firebase-functions` are optional peers. The full setup is in the [installation guide](docs/installation-guide.md).
+
+To get the ready-made function kit instead, install it with the Firebase CLI (firebase-tools 15.32.0 or later):
+
+```sh
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-function-kit
+```
+
+The kit's readme (`function-kit/README.md` in the repository) says what the command asks for and writes. To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
 
 ## Usage
 
