@@ -35,6 +35,21 @@ describe('function kit package', () => {
     );
   });
 
+  it('says in the readme how to find, update and uninstall an instance of the kit', () => {
+    const readme = readFileSync(join(here, '../README.md'), 'utf8');
+    for (const text of [
+      'kit-<instance>-',
+      'kit-stripe-createCheckoutSession',
+      'firebase deploy --only functions:<instance>',
+      'npm update <package> --save',
+      'firebase functions:kits:uninstall --instance <instance>',
+      'firebase functions:kits:uninstall --kit <kit>',
+      'firebase functions:secrets:destroy STRIPE_API_KEY',
+      '../docs/operations.md#uninstall-and-clean-up',
+    ])
+      expect(readme, text).toContain(text);
+  });
+
   it('imports the library by its public name only', () => {
     for (const file of [
       'index.ts',
