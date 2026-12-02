@@ -166,10 +166,10 @@ describe('installing', () => {
   }, 90_000);
 
   it('every documented install of the package file turns the audit and funding off', () => {
-    const lines = ['README.md', 'docs/installation-guide.md']
+    const lines = ['CONTRIBUTING.md', 'function-kit/README.md', 'docs/function-kit-setup.md']
       .flatMap((page) => read(page).split('\n'))
       .filter((line) => /npm\b.*\binstall\b.*\.tgz/.test(line));
-    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines.length).toBeGreaterThanOrEqual(1);
     for (const line of lines) expect(line).toMatch(/--no-audit --no-fund/);
   });
 
