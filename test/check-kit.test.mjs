@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PUBLISH_CONFIG } from '../scripts/check-pack.mjs';
 import {
   FUNCTIONS,
   evaluateExports,
@@ -11,6 +12,7 @@ import {
   wrapperIndex,
 } from '../scripts/check-kit.mjs';
 
+const LIBRARY = '@dacks_developer/stripe-firestore-sync-kit';
 const PACKED = [
   'README.md',
   'package.json',
@@ -19,7 +21,19 @@ const PACKED = [
   'lib/index.d.ts',
 ];
 const kit = {
-  private: true,
+  name: '@dacks_developer/stripe-firestore-sync-function-kit',
+  version: '0.0.1',
+  description: 'd',
+  license: 'Apache-2.0',
+  publishConfig: PUBLISH_CONFIG,
+  repository: {
+    type: 'git',
+    url: 'git+https://example.invalid/repo.git',
+    directory: 'function-kit',
+  },
+  homepage: 'https://example.invalid/',
+  bugs: { url: 'https://example.invalid/issues' },
+  keywords: ['k'],
   main: 'lib/index.js',
   types: 'lib/index.d.ts',
   exports: { '.': { types: './lib/index.d.ts', default: './lib/index.js' } },
@@ -28,10 +42,16 @@ const kit = {
   dependencies: {
     'firebase-admin': '^14.2.0',
     'firebase-functions': '^7.4.0',
-    '@dacks_developer/stripe-firestore-sync-kit': 'file:..',
+    [LIBRARY]: '0.0.1',
   },
 };
-const library = { name: '@dacks_developer/stripe-firestore-sync-kit', engines: { node: '>=22' } };
+const library = {
+  name: LIBRARY,
+  version: '0.0.1',
+  repository: kit.repository,
+  bugs: kit.bugs,
+  engines: { node: '>=22' },
+};
 
 describe('contents of the packed function kit', () => {
   it('accepts the built entry, the rules, the guide and the manifest', () => {
@@ -48,29 +68,68 @@ describe('contents of the packed function kit', () => {
 });
 
 describe('manifest of the function kit', () => {
-  it('accepts the private package that depends on the library by path', () => {
+  it('accepts the public package that depends on the library by its exact version', () => {
     expect(evaluateKitManifest(kit, library)).toEqual([]);
   });
 
-  it('refuses a publishable package, another entry, a registry dependency and install scripts', () => {
+  it("refuses a private kit, other publish settings, a wrong directory and a version that is not the library's", () => {
+    expect(evaluateKitManifest({ ...kit, private: true }, library)).toEqual([
+      'private must not be set: the kit is published',
+    ]);
+    for (const publishConfig of [
+      undefined,
+      { access: 'public' },
+      { access: 'public', tag: 'latest' },
+      { ...PUBLISH_CONFIG, provenance: true },
+    ]) {
+      expect(evaluateKitManifest({ ...kit, publishConfig }, library)).toEqual([
+        `publishConfig must be exactly ${JSON.stringify(PUBLISH_CONFIG)}`,
+      ]);
+    }
+    expect(
+      evaluateKitManifest({ ...kit, repository: { ...kit.repository, directory: 'x' } }, library),
+    ).toEqual(['repository.directory must be function-kit']);
+    expect(evaluateKitManifest({ ...kit, version: '0.0.2' }, library)).toEqual([
+      'the kit version must equal the library version 0.0.1',
+    ]);
+  });
+
+  it('wants every package field, and the addresses of the library', () => {
+    for (const field of ['name', 'description', 'license', 'homepage', 'bugs', 'keywords']) {
+      expect(evaluateKitManifest({ ...kit, [field]: undefined }, library), field).toContain(
+        `the field ${field} must be set`,
+      );
+    }
+    expect(evaluateKitManifest({ ...kit, bugs: { url: 'https://x.invalid/' } }, library)).toEqual([
+      'the repository and bugs addresses must be those of the library',
+    ]);
+  });
+
+  it('refuses another entry, a library range or path, and install scripts', () => {
     const problems = evaluateKitManifest(
       {
+        ...kit,
         main: 'index.js',
-        dependencies: { '@dacks_developer/stripe-firestore-sync-kit': '^1.0.0' },
+        dependencies: { [LIBRARY]: '^0.0.1' },
         scripts: { postinstall: 'node x.js' },
-        publishConfig: {},
       },
       library,
     );
     expect(problems).toEqual([
-      'the kit package must be private until publication',
       'main must be lib/index.js',
-      'types must be lib/index.d.ts',
-      'exports must map "." to ./lib/index.d.ts and ./lib/index.js',
-      '@dacks_developer/stripe-firestore-sync-kit must be a path to this repository (file:..)',
+      `the peer range of firebase-functions must equal its dependency range`,
+      `${LIBRARY} must be the exact library version 0.0.1`,
       'the script postinstall runs when the package is installed or published',
-      'publishConfig must not be set',
     ]);
+    for (const spec of ['file:..', 'link:../x', 'git+https://example.invalid/x.git', '../x']) {
+      expect(
+        evaluateKitManifest(
+          { ...kit, dependencies: { ...kit.dependencies, other: spec } },
+          library,
+        ),
+        spec,
+      ).toEqual([`other must come from the registry, not from ${spec}`]);
+    }
   });
 });
 
