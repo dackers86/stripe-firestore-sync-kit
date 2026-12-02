@@ -41,7 +41,8 @@
   "files": [
     "lib",
     "rules",
-    "README.md"
+    "README.md",
+    "npm-shrinkwrap.json"
   ],
   "peerDependencies": {
     "firebase-functions": "^7.4.0"
