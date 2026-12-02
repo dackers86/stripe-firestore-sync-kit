@@ -115,7 +115,7 @@ import {
   createSubscriptionHandlers,
   stripeKeyMode,
   type QueuedEvent,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -216,7 +216,7 @@ import {
   createSubscriptionHandlers,
   createInvoiceHandlers,
   createWebhookFunction,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -264,7 +264,7 @@ import {
   createFirestoreCustomerStore,
   createStripeClient,
   type CheckoutErrorCode,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 
@@ -342,7 +342,7 @@ import {
   createFirestoreCustomerStore,
   createPortalSession,
   createPortalStripeClient,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 
@@ -551,7 +551,7 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 
 This runs the webhook function of section 5 on your machine with the installed package, signs a test event and reads the record. Nothing is deployed. The steps up to "What needs a real test-mode key" need no Stripe account and send nothing to Stripe. You need Node.js 22, the Firebase CLI, and Java 21 or later for the Firestore emulator.
 
-**1. The project.** Take the package file of the kit (`stripe-firestore-sync-kit-<version>.tgz`), made in the repository with `npm run build && npm pack`. In an empty folder, with the package file next to it:
+**1. The project.** Take the package file of the kit (`dacks_developer-stripe-firestore-sync-kit-<version>.tgz`), made in the repository with `npm run build && npm pack`. In an empty folder, with the package file next to it:
 
 ```sh
 mkdir functions
@@ -580,9 +580,9 @@ Save as `functions/package.json`:
 Put the package file inside `functions/`, and install from there, with what the package needs. The Firebase dependencies page says that a local module is declared with the `file:` prefix, that it should be stored in the function's root directory outside `node_modules`, and that the Firebase CLI ignores the local `node_modules` folder when deploying (read 26 Nov 2026). It does not say what happens to a file outside the functions folder, so this guide keeps the package file inside it and does not claim a deploy failure for a file outside it. Then copy the rules:
 
 ```sh
-cp stripe-firestore-sync-kit-0.0.1.tgz functions/
-(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.1.tgz stripe firebase-admin firebase-functions)
-cp functions/node_modules/stripe-firestore-sync-kit/firestore.rules firestore.rules
+cp dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz functions/
+(cd functions && npm install --no-audit --no-fund ./dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz stripe firebase-admin firebase-functions)
+cp functions/node_modules/@dacks_developer/stripe-firestore-sync-kit/firestore.rules firestore.rules
 ```
 
 Copy the sample of section 5 into `functions/index.js`.
