@@ -12,7 +12,6 @@ const env = {
   CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
   PORTAL_RETURN_URLS: 'https://app.example/account',
   EVENT_RETENTION_DAYS: '30',
-  FUNCTIONS_REGION: 'us-central1',
 };
 const stub = (change: Record<string, string | undefined> = {}) => {
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', undefined);

@@ -15,7 +15,6 @@ const env = {
   PORTAL_RETURN_URLS: 'https://app.example/account https://app.example/other',
   PORTAL_CONFIGURATION_ID: 'bpc_abc123',
   EVENT_RETENTION_DAYS: '30',
-  FUNCTIONS_REGION: 'us-central1',
 };
 const stub = (change: Record<string, string | undefined> = {}) => {
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', undefined);

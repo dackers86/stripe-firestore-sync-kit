@@ -17,7 +17,6 @@ const good: RawSettings = {
   PORTAL_RETURN_URLS: 'https://app.example/account',
   PORTAL_CONFIGURATION_ID: '',
   EVENT_RETENTION_DAYS: 30,
-  FUNCTIONS_REGION: 'us-central1',
 };
 
 function refused(change: Partial<Record<keyof RawSettings, unknown>>): KitSettingError {
@@ -45,7 +44,6 @@ describe('function kit settings', () => {
       cancelUrls: ['https://app.example/cancel'],
       returnUrls: ['https://app.example/account'],
       eventRetentionDays: 30,
-      region: 'us-central1',
     });
   });
 
@@ -107,8 +105,6 @@ describe('function kit settings', () => {
     ['EVENT_RETENTION_DAYS', 1.5],
     ['EVENT_RETENTION_DAYS', Number.NaN],
     ['EVENT_RETENTION_DAYS', undefined],
-    ['FUNCTIONS_REGION', ''],
-    ['FUNCTIONS_REGION', `${MARK} region`],
   ] as const)('refuses a wrong %s and never repeats its value', (name, value) => {
     const error = refused({ [name]: value });
     expect(error.setting).toBe(name);
