@@ -9,7 +9,7 @@ import {
   defineCheckoutConfig,
   definePortalConfig,
   defineWebhookConfig,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 /** The values as the parameters give them. */
 export interface RawSettings {

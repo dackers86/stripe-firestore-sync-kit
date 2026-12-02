@@ -2,7 +2,7 @@
  * One webhook request: the settings are read now and the library does the rest. A wrong setting answers a fixed error; only the log
  * names the setting, because anyone can call this address.
  */
-import type { createWebhookFunction, LogEntry } from 'stripe-firestore-sync-kit';
+import type { createWebhookFunction, LogEntry } from '@dacks_developer/stripe-firestore-sync-kit';
 import { readSettings } from './params.js';
 import { KitSettingError, type KitSettings, type SettingName } from './settings.js';
 import { webhookFunction, type KitClients, type KitDatabase } from './wire.js';
