@@ -20,7 +20,10 @@ async function load(code: string): Promise<Record<string, unknown>> {
   loaded += 1;
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `sample${String(loaded)}.ts`);
-  writeFileSync(file, code.replaceAll("'stripe-firestore-sync-kit'", "'../../src/index.js'"));
+  writeFileSync(
+    file,
+    code.replaceAll("'@dacks_developer/stripe-firestore-sync-kit'", "'../../src/index.js'"),
+  );
   return (await import(/* @vite-ignore */ file)) as Record<string, unknown>;
 }
 
