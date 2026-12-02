@@ -5,7 +5,9 @@
   "scripts": {
     "build": "npm --prefix functions run build",
     "emulators": "npm run build && GCE_METADATA_HOST=127.0.0.1:9 firebase emulators:start --project demo-kit-app",
-    "send": "node test/send-test-event.mjs"
+    "send": "node test/send-test-event.mjs",
+    "price": "node test/set-prices.mjs",
+    "task": "node test/start-task.mjs"
   },
   "devDependencies": {
     "firebase-tools": "15.37.0"

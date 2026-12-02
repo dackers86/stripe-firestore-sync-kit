@@ -49,7 +49,7 @@ For each feature record **pass**, **fail** or **not tested**, with what you saw.
 | Firestore rules               | no  | Read and write documents as a signed-in client, another user and a signed-out client.                                                                                                       | A user reads only their own records, client writes are refused, and the event, customer mapping, trial and erased-user collections are closed.                        |
 | Function kit                  | yes | Follow `function-kit/README.md` in the clone with the emulators.                                                                                                                            | Every exported function loads and behaves as that page says.                                                                                                          |
 
-`backfill` and `catalogueSync` are task functions: start them from trusted code, for example with the Admin SDK task queue of the same project, never from a client.
+`backfill` and `catalogueSync` are task functions: start them from trusted code, here with `npm run task -- backfill`, never from a client. List the prices that `checkout` and the sheets may sell first, with `npm run price -- <price id> payment` or `subscription`.
 
 ## Report
 

@@ -49,6 +49,16 @@ describe('the readme', () => {
   });
 });
 
+describe('the pages of the package and the function kit say nothing about their own status', () => {
+  it('has no status line or word about a release that is not there', () => {
+    for (const page of ['README.md', 'docs/installation-guide.md', 'function-kit/README.md']) {
+      expect(read(page), page).not.toMatch(/^Status: /m);
+      expect(read(page), page).not.toMatch(/has no release/);
+    }
+    expect(read('docs/installation-guide.md')).not.toMatch(/steps were run on \d+ \w+ 20\d\d/);
+  });
+});
+
 describe('the package fields', () => {
   it('are complete and pass the packaging check', () => {
     expect(manifest(pkg)).toEqual([]);

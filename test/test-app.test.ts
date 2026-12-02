@@ -31,6 +31,15 @@ describe('the test app', () => {
     for (const name of functions) expect(readme, name).toContain(`\`${name}\``);
   });
 
+  it('gives a command for listing a price and for starting a task function, and the readme shows both', () => {
+    const scripts = (json('test-app/package.json') as { scripts: Record<string, string> }).scripts;
+    expect(scripts['price']).toBe('node test/set-prices.mjs');
+    expect(scripts['task']).toBe('node test/start-task.mjs');
+    const readme = read('test-app/README.md');
+    expect(readme).toContain('npm run price -- ');
+    expect(readme).toContain('npm run task -- backfill');
+  });
+
   it('has a check in the guide for every documented feature', () => {
     const guide = read('test-app/TESTING.md');
     for (const feature of [
