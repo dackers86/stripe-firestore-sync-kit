@@ -13,7 +13,7 @@
     "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.4.0",
     "stripe": "^23.2.0",
-    "stripe-firestore-sync-kit": "file:stripe-firestore-sync-kit-0.0.1.tgz"
+    "@dacks_developer/stripe-firestore-sync-kit": "file:dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz"
   },
   "devDependencies": {
     "@types/node": "^22",

@@ -2,7 +2,7 @@
   "name": "function-kit",
   "version": "0.0.1",
   "private": true,
-  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. The ready-made function kit for the stripe-firestore-sync-kit library.",
+  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. The ready-made function kit for the @dacks_developer/stripe-firestore-sync-kit library.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -30,6 +30,6 @@
     "firebase-admin": "^14.2.0",
     "firebase-functions": "^7.4.0",
     "stripe": ">=23.2.0 <24",
-    "stripe-firestore-sync-kit": "file:.."
+    "@dacks_developer/stripe-firestore-sync-kit": "file:.."
   }
 }

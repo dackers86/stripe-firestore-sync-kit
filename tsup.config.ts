@@ -19,6 +19,10 @@ export default defineConfig([
     sourcemap: false,
     target: 'node22',
     outDir: 'function-kit/lib',
-    external: ['stripe-firestore-sync-kit', 'stripe', /^firebase-(admin|functions)(\/|$)/],
+    external: [
+      '@dacks_developer/stripe-firestore-sync-kit',
+      'stripe',
+      /^firebase-(admin|functions)(\/|$)/,
+    ],
   },
 ]);
