@@ -3,7 +3,10 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { info } from 'firebase-functions/logger';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
-import { createPortalStripeClient, createStripeClient } from 'stripe-firestore-sync-kit';
+import {
+  createPortalStripeClient,
+  createStripeClient,
+} from '@dacks_developer/stripe-firestore-sync-kit';
 import { answerCheckout } from './checkout.js';
 import { answerPortal } from './portal.js';
 import {

@@ -5,7 +5,7 @@ import {
   type CheckoutErrorCode,
   type CheckoutLogEntry,
   type createStripeClient,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
   admit,
