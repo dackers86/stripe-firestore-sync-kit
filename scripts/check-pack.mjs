@@ -1,6 +1,6 @@
 // Package contents check: `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules,
 // package.json and the documents under docs/ and okf/ (every relative link in a packaged document must resolve to a packaged file), the built entry points must be present, and every target of the exports map must be packed.
-// It also checks the manifest (no runtime dependencies, the three peer dependencies, the package fields, private, no install-time scripts, no publishConfig) and that
+// It also checks the manifest (no runtime dependencies, the three peer dependencies, the package fields, public access under the next tag, no install-time scripts) and that
 // the built files import only Node's own modules and stripe. Only the reviewed release workflow may publish: every other workflow is held to listed commands, actions, permissions and
 // secrets (scripts/workflow-guard.mjs) (publishing needs the owner's explicit go).
 import { execFileSync } from 'node:child_process';
@@ -144,6 +144,9 @@ const FIELDS = [
   'engines',
 ];
 
+/** The only publish settings either package may carry: public access, and the first publish under the `next` tag (the version is later promoted to `latest` without a change here). */
+export const PUBLISH_CONFIG = { access: 'public', tag: 'next' };
+
 /** -> [problem strings] for a parsed package.json: what a consumer installs and what could run when it is installed or published. */
 export function evaluateManifest(pkg) {
   const problems = [];
@@ -169,8 +172,9 @@ export function evaluateManifest(pkg) {
     if (pkg.scripts?.[name] !== undefined)
       problems.push(`the script ${name} runs when the package is installed or published`);
   }
-  if (pkg.publishConfig !== undefined) problems.push('publishConfig must not be set');
-  if (pkg.private !== true) problems.push('private must be true: publishing needs the owner');
+  if (pkg.private !== undefined) problems.push('private must not be set: the library is published');
+  if (JSON.stringify(pkg.publishConfig) !== JSON.stringify(PUBLISH_CONFIG))
+    problems.push(`publishConfig must be exactly ${JSON.stringify(PUBLISH_CONFIG)}`);
   for (const field of FIELDS) {
     if (pkg[field] === undefined || pkg[field] === '')
       problems.push(`the field ${field} must be set`);
