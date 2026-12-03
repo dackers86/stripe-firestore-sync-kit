@@ -21,7 +21,6 @@ const settings = parseSettings({
   PORTAL_RETURN_URLS: 'https://app.example/account',
   PORTAL_CONFIGURATION_ID: '',
   EVENT_RETENTION_DAYS: 30,
-  FUNCTIONS_REGION: 'us-central1',
 });
 
 const SUBSCRIPTION = [

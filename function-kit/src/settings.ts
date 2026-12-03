@@ -23,7 +23,6 @@ export interface RawSettings {
   readonly PORTAL_RETURN_URLS: string;
   readonly PORTAL_CONFIGURATION_ID: string;
   readonly EVENT_RETENTION_DAYS: number;
-  readonly FUNCTIONS_REGION: string;
 }
 
 /** The last two decide who a callable function lets in and how far it scales; the webhook reads neither. */
@@ -40,7 +39,6 @@ export interface KitSettings {
   readonly returnUrls: readonly string[];
   readonly portalConfiguration?: string;
   readonly eventRetentionDays: number;
-  readonly region: string;
 }
 
 /** What the callable functions use. They bind neither the signing secret nor the erasure key, so neither is read nor checked for them. */
@@ -53,7 +51,6 @@ export class KitSettingError extends Error {
   }
 }
 
-const REGION = /^[a-z]+-[a-z]+[0-9]{1,2}$/;
 const PAGE = 'https://kit.invalid/';
 // Only the shape of a signing secret, for the library check of the retention days. It verifies nothing.
 const STAND_IN_SECRET = ['whsec', '0'.repeat(32)].join('_');
@@ -171,9 +168,6 @@ export function parseCallableSettings(raw: CallableRaw): CallableSettings {
     defineWebhookConfig({ endpointSecret: STAND_IN_SECRET, store, ttlDays: eventRetentionDays }),
   );
 
-  const region = text(raw, 'FUNCTIONS_REGION');
-  if (!REGION.test(region)) throw new KitSettingError('FUNCTIONS_REGION');
-
   return {
     apiKey,
     prices,
@@ -182,6 +176,5 @@ export function parseCallableSettings(raw: CallableRaw): CallableSettings {
     returnUrls,
     ...(portalConfiguration === '' ? {} : { portalConfiguration }),
     eventRetentionDays,
-    region,
   };
 }

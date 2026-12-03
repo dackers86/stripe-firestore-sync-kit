@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -48,6 +48,13 @@ describe('function kit package', () => {
       '../docs/operations.md#uninstall-and-clean-up',
     ])
       expect(readme, text).toContain(text);
+  });
+
+  it('sets no region and no global option: the region comes from the wrapper of the installer', () => {
+    for (const file of readdirSync(join(here, '../src'))) {
+      const source = readFileSync(join(here, '../src', file), 'utf8');
+      expect(source, file).not.toMatch(/setGlobalOptions|\bregion\b|FUNCTIONS_REGION/);
+    }
   });
 
   it('imports the library by its public name only', () => {

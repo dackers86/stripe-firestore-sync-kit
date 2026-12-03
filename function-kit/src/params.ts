@@ -25,7 +25,6 @@ const checkoutCancelUrls = defineString('CHECKOUT_CANCEL_URLS', { default: '' })
 const portalReturnUrls = defineString('PORTAL_RETURN_URLS', { default: '' });
 const portalConfigurationId = defineString('PORTAL_CONFIGURATION_ID', { default: '' });
 const eventRetentionDays = defineInt('EVENT_RETENTION_DAYS', { default: 30 });
-export const functionsRegion = defineString('FUNCTIONS_REGION', { default: 'us-central1' });
 const enforceAppCheck = defineString('ENFORCE_APP_CHECK', {
   default: 'off',
   description:
@@ -56,7 +55,6 @@ function callableValues() {
     PORTAL_RETURN_URLS: read('PORTAL_RETURN_URLS', portalReturnUrls),
     PORTAL_CONFIGURATION_ID: read('PORTAL_CONFIGURATION_ID', portalConfigurationId),
     EVENT_RETENTION_DAYS: read('EVENT_RETENTION_DAYS', eventRetentionDays),
-    FUNCTIONS_REGION: read('FUNCTIONS_REGION', functionsRegion),
   };
 }
 

@@ -91,6 +91,10 @@ ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 
 Settings and secrets are read when a request arrives. A missing or wrong value makes the function answer `misconfigured` without saying which setting. Look in the log of the function: its `misconfigured` entry names the setting, never its value.
 
+## Region
+
+The kit sets no region. Installed by name, it takes the region from the `FUNCTION_DEFAULT_REGION` setting that the install asks for. Installed from a local folder, as in the steps above, its functions deploy to the Firebase CLI's default region, `us-central1` for HTTPS and callable functions; see [the region section of the kit readme](../function-kit/README.md#region) for how to choose another.
+
 ## App Check and the cap on instances
 
 `ENFORCE_APP_CHECK` is `off` by default. **Turn it on before going live.**

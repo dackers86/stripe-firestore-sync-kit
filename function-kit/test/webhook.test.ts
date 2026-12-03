@@ -15,7 +15,6 @@ const env = {
   CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
   PORTAL_RETURN_URLS: 'https://app.example/account',
   EVENT_RETENTION_DAYS: '30',
-  FUNCTIONS_REGION: 'us-central1',
 };
 const stub = (change: Record<string, string | undefined> = {}) => {
   for (const [name, value] of Object.entries({ ...env, ...change })) vi.stubEnv(name, value);
@@ -46,7 +45,7 @@ const signed = () => {
 };
 
 describe('the webhook function of the kit', () => {
-  it('is exported in the configured region, with exactly the three secrets', async () => {
+  it('is exported with exactly the three secrets and no region of its own', async () => {
     const entry = await import('../src/index.js');
     expect(Object.keys(entry).sort()).toEqual([
       'createCheckoutSession',
@@ -61,7 +60,8 @@ describe('the webhook function of the kit', () => {
       { key: 'STRIPE_WEBHOOK_SECRET' },
       { key: 'ERASED_MARK_KEY' },
     ]);
-    expect(String(endpoint['region'])).toBe('params.FUNCTIONS_REGION');
+    // no region of its own: the region comes from the global options that the installer's wrapper sets
+    expect(endpoint['region']).toBeUndefined();
     expect(getApps()).toEqual([]);
   });
 
@@ -80,7 +80,6 @@ describe('the webhook function of the kit', () => {
     ['ERASED_MARK_KEY', 'MARKER9f2c'],
     ['SUBSCRIPTION_PRICE_IDS', undefined],
     ['PORTAL_RETURN_URLS', ''],
-    ['FUNCTIONS_REGION', 'MARKER9f2c region'],
   ])(
     'answers the fixed error without naming %s, logs its name, and touches nothing',
     async (name, value) => {

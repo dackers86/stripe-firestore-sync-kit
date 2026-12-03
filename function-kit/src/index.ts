@@ -9,7 +9,6 @@ import { answerPortal } from './portal.js';
 import {
   callableMaxInstances,
   erasedMarkKey,
-  functionsRegion,
   stripeApiKey,
   stripeWebhookSecret,
 } from './params.js';
@@ -21,7 +20,7 @@ function database() {
 }
 
 export const stripeWebhook = onRequest(
-  { region: functionsRegion, secrets: [stripeApiKey, stripeWebhookSecret, erasedMarkKey] },
+  { secrets: [stripeApiKey, stripeWebhookSecret, erasedMarkKey] },
   (request, response) =>
     answerWebhook(request, response, {
       database,
@@ -32,7 +31,7 @@ export const stripeWebhook = onRequest(
 );
 
 export const createCheckoutSession = onCall(
-  { region: functionsRegion, secrets: [stripeApiKey], maxInstances: callableMaxInstances },
+  { secrets: [stripeApiKey], maxInstances: callableMaxInstances },
   (request) =>
     answerCheckout(request, {
       database,
@@ -44,7 +43,7 @@ export const createCheckoutSession = onCall(
 );
 
 export const createPortalSession = onCall(
-  { region: functionsRegion, secrets: [stripeApiKey], maxInstances: callableMaxInstances },
+  { secrets: [stripeApiKey], maxInstances: callableMaxInstances },
   (request) =>
     answerPortal(request, {
       database,
