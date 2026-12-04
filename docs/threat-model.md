@@ -71,7 +71,7 @@ Limits: those on that page. Also, the user-created handler clears the mark of th
 
 ### Dependencies, the package and the repository
 
-Controls: the library has no runtime dependencies of its own (Stripe and the Firebase libraries are peers); a lock file fixes the versions; the checks audit at the high level, check licences, scan tracked files for secret patterns, and install the packed file; the package name stays off the registry until publication.
+Controls: the library has no runtime dependencies of its own (Stripe and the Firebase libraries are peers); a lock file fixes the versions; the checks audit at the high level, check licences, scan tracked files for secret patterns, and install the packed file; no command of this repository sends the package names to a registry, and a test holds that.
 
 Limits: advisories below the high level in development tools are recorded, not fixed. The secret scan reads the tracked files, not the history. The workflows pin actions by major version, and the one that may open issues can be started by hand from any branch by a person with write access.
 

@@ -18,9 +18,14 @@ describe('the function kit setup guide', () => {
   it('says what is not proven and what the install does not do', () => {
     expect(guide).toMatch(/not proven/i);
     expect(guide).toContain('firebase functions:kits:install');
-    expect(guide).toContain('file:..');
+    expect(guide).toContain(
+      'firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-function-kit',
+    );
+    expect(guide).toContain('firebase-tools 15.32.0 or later');
     expect(guide).toContain('--no-audit --no-fund');
-    expect(guide).toMatch(/not installable from a registry/i);
+    expect(guide).toMatch(
+      /with `--package`, which looks the package up in the registry: it was not run/,
+    );
   });
 
   it('states the required separate projects and the things the kit does not do', () => {

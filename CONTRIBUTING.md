@@ -12,6 +12,18 @@ You need Node.js 22 or later and npm. The emulator run also needs Java 21 or lat
 4. The integration run is optional. `npm run test:integration` calls Stripe's test mode, so it needs your own test-mode secret key (it starts with `sk_test_`) and the [Stripe CLI](https://docs.stripe.com/stripe-cli), logged in with `stripe login`. Create the key in the Stripe Dashboard in test mode, as described in [API keys](https://docs.stripe.com/keys). Put it in the environment variable `STRIPE_TEST_SECRET_KEY` for the shell that runs the command. Do not write it to a file, do not print it, and never commit it. A live key or a restricted key is refused before any request.
 5. Open a pull request from a short branch name. Follow the commit and branch rules in the standards block of `AGENTS.md`, and the playbooks `okf/playbooks/commit-and-branch.md` and `okf/playbooks/raise-an-issue-or-pull-request.md`. Check the commit messages with `node scripts/standards-check.mjs commits origin/main..HEAD` before you open the pull request. The pull request body has a Description, a list of Acceptance criteria and a Testing section, as the pull request template shows. Run `npm run ci` before you open it, and say in the Testing section what you ran. A change to money or erasure behaviour also needs a `## State table` in the description, with one row for each subscription or payment state.
 
+## Try a change in your own project
+
+To use a change that is not released, build the package in your clone and install the file it makes from inside your `functions/` folder:
+
+```sh
+npm ci && npm run build && npm pack
+cp dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz functions/
+(cd functions && npm install --no-audit --no-fund ./dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz)
+```
+
+For the function kit, `npm run kit:bundle -- PROJECT/function-kits/stripe/source` writes a folder with the built kit and the library's package file that installs with `npm ci --no-audit --no-fund`; the steps are in `function-kit/README.md`. Both work from a clone of the repository and need nothing published.
+
 ## Rules for a change
 
 - Set up and check: `npm ci && npm run ci`. All checks must pass before you open a pull request.
