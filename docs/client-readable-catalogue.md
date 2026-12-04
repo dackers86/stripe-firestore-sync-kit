@@ -24,7 +24,7 @@ import {
   createFirestoreCatalogueStore,
   createFirestoreDisplayCatalogue,
   syncCatalogue,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 const display = createFirestoreDisplayCatalogue(db); // db: your Firestore database
 const handlers = createCatalogueHandlers({
@@ -44,7 +44,10 @@ The sync lists only active items, so it does not remove the display document of 
 Events and the sync leave one gap: a product archived while no event reached the kit keeps its display document. `refreshDisplayCatalogue` closes it in small steps. Each call checks at most `maxProducts` display documents (1 to 100, default 25), in document id order, starting after the cursor you give it:
 
 ```ts
-import { createCatalogueStripeClient, refreshDisplayCatalogue } from 'stripe-firestore-sync-kit';
+import {
+  createCatalogueStripeClient,
+  refreshDisplayCatalogue,
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 const stripe = createCatalogueStripeClient(process.env.STRIPE_SECRET_KEY); // test-mode key only
 let after: string | undefined; // keep this between runs, for example in your scheduler's state

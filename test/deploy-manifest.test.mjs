@@ -11,7 +11,9 @@ afterAll(() => {
 writeFileSync(join(dir, 'kit.tgz'), 'packed');
 writeFileSync(
   join(dir, 'package.json'),
-  JSON.stringify({ dependencies: { 'stripe-firestore-sync-kit': 'file:kit.tgz' } }),
+  JSON.stringify({
+    dependencies: { '@dacks_developer/stripe-firestore-sync-kit': 'file:kit.tgz' },
+  }),
 );
 writeFileSync(
   join(dir, 'index.js'),

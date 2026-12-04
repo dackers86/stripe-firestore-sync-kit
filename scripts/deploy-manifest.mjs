@@ -38,7 +38,7 @@ export function manifest(folder, repository, now = new Date()) {
     .sort();
   if (!names.includes('package.json')) throw new Error('the folder holds no package.json');
   const dependencies = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')).dependencies;
-  const spec = dependencies?.['stripe-firestore-sync-kit'];
+  const spec = dependencies?.['@dacks_developer/stripe-firestore-sync-kit'];
   if (typeof spec !== 'string' || !spec.startsWith('file:'))
     throw new Error('the folder does not depend on a packed kit (a file: path)');
   const packed = resolve(folder, spec.slice('file:'.length));

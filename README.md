@@ -29,8 +29,8 @@ Build it, put the tarball inside your Firebase `functions/` folder, and install 
 
 ```sh
 npm ci && npm run build && npm pack
-cp stripe-firestore-sync-kit-0.0.1.tgz functions/
-(cd functions && npm install --no-audit --no-fund ./stripe-firestore-sync-kit-0.0.1.tgz)
+cp dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz functions/
+(cd functions && npm install --no-audit --no-fund ./dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz)
 ```
 
 The ready-made function kit (`function-kit/` in the repository) is a separate package with its own install steps, in its README. `stripe` 23.2.0 or later below 24 is a required peer dependency. `firebase-admin` and `firebase-functions` are optional peers. The full setup is in the [installation guide](docs/installation-guide.md).
@@ -49,7 +49,7 @@ import {
   createInvoiceHandlers,
   createInvoiceStripeClient,
   createWebhookFunction,
-} from 'stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');

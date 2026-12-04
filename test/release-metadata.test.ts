@@ -34,9 +34,12 @@ describe('version 0.0.1', () => {
 
   it('is the version in the package file name the documents use', () => {
     for (const page of ['README.md', 'docs/installation-guide.md']) {
-      const names = read(page).match(/stripe-firestore-sync-kit-\d+\.\d+\.\d+\.tgz/g) ?? [];
+      const names =
+        read(page).match(/dacks_developer-stripe-firestore-sync-kit-\d+\.\d+\.\d+\.tgz/g) ?? [];
       expect(names.length, page).toBeGreaterThan(0);
-      expect(new Set(names), page).toEqual(new Set(['stripe-firestore-sync-kit-0.0.1.tgz']));
+      expect(new Set(names), page).toEqual(
+        new Set(['dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz']),
+      );
     }
   });
 });

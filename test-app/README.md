@@ -12,11 +12,11 @@ Copy this folder out of the clone, so that it is used as an app of its own. Belo
 
 ```sh
 (cd KIT && npm ci && npm run build && npm pack)
-cp KIT/stripe-firestore-sync-kit-0.0.1.tgz APP/functions/
+cp KIT/dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz APP/functions/
 cd APP
 npm install --no-audit --no-fund
 (cd functions && npm install --no-audit --no-fund)
-cp functions/node_modules/stripe-firestore-sync-kit/firestore.rules firestore.rules
+cp functions/node_modules/@dacks_developer/stripe-firestore-sync-kit/firestore.rules firestore.rules
 ```
 
 Make the local secrets file with made-up values. It is ignored by git.
