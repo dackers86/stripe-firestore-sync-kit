@@ -25,6 +25,11 @@ const CUSTOMER = 'cus_burst1';
 const UPDATES = 20;
 /** The attempts a queue makes for one job by default. */
 const ATTEMPTS = 3;
+/**
+ * The jobs run at once where every job writes the same record of a live customer. With all of them at once the emulator's transactions on that
+ * one document sometimes wait out its lock deadline, again and again, past the time limit of the test.
+ */
+const LIVE_WIDTH = 4;
 const TYPES = [
   'customer.created',
   ...Array<string>(UPDATES).fill('customer.updated'),
@@ -171,8 +176,30 @@ function world(deletion: Deletion) {
   return { state, queue, logs, queued, plain, request, attempt, outcomes, record, release };
 }
 
-/** Delivers every event, each twice, in a mixed order, then runs every job on the queue at once, in another order. */
-async function burst(deletion: Deletion, seed: number, alsoPlain = false) {
+/** Runs `run` for every item, in the order given, with at most `width` at once. -> the results and the most that ran at once */
+async function atOnce<T, R>(items: readonly T[], width: number, run: (item: T) => Promise<R>) {
+  const results: R[] = [];
+  let next = 0;
+  let running = 0;
+  let peak = 0;
+  const lane = async () => {
+    for (let item = items[next++]; item !== undefined; item = items[next++]) {
+      running += 1;
+      peak = Math.max(peak, running);
+      results.push(await run(item));
+      running -= 1;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+  return { results, peak };
+}
+
+/** Delivers every event, each twice, in a mixed order, then runs every job on the queue, at once up to `width`, in another order. */
+async function burst(
+  deletion: Deletion,
+  seed: number,
+  { alsoPlain = false, width = TYPES.length } = {},
+) {
   const w = world(deletion);
   const deliveries = shuffled(
     TYPES.flatMap((type, i) => [w.request(type, i), w.request(type, i)]),
@@ -184,14 +211,12 @@ async function burst(deletion: Deletion, seed: number, alsoPlain = false) {
   expect(new Set(jobs.map((j) => j.event.id)).size).toBe(TYPES.length);
   let finished = 0;
   const [done] = await Promise.all([
-    Promise.all(
-      jobs.map(async (job) => {
-        const ok = await w.attempt(job);
-        finished += 1;
-        if (finished === jobs.length - 1) w.release();
-        return ok;
-      }),
-    ),
+    atOnce(jobs, width, async (job) => {
+      const ok = await w.attempt(job);
+      finished += 1;
+      if (finished === jobs.length - 1) w.release();
+      return ok;
+    }),
     alsoPlain
       ? Promise.all(
           shuffled(
@@ -201,7 +226,9 @@ async function burst(deletion: Deletion, seed: number, alsoPlain = false) {
         )
       : Promise.resolve([]),
   ]);
-  expect(done.filter((ok) => !ok)).toEqual([]);
+  expect(done.peak).toBe(Math.min(width, jobs.length));
+  expect(done.results).toHaveLength(jobs.length);
+  expect(done.results.filter((ok) => !ok)).toEqual([]);
   // no run of a job failed, other than by an aborted transaction under load: a deleted customer is not a reason for the queue to try again
   const runs = failedRuns(w.logs);
   if (runs.aborted > 0) {
@@ -242,7 +269,7 @@ describe('a customer created, updated and deleted within moments, through the qu
   }, 60_000);
 
   it('applies them all while the customer exists, and marks the record when the deletion follows', async () => {
-    const w = await burst('never', 4);
+    const w = await burst('never', 4, { width: LIVE_WIDTH });
     expect(await w.record()).toMatchObject({ deleted: false, firebaseUid: 'user_burst1' });
     w.state.deleted = true;
     await w.queued(w.request('customer.deleted', 99));
@@ -255,7 +282,7 @@ describe('a customer created, updated and deleted within moments, through the qu
 
   it('does so while the plain endpoint writes the same documents', async () => {
     for (const seed of [5, 6]) {
-      const w = await burst({ beforeRead: 10 }, seed, true);
+      const w = await burst({ beforeRead: 10 }, seed, { alsoPlain: true });
       const record = await w.record();
       if (record !== undefined) expect(record).toMatchObject({ deleted: true });
     }
