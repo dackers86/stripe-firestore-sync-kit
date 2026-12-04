@@ -1,5 +1,5 @@
 // Function kit package check (standard library only). After the build: `npm pack --dry-run` of function-kit/ must list only the built
-// code and its declarations, the rules, the guide and the manifest; the manifest stays private, depends on the library by path and runs nothing at install;
+// code and its declarations, the rules, the guide and the manifest; the manifest is public under the next tag, depends on the library by its exact version and runs nothing at install;
 // engines.node is one exact major that the library and the kit's dependencies admit; the built code imports only declared packages.
 // Then both packages are packed, unpacked with tar into a scratch folder beside links to this repository's node_modules, and the kit's
 // entry is loaded there. Last, the wrapper that `firebase functions:kits:install --package` writes (the template files of the pinned
@@ -18,8 +18,9 @@ import {
 } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PUBLISH_CONFIG } from './check-pack.mjs';
 import { isMain } from './is-main.mjs';
 
 const REQUIRED = [
@@ -59,7 +60,27 @@ export function evaluateKitPack(paths) {
 /** -> [problem strings] for the parsed package.json of the kit and of the library. */
 export function evaluateKitManifest(kit, library) {
   const problems = [];
-  if (kit.private !== true) problems.push('the kit package must be private until publication');
+  if (kit.private !== undefined) problems.push('private must not be set: the kit is published');
+  if (JSON.stringify(kit.publishConfig) !== JSON.stringify(PUBLISH_CONFIG))
+    problems.push(`publishConfig must be exactly ${JSON.stringify(PUBLISH_CONFIG)}`);
+  if (kit.version !== library.version)
+    problems.push(`the kit version must equal the library version ${library.version}`);
+  if (kit.repository?.directory !== 'function-kit')
+    problems.push('repository.directory must be function-kit');
+  for (const field of [
+    'name',
+    'description',
+    'license',
+    'repository',
+    'homepage',
+    'bugs',
+    'keywords',
+  ]) {
+    if (kit[field] === undefined || kit[field] === '')
+      problems.push(`the field ${field} must be set`);
+  }
+  if (kit.repository?.url !== library.repository?.url || kit.bugs?.url !== library.bugs?.url)
+    problems.push('the repository and bugs addresses must be those of the library');
   if (kit.main !== 'lib/index.js') problems.push('main must be lib/index.js');
   if (kit.types !== 'lib/index.d.ts') problems.push('types must be lib/index.d.ts');
   if (kit.peerDependencies?.['firebase-functions'] !== kit.dependencies?.['firebase-functions'])
@@ -67,13 +88,16 @@ export function evaluateKitManifest(kit, library) {
   const entry = kit.exports?.['.'];
   if (entry?.types !== './lib/index.d.ts' || entry.default !== './lib/index.js')
     problems.push('exports must map "." to ./lib/index.d.ts and ./lib/index.js');
-  if (kit.dependencies?.[library.name] !== 'file:..')
-    problems.push(`${library.name} must be a path to this repository (file:..)`);
+  if (kit.dependencies?.[library.name] !== library.version)
+    problems.push(`${library.name} must be the exact library version ${library.version}`);
+  for (const [name, spec] of Object.entries(kit.dependencies ?? {})) {
+    if (/^(file|link|git|github|https?)[+:]|^\.{1,2}\//.test(spec))
+      problems.push(`${name} must come from the registry, not from ${spec}`);
+  }
   for (const name of INSTALL_SCRIPTS) {
     if (kit.scripts?.[name] !== undefined)
       problems.push(`the script ${name} runs when the package is installed or published`);
   }
-  if (kit.publishConfig !== undefined) problems.push('publishConfig must not be set');
   return problems;
 }
 
@@ -222,6 +246,7 @@ function main() {
       join(wrapper, 'src', 'index.ts'),
       wrapperIndex(readFileSync(join(templates, 'index-kit.ts'), 'utf8'), kit.name),
     );
+    mkdirSync(dirname(join(wrapper, 'node_modules', kit.name)), { recursive: true });
     symlinkSync(project, join(wrapper, 'node_modules', kit.name));
     for (const sdk of ['firebase-functions', 'firebase-admin'])
       symlinkSync(join(root, 'node_modules', sdk), join(wrapper, 'node_modules', sdk));

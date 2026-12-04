@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- a plain script with no type declarations
-import { evaluateManifest, evaluateWorkflow } from '../scripts/check-pack.mjs';
+import { PUBLISH_CONFIG, evaluateManifest, evaluateWorkflow } from '../scripts/check-pack.mjs';
 import { VERSION } from '../src/index.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -11,6 +11,9 @@ const read = (path: string): string => readFileSync(resolve(root, path), 'utf8')
 const json = (path: string) => JSON.parse(read(path)) as Record<string, unknown>;
 const pkg = json('package.json');
 const manifest = evaluateManifest as (value: object) => string[];
+const libraryName = pkg['name'] as string;
+/** The file name `npm pack` gives the library: the scope loses its `@`, and its `/` becomes `-`. */
+const tarball = `${libraryName.replace(/^@/, '').replace('/', '-')}-${String(pkg['version'])}.tgz`;
 
 describe('version 0.0.1', () => {
   it('is the same in the manifest, the lock file, the source and the function kit', () => {
@@ -37,9 +40,7 @@ describe('version 0.0.1', () => {
       const names =
         read(page).match(/dacks_developer-stripe-firestore-sync-kit-\d+\.\d+\.\d+\.tgz/g) ?? [];
       expect(names.length, page).toBeGreaterThan(0);
-      expect(new Set(names), page).toEqual(
-        new Set(['dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz']),
-      );
+      expect(new Set(names), page).toEqual(new Set([tarball]));
     }
   });
 });
@@ -73,24 +74,24 @@ describe('the package fields', () => {
     expect(pkg['author']).toBeUndefined();
   });
 
-  it('fail the packaging check when one is missing or the package is not private', () => {
+  it('fail the packaging check when one is missing or the package is private', () => {
     for (const field of ['description', 'license', 'repository', 'homepage', 'bugs', 'keywords']) {
       expect(manifest({ ...pkg, [field]: undefined }), field).toContain(
         `the field ${field} must be set`,
       );
     }
-    for (const value of [false, undefined, 'true']) {
-      expect(manifest({ ...pkg, private: value })).toContain(
-        'private must be true: publishing needs the owner',
-      );
-    }
+    expect(manifest({ ...pkg, private: true })).toContain(
+      'private must not be set: the library is published',
+    );
   });
 });
 
-describe('nothing can publish', () => {
-  it('no workflow has a way to publish, and no publishing setting exists', () => {
-    expect(pkg['private']).toBe(true);
-    expect(pkg['publishConfig']).toBeUndefined();
+describe('only the two packages can be published, and only by the release workflow', () => {
+  it('both packages are public under the next tag and no other workflow publishes', () => {
+    for (const file of ['package.json', 'function-kit/package.json']) {
+      expect(json(file)['private'], file).toBeUndefined();
+      expect(json(file)['publishConfig'], file).toEqual(PUBLISH_CONFIG);
+    }
     for (const name of readdirSync(resolve(root, '.github/workflows'))) {
       expect(
         (evaluateWorkflow as (file: string, text: string) => string[])(
