@@ -51,7 +51,12 @@ const INSTALL_SCRIPTS = [
 export function evaluateKitPack(paths) {
   return [
     ...paths
-      .filter((p) => !REQUIRED.includes(p) && !/^lib\/[^/]+\.(js|d\.ts)$/.test(p))
+      .filter(
+        (p) =>
+          !REQUIRED.includes(p) &&
+          p !== 'npm-shrinkwrap.json' &&
+          !/^lib\/[^/]+\.(js|d\.ts)$/.test(p),
+      )
       .map((p) => `unexpected file in the kit package: ${p}`),
     ...REQUIRED.filter((p) => !paths.includes(p)).map((p) => `missing from the kit package: ${p}`),
   ];
