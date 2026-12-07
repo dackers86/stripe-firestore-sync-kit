@@ -129,6 +129,8 @@ export function writeBundle(root, work, into) {
   run('tar', ['-xzf', kitFile, '--strip-components=1', '-C', into], work);
   const file = basename(libraryFile);
   cpSync(libraryFile, join(into, file));
+  // a shrinkwrap made for publication names the library by version and would override this folder's own lock file
+  rmSync(join(into, 'npm-shrinkwrap.json'), { force: true });
   const manifest = json(join(into, 'package.json'));
   manifest.dependencies[library.name] = `file:${file}`;
   write(join(into, 'package.json'), manifest);
