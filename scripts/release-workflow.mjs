@@ -4,8 +4,8 @@
 //
 // What the text holds: it starts on a push to main only; it does nothing unless the repository variable RELEASE_ENABLED is "true"; release-please
 // opens the release pull request and, once that is merged, creates the tag and the GitHub Release; the checks and the emulator tests then run
-// on that commit and pack it; and only then, in the protected environment `npm-publish`, that one package file is published with trusted
-// publishing (no stored token). The job that may ask for an identity token checks out no code and installs nothing from the repository.
+// on that commit and pack both packages (the function kit with its shrinkwrap); and only then, in the protected environment `npm-publish`, the
+// library and then the function kit are published with trusted publishing (no stored token), each under the tag its publishConfig names. The job that may ask for an identity token checks out no code and installs nothing from the repository.
 
 export const RELEASE_WORKFLOW = 'release.yml';
 
@@ -63,6 +63,8 @@ jobs:
       - run: npm run ci
       - run: npm run test:emulator
       - run: npm pack --ignore-scripts
+      - run: npm run kit:shrinkwrap
+      - run: npm pack --ignore-scripts ./function-kit
       - uses: actions/upload-artifact@PIN
         with:
           name: package
@@ -87,7 +89,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm publish ./*.tgz --access public
+      - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public
+      - run: npm publish ./dacks_developer-stripe-firestore-sync-function-kit-*.tgz --access public
 `;
 
 /** An action pinned by a full commit hash, with the version in a comment: the only form of `uses:` the release workflow takes. */
