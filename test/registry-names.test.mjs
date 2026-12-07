@@ -1,6 +1,6 @@
-// The two private package names must never reach a package registry. A stand-in registry on this computer records what npm sends; every
+// The names of the two packages must never reach a package registry from this repository's own commands. A stand-in registry on this computer records what npm sends; every
 // run points npm at it alone, so nothing leaves the computer.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   cpSync,
   mkdirSync,
@@ -139,17 +139,25 @@ describe('installing', () => {
     },
   );
 
-  it('resolving the function kit never asks for the library: it is a local path', async () => {
+  it('resolving the folder that `kit:bundle` writes never asks for the library: it is a local file', async () => {
     const library = join(scratch, 'library');
-    mkdirSync(join(library, 'function-kit'), { recursive: true });
-    cpSync(join(root, 'package.json'), join(library, 'package.json'));
-    for (const file of ['package.json', '.npmrc']) {
-      cpSync(join(root, 'function-kit', file), join(library, 'function-kit', file));
-    }
-    expect(json('function-kit/package.json').dependencies[NAMES[0]]).toBe('file:..');
+    mkdirSync(library, { recursive: true });
+    const packed = JSON.parse(
+      execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', scratch], {
+        cwd: root,
+        encoding: 'utf8',
+      }),
+    );
+    const file = packed[0].filename;
+    cpSync(join(root, 'function-kit', '.npmrc'), join(library, '.npmrc'));
+    const manifest = json('function-kit/package.json');
+    // the packed kit names the library by version; the folder replaces that with the packed file
+    expect(manifest.dependencies[NAMES[0]]).toBe(json('package.json').version);
+    manifest.dependencies[NAMES[0]] = `file:../${file}`;
+    writeFileSync(join(library, 'package.json'), JSON.stringify(manifest));
     const registry = await standIn(200);
     try {
-      await npm(['install', '--package-lock-only'], join(library, 'function-kit'), registry.url);
+      await npm(['install', '--package-lock-only'], library, registry.url);
       expect(registry.requests.length).toBeGreaterThan(0);
       expectNoName(registry.requests);
     } finally {

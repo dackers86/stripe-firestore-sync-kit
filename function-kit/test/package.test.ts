@@ -9,8 +9,15 @@ const kit = json('../package.json');
 const library = json('../../package.json');
 
 describe('function kit package', () => {
-  it('cannot be published and names an exact Node engine', () => {
-    expect(kit['private']).toBe(true);
+  it('is public under the next tag and names an exact Node engine', () => {
+    expect(kit['private']).toBeUndefined();
+    expect(kit['publishConfig']).toEqual({ access: 'public', tag: 'next' });
+    expect(kit['name']).toBe('@dacks_developer/stripe-firestore-sync-function-kit');
+    expect(kit['repository']).toEqual({
+      type: 'git',
+      url: (library['repository'] as { url: string }).url,
+      directory: 'function-kit',
+    });
     expect(kit['engines']).toEqual({ node: '22' });
     expect(kit['main']).toBe('lib/index.js');
     expect(kit['types']).toBe('lib/index.d.ts');
@@ -22,9 +29,10 @@ describe('function kit package', () => {
     expect(kit['files']).toEqual(['lib', 'rules', 'README.md']);
   });
 
-  it('depends on the library of this repository by path, never from a registry, and on its ranges', () => {
+  it('depends on the library by its exact version, and on the ranges of its other packages', () => {
     const dependencies = kit['dependencies'] as Record<string, string>;
-    expect(dependencies[library['name'] as string]).toBe('file:..');
+    expect(dependencies[library['name'] as string]).toBe(library['version']);
+    expect(kit['version']).toBe(library['version']);
     expect(dependencies['firebase-admin']).toBe('^14.2.0');
     expect(dependencies['firebase-functions']).toBe('^7.4.0');
     expect(kit['peerDependencies']).toEqual({

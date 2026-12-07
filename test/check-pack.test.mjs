@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PUBLISH_CONFIG,
   evaluateImports,
   evaluateLinks,
   evaluateManifest,
@@ -97,7 +98,7 @@ describe('check-pack', () => {
 const manifest = {
   name: 'x',
   version: '0.0.1',
-  private: true,
+  publishConfig: PUBLISH_CONFIG,
   description: 'd',
   license: 'Apache-2.0',
   repository: { type: 'git', url: 'u' },
@@ -146,15 +147,32 @@ describe('evaluateManifest', () => {
     ]);
   });
 
-  it('rejects scripts that run on install or publish, and a publishConfig', () => {
+  it('rejects scripts that run on install or publish', () => {
     for (const name of ['postinstall', 'prepublishOnly', 'prepack']) {
       expect(evaluateManifest({ ...manifest, scripts: { [name]: 'node x.js' } })).toEqual([
         `the script ${name} runs when the package is installed or published`,
       ]);
     }
-    expect(evaluateManifest({ ...manifest, publishConfig: { access: 'public' } })).toEqual([
-      'publishConfig must not be set',
+  });
+
+  it('wants a published library: not private, public access under the next tag and no other publish setting', () => {
+    expect(evaluateManifest({ ...manifest, private: true })).toEqual([
+      'private must not be set: the library is published',
     ]);
+    for (const publishConfig of [
+      undefined,
+      {},
+      { access: 'restricted' },
+      { access: 'public' },
+      { access: 'public', tag: 'latest' },
+      { ...PUBLISH_CONFIG, provenance: true },
+      { ...PUBLISH_CONFIG, provenance: false },
+      { ...PUBLISH_CONFIG, registry: 'https://registry.example.invalid/' },
+    ]) {
+      expect(evaluateManifest({ ...manifest, publishConfig })).toEqual([
+        `publishConfig must be exactly ${JSON.stringify(PUBLISH_CONFIG)}`,
+      ]);
+    }
   });
 });
 
