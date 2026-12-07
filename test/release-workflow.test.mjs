@@ -119,4 +119,13 @@ describe('the one workflow that may publish', () => {
     expect(config).not.toHaveProperty('release-as');
     expect(JSON.parse(read('.release-please-manifest.json'))['.']).toBe(version);
   });
+
+  // Both options are documented in release-please's docs/manifest-releaser.md:
+  // https://github.com/googleapis/release-please/blob/818e766791348adde830353b4f518a635a391ff7/docs/manifest-releaser.md
+  it('keeps a feature on a patch bump before 1.0.0, so leaving 0.0.x is a deliberate choice', () => {
+    const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+    const config = JSON.parse(read('release-please-config.json')).packages['.'];
+    expect(config['bump-patch-for-minor-pre-major']).toBe(true);
+    expect(config['bump-minor-pre-major']).toBe(true);
+  });
 });
