@@ -26,15 +26,23 @@ The folder `stripe` was written by the bundle command of step 2, in a project fo
 
 Not proven:
 
-- The install command with `--package`, which looks the package up in a registry: the kit is not on one.
+- The install command with `--package`, which looks the package up in the registry: it was not run.
 - The install command with its questions, without `--no-configure`, with a Firebase project selected, with the network, or with install scripts on. The project it writes was not run in the emulators or deployed.
-- An install of the kit as `npm pack` writes it. It depends on the library through `file:..`, which resolves only inside this repository; step 2 writes a folder that points at the library's package file instead. A repository check installs that folder without the network and loads it; it was not deployed.
+- An install of the kit as `npm pack` writes it. It depends on the library by its exact version, which a registry has to serve; step 2 writes a folder that points at the library's package file instead. A repository check installs that folder without the network and loads it; it was not deployed.
 - A deploy, a signed-in user, checkout or the portal with a Stripe key, refunds and disputes.
 - The check of a real App Check token, and the cap on instances: the emulator does not verify tokens and does not apply the cap.
 
 ## Install
 
-The kit is not installable from a registry yet. Install it with a local file dependency and `--no-audit --no-fund`, and do not look up any package name in a registry.
+Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later), in the project folder:
+
+```sh
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-function-kit
+```
+
+The command asks for the name of the kit and of an instance and writes the kit into `function-kits/<kit>/source`. Then follow steps 4 to 8 below, in the folder it wrote.
+
+To try a change that is not released, write the installable folder from a clone of this repository instead, and install it with `--no-audit --no-fund`:
 
 1. In this repository, run `npm ci && npm run build`.
 2. Make an empty project folder and write the installable kit into it with `npm run kit:bundle -- PROJECT/function-kits/stripe/source`. Then install there, with nothing to edit:
