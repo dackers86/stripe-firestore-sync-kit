@@ -52,6 +52,8 @@ jobs:
       - run: npm run ci
       - run: npm run test:emulator
       - run: npm pack --ignore-scripts
+      - run: npm run kit:shrinkwrap
+      - run: npm pack --ignore-scripts ./function-kit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
@@ -76,4 +78,5 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm publish ./*.tgz --access public
+      - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public
+      - run: npm publish ./dacks_developer-stripe-firestore-sync-function-kit-*.tgz --access public

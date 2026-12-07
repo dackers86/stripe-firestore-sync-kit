@@ -71,6 +71,15 @@ describe('the one workflow that may publish', () => {
     expect(refused(change(from, to))).toBe(true);
   });
 
+  it('packs the function kit with its shrinkwrap, after the library, in the job that ran the checks', () => {
+    const runs = flow.jobs.test.steps.map((step) => step.run).filter(Boolean);
+    expect(runs.slice(-3)).toEqual([
+      'npm pack --ignore-scripts',
+      'npm run kit:shrinkwrap',
+      'npm pack --ignore-scripts ./function-kit',
+    ]);
+  });
+
   it('starts on pushes to main only, and is off unless the repository variable switches it on', () => {
     expect(flow.on).toEqual({ push: { branches: ['main'] } });
     expect(flow.jobs.release.if).toContain("vars.RELEASE_ENABLED == 'true'");
@@ -78,14 +87,15 @@ describe('the one workflow that may publish', () => {
     expect(flow.jobs.publish.needs).toEqual(['release', 'test']);
   });
 
-  it('gives the identity token to the publish job only, which runs one command and checks out nothing', () => {
+  it('gives the identity token to the publish job only, which publishes the library and then the function kit and checks out nothing', () => {
     expect(flow.permissions).toEqual({ contents: 'read' });
     expect(flow.jobs.publish.permissions['id-token']).toBe('write');
     expect(flow.jobs.release.permissions['id-token']).toBeUndefined();
     expect(flow.jobs.test.permissions).toBeUndefined();
     const steps = flow.jobs.publish.steps;
     expect(steps.map((step) => step.run).filter(Boolean)).toEqual([
-      'npm publish ./*.tgz --access public',
+      'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public',
+      'npm publish ./dacks_developer-stripe-firestore-sync-function-kit-*.tgz --access public',
     ]);
     expect(steps.some((step) => String(step.uses).startsWith('actions/checkout@'))).toBe(false);
     expect(pinned).not.toMatch(/secrets\./);
