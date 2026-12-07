@@ -112,11 +112,11 @@ describe('the one workflow that may publish', () => {
     expect(JSON.parse(read('.release-please-manifest.json'))).toEqual({ '.': version });
   });
 
-  it('makes the first release the version the package already carries', () => {
+  it('takes the next version from the commit history', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const config = JSON.parse(read('release-please-config.json')).packages['.'];
     const version = JSON.parse(read('package.json')).version;
-    if (config['release-as'] !== undefined) expect(config['release-as']).toBe(version);
+    expect(config).not.toHaveProperty('release-as');
     expect(JSON.parse(read('.release-please-manifest.json'))['.']).toBe(version);
   });
 });
