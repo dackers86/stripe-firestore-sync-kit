@@ -102,4 +102,12 @@ describe('the one workflow that may publish', () => {
     const version = JSON.parse(read('package.json')).version;
     expect(JSON.parse(read('.release-please-manifest.json'))).toEqual({ '.': version });
   });
+
+  it('makes the first release the version the packages already carry', () => {
+    const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+    const config = JSON.parse(read('release-please-config.json')).packages['.'];
+    const version = JSON.parse(read('package.json')).version;
+    if (config['release-as'] !== undefined) expect(config['release-as']).toBe(version);
+    expect(JSON.parse(read('function-kit/package.json')).version).toBe(version);
+  });
 });
