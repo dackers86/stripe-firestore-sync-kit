@@ -28,10 +28,10 @@ const kit = {
   dependencies: {
     'firebase-admin': '^14.2.0',
     'firebase-functions': '^7.4.0',
-    'stripe-firestore-sync-kit': 'file:..',
+    '@dacks_developer/stripe-firestore-sync-kit': 'file:..',
   },
 };
-const library = { name: 'stripe-firestore-sync-kit', engines: { node: '>=22' } };
+const library = { name: '@dacks_developer/stripe-firestore-sync-kit', engines: { node: '>=22' } };
 
 describe('contents of the packed function kit', () => {
   it('accepts the built entry, the rules, the guide and the manifest', () => {
@@ -56,7 +56,7 @@ describe('manifest of the function kit', () => {
     const problems = evaluateKitManifest(
       {
         main: 'index.js',
-        dependencies: { 'stripe-firestore-sync-kit': '^1.0.0' },
+        dependencies: { '@dacks_developer/stripe-firestore-sync-kit': '^1.0.0' },
         scripts: { postinstall: 'node x.js' },
         publishConfig: {},
       },
@@ -67,7 +67,7 @@ describe('manifest of the function kit', () => {
       'main must be lib/index.js',
       'types must be lib/index.d.ts',
       'exports must map "." to ./lib/index.d.ts and ./lib/index.js',
-      'stripe-firestore-sync-kit must be a path to this repository (file:..)',
+      '@dacks_developer/stripe-firestore-sync-kit must be a path to this repository (file:..)',
       'the script postinstall runs when the package is installed or published',
       'publishConfig must not be set',
     ]);

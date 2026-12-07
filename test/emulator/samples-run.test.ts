@@ -57,7 +57,7 @@ async function load(id: SampleId, before = '', after = ''): Promise<Loaded> {
   writeFileSync(
     file,
     `${before}\n${code}\n${after}\n`
-      .replaceAll("'stripe-firestore-sync-kit'", "'../../../src/index.js'")
+      .replaceAll("'@dacks_developer/stripe-firestore-sync-kit'", "'../../../src/index.js'")
       .replaceAll("'../../src/index.js'", "'../../../src/index.js'"),
   );
   return (await import(/* @vite-ignore */ file)) as Loaded;
@@ -67,7 +67,7 @@ async function load(id: SampleId, before = '', after = ''): Promise<Loaded> {
 const given = (names: string[], extra = '') => `
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-${names.length === 0 ? '' : `import { ${names.join(', ')} } from 'stripe-firestore-sync-kit';`}
+${names.length === 0 ? '' : `import { ${names.join(', ')} } from '@dacks_developer/stripe-firestore-sync-kit';`}
 initializeApp();
 ${extra}`;
 

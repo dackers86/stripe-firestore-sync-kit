@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
 
 export const PLACEHOLDER = 'audit-copy';
-const PRIVATE_NAMES = ['stripe-firestore-sync-kit', 'function-kit'];
+const PRIVATE_NAMES = ['@dacks_developer/stripe-firestore-sync-kit', 'function-kit'];
 /** What the audit needs of the manifest. Everything else, such as the repository address, stays behind. */
 const KEPT = [
   'dependencies',

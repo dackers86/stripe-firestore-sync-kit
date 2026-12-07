@@ -20,8 +20,8 @@ describe('the test app', () => {
     const app = json('test-app/functions/package.json') as {
       dependencies: Record<string, string>;
     };
-    expect(app.dependencies['stripe-firestore-sync-kit']).toBe(
-      `file:stripe-firestore-sync-kit-${String(json('package.json')['version'])}.tgz`,
+    expect(app.dependencies['@dacks_developer/stripe-firestore-sync-kit']).toBe(
+      `file:dacks_developer-stripe-firestore-sync-kit-${String(json('package.json')['version'])}.tgz`,
     );
   });
 
