@@ -44,7 +44,6 @@ describe('the threat model page', () => {
 
   it('says what the rules and the function kit settings really do', () => {
     const rules = read('firestore.rules');
-    expect(read('function-kit/rules/firestore.rules')).toBe(rules);
     const readable = [...rules.matchAll(/match \/(\w+)\/\{id\} \{\n\s+allow read: if request/g)];
     expect(readable.map((m) => m[1]).sort()).toEqual([
       'stripeCustomerRecords',

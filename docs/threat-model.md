@@ -1,6 +1,6 @@
 # Threat model
 
-What the kit protects, who could attack it, what stops them and what stays possible. It covers the library (`src/`), the function kit (`function-kit/`), the security rules and the repository's own checks. A limit named here is accepted: closing it is up to the app, the owner of the Stripe account or the owner of the Firebase project.
+What the kit protects, who could attack it, what stops them and what stays possible. It covers the library (`src/`), the function kit (`src/kit/`), the security rules and the repository's own checks. A limit named here is accepted: closing it is up to the app, the owner of the Stripe account or the owner of the Firebase project.
 
 ## What is protected
 
