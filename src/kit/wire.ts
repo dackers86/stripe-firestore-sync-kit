@@ -25,7 +25,7 @@ import {
   type ErasedUserStore,
   type EventHandler,
   type WebhookFunctionOptions,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import type { KitSettings } from './settings.js';
 
 /** The Stripe clients of the webhook, each made from the API key. */
