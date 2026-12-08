@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { evaluateWorkflow } from '../scripts/check-pack.mjs';
 import { RETIRED_NAME } from '../scripts/check-kit.mjs';
 import { RELEASE_TEXT } from '../scripts/release-workflow.mjs';
@@ -83,8 +87,10 @@ describe('the one workflow that may publish', () => {
     expect(RELEASE_TEXT).not.toMatch(/function-kit/);
   });
 
-  it('starts on pushes to main only, and is off unless the repository variable switches it on', () => {
-    expect(flow.on).toEqual({ push: { branches: ['main'] } });
+  it('starts on pushes to main or by hand, and releases from main only when the repository variable switches it on', () => {
+    expect(Object.keys(flow.on)).toEqual(['push', 'workflow_dispatch']);
+    expect(flow.on.push).toEqual({ branches: ['main'] });
+    expect(flow.jobs.release.if).toMatch(/^github\.event_name == 'push' && /);
     expect(flow.jobs.release.if).toContain("vars.RELEASE_ENABLED == 'true'");
     expect(flow.jobs.test.needs).toBe('release');
     expect(flow.jobs.publish.needs).toEqual(['release', 'test']);
@@ -95,6 +101,11 @@ describe('the one workflow that may publish', () => {
     expect(flow.jobs.publish.permissions['id-token']).toBe('write');
     expect(flow.jobs.release.permissions['id-token']).toBeUndefined();
     expect(flow.jobs.test.permissions).toBeUndefined();
+    expect(flow.jobs['tag-build'].permissions).toBeUndefined();
+    const withToken = Object.keys(flow.jobs).filter(
+      (job) => flow.jobs[job].permissions?.['id-token'],
+    );
+    expect(withToken).toEqual(['publish']);
     const steps = flow.jobs.publish.steps;
     expect(steps.map((step) => step.run).filter(Boolean)).toEqual([
       'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public',
@@ -127,5 +138,143 @@ describe('the one workflow that may publish', () => {
     const config = JSON.parse(read('release-please-config.json')).packages['.'];
     expect(config['bump-patch-for-minor-pre-major']).toBe(true);
     expect(config['bump-minor-pre-major']).toBe(true);
+  });
+});
+
+describe('the release of an existing tag, started by hand', () => {
+  const build = flow.jobs['tag-build'];
+  const inputs = flow.on.workflow_dispatch.inputs;
+  const tarball = 'dacks_developer-stripe-firestore-sync-kit-';
+  const GATE = [
+    `sum="$(sha256sum "${tarball}$VERSION.tgz")"`,
+    'actual="${sum%% *}"',
+    'test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }',
+    '',
+  ].join('\n');
+  /** -> the exit status of a step's script under `bash -e`, the shell a step gets by default, run in `dir` with `env`. */
+  const runStep = (script, env, dir) => {
+    try {
+      execFileSync('bash', ['-e', '-c', script], {
+        cwd: dir,
+        env: { PATH: process.env.PATH, ...env },
+        stdio: 'ignore',
+      });
+      return 0;
+    } catch (error) {
+      return error.status;
+    }
+  };
+  const withDir = (body) => {
+    const dir = mkdtempSync(join(tmpdir(), 'release-tag-'));
+    try {
+      return body(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('asks for the tag and the expected sha256', () => {
+    expect(inputs.tag).toMatchObject({ required: true, type: 'string' });
+    expect(inputs.expected_sha256).toMatchObject({ required: true, type: 'string' });
+  });
+
+  it('runs only when started by hand from main in this repository', () => {
+    expect(build.if).toBe(
+      "github.event_name == 'workflow_dispatch' && github.repository == 'dackers86/stripe-firestore-sync-kit' && github.ref == 'refs/heads/main'",
+    );
+  });
+
+  it('takes only a v0 version tag and a sha256 of 64 hex digits, and passes them to the shell through the environment', () => {
+    const step = build.steps.find((s) => s.id === 'tag');
+    expect(step.run).not.toContain('${{');
+    const sha = 'a'.repeat(64);
+    withDir((dir) => {
+      const out = join(dir, 'output');
+      writeFileSync(out, '');
+      const check = (TAG, EXPECTED = sha) =>
+        runStep(step.run, { TAG, EXPECTED, GITHUB_OUTPUT: out }, dir);
+      for (const tag of ['v0.0.2', 'v0.12.30']) expect(check(tag), tag).toBe(0);
+      expect(readFileSync(out, 'utf8')).toBe('version=0.0.2\nversion=0.12.30\n');
+      for (const tag of [
+        '0.0.2',
+        'v1.0.0',
+        'v0.0',
+        'v0.0.2-rc.1',
+        'v0.0.2 ',
+        'v0.0.2;id',
+        'main',
+        '',
+      ])
+        expect(check(tag), JSON.stringify(tag)).not.toBe(0);
+      for (const bad of ['A'.repeat(64), 'a'.repeat(63), `${sha}0`, ''])
+        expect(check('v0.0.2', bad), bad).not.toBe(0);
+    });
+  });
+
+  it('checks out the tag without credentials, and refuses a tag that is not on main or not the package version', () => {
+    const checkout = build.steps.find((s) => String(s.uses).startsWith('actions/checkout@'));
+    expect(checkout.with).toEqual({
+      ref: 'refs/tags/${{ inputs.tag }}',
+      'fetch-depth': 0,
+      'persist-credentials': false,
+    });
+    const verify = build.steps.find((s) => s.run?.includes('merge-base'));
+    expect(verify.run).toContain('git merge-base --is-ancestor "$commit" origin/main');
+    expect(verify.run).toContain(`require("./package.json").version')" = "$VERSION"`);
+    expect(build.steps.indexOf(verify)).toBeLessThan(
+      build.steps.findIndex((s) => s.run === 'npm ci'),
+    );
+  });
+
+  it('runs the same checks as a release and packs the one package with its shrinkwrap', () => {
+    const runs = (job) => job.steps.map((s) => s.run).filter((r) => r?.startsWith('npm '));
+    expect(runs(build)).toEqual(runs(flow.jobs.test));
+    const setup = (job) =>
+      job.steps.filter((s) => /^actions\/setup-(node|java)@/.test(s.uses)).map((s) => s.with);
+    expect(setup(build)).toEqual(setup(flow.jobs.test));
+  });
+
+  it('fails the build unless the tarball has the expected sha256', () => {
+    const gates = [build.steps.at(-1)];
+    for (const gate of gates) expect(gate.run).toBe(GATE);
+    withDir((dir) => {
+      writeFileSync(join(dir, `${tarball}0.0.2.tgz`), 'packed');
+      const good = createHash('sha256').update('packed').digest('hex');
+      const run = (EXPECTED) => runStep(gates[0].run, { EXPECTED, VERSION: '0.0.2' }, dir);
+      expect(run(good)).toBe(0);
+      expect(run('0'.repeat(64))).not.toBe(0);
+      expect(runStep(gates[0].run, { EXPECTED: good, VERSION: '0.0.3' }, dir)).not.toBe(0);
+      expect(runStep(gates[0].run, { EXPECTED: '', VERSION: '0.0.3' }, dir)).not.toBe(0);
+    });
+  });
+
+  it.each([
+    ['no sha256 check', 'test "$actual" = "$EXPECTED" ||', 'test "$actual" = "$EXPECTED" &&'],
+    ['a build from another branch', " && github.ref == 'refs/heads/main'", ''],
+    [
+      'a checkout with credentials',
+      'fetch-depth: 0\n          persist-credentials: false',
+      'fetch-depth: 0',
+    ],
+  ])('is refused with %s', (_name, from, to) => {
+    expect(refused(change(from, to))).toBe(true);
+  });
+
+  it('names no package or folder other than the one package', () => {
+    const named = new Set(RELEASE_TEXT.match(/@?dacks_developer[/-][a-z0-9-]+/g));
+    expect(named.size).toBeGreaterThan(0);
+    for (const name of named)
+      expect([
+        '@dacks_developer/stripe-firestore-sync-kit',
+        'dacks_developer-stripe-firestore-sync-kit-',
+      ]).toContain(name);
+    expect(RELEASE_TEXT).not.toMatch(/working-directory|--workspace|\bcd /);
+    const npmRuns = Object.values(flow.jobs)
+      .flatMap((job) => job.steps.map((s) => s.run))
+      .filter((run) => /^npm (pack|publish)/.test(run ?? ''));
+    for (const run of npmRuns)
+      expect(run).toMatch(
+        /^npm (pack --ignore-scripts|publish "?\.\/dacks_developer-stripe-firestore-sync-kit-)/,
+      );
   });
 });
