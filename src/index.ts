@@ -355,7 +355,19 @@ export type {
 export { createMemoryEventLedger } from './webhook/memory-ledger.js';
 export type { MemoryEventLedger } from './webhook/memory-ledger.js';
 export { createFirestoreEventLedger } from './webhook/firestore-ledger.js';
-export type { EventLedger, LedgerOutcome, LedgerRecord } from './webhook/ledger.js';
+export type {
+  EventLedger,
+  LedgerOutcome,
+  LedgerRecord,
+  QueuedLedgerRecord,
+  QueuedRecordFinder,
+} from './webhook/ledger.js';
+export { createQueuedEventReplay } from './webhook/replay-queued.js';
+export type {
+  EventRetrieveApi,
+  QueuedEventReplayOptions,
+  QueuedEventReplayResult,
+} from './webhook/replay-queued.js';
 export { createQueuedWebhookHandler } from './webhook/queued.js';
 export type { QueuedWebhookInput } from './webhook/queued.js';
 export { createEventWorker } from './webhook/worker.js';

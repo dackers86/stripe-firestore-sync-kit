@@ -25,11 +25,12 @@ describe('the 0.0.1 limits in docs/operations.md', () => {
     expect(section).toContain('compare it with the object in Stripe');
   });
 
-  it('says that a queued job out of attempts stays queued and the event must be sent again', () => {
+  it('says that a queued job out of attempts stays queued until the replay puts it back on the queue', () => {
     expect(section).toContain('**Queued flow: a job that runs out of attempts.**');
     expect(section).toContain('The record stays `queued`');
     expect(section).toContain('send the event again');
-    expect(section).toContain('nothing sweeps it');
+    expect(section).toContain('Run `createQueuedEventReplay` on a schedule');
+    expect(section).not.toContain('nothing sweeps it');
   });
 });
 

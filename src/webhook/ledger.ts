@@ -37,3 +37,17 @@ export interface EventLedger {
     skipCode?: string,
   ): Promise<'completed' | 'already_done' | 'unknown'>;
 }
+
+/** A record that is still `queued`, as the replay reads it: identifiers and the time it was received. */
+export interface QueuedLedgerRecord {
+  readonly id: string;
+  readonly type: string;
+  /** ISO 8601 time the delivery was received. */
+  readonly receivedAt: string;
+}
+
+/** A ledger that can list the records still `queued`, for `createQueuedEventReplay`. Both ledgers of the kit can. */
+export interface QueuedRecordFinder {
+  /** Up to `limit` records still `queued` that were received before `before` (ISO 8601), oldest first. */
+  findQueued(before: string, limit: number): Promise<readonly QueuedLedgerRecord[]>;
+}

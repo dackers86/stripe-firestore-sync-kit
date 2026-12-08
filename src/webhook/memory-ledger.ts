@@ -1,7 +1,13 @@
-import type { EventLedger, LedgerOutcome, LedgerRecord } from './ledger.js';
+import type {
+  EventLedger,
+  LedgerOutcome,
+  LedgerRecord,
+  QueuedLedgerRecord,
+  QueuedRecordFinder,
+} from './ledger.js';
 
 /** An in-memory ledger for tests and local runs. */
-export interface MemoryEventLedger extends EventLedger {
+export interface MemoryEventLedger extends EventLedger, QueuedRecordFinder {
   get(
     id: string,
   ): (LedgerRecord & { readonly outcome: LedgerOutcome; readonly skipCode?: string }) | undefined;
@@ -33,6 +39,14 @@ export function createMemoryEventLedger(): MemoryEventLedger {
       existing.outcome = outcome;
       if (skipCode !== undefined) existing.skipCode = skipCode;
       return Promise.resolve('completed' as const);
+    },
+    findQueued(before, limit) {
+      const found: QueuedLedgerRecord[] = [...records.values()]
+        .filter((r) => r.outcome === 'queued' && r.receivedAt < before)
+        .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id))
+        .slice(0, Math.max(0, limit))
+        .map((r) => ({ id: r.id, type: r.type, receivedAt: r.receivedAt }));
+      return Promise.resolve(found);
     },
     get: (id) => records.get(id),
     size: () => records.size,
