@@ -362,6 +362,12 @@ export type {
   QueuedLedgerRecord,
   QueuedRecordFinder,
 } from './webhook/ledger.js';
+export { createQueuedEventReplay } from './webhook/replay-queued.js';
+export type {
+  EventRetrieveApi,
+  QueuedEventReplayOptions,
+  QueuedEventReplayResult,
+} from './webhook/replay-queued.js';
 export { createQueuedWebhookHandler } from './webhook/queued.js';
 export type { QueuedWebhookInput } from './webhook/queued.js';
 export { createEventWorker } from './webhook/worker.js';

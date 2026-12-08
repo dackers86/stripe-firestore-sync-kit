@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { EventsApi, EventsListParams, EventsPage } from './backfill.js';
+import type { EventRetrieveApi } from '../webhook/replay-queued.js';
 
 /** The one Stripe call the events source makes: any client with `events.list` fits. */
 export interface EventsListClient {
@@ -35,17 +36,22 @@ export function createEventsApi(client: EventsListClient): EventsApi {
 }
 
 /**
- * The events source over the real Stripe API. Like the checkout client it takes a secret or restricted key, whose mode becomes `mode`, throws before a client exists for anything else, and makes no request until `list` is called.
+ * The events source over the real Stripe API. Like the checkout client it takes a secret or restricted key, whose mode becomes `mode`, throws before a client exists for anything else, and makes no request until `list` or `retrieve` is called.
+ * `retrieve` fetches one event by its id, for `createQueuedEventReplay`.
  */
-export function createStripeEventsApi(secretKey: unknown): EventsApi & KeyedStripeClient {
+export function createStripeEventsApi(
+  secretKey: unknown,
+): EventsApi & EventRetrieveApi & KeyedStripeClient {
   assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
-  return withKeyMode(
-    secretKey,
-    createEventsApi({
+  return withKeyMode(secretKey, {
+    ...createEventsApi({
       events: {
         list: (params) => stripe.events.list(params),
       },
     }),
-  );
+    async retrieve(id: string): Promise<Record<string, unknown>> {
+      return (await stripe.events.retrieve(id)) as unknown as Record<string, unknown>;
+    },
+  });
 }
