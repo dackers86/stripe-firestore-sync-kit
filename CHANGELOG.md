@@ -4,18 +4,16 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+### Changed
+
+- Entitlements are ordered by revision instead of the clock of each function instance (#484): a list is written only when the record still has the revision read before the list was fetched, else the handler fetches again. A custom entitlement store must now provide `revision(uid)`, and its `apply(uid, state, expected)` takes that revision and answers `conflict` when the record changed meanwhile. Stored documents need no migration; deploy all functions that write entitlements together.
+
 ## [0.0.2]
 
 ### Fixed
 
 - The kit's callable functions answered `INTERNAL` to every signed-in user when installed (#566): firebase-functions starts an app of its own to check the caller's ID token, and the kit then took that for its own app and never started the default one, so Firestore found no default app. The kit now starts the default app whenever it is missing.
 - A stored upcoming-invoice preview is removed when Stripe has no next invoice for its subscription (#500). The removal follows the revision rule of the invoice writes, so a preview written after its fetch began stays. A custom invoice store can provide `removePreview(id, expected)`; without it the preview stays as before.
-
-### Changed
-
-- Entitlements are ordered by revision instead of the clock of each function instance (#484): a list is written only when the record still has the revision read before the list was fetched, else the handler fetches again. A custom entitlement store must now provide `revision(uid)`, and its `apply(uid, state, expected)` takes that revision and answers `conflict` when the record changed meanwhile. Stored documents need no migration; deploy all functions that write entitlements together.
-
-- The function kit no longer reads `FUNCTIONS_REGION` (#530). Its functions take their region from the global options of the kit's source folder. A kit installed by name gets the `FUNCTION_DEFAULT_REGION` setting there. A folder written by `npm run kit:bundle` uses the Firebase CLI's default region, `us-central1`, unless an `index.ts` in it calls `setGlobalOptions({ region })` (see the function kit readme). A `FUNCTIONS_REGION` line in `.env` can be deleted.
 
 ## [0.0.1]
 
@@ -30,6 +28,10 @@ Notable changes to this repository, newest first.
 - A function kit (`function-kit/`) with `stripeWebhook`, `createCheckoutSession` and `createPortalSession`, optional App Check on the two callable functions and a cap on their instances. `npm run kit:bundle` writes a folder that installs without either of the kit's packages being on a registry; their dependencies come from the npm registry.
 - Firestore rules, a backfill for events from the last 30 days, a refresh of the client-readable catalogue, a setup check (`npm run doctor`) and installation, operations and security documentation.
 - Tests that run offline and on the Firestore emulator, optional integration tests against the Stripe test API with a clean-up of the run, and checks of the package contents, licences, secrets and documentation links.
+
+### Changed
+
+- The function kit no longer reads `FUNCTIONS_REGION` (#530). Its functions take their region from the global options of the kit's source folder. A kit installed by name gets the `FUNCTION_DEFAULT_REGION` setting there. A folder written by `npm run kit:bundle` uses the Firebase CLI's default region, `us-central1`, unless an `index.ts` in it calls `setGlobalOptions({ region })` (see the function kit readme). A `FUNCTIONS_REGION` line in `.env` can be deleted.
 
 ### Known limits
 
