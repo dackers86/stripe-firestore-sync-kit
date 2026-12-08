@@ -68,45 +68,42 @@ export function evaluateKitPack(paths) {
   ];
 }
 
-/** -> [problem strings] for the parsed package.json of the kit and of the library. */
-export function evaluateKitManifest(kit, library) {
+const entry = (name) => ({
+  import: { types: `./dist/${name}.d.ts`, default: `./dist/${name}.js` },
+  require: { types: `./dist/${name}.d.cts`, default: `./dist/${name}.cjs` },
+});
+
+/** -> [problem strings] for the parsed package.json. */
+export function evaluateKitManifest(pkg) {
   const problems = [];
-  if (kit.private !== undefined) problems.push('private must not be set: the kit is published');
-  if (JSON.stringify(kit.publishConfig) !== JSON.stringify(PUBLISH_CONFIG))
+  if (pkg.name !== PACKAGE_NAME) problems.push(`the package must be named ${PACKAGE_NAME}`);
+  if (pkg.private !== undefined) problems.push('private must not be set: the package is published');
+  if (JSON.stringify(pkg.publishConfig) !== JSON.stringify(PUBLISH_CONFIG))
     problems.push(`publishConfig must be exactly ${JSON.stringify(PUBLISH_CONFIG)}`);
-  if (kit.version !== library.version)
-    problems.push(`the kit version must equal the library version ${library.version}`);
-  if (kit.repository?.directory !== 'function-kit')
-    problems.push('repository.directory must be function-kit');
-  for (const field of [
-    'name',
-    'description',
-    'license',
-    'repository',
-    'homepage',
-    'bugs',
-    'keywords',
-  ]) {
-    if (kit[field] === undefined || kit[field] === '')
+  for (const field of ['description', 'license', 'repository', 'homepage', 'bugs', 'keywords']) {
+    if (pkg[field] === undefined || pkg[field] === '')
       problems.push(`the field ${field} must be set`);
   }
-  if (kit.repository?.url !== library.repository?.url || kit.bugs?.url !== library.bugs?.url)
-    problems.push('the repository and bugs addresses must be those of the library');
-  if (kit.main !== 'lib/index.js') problems.push('main must be lib/index.js');
-  if (kit.types !== 'lib/index.d.ts') problems.push('types must be lib/index.d.ts');
-  if (kit.peerDependencies?.['firebase-functions'] !== kit.dependencies?.['firebase-functions'])
-    problems.push('the peer range of firebase-functions must equal its dependency range');
-  const entry = kit.exports?.['.'];
-  if (entry?.types !== './lib/index.d.ts' || entry.default !== './lib/index.js')
-    problems.push('exports must map "." to ./lib/index.d.ts and ./lib/index.js');
-  if (kit.dependencies?.[library.name] !== library.version)
-    problems.push(`${library.name} must be the exact library version ${library.version}`);
-  for (const [name, spec] of Object.entries(kit.dependencies ?? {})) {
+  if (pkg.main !== './dist/main.cjs' || pkg.types !== './dist/main.d.ts')
+    problems.push('main and types must be the functions: ./dist/main.cjs and ./dist/main.d.ts');
+  if (JSON.stringify(pkg.exports?.['.']) !== JSON.stringify(entry('main')))
+    problems.push('exports must map "." to the functions in dist/main, for import and require');
+  if (JSON.stringify(pkg.exports?.['./lib']) !== JSON.stringify(entry('index')))
+    problems.push('exports must map "./lib" to the library in dist/index, for import and require');
+  for (const sdk of ['firebase-admin', 'firebase-functions']) {
+    if (pkg.dependencies?.[sdk] === undefined) problems.push(`${sdk} must be a dependency`);
+  }
+  if (
+    Object.keys(pkg.peerDependencies ?? {}).join() !== 'firebase-functions' ||
+    pkg.peerDependencies['firebase-functions'] !== pkg.dependencies?.['firebase-functions']
+  )
+    problems.push('the only peer must be firebase-functions, with its dependency range');
+  for (const [name, spec] of Object.entries(pkg.dependencies ?? {})) {
     if (/^(file|link|git|github|https?)[+:]|^\.{1,2}\//.test(spec))
       problems.push(`${name} must come from the registry, not from ${spec}`);
   }
   for (const name of INSTALL_SCRIPTS) {
-    if (kit.scripts?.[name] !== undefined)
+    if (pkg.scripts?.[name] !== undefined)
       problems.push(`the script ${name} runs when the package is installed or published`);
   }
   return problems;
@@ -243,7 +240,7 @@ function main() {
     const paths = unpack(folder, work, project);
     const problems = [
       ...evaluateKitPack(paths),
-      ...evaluateKitManifest(kit, library),
+      ...evaluateKitManifest(library),
       ...evaluateKitEngines(kit, { ...engines, [library.name]: library.engines }),
     ];
     const sources = [];

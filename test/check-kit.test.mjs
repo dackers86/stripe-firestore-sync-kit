@@ -16,7 +16,10 @@ import {
   wrapperIndex,
 } from '../scripts/check-kit.mjs';
 
-const LIBRARY = '@dacks_developer/stripe-firestore-sync-kit';
+const entry = (name) => ({
+  import: { types: `./dist/${name}.d.ts`, default: `./dist/${name}.js` },
+  require: { types: `./dist/${name}.d.cts`, default: `./dist/${name}.cjs` },
+});
 const PACKED = [
   'README.md',
   'package.json',
@@ -24,37 +27,26 @@ const PACKED = [
   'lib/index.js',
   'lib/index.d.ts',
 ];
-const kit = {
-  name: '@dacks_developer/stripe-firestore-sync-function-kit',
+const pkg = {
+  name: PACKAGE_NAME,
   version: '0.0.1',
   description: 'd',
   license: 'Apache-2.0',
   publishConfig: PUBLISH_CONFIG,
-  repository: {
-    type: 'git',
-    url: 'git+https://example.invalid/repo.git',
-    directory: 'function-kit',
-  },
+  repository: { type: 'git', url: 'git+https://example.invalid/repo.git' },
   homepage: 'https://example.invalid/',
   bugs: { url: 'https://example.invalid/issues' },
   keywords: ['k'],
-  main: 'lib/index.js',
-  types: 'lib/index.d.ts',
-  exports: { '.': { types: './lib/index.d.ts', default: './lib/index.js' } },
+  main: './dist/main.cjs',
+  types: './dist/main.d.ts',
+  exports: { '.': entry('main'), './lib': entry('index'), './package.json': './package.json' },
   engines: { node: '>=22' },
   peerDependencies: { 'firebase-functions': '^7.4.0' },
   dependencies: {
     'firebase-admin': '^14.2.0',
     'firebase-functions': '^7.4.0',
-    [LIBRARY]: '0.0.1',
+    stripe: '>=23.2.0 <24',
   },
-};
-const library = {
-  name: LIBRARY,
-  version: '0.0.1',
-  repository: kit.repository,
-  bugs: kit.bugs,
-  engines: { node: '>=22' },
 };
 
 describe('contents of the packed function kit', () => {
@@ -71,72 +63,6 @@ describe('contents of the packed function kit', () => {
   });
 });
 
-describe('manifest of the function kit', () => {
-  it('accepts the public package that depends on the library by its exact version', () => {
-    expect(evaluateKitManifest(kit, library)).toEqual([]);
-  });
-
-  it("refuses a private kit, other publish settings, a wrong directory and a version that is not the library's", () => {
-    expect(evaluateKitManifest({ ...kit, private: true }, library)).toEqual([
-      'private must not be set: the kit is published',
-    ]);
-    for (const publishConfig of [
-      undefined,
-      { access: 'public' },
-      { access: 'public', tag: 'latest' },
-      { ...PUBLISH_CONFIG, provenance: true },
-    ]) {
-      expect(evaluateKitManifest({ ...kit, publishConfig }, library)).toEqual([
-        `publishConfig must be exactly ${JSON.stringify(PUBLISH_CONFIG)}`,
-      ]);
-    }
-    expect(
-      evaluateKitManifest({ ...kit, repository: { ...kit.repository, directory: 'x' } }, library),
-    ).toEqual(['repository.directory must be function-kit']);
-    expect(evaluateKitManifest({ ...kit, version: '0.0.2' }, library)).toEqual([
-      'the kit version must equal the library version 0.0.1',
-    ]);
-  });
-
-  it('wants every package field, and the addresses of the library', () => {
-    for (const field of ['name', 'description', 'license', 'homepage', 'bugs', 'keywords']) {
-      expect(evaluateKitManifest({ ...kit, [field]: undefined }, library), field).toContain(
-        `the field ${field} must be set`,
-      );
-    }
-    expect(evaluateKitManifest({ ...kit, bugs: { url: 'https://x.invalid/' } }, library)).toEqual([
-      'the repository and bugs addresses must be those of the library',
-    ]);
-  });
-
-  it('refuses another entry, a library range or path, and install scripts', () => {
-    const problems = evaluateKitManifest(
-      {
-        ...kit,
-        main: 'index.js',
-        dependencies: { [LIBRARY]: '^0.0.1' },
-        scripts: { postinstall: 'node x.js' },
-      },
-      library,
-    );
-    expect(problems).toEqual([
-      'main must be lib/index.js',
-      `the peer range of firebase-functions must equal its dependency range`,
-      `${LIBRARY} must be the exact library version 0.0.1`,
-      'the script postinstall runs when the package is installed or published',
-    ]);
-    for (const spec of ['file:..', 'link:../x', 'git+https://example.invalid/x.git', '../x']) {
-      expect(
-        evaluateKitManifest(
-          { ...kit, dependencies: { ...kit.dependencies, other: spec } },
-          library,
-        ),
-        spec,
-      ).toEqual([`other must come from the registry, not from ${spec}`]);
-    }
-  });
-});
-
 describe('declarations of the function kit', () => {
   it('accepts the declarations beside the built entry and no other file of lib', () => {
     expect(evaluateKitPack([...PACKED, 'lib/chunk.js', 'lib/chunk.d.ts'])).toEqual([]);
@@ -144,110 +70,79 @@ describe('declarations of the function kit', () => {
       'unexpected file in the kit package: lib/index.js.map',
     ]);
   });
-
-  it('wants the types entry and the exports map of the manifest', () => {
-    const without = { ...kit, types: undefined, exports: undefined };
-    expect(evaluateKitManifest(without, library)).toEqual([
-      'types must be lib/index.d.ts',
-      'exports must map "." to ./lib/index.d.ts and ./lib/index.js',
-    ]);
-    expect(
-      evaluateKitManifest({ ...kit, exports: { '.': { default: './lib/index.js' } } }, library),
-    ).toEqual(['exports must map "." to ./lib/index.d.ts and ./lib/index.js']);
-  });
-
-  it('accepts a wrapper that builds and names the first error of one that does not', () => {
-    expect(evaluateWrapperBuild(0, '')).toEqual([]);
-    const output = [
-      "/tmp/x/wrapper/src/index.ts(36,15): error TS7016: Could not find a declaration file for module 'kit'.",
-      'Found 1 error.',
-    ].join('\n');
-    expect(evaluateWrapperBuild(2, output)).toEqual([
-      "the wrapper that firebase-tools writes does not build against the packed kit: TS7016: Could not find a declaration file for module 'kit'.",
-    ]);
-    expect(evaluateWrapperBuild(1, '')).toEqual([
-      'the wrapper that firebase-tools writes does not build against the packed kit: no message',
-    ]);
-  });
-
-  it('writes the package name into the wrapper template', () => {
-    expect(wrapperIndex('export * from "{{PACKAGE_NAME}}"; // {{PACKAGE_NAME}}', 'a-kit')).toBe(
-      'export * from "a-kit"; // a-kit',
-    );
-  });
 });
 
-describe('the SDK peer range of the function kit', () => {
-  it('equals the dependency range of firebase-functions, and is wanted', () => {
-    expect(
-      evaluateKitManifest(
-        { ...kit, peerDependencies: { 'firebase-functions': '^7.0.0' } },
-        library,
-      ),
-    ).toEqual(['the peer range of firebase-functions must equal its dependency range']);
-    expect(evaluateKitManifest({ ...kit, peerDependencies: undefined }, library)).toEqual([
-      'the peer range of firebase-functions must equal its dependency range',
+describe('manifest of the package', () => {
+  it('accepts the one public package with the functions as its main entry and the library as ./lib', () => {
+    expect(evaluateKitManifest(pkg)).toEqual([]);
+  });
+
+  it('refuses another name, the name of the former kit package, a private package and other publish settings', () => {
+    expect(evaluateKitManifest({ ...pkg, name: RETIRED_NAME })).toEqual([
+      `the package must be named ${PACKAGE_NAME}`,
     ]);
-  });
-});
-
-describe('Node engine of the package', () => {
-  const deps = {
-    'firebase-admin': { node: '>=22' },
-    stripe: { node: '>=20.1.0' },
-    other: undefined,
-  };
-
-  it('accepts a floor that every runtime dependency admits', () => {
-    expect(evaluateKitEngines(kit, deps)).toEqual([]);
-  });
-
-  it.each(['22', '22.x', '^22', '>=22.1', '', undefined])('refuses the engine %s', (node) => {
-    expect(evaluateKitEngines({ engines: { node } }, deps)).toEqual([
-      'engines.node of the package must be a floor such as ">=22"',
+    expect(evaluateKitManifest({ ...pkg, private: true })).toEqual([
+      'private must not be set: the package is published',
     ]);
-  });
-
-  it('names a dependency that asks for more, and a range it cannot read', () => {
-    expect(evaluateKitEngines({ engines: { node: '>=20' } }, deps)).toEqual([
-      'firebase-admin asks for Node >=22, the package admits >=20',
-    ]);
-    expect(evaluateKitEngines(kit, { x: { node: '^20 || ^22' } })).toEqual([
-      'x has a Node range this check cannot read: ^20 || ^22',
-    ]);
-  });
-});
-
-describe('imports of the built functions', () => {
-  it("accepts Node modules, relative files, declared dependencies with their subpaths and the library's entry", () => {
-    const source = `import { a } from 'firebase-admin/app';\nimport 'node:fs';\nimport b from './b.js';\nimport { c } from '${PACKAGE_NAME}/lib';`;
-    expect(
-      evaluateKitImports('dist/main.js', source, kit.dependencies, [`${PACKAGE_NAME}/lib`]),
-    ).toEqual([]);
-  });
-
-  it('names a package that the package does not declare', () => {
-    const source = `import x from 'left-pad';\nconst y = await import('@scope/pkg/sub');\nimport z from '${PACKAGE_NAME}';`;
-    expect(evaluateKitImports('dist/main.js', source, kit.dependencies, [])).toEqual([
-      'dist/main.js imports left-pad, which the package does not declare',
-      'dist/main.js imports @scope/pkg/sub, which the package does not declare',
-      `dist/main.js imports ${PACKAGE_NAME}, which the package does not declare`,
-    ]);
-  });
-
-  it('asks for the library to stay an import of its ./lib entry, so that its code is not copied in', () => {
-    expect(evaluateLibraryImport(['import { a } from "lib/lib";'], 'lib')).toEqual([]);
-    for (const source of ['import { a } from "lib";', "import { a } from './lib.js';"]) {
-      expect(evaluateLibraryImport([source], 'lib')).toEqual([
-        "the built functions do not import lib/lib: the library's code was copied in",
+    for (const publishConfig of [
+      undefined,
+      { access: 'public' },
+      { access: 'public', tag: 'latest' },
+    ]) {
+      expect(evaluateKitManifest({ ...pkg, publishConfig })).toEqual([
+        `publishConfig must be exactly ${JSON.stringify(PUBLISH_CONFIG)}`,
       ]);
     }
   });
 
-  it('accepts exactly the three functions that a deployment creates, in either format', () => {
-    expect(evaluateExports([...FUNCTIONS])).toEqual([]);
-    expect(evaluateExports(['stripeWebhook', 'extra'], 'CommonJS')).toEqual([
-      'the packed main entry exports extra, stripeWebhook through CommonJS; expected createCheckoutSession, createPortalSession, stripeWebhook',
+  it('wants every package field', () => {
+    for (const field of ['description', 'license', 'repository', 'homepage', 'bugs', 'keywords']) {
+      expect(evaluateKitManifest({ ...pkg, [field]: undefined }), field).toEqual([
+        `the field ${field} must be set`,
+      ]);
+    }
+  });
+
+  it('refuses the library as the main entry, and an entry map without the functions or the library', () => {
+    expect(
+      evaluateKitManifest({
+        ...pkg,
+        main: './dist/index.cjs',
+        exports: { '.': entry('index'), './package.json': './package.json' },
+      }),
+    ).toEqual([
+      'main and types must be the functions: ./dist/main.cjs and ./dist/main.d.ts',
+      'exports must map "." to the functions in dist/main, for import and require',
+      'exports must map "./lib" to the library in dist/index, for import and require',
+    ]);
+  });
+
+  it('wants both SDKs as dependencies and firebase-functions as the only peer, with the same range', () => {
+    expect(
+      evaluateKitManifest({
+        ...pkg,
+        dependencies: { stripe: '>=23.2.0 <24' },
+        peerDependencies: { 'firebase-functions': '^7.4.0', stripe: '>=23' },
+      }),
+    ).toEqual([
+      'firebase-admin must be a dependency',
+      'firebase-functions must be a dependency',
+      'the only peer must be firebase-functions, with its dependency range',
+    ]);
+    expect(
+      evaluateKitManifest({ ...pkg, peerDependencies: { 'firebase-functions': '^7.0.0' } }),
+    ).toEqual(['the only peer must be firebase-functions, with its dependency range']);
+  });
+
+  it('refuses a local or git dependency and install scripts', () => {
+    for (const spec of ['file:..', 'link:../x', 'git+https://example.invalid/x.git', '../x']) {
+      expect(
+        evaluateKitManifest({ ...pkg, dependencies: { ...pkg.dependencies, other: spec } }),
+        spec,
+      ).toEqual([`other must come from the registry, not from ${spec}`]);
+    }
+    expect(evaluateKitManifest({ ...pkg, scripts: { postinstall: 'node x.js' } })).toEqual([
+      'the script postinstall runs when the package is installed or published',
     ]);
   });
 });
@@ -294,6 +189,89 @@ describe('the packages of the repository', () => {
     ).toEqual([
       'release-please must release the root package only',
       'release-please writes a version into function-kit/package.json: a second package',
+    ]);
+  });
+});
+
+describe('the wrapper that the install writes', () => {
+  it('accepts a wrapper that builds and names the first error of one that does not', () => {
+    expect(evaluateWrapperBuild(0, '')).toEqual([]);
+    const output = [
+      "/tmp/x/wrapper/src/index.ts(36,15): error TS7016: Could not find a declaration file for module 'kit'.",
+      'Found 1 error.',
+    ].join('\n');
+    expect(evaluateWrapperBuild(2, output)).toEqual([
+      "the wrapper that firebase-tools writes does not build against the packed kit: TS7016: Could not find a declaration file for module 'kit'.",
+    ]);
+    expect(evaluateWrapperBuild(1, '')).toEqual([
+      'the wrapper that firebase-tools writes does not build against the packed kit: no message',
+    ]);
+  });
+
+  it('writes the package name into the wrapper template', () => {
+    expect(wrapperIndex('export * from "{{PACKAGE_NAME}}"; // {{PACKAGE_NAME}}', 'a-kit')).toBe(
+      'export * from "a-kit"; // a-kit',
+    );
+  });
+});
+
+describe('Node engine of the package', () => {
+  const deps = {
+    'firebase-admin': { node: '>=22' },
+    stripe: { node: '>=20.1.0' },
+    other: undefined,
+  };
+
+  it('accepts a floor that every runtime dependency admits', () => {
+    expect(evaluateKitEngines(pkg, deps)).toEqual([]);
+  });
+
+  it.each(['22', '22.x', '^22', '>=22.1', '', undefined])('refuses the engine %s', (node) => {
+    expect(evaluateKitEngines({ engines: { node } }, deps)).toEqual([
+      'engines.node of the package must be a floor such as ">=22"',
+    ]);
+  });
+
+  it('names a dependency that asks for more, and a range it cannot read', () => {
+    expect(evaluateKitEngines({ engines: { node: '>=20' } }, deps)).toEqual([
+      'firebase-admin asks for Node >=22, the package admits >=20',
+    ]);
+    expect(evaluateKitEngines(pkg, { x: { node: '^20 || ^22' } })).toEqual([
+      'x has a Node range this check cannot read: ^20 || ^22',
+    ]);
+  });
+});
+
+describe('imports of the built functions', () => {
+  it("accepts Node modules, relative files, declared dependencies with their subpaths and the library's entry", () => {
+    const source = `import { a } from 'firebase-admin/app';\nimport 'node:fs';\nimport b from './b.js';\nimport { c } from '${PACKAGE_NAME}/lib';`;
+    expect(
+      evaluateKitImports('dist/main.js', source, pkg.dependencies, [`${PACKAGE_NAME}/lib`]),
+    ).toEqual([]);
+  });
+
+  it('names a package that the package does not declare', () => {
+    const source = `import x from 'left-pad';\nconst y = await import('@scope/pkg/sub');\nimport z from '${PACKAGE_NAME}';`;
+    expect(evaluateKitImports('dist/main.js', source, pkg.dependencies, [])).toEqual([
+      'dist/main.js imports left-pad, which the package does not declare',
+      'dist/main.js imports @scope/pkg/sub, which the package does not declare',
+      `dist/main.js imports ${PACKAGE_NAME}, which the package does not declare`,
+    ]);
+  });
+
+  it('asks for the library to stay an import of its ./lib entry, so that its code is not copied in', () => {
+    expect(evaluateLibraryImport(['import { a } from "lib/lib";'], 'lib')).toEqual([]);
+    for (const source of ['import { a } from "lib";', "import { a } from './lib.js';"]) {
+      expect(evaluateLibraryImport([source], 'lib')).toEqual([
+        "the built functions do not import lib/lib: the library's code was copied in",
+      ]);
+    }
+  });
+
+  it('accepts exactly the three functions that a deployment creates, in either format', () => {
+    expect(evaluateExports([...FUNCTIONS])).toEqual([]);
+    expect(evaluateExports(['stripeWebhook', 'extra'], 'CommonJS')).toEqual([
+      'the packed main entry exports extra, stripeWebhook through CommonJS; expected createCheckoutSession, createPortalSession, stripeWebhook',
     ]);
   });
 });
