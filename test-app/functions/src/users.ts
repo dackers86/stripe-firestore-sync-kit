@@ -2,7 +2,7 @@
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { onUserCreated, onUserDeleted } from 'firebase-functions/identity';
-import * as kit from '@dacks_developer/stripe-firestore-sync-kit';
+import * as kit from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import { erasedStore, log, secrets, stripeKey } from './shared.js';
 
 export const userCreated = onUserCreated({ secrets }, (event) =>

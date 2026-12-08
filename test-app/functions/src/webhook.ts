@@ -4,7 +4,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import {
   createFirestoreEventStore,
   createWebhookFunction,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import { handlers } from './handlers.js';
 import { log, secrets, webhookSecret } from './shared.js';
 

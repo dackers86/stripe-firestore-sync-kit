@@ -3,7 +3,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getFunctions } from 'firebase-admin/functions';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onTaskDispatched } from 'firebase-functions/tasks';
-import * as kit from '@dacks_developer/stripe-firestore-sync-kit';
+import * as kit from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import { handlers } from './handlers.js';
 import { log, secrets, stripeKey, webhookSecret } from './shared.js';
 

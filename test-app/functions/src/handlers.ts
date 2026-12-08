@@ -1,7 +1,7 @@
 // Feature: payments, invoices, subscriptions, claims, refunds and disputes, entitlements, catalogue and customer records.
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import * as kit from '@dacks_developer/stripe-firestore-sync-kit';
+import * as kit from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import { erasedStore, log, stripeKey } from './shared.js';
 
 export function handlers() {
