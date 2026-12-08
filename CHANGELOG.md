@@ -6,6 +6,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The kit's callable functions answered `INTERNAL` to every signed-in user when installed (#566): firebase-functions starts an app of its own to check the caller's ID token, and the kit then took that for its own app and never started the default one, so Firestore found no default app. The kit now starts the default app whenever it is missing.
 - A stored upcoming-invoice preview is removed when Stripe has no next invoice for its subscription (#500). The removal follows the revision rule of the invoice writes, so a preview written after its fetch began stays. A custom invoice store can provide `removePreview(id, expected)`; without it the preview stays as before.
 
 ### Changed

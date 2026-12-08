@@ -17,8 +17,15 @@ import {
 } from './params.js';
 import { answerWebhook } from './webhook.js';
 
+/** The name firebase-admin gives the app that `initializeApp()` starts without a name. */
+const DEFAULT_APP = '[DEFAULT]';
+
+/**
+ * Firestore on the default app, started on first use. Other apps can exist before it: firebase-functions starts an app of its own to check the ID
+ * token of a signed-in caller, so the default app is looked for by name rather than assumed from any app being there.
+ */
 function database() {
-  if (getApps().length === 0) initializeApp();
+  if (!getApps().some((app) => app.name === DEFAULT_APP)) initializeApp();
   return getFirestore();
 }
 
