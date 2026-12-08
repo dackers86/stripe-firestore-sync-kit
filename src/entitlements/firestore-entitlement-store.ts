@@ -2,6 +2,8 @@ import type {
   FirestorePaymentStoreOptions,
   PaymentDatabase,
 } from '../payments/firestore-payment-store.js';
+import { randomUUID } from 'node:crypto';
+import { NO_RECORD, revisionOf } from '../revision.js';
 import type { EntitlementState, EntitlementStore } from './types.js';
 import { isUserId } from '../user-id.js';
 
@@ -39,10 +41,24 @@ export function createFirestoreEntitlementStore(
   const collection = options.collection ?? 'stripeEntitlements';
   if (!COLLECTION.test(collection))
     throw new TypeError('collection is not a valid collection name');
+  const refOf = (uid: string) => {
+    if (!isUserId(uid)) throw new TypeError('not a user id');
+    return db.collection(collection).doc(uid);
+  };
+  const revisionOfData = (data: Record<string, unknown> | undefined): string => {
+    if (data === undefined) return NO_RECORD;
+    const at = data['observedAt'];
+    return revisionOf(data['revision'], typeof at === 'number' ? at : 0);
+  };
   return {
+    async revision(uid: string) {
+      const ref = refOf(uid);
+      return db.runTransaction(async (transaction) =>
+        revisionOfData((await transaction.get(ref)).data()),
+      );
+    },
     async apply(uid: string, state: EntitlementState) {
-      if (!isUserId(uid)) throw new TypeError('not a user id');
-      const ref = db.collection(collection).doc(uid);
+      const ref = refOf(uid);
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
         const seen = current?.['observedAt'];
@@ -52,7 +68,12 @@ export function createFirestoreEntitlementStore(
         if (!removed && typeof seen === 'number' && seen > state.observedAt) return 'stale';
         transaction.set(
           ref,
-          { ...state, features: [...state.features], ...(removed && { customerDeleted: false }) },
+          {
+            ...state,
+            features: [...state.features],
+            revision: randomUUID(),
+            ...(removed && { customerDeleted: false }),
+          },
           { merge: true },
         );
         return 'written';
@@ -79,6 +100,7 @@ export function createFirestoreEntitlementStore(
               features: [],
               truncated: false,
               customerDeleted: true,
+              revision: randomUUID(),
               observedAt: typeof seen === 'number' && seen > observedAt ? seen : observedAt,
             },
             { merge: true },

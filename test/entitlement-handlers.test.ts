@@ -95,7 +95,9 @@ describe('entitlements.active_entitlement_summary.updated', () => {
     expect(response).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
     // the customer is read once more after features were written, in case it was deleted meanwhile
     expect(t.calls).toEqual(['customer:cus_test_1', 'list:cus_test_1', 'customer:cus_test_1']);
-    expect(t.db.docs.get(DOC)).toEqual({
+    const { revision, ...stored } = t.db.docs.get(DOC) as Record<string, unknown>;
+    expect(typeof revision).toBe('string');
+    expect(stored).toEqual({
       customerId: 'cus_test_1',
       features: ['export', 'sso'],
       truncated: false,
@@ -217,6 +219,7 @@ describe('entitlements.active_entitlement_summary.updated', () => {
       'customerId',
       'features',
       'observedAt',
+      'revision',
       'truncated',
     ]);
   });

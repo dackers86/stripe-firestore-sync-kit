@@ -21,7 +21,7 @@ describe('entitlement documents on the emulator', () => {
       'written',
     );
     expect((await db.collection(collection).get()).size).toBe(1);
-    expect((await db.collection(collection).doc('user_1').get()).data()).toEqual({
+    expect((await db.collection(collection).doc('user_1').get()).data()).toMatchObject({
       ...STATE,
       features: ['export'],
       observedAt: 2_000,

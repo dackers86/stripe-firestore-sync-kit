@@ -14,7 +14,7 @@ describe('createFirestoreEntitlementStore', () => {
   it('writes one document per user and answers written', async () => {
     const db = createFakePaymentDb();
     expect(await createFirestoreEntitlementStore(db).apply('user_1', STATE)).toBe('written');
-    expect(db.docs.get('stripeEntitlements/user_1')).toEqual(STATE);
+    expect(db.docs.get('stripeEntitlements/user_1')).toMatchObject(STATE);
   });
 
   it('writes the same state twice without changing it (repeat-safe)', async () => {
@@ -23,7 +23,7 @@ describe('createFirestoreEntitlementStore', () => {
     await store.apply('user_1', STATE);
     await store.apply('user_1', STATE);
     expect(db.docs.size).toBe(1);
-    expect(db.docs.get('stripeEntitlements/user_1')).toEqual(STATE);
+    expect(db.docs.get('stripeEntitlements/user_1')).toMatchObject(STATE);
   });
 
   it('replaces the list of features, so a revoked feature disappears', async () => {
@@ -44,6 +44,28 @@ describe('createFirestoreEntitlementStore', () => {
       'stale',
     );
     expect(db.docs.get('stripeEntitlements/user_1')?.['features']).toEqual(['export', 'sso']);
+  });
+
+  it('gives every write and every emptying a new revision', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreEntitlementStore(db);
+    const revisions = [await store.revision('user_1')];
+    await store.apply('user_1', STATE);
+    revisions.push(await store.revision('user_1'));
+    await store.apply('user_1', STATE);
+    revisions.push(await store.revision('user_1'));
+    await store.clearCustomer('cus_test_1', 2_000);
+    revisions.push(await store.revision('user_1'));
+    expect(revisions[0]).toBe('absent');
+    expect(new Set(revisions).size).toBe(4);
+  });
+
+  it('reads the revision of a record that an earlier version wrote without one from its time', async () => {
+    const db = createFakePaymentDb();
+    db.docs.set('stripeEntitlements/user_1', { ...STATE, observedAt: 700 });
+    const store = createFirestoreEntitlementStore(db);
+    expect(await store.revision('user_1')).toBe('@700');
+    expect(await store.revision('user_2')).toBe('absent');
   });
 
   it('keeps fields it does not own', async () => {

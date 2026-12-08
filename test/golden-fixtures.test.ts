@@ -58,7 +58,7 @@ const RECORD_EVENT_TYPES = Object.keys({
   ...createEntitlementHandlers({
     erased: false,
     stripe: { customers: { retrieve: unused }, entitlements: { listActive: unused } },
-    entitlements: { apply: unused, clearCustomer: unused },
+    entitlements: { revision: unused, apply: unused, clearCustomer: unused },
   }),
 }).sort();
 const ALL_EVENT_TYPES = [

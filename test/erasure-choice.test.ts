@@ -37,7 +37,7 @@ const PARTS: Record<string, (over: object) => unknown> = {
   createEntitlementHandlers: (over) =>
     kit.createEntitlementHandlers({
       stripe: { customers: { retrieve: noop }, entitlements: { listActive: noop } },
-      entitlements: { apply: noop, clearCustomer: noop },
+      entitlements: { revision: noop, apply: noop, clearCustomer: noop },
       ...over,
     } as never),
   createFlagHandlers: (over) =>

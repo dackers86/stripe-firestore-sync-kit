@@ -33,6 +33,10 @@ export interface EntitlementState {
 /** Where entitlement documents live, one per user. */
 export interface EntitlementStore {
   /**
+   * The revision of the user's record, or of its absence: an opaque string that every `apply` and every `clearCustomer` changes.
+   */
+  revision(uid: string): Promise<string>;
+  /**
    * Writes the state unless a newer one is already stored, or the stored record says that this customer was deleted. Resolves
    * `written` or `stale`.
    */
