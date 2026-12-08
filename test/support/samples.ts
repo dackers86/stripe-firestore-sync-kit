@@ -37,6 +37,7 @@ export const RUN_SAMPLES = [
   'docs/installation-guide.md#1',
   'docs/installation-guide.md#2',
   'docs/installation-guide.md#3',
+  'docs/installation-guide.md#4',
   'docs/mobile-payment-sheet.md#0',
   'docs/mobile-payment-sheet.md#1',
   'docs/mobile-payment-sheet.md#2',

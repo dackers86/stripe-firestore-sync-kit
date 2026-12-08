@@ -94,7 +94,7 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 
 **An invoice whose user id is only on the Stripe customer is not stored.** The invoice handlers read the user id from the subscription metadata on the invoice and nowhere else, so `firebaseUid` in the customer's metadata is not used, although the subscription sync does use it. The skip has the code `no_user_id`. The webhook handler, or the worker in the queued flow, writes it to its `log` function: as `handler_skipped` when another composed handler applies the event, and as `skipped` when none does (always for `invoice.upcoming`, which the sync does not handle). The line holds the code, the event id and the event type only. Without a `log` function nothing is logged. To have such invoices stored, put the user id into the subscription metadata, as the Checkout function does.
 
-With the queued flow the endpoint answers before any handler runs, and a worker function takes the job from your queue. Firebase's Cloud Tasks integration can be that queue (`onTaskDispatched` from `firebase-functions/tasks` for the worker, `getFunctions().taskQueue(name).enqueue(data)` from `firebase-admin/functions`); retry settings are set per queue. [^firebase-task-functions] Set them on the worker (`retryConfig` of `onTaskDispatched`, for example `{ maxAttempts: 6, minBackoffSeconds: 10, maxBackoffSeconds: 300, maxDoublings: 3 }`): on the deployed test project a queue on its defaults (3 attempts, minimum backoff 0.1 seconds) ran all three attempts of a failing job within about one second, so a fault that lasts a few seconds left the record `queued` for good. Google's pages give "Maximum task size 1 MiB" (quotas) and "The maximum task size is 100KB" (creating a task), which conflict, and say that a task name deduplicates for up to 24 hours after the task is deleted. [^cloud-tasks-quotas] Limits of the queued flow: handler effects are at least once (a crash after the handler and before the record is completed runs the handler again on the retry, and Cloud Tasks itself can run a task twice), so handlers must be safe to run again; and a job that the queue loses after the endpoint answered 200 is not redelivered by Stripe, so the queue must be durable. The kit has no sweep for records stuck in `queued`: the app's own sweep reads the `stripeEvents` documents whose outcome is `queued`.
+With the queued flow the endpoint answers before any handler runs, and a worker function takes the job from your queue. Firebase's Cloud Tasks integration can be that queue (`onTaskDispatched` from `firebase-functions/tasks` for the worker, `getFunctions().taskQueue(name).enqueue(data)` from `firebase-admin/functions`); retry settings are set per queue. [^firebase-task-functions] Set them on the worker (`retryConfig` of `onTaskDispatched`, for example `{ maxAttempts: 6, minBackoffSeconds: 10, maxBackoffSeconds: 300, maxDoublings: 3 }`): on the deployed test project a queue on its defaults (3 attempts, minimum backoff 0.1 seconds) ran all three attempts of a failing job within about one second, so a fault that lasts a few seconds left the record `queued` for good. Google's pages give "Maximum task size 1 MiB" (quotas) and "The maximum task size is 100KB" (creating a task), which conflict, and say that a task name deduplicates for up to 24 hours after the task is deleted. [^cloud-tasks-quotas] Limits of the queued flow: handler effects are at least once (a crash after the handler and before the record is completed runs the handler again on the retry, and Cloud Tasks itself can run a task twice), so handlers must be safe to run again; and a job that the queue loses after the endpoint answered 200 is not redelivered by Stripe, so the queue must be durable. A job that used up its retries is not run again by the queue, and its record stays `queued` until `createQueuedEventReplay` (below) puts it back on the queue.
 
 **Queued processing sample.** The endpoint, the queue and the worker together. The function name in `taskQueue(...)` is the name of the worker export:
 
@@ -163,6 +163,39 @@ export const stripeWorker = onTaskDispatched<QueuedEvent>(
   },
 );
 ```
+
+**Replay of records that stay queued.** The task queue tries a job as often as its retry settings allow (`retryConfig`, such as `maxAttempts`)[^firebase-task-functions]; after the last try the record stays `queued`. `createQueuedEventReplay` finds such records, fetches each event from Stripe again by its id (the ledger keeps no event body) and puts it on the queue again, the same job the endpoint enqueues. Run it on a schedule, beside the sample above:
+
+```ts
+import { onSchedule } from 'firebase-functions/scheduler';
+import { defineSecret } from 'firebase-functions/params';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getFunctions } from 'firebase-admin/functions';
+import {
+  createFirestoreEventLedger,
+  createQueuedEventReplay,
+  createStripeEventsApi,
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
+
+const stripeKey = defineSecret('STRIPE_KEY');
+
+export const stripeQueuedReplay = onSchedule(
+  { schedule: 'every 60 minutes', secrets: [stripeKey] },
+  async () => {
+    const replay = createQueuedEventReplay({
+      ledger: createFirestoreEventLedger(getFirestore()),
+      queue: {
+        enqueue: (job) => getFunctions().taskQueue('stripeWorker').enqueue(job),
+      },
+      events: createStripeEventsApi(stripeKey.value()),
+      minAgeMinutes: 60,
+    });
+    await replay();
+  },
+);
+```
+
+Set `minAgeMinutes` longer than the queue's retries can take, so a job the queue still retries is left alone; a replay that overlaps a retry records nothing twice, because the worker skips an event that is already finished. Stripe keeps events for 30 days, so an older record cannot be replayed and stays `queued` (`replay_unavailable`). The Firestore ledger reads at most 1,000 queued records per run, without a composite index, and replays the oldest of those that are old enough.
 
 Use the same `handlers` registry as for the inline webhook. The identity that enqueues needs the `cloudtasks.tasks.create` permission and permission to use the task's service account, and the identity that calls the worker needs `cloudfunctions.functions.invoke`; see [IAM Permissions](https://firebase.google.com/docs/functions/task-functions#iam-permissions) on Firebase's task queue page. [^firebase-task-functions] The sample keeps the default region.
 
@@ -387,6 +420,14 @@ The queued endpoint takes the same `endpointSecret`, `toleranceSeconds`, `ttlDay
 | `queue`             | Queue        | Where the job goes; yours. It must accept one event more than once, deliver a job again after the worker threw, and resolve only when the job is safely queued.                                                                            | must provide `enqueue`                                          |
 | `handlers` (worker) | Handlers     | One handler per event type, as for the webhook.                                                                                                                                                                                            | an object of functions                                          |
 | `mode`              | Mode         | For the queued endpoint, which has no handlers: set `stripeKeyMode(key)` for a live key (default test). The worker takes it from its handlers.                                                                                             | `live` or `test`; a mode that differs from the handlers' throws |
+
+`createQueuedEventReplay` takes the same `ledger` and `queue`, and the options below. One run answers how many records it found, enqueued, found finished meanwhile, could not fetch from Stripe (`unavailable`), refused, and failed on; a refused, unavailable or failed record stays `queued`.
+
+| Option          | Label         | Description                                                                                                                      | Validation                     | Default |
+| --------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------- |
+| `events`        | Events source | Fetches an event by id: `createStripeEventsApi(key)` with the key of the worker's handlers. An event of another mode is refused. | must provide `retrieve`        | none    |
+| `minAgeMinutes` | Minimum age   | A record is replayed only once it was received this long ago.                                                                    | a whole number from 1 to 43200 | 60      |
+| `maxEvents`     | Records a run | The most records one run replays; a later run takes the rest.                                                                    | a whole number from 1 to 1000  | 100     |
 
 ### Webhook (`createWebhookHandler`, and `createWebhookFunction` with a different `endpointSecret`)
 

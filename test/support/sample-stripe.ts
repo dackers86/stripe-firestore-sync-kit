@@ -55,6 +55,10 @@ function resource(path: string): unknown {
     apply: (_target, _self, args: unknown[]) => {
       calls.push(path);
       let answer = ANSWERS[path] ?? (path.endsWith('.list') ? page : { livemode: false });
+      if (path === 'events.retrieve') {
+        // an event of a type with no handler, by the id asked for
+        answer = { id: args[0], object: 'event', type: 'some.future.event', livemode: false };
+      }
       if (path === 'checkout.sessions.create') {
         const sent = args[0] as { metadata?: unknown };
         answer = { ...answer, metadata: sent.metadata ?? {}, created: now() };

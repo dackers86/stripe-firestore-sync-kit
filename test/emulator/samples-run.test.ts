@@ -116,7 +116,30 @@ const app = () => (getApps()[0] ?? initializeApp(), getFirestore());
 
 const RUNS: Record<SampleId, () => Promise<void>> = {
   'README.md#0': async () => webhook(await load('README.md#0')),
-  'docs/installation-guide.md#1': async () => webhook(await load('docs/installation-guide.md#1')),
+  'docs/installation-guide.md#2': async () => webhook(await load('docs/installation-guide.md#2')),
+  'docs/installation-guide.md#1': async () => {
+    enqueued.length = 0;
+    const mod = await load(
+      'docs/installation-guide.md#1',
+      "import { initializeApp } from 'firebase-admin/app';\ninitializeApp();",
+    );
+    const id = `evt_replay_${String(Date.now())}`;
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    await app()
+      .collection('stripeEvents')
+      .doc(id)
+      .set({ type: 'some.future.event', receivedAt: old, outcome: 'queued' });
+    await (mod['stripeQueuedReplay'] as Callable).run({});
+    expect(calls).toContain('events.retrieve');
+    const job = enqueued.find(
+      (item) => (item.data as { event?: { id?: unknown } }).event?.id === id,
+    );
+    expect(job?.queue).toBe('stripeWorker');
+    expect(job?.data).toMatchObject({
+      event: { id, type: 'some.future.event', livemode: false },
+      receivedMs: Date.parse(old),
+    });
+  },
   'docs/installation-guide.md#0': async () => {
     enqueued.length = 0;
     const mod = await load('docs/installation-guide.md#0');
@@ -128,15 +151,15 @@ const RUNS: Record<SampleId, () => Promise<void>> = {
     await (mod['stripeWorker'] as Callable).run({ data: enqueued[0]?.data });
     expect(await result.outcome()).toBe('skipped');
   },
-  'docs/installation-guide.md#2': async () => {
-    const mod = await load('docs/installation-guide.md#2');
+  'docs/installation-guide.md#3': async () => {
+    const mod = await load('docs/installation-guide.md#3');
     expect(await call(mod, 'createCheckout', { priceId: 'price_REPLACE_ME' })).toHaveProperty(
       'url',
     );
     expect(calls).toContain('checkout.sessions.create');
   },
-  'docs/installation-guide.md#3': async () => {
-    const mod = await load('docs/installation-guide.md#3');
+  'docs/installation-guide.md#4': async () => {
+    const mod = await load('docs/installation-guide.md#4');
     await expect(call(mod, 'openPortal', {})).rejects.toMatchObject({ message: 'no_customer' });
   },
   'examples/checkout-and-portal/index.ts': async () => {
