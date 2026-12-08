@@ -353,6 +353,7 @@ describe('the installation guide matches the code', () => {
     ).toEqual([]);
     expect(Object.keys(kit.createMemoryEventLedger()).sort()).toEqual([
       'complete',
+      'findQueued',
       'get',
       'reserve',
       'size',
