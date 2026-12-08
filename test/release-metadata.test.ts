@@ -53,6 +53,14 @@ describe('the readme of the published package', () => {
     expect(readme).not.toContain('(in the repository, not in the package) in the repository');
     expect(install).toContain(`npm install ${libraryName}`);
   });
+
+  it('shows the install of the kit first and the library second', () => {
+    const kit = install.indexOf(`firebase functions:kits:install --package ${libraryName}`);
+    expect(kit).toBeGreaterThan(-1);
+    expect(kit).toBeLessThan(install.indexOf(`npm install ${libraryName}`));
+    expect(install).toContain('firebase-tools 15.32.0 or later');
+    expect(install).toContain(`${libraryName}/lib`);
+  });
 });
 
 describe('the pages of the package and of the kit say nothing about their own status', () => {
@@ -62,6 +70,16 @@ describe('the pages of the package and of the kit say nothing about their own st
       expect(read(page), page).not.toMatch(/has no release/);
     }
     expect(read('docs/installation-guide.md')).not.toMatch(/steps were run on \d+ \w+ 20\d\d/);
+    for (const page of [
+      'README.md',
+      'docs/function-kit.md',
+      'docs/function-kit-setup.md',
+      'docs/installation-guide.md',
+    ]) {
+      expect(read(page), page).not.toMatch(
+        /\b(?:alpha|beta|experimental)\b|production[- ]read|not yet (?:published|released)|first release/i,
+      );
+    }
   });
 });
 

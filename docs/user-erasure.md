@@ -58,7 +58,7 @@ import {
   createFirestoreCustomerStore,
   createFirestoreErasedStore,
   createUserErasure,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 // This file can be loaded before the one that starts your other functions, so it starts the app itself.
 initializeApp();

@@ -9,7 +9,7 @@ import {
   createMemoryCustomerStore, // in a real project use createFirestoreCustomerStore
   createPaymentSheet,
   createPaymentSheetStripeClient,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const paymentSheet = createPaymentSheet({
   stripe: createPaymentSheetStripeClient(process.env.STRIPE_TEST_SECRET_KEY),
@@ -87,7 +87,7 @@ import {
   createFirestoreTrialStore,
   createSubscriptionSheet,
   createSubscriptionSheetStripeClient,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const subscriptionSheet = createSubscriptionSheet({
   stripe: createSubscriptionSheetStripeClient(process.env.STRIPE_TEST_SECRET_KEY),

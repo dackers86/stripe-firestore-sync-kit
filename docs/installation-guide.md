@@ -13,7 +13,7 @@ Use a separate Firebase project for test and for live, each with its own Stripe 
 | Need                      | Fact                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Node.js                   | 22 or later (`engines` in `package.json`). The requirement comes from `firebase-admin` 14, which needs Node 22. The `engines` range applies to every install, whatever `firebase-admin` version the project uses, so a project on `firebase-admin` 12 or 13 also needs Node 22 or later to install this kit. A project that must stay on Node 20 cannot use this version and should upgrade Node first.                                            |
-| Peer dependencies         | `stripe` 23.2.0 or later below 24 is required. `firebase-admin` 12.0.0 or later and `firebase-functions` 7.4.0 or later are optional peers: the kit imports neither, and takes the database and the Auth object you pass in.                                                                                                                                                                                                                       |
+| Dependencies              | `firebase-admin` 14.2.0 or later, `firebase-functions` 7.4.0 or later and `stripe` 23.2.0 or later below 24 come with the package. `firebase-functions` is also a peer, so a codebase that already has it keeps one copy. The library takes the database and the Auth object you pass in.                                                                                                                                                          |
 | Stripe                    | A Stripe account in a sandbox (test mode) with a test secret key (`sk_test_`). The kit's Stripe clients take a secret key (`sk_`) or a restricted key (`rk_`) of either mode and read the mode from the key; they throw on a publishable or malformed key, and never print the value. An event or object is used only when its `livemode` matches that mode, also in the answers the Checkout, portal and payment sheet functions get from Stripe. |
 | Firebase                  | A Firebase project with Firestore and Cloud Functions for Firebase, and the Firebase CLI.                                                                                                                                                                                                                                                                                                                                                          |
 | Pinned Stripe API version | `2026-11-18.endive` (`STRIPE_API_VERSION`). A test fails when a package upgrade moves it.                                                                                                                                                                                                                                                                                                                                                          |
@@ -115,7 +115,7 @@ import {
   createSubscriptionHandlers,
   stripeKeyMode,
   type QueuedEvent,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -216,7 +216,7 @@ import {
   createSubscriptionHandlers,
   createInvoiceHandlers,
   createWebhookFunction,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -264,7 +264,7 @@ import {
   createFirestoreCustomerStore,
   createStripeClient,
   type CheckoutErrorCode,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 
@@ -342,7 +342,7 @@ import {
   createFirestoreCustomerStore,
   createPortalSession,
   createPortalStripeClient,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 
