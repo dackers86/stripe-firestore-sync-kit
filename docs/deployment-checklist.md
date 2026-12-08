@@ -43,7 +43,7 @@ Checked on a real project: the policy on `stripeEvents` was created and reported
 - A repeated event is answered `200 duplicate` and runs nothing again, because the event id is already recorded. The golden fixtures replay duplicate, reversed, missing and late events (`test/golden-fixtures.test.ts`).
 - A handler can fail after its work and before the record is written, so work can run twice. Keep your own handlers safe to repeat. See `500 processing_failed` in [troubleshooting.md](troubleshooting.md).
 - Stripe retries a failed delivery for a limited time. An event that never arrived stays missed unless `createBackfill` fetches it, and it can list events from the last 30 days only. See "Recover missed events" in [operations.md](operations.md).
-- A job that the queue loses after the endpoint answered `200` is not redelivered by Stripe, and the kit has no sweep for records stuck in `queued`.
+- A job that the queue loses after the endpoint answered `200` is not redelivered by Stripe. Schedule `createQueuedEventReplay` to put records that stay `queued` back on the queue.
 
 Checked on a real project: a resent event added no second record. Not checked: a delivery retried after a handler failed, and the backfill against a real account.
 

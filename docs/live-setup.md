@@ -58,18 +58,18 @@ Watch the function logs ([logs](https://firebase.google.com/docs/functions/writi
 - `processing_failed`: a handler or the store failed. `misconfigured`: a secret is missing or malformed. `no_match` more than once: a wrong or rolled signing secret.
 - `enqueue_failed` and `invalid_job` in the queued flow.
 - `live_event_refused`, `test_event_refused` or `mode_mismatch`: an endpoint, key or client of the wrong mode.
-- Records in `stripeEvents` whose `outcome` stays `queued`. Query for them on a schedule.
+- Records in `stripeEvents` whose `outcome` stays `queued`, and `replay_unavailable`, `replay_refused` or `replay_failed` from a scheduled `createQueuedEventReplay`.
 
 Stripe shows each delivery as delivered, pending or failed in the Dashboard ([manage webhook endpoints](https://docs.stripe.com/events/manage-webhook-endpoints)). The meaning of each code is in [troubleshooting.md](troubleshooting.md).
 
-The kit does not send alerts, keep metrics or sweep records that stay queued.
+The kit does not send alerts or keep metrics, and it replays records that stay queued only when you schedule `createQueuedEventReplay`.
 
 ## Replay events
 
 - Stripe retries a failed delivery for up to three days in live mode, and three times over a few hours in a sandbox ([webhooks](https://docs.stripe.com/webhooks)).
 - You can resend one event from the Dashboard for up to 15 days, or with `stripe events resend <event_id> --webhook-endpoint=<endpoint_id>` for up to 30 days ([webhooks](https://docs.stripe.com/webhooks)).
 - `createBackfill` lists undelivered events of the last 30 days and runs them through the processor; see "Recover missed events" in [operations.md](operations.md).
-- A record that stays `queued`: resend the event to the queued endpoint, which puts the job on the queue again. The backfill's processor leaves an event that already has a record alone.
+- A record that stays `queued`: a scheduled `createQueuedEventReplay` fetches the event again and puts the job back on the queue; for an event older than Stripe keeps, resend it to the queued endpoint while Stripe allows it. The backfill's processor leaves an event that already has a record alone.
 
 An event recorded as `skipped`, for example for a missing user id, is not run again by a resend or a backfill: it is a duplicate. The kit does not offer a way to run a recorded event again.
 
