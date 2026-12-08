@@ -49,6 +49,7 @@ jobs:
     outputs:
       created: ${{ steps.release.outputs.release_created }}
       sha: ${{ steps.release.outputs.sha }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
@@ -103,7 +104,11 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public --provenance --tag latest
+      - env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next
 
   tag-build:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'dackers86/stripe-firestore-sync-kit' && github.ref == 'refs/heads/main'

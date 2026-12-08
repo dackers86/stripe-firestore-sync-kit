@@ -68,6 +68,16 @@ describe('the one workflow that may publish', () => {
     ],
     ['a second publish', '      - run: npm pack --ignore-scripts\n', '      - run: npm publish\n'],
     [
+      'a release without an explicit tag',
+      ' --access public --provenance --tag latest\n',
+      ' --access public\n',
+    ],
+    [
+      'a release that leaves next behind',
+      '      - env:\n          VERSION: ${{ needs.release.outputs.version }}\n        run: npm dist-tag add',
+      '      - if: false\n        env:\n          VERSION: ${{ needs.release.outputs.version }}\n        run: npm dist-tag add',
+    ],
+    [
       'wider default rights',
       'permissions:\n  contents: read\n\nconcurrency',
       'permissions: write-all\n\nconcurrency',
@@ -108,10 +118,34 @@ describe('the one workflow that may publish', () => {
     expect(withToken).toEqual(['publish', 'tag-publish']);
     const steps = flow.jobs.publish.steps;
     expect(steps.map((step) => step.run).filter(Boolean)).toEqual([
-      'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public',
+      'npm install --global --ignore-scripts npm@11.21.3',
+      'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public --provenance --tag latest',
+      'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next',
     ]);
     expect(steps.some((step) => String(step.uses).startsWith('actions/checkout@'))).toBe(false);
     expect(pinned).not.toMatch(/secrets\./);
+  });
+
+  it('publishes a release under latest and then moves next to the same version, with the npm of the by-hand path', () => {
+    expect(flow.jobs.release.outputs.version).toBe('${{ steps.release.outputs.version }}');
+    const steps = flow.jobs.publish.steps;
+    const tagStep = steps.find((step) => step.run?.startsWith('npm dist-tag'));
+    expect(tagStep).toMatchObject({ env: { VERSION: '${{ needs.release.outputs.version }}' } });
+    expect(steps.indexOf(tagStep)).toBeGreaterThan(
+      steps.findIndex((step) => step.run?.startsWith('npm publish')),
+    );
+    const pins = (job) =>
+      flow.jobs[job].steps.map((step) => step.run).filter((run) => run?.startsWith('npm install'));
+    expect(pins('publish')).toEqual(pins('tag-publish'));
+    expect(pins('publish')).toEqual(['npm install --global --ignore-scripts npm@11.21.3']);
+  });
+
+  it('names an npm tag on every publish line, in both paths', () => {
+    const publishes = Object.values(flow.jobs)
+      .flatMap((job) => job.steps.map((step) => step.run))
+      .filter((run) => /\bnpm publish\b/.test(run ?? ''));
+    expect(publishes).toHaveLength(2);
+    for (const run of publishes) expect(run).toMatch(/ --tag (latest|"\$DIST_TAG")(\s|$)/);
   });
 
   it('has a release configuration that moves every place the version is written', () => {
