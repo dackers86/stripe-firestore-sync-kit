@@ -5,13 +5,17 @@
 // What the text holds: it starts on a push to main only; it does nothing unless the repository variable RELEASE_ENABLED is "true"; release-please
 // opens the release pull request and, once that is merged, creates the tag and the GitHub Release; the checks and the emulator tests then run
 // on that commit, and the one package is packed with the shrinkwrap of its runtime dependencies; and only then, in the protected environment
-// `npm-publish`, the package is published with trusted publishing (no stored token), under the tag its publishConfig names. The job that may ask
-// for an identity token checks out no code and installs nothing from the repository.
+// `npm-publish`, the package is published with trusted publishing (no stored token) and provenance, under the tag `latest` given on the
+// command line (a tarball file is not published under the tag in its publishConfig), and `next` is then moved to the same version, so `next`
+// never points below `latest`. That job uses npm 11.21.3, as dist-tag changes through trusted publishing need npm 11.21.0 or later. The job
+// that may ask for an identity token checks out no code and installs nothing from the repository.
 //
 // A second path is started by hand (workflow_dispatch) and never runs release-please. It builds an existing version tag that is on main and
 // whose package.json holds that version, runs the same checks, packs the package and fails unless the tarball has the sha256 given as input.
-// Only when the `publish` input is true, and again in the environment `npm-publish`, does it publish that same tarball and then move the
-// `latest` tag to it.
+// Only when the `publish` input is true, and again in the environment `npm-publish`, does it publish that same tarball, under the npm tag
+// the `dist_tag` input names (`latest` by default, or `next`): a tarball file is published under the tag given on the command line, not the
+// one in its publishConfig. Publishing under `latest` also moves `next` to the same version, so `next` never points below `latest`. The
+// `verbose` input, off by default, makes npm log those requests in detail.
 
 export const RELEASE_WORKFLOW = 'release.yml';
 
@@ -35,6 +39,17 @@ on:
         required: false
         type: boolean
         default: false
+      verbose:
+        description: Log npm's publish and dist-tag requests in detail
+        required: false
+        type: boolean
+        default: false
+      dist_tag:
+        description: npm tag to publish under; latest also moves next to the same version
+        required: false
+        type: choice
+        options: [latest, next]
+        default: latest
 
 permissions:
   contents: read
@@ -55,6 +70,7 @@ jobs:
     outputs:
       created: \${{ steps.release.outputs.release_created }}
       sha: \${{ steps.release.outputs.sha }}
+      version: \${{ steps.release.outputs.version }}
     steps:
       - id: release
         uses: googleapis/release-please-action@PIN
@@ -109,7 +125,11 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public --provenance --tag latest
+      - env:
+          VERSION: \${{ needs.release.outputs.version }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next
 
   tag-build:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'dackers86/stripe-firestore-sync-kit' && github.ref == 'refs/heads/main'
@@ -198,10 +218,14 @@ jobs:
       - run: npm install --global --ignore-scripts npm@11.21.3
       - env:
           VERSION: \${{ needs.tag-build.outputs.version }}
-        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance
-      - env:
+          VERBOSE: \${{ inputs.verbose && 'true' || '' }}
+          DIST_TAG: \${{ inputs.dist_tag }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance --tag "$DIST_TAG" \${VERBOSE:+--loglevel verbose}
+      - if: inputs.dist_tag == 'latest'
+        env:
           VERSION: \${{ needs.tag-build.outputs.version }}
-        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest
+          VERBOSE: \${{ inputs.verbose && 'true' || '' }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next \${VERBOSE:+--loglevel verbose}
 `;
 
 /** An action pinned by a full commit hash, with the version in a comment: the only form of `uses:` the release workflow takes. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { evaluateWorkflow } from '../scripts/check-pack.mjs';
@@ -68,6 +68,16 @@ describe('the one workflow that may publish', () => {
     ],
     ['a second publish', '      - run: npm pack --ignore-scripts\n', '      - run: npm publish\n'],
     [
+      'a release without an explicit tag',
+      ' --access public --provenance --tag latest\n',
+      ' --access public\n',
+    ],
+    [
+      'a release that leaves next behind',
+      '      - env:\n          VERSION: ${{ needs.release.outputs.version }}\n        run: npm dist-tag add',
+      '      - if: false\n        env:\n          VERSION: ${{ needs.release.outputs.version }}\n        run: npm dist-tag add',
+    ],
+    [
       'wider default rights',
       'permissions:\n  contents: read\n\nconcurrency',
       'permissions: write-all\n\nconcurrency',
@@ -108,10 +118,34 @@ describe('the one workflow that may publish', () => {
     expect(withToken).toEqual(['publish', 'tag-publish']);
     const steps = flow.jobs.publish.steps;
     expect(steps.map((step) => step.run).filter(Boolean)).toEqual([
-      'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public',
+      'npm install --global --ignore-scripts npm@11.21.3',
+      'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public --provenance --tag latest',
+      'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next',
     ]);
     expect(steps.some((step) => String(step.uses).startsWith('actions/checkout@'))).toBe(false);
     expect(pinned).not.toMatch(/secrets\./);
+  });
+
+  it('publishes a release under latest and then moves next to the same version, with the npm of the by-hand path', () => {
+    expect(flow.jobs.release.outputs.version).toBe('${{ steps.release.outputs.version }}');
+    const steps = flow.jobs.publish.steps;
+    const tagStep = steps.find((step) => step.run?.startsWith('npm dist-tag'));
+    expect(tagStep).toMatchObject({ env: { VERSION: '${{ needs.release.outputs.version }}' } });
+    expect(steps.indexOf(tagStep)).toBeGreaterThan(
+      steps.findIndex((step) => step.run?.startsWith('npm publish')),
+    );
+    const pins = (job) =>
+      flow.jobs[job].steps.map((step) => step.run).filter((run) => run?.startsWith('npm install'));
+    expect(pins('publish')).toEqual(pins('tag-publish'));
+    expect(pins('publish')).toEqual(['npm install --global --ignore-scripts npm@11.21.3']);
+  });
+
+  it('names an npm tag on every publish line, in both paths', () => {
+    const publishes = Object.values(flow.jobs)
+      .flatMap((job) => job.steps.map((step) => step.run))
+      .filter((run) => /\bnpm publish\b/.test(run ?? ''));
+    expect(publishes).toHaveLength(2);
+    for (const run of publishes) expect(run).toMatch(/ --tag (latest|"\$DIST_TAG")(\s|$)/);
   });
 
   it('has a release configuration that moves every place the version is written', () => {
@@ -167,6 +201,15 @@ describe('the release of an existing tag, started by hand', () => {
       return error.status;
     }
   };
+  /** -> the argument lines a step passed to npm, with a stand-in `npm` that records them (and prints `printed`) in `dir`. */
+  const npmCalls = (script, env, dir, printed = '') => {
+    const log = join(dir, 'npm-calls');
+    writeFileSync(log, '');
+    writeFileSync(join(dir, 'npm'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n${printed}\n`);
+    chmodSync(join(dir, 'npm'), 0o755);
+    const status = runStep(script, { ...env, PATH: `${dir}:${process.env.PATH}` }, dir);
+    return { status, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+  };
   const withDir = (body) => {
     const dir = mkdtempSync(join(tmpdir(), 'release-tag-'));
     try {
@@ -183,6 +226,12 @@ describe('the release of an existing tag, started by hand', () => {
       type: 'string',
     });
     expect(inputs.publish).toMatchObject({ type: 'boolean', default: false });
+    expect(inputs.verbose).toMatchObject({ type: 'boolean', default: false });
+    expect(inputs.dist_tag).toMatchObject({
+      type: 'choice',
+      options: ['latest', 'next'],
+      default: 'latest',
+    });
   });
 
   it('runs only when started by hand from main in this repository', () => {
@@ -267,9 +316,62 @@ describe('the release of an existing tag, started by hand', () => {
     expect(publish.steps.map((s) => s.run).filter(Boolean)).toEqual([
       GATE,
       'npm install --global --ignore-scripts npm@11.21.3',
-      `npm publish "./${tarball}$VERSION.tgz" --access public --provenance`,
-      'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest',
+      `npm publish "./${tarball}$VERSION.tgz" --access public --provenance --tag "$DIST_TAG" \${VERBOSE:+--loglevel verbose}`,
+      'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next ${VERBOSE:+--loglevel verbose}',
     ]);
+  });
+
+  it('always publishes under the npm tag the dist_tag input names', () => {
+    const publishes = Object.values(flow.jobs['tag-publish'].steps).filter((s) =>
+      /\bnpm publish\b/.test(s.run ?? ''),
+    );
+    expect(publishes).toHaveLength(1);
+    for (const step of publishes) {
+      expect(step.run).toContain(' --tag "$DIST_TAG"');
+      expect(step).toMatchObject({ env: { DIST_TAG: '${{ inputs.dist_tag }}' } });
+      expect(step.if).toBeUndefined();
+    }
+    withDir((dir) => {
+      for (const DIST_TAG of ['latest', 'next'])
+        expect(
+          npmCalls(publishes[0].run, { VERSION: '0.0.2', DIST_TAG }, dir).calls,
+          DIST_TAG,
+        ).toEqual([`publish ./${tarball}0.0.2.tgz --access public --provenance --tag ${DIST_TAG}`]);
+    });
+  });
+
+  it('moves next to the version only when it is published under latest, so next never points below latest', () => {
+    const tagSteps = publish.steps.filter((s) => /\bnpm dist-tag\b/.test(s.run ?? ''));
+    expect(tagSteps).toHaveLength(1);
+    expect(tagSteps[0].if).toBe("inputs.dist_tag == 'latest'");
+    expect(tagSteps[0].run).toMatch(
+      /^npm dist-tag add "@dacks_developer\/stripe-firestore-sync-kit@\$VERSION" next /,
+    );
+    expect(publish.steps.indexOf(tagSteps[0])).toBeGreaterThan(
+      publish.steps.findIndex((s) => s.run?.startsWith('npm publish')),
+    );
+  });
+
+  it('logs the publish and dist-tag requests in detail only when verbose is asked for', () => {
+    const steps = publish.steps.filter((s) => /^npm (publish|dist-tag)/.test(s.run ?? ''));
+    expect(steps).toHaveLength(2);
+    for (const step of steps)
+      expect(step).toMatchObject({ env: { VERBOSE: "${{ inputs.verbose && 'true' || '' }}" } });
+    withDir((dir) => {
+      const calls = (VERBOSE) =>
+        steps.map(
+          (step) =>
+            npmCalls(step.run, { VERSION: '0.0.2', VERBOSE, DIST_TAG: 'latest' }, dir).calls[0],
+        );
+      expect(calls('')).toEqual([
+        `publish ./${tarball}0.0.2.tgz --access public --provenance --tag latest`,
+        'dist-tag add @dacks_developer/stripe-firestore-sync-kit@0.0.2 next',
+      ]);
+      expect(calls('true')).toEqual([
+        `publish ./${tarball}0.0.2.tgz --access public --provenance --tag latest --loglevel verbose`,
+        'dist-tag add @dacks_developer/stripe-firestore-sync-kit@0.0.2 next --loglevel verbose',
+      ]);
+    });
   });
 
   it.each([
@@ -293,6 +395,8 @@ describe('the release of an existing tag, started by hand', () => {
       '      - env:\n          NODE_AUTH_TOKEN: x\n        run: npm install --global',
     ],
     ['an npm version that floats', 'npm@11.21.3', 'npm@latest'],
+    ['a publish without an explicit tag', ' --provenance --tag "$DIST_TAG"', ' --provenance'],
+    ['moving next after a publish under next', "      - if: inputs.dist_tag == 'latest'\n", ''],
   ])('is refused with %s', (_name, from, to) => {
     expect(refused(change(from, to))).toBe(true);
   });
