@@ -8,7 +8,8 @@ const guide = readFileSync(new URL('../docs/installation-guide.md', import.meta.
 
 describe('the version ranges', () => {
   it('require firebase-functions 7.4.0 or later, where the identity triggers exist', () => {
-    expect(pkg.peerDependencies['firebase-functions']).toBe('>=7.4.0');
+    expect(pkg.dependencies['firebase-functions']).toBe('^7.4.0');
+    expect(pkg.peerDependencies['firebase-functions']).toBe('^7.4.0');
     expect(guide).toContain('`firebase-functions` 7.4.0 or later');
   });
 

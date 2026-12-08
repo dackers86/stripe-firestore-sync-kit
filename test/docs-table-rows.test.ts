@@ -20,7 +20,7 @@ describe('the tables of the documents', () => {
     ...markdown('.', false),
     ...markdown('docs', true),
     ...markdown('okf', true),
-    join('function-kit', 'README.md'),
+    join('docs', 'function-kit.md'),
   ];
 
   it('have no blank row', () => {

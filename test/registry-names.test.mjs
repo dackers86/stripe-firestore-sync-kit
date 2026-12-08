@@ -1,15 +1,7 @@
-// The names of the two packages must never reach a package registry from this repository's own commands. A stand-in registry on this computer records what npm sends; every
+// The name of the package, and the name of the former separate kit package, must never reach a package registry from this repository's own commands. A stand-in registry on this computer records what npm sends; every
 // run points npm at it alone, so nothing leaves the computer.
-import { execFileSync, spawn } from 'node:child_process';
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -17,11 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auditCopy } from '../scripts/audit.mjs';
+import { RETIRED_NAME } from '../scripts/check-kit.mjs';
+import { writeBundle } from '../scripts/kit-bundle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(root, path), 'utf8');
 const json = (path) => JSON.parse(read(path));
-const NAMES = [json('package.json').name, json('function-kit/package.json').name];
+const NAMES = [json('package.json').name, RETIRED_NAME];
 const scratch = mkdtempSync(join(tmpdir(), 'registry-names-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -132,32 +126,25 @@ describe('npm run audit', () => {
 });
 
 describe('installing', () => {
-  it.each(['.npmrc', 'function-kit/.npmrc'])(
-    '%s turns the automatic audit and funding off',
-    (file) => {
-      expect(read(file).split('\n')).toEqual(expect.arrayContaining(['audit=false', 'fund=false']));
-    },
-  );
-
-  it('resolving the folder that `kit:bundle` writes never asks for the library: it is a local file', async () => {
-    const library = join(scratch, 'library');
-    mkdirSync(library, { recursive: true });
-    const packed = JSON.parse(
-      execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', scratch], {
-        cwd: root,
-        encoding: 'utf8',
-      }),
+  it('.npmrc turns the automatic audit and funding off', () => {
+    expect(read('.npmrc').split('\n')).toEqual(
+      expect.arrayContaining(['audit=false', 'fund=false']),
     );
-    const file = packed[0].filename;
-    cpSync(join(root, 'function-kit', '.npmrc'), join(library, '.npmrc'));
-    const manifest = json('function-kit/package.json');
-    // the packed kit names the library by version; the folder replaces that with the packed file
-    expect(manifest.dependencies[NAMES[0]]).toBe(json('package.json').version);
-    manifest.dependencies[NAMES[0]] = `file:../${file}`;
-    writeFileSync(join(library, 'package.json'), JSON.stringify(manifest));
+  });
+
+  it('resolving the folder that `kit:bundle` writes never asks for the package: it is a local file', async () => {
+    const work = join(scratch, 'bundle-work');
+    const folder = join(scratch, 'bundle');
+    mkdirSync(work, { recursive: true });
+    writeBundle(root, work, folder);
+    expect(readFileSync(join(folder, '.npmrc'), 'utf8').split('\n')).toEqual(
+      expect.arrayContaining(['audit=false', 'fund=false']),
+    );
+    // without the lock file the folder writes, npm resolves every dependency again
+    rmSync(join(folder, 'package-lock.json'));
     const registry = await standIn(200);
     try {
-      await npm(['install', '--package-lock-only'], library, registry.url);
+      await npm(['install', '--package-lock-only'], folder, registry.url);
       expect(registry.requests.length).toBeGreaterThan(0);
       expectNoName(registry.requests);
     } finally {
@@ -166,7 +153,7 @@ describe('installing', () => {
   }, 90_000);
 
   it('every documented install of the package file turns the audit and funding off', () => {
-    const lines = ['CONTRIBUTING.md', 'function-kit/README.md', 'docs/function-kit-setup.md']
+    const lines = ['CONTRIBUTING.md', 'docs/function-kit.md', 'docs/function-kit-setup.md']
       .flatMap((page) => read(page).split('\n'))
       .filter((line) => /npm\b.*\binstall\b.*\.tgz/.test(line));
     expect(lines.length).toBeGreaterThanOrEqual(1);

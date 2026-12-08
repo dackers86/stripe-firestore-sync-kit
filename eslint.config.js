@@ -8,7 +8,6 @@ export default tseslint.config(
       // the test app is an app of its own, installed and type checked in its own folder
       'test-app/**',
       'dist/**',
-      'function-kit/lib/**',
       'test/functions-fixture/**',
       'coverage/**',
       '.stryker-tmp/**',

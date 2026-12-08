@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ const libraryName = pkg['name'] as string;
 const tarball = `${libraryName.replace(/^@/, '').replace('/', '-')}-${String(pkg['version'])}.tgz`;
 
 describe('version 0.0.1', () => {
-  it('is the same in the manifest, the lock file, the source and the function kit', () => {
+  it('is the same in the manifest, the lock file and the source', () => {
     expect(pkg['version']).toBe('0.0.1');
     expect(VERSION).toBe('0.0.1');
     const lock = json('package-lock.json') as {
@@ -24,7 +24,6 @@ describe('version 0.0.1', () => {
       packages: Record<string, { version?: string }>;
     };
     expect([lock.version, lock.packages['']?.version]).toEqual(['0.0.1', '0.0.1']);
-    expect(json('function-kit/package.json')['version']).toBe('0.0.1');
   });
 
   it('heads the changelog with the 0.0.1 entry, under the Unreleased list', () => {
@@ -56,9 +55,9 @@ describe('the readme of the published package', () => {
   });
 });
 
-describe('the pages of the package and the function kit say nothing about their own status', () => {
+describe('the pages of the package and of the kit say nothing about their own status', () => {
   it('has no status line or word about a release that is not there', () => {
-    for (const page of ['README.md', 'docs/installation-guide.md', 'function-kit/README.md']) {
+    for (const page of ['README.md', 'docs/installation-guide.md', 'docs/function-kit.md']) {
       expect(read(page), page).not.toMatch(/^Status: /m);
       expect(read(page), page).not.toMatch(/has no release/);
     }
@@ -89,12 +88,11 @@ describe('the package fields', () => {
   });
 });
 
-describe('only the two packages can be published, and only by the release workflow', () => {
-  it('both packages are public under the next tag and no other workflow publishes', () => {
-    for (const file of ['package.json', 'function-kit/package.json']) {
-      expect(json(file)['private'], file).toBeUndefined();
-      expect(json(file)['publishConfig'], file).toEqual(PUBLISH_CONFIG);
-    }
+describe('only the one package can be published, and only by the release workflow', () => {
+  it('is public under the next tag, the former kit folder holds no manifest, and no other workflow publishes', () => {
+    expect(pkg['private']).toBeUndefined();
+    expect(pkg['publishConfig']).toEqual(PUBLISH_CONFIG);
+    expect(existsSync(resolve(root, 'function-kit/package.json'))).toBe(false);
     for (const name of readdirSync(resolve(root, '.github/workflows'))) {
       expect(
         (evaluateWorkflow as (file: string, text: string) => string[])(

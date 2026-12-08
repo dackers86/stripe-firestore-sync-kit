@@ -1,5 +1,4 @@
 dist
-function-kit/lib
 coverage
 .stryker-tmp
 reports

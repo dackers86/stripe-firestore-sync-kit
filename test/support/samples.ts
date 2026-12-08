@@ -10,7 +10,7 @@ export function findSamples(): Map<string, string> {
   const found = new Map<string, string>();
   const pages = [
     'README.md',
-    'function-kit/README.md',
+    'docs/function-kit.md',
     ...readdirSync(join(root, 'docs'))
       .filter((name) => name.endsWith('.md'))
       .map((name) => `docs/${name}`),

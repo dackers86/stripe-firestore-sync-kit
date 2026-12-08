@@ -1,8 +1,9 @@
-// The installable function kit (standard library only). `node scripts/kit-bundle.mjs <new folder>` writes a folder that installs with
-// `npm ci --no-audit --no-fund` and needs no edit: the packed kit, the packed library beside it, a manifest that points at that file, npm
-// settings with the audit and funding requests off, and a lock file taken from this repository's own. The packed kit names the library by
-// its exact version; the folder replaces that with the packed file, so a change that is not released can be tried. `--check` makes such a folder in a
-// scratch place, installs it with `--offline` and loads it. Nothing is published, and the library is never looked up in a registry.
+// The installable function kit (standard library only). `node scripts/kit-bundle.mjs <new folder>` writes the source folder that
+// `firebase functions:kits:install --package` writes into `function-kits/<kit>/source`, for this repository's build instead of a published
+// version: the wrapper from the templates of the pinned firebase-tools (its package.json, tsconfig.json and src/index.ts, with the Firebase SDKs
+// the install would save), the packed package beside it as a local file, npm settings with the audit and funding requests off, and a lock file
+// taken from this repository's own. It installs with `npm ci --no-audit --no-fund` and needs no edit. `--check` makes such a folder in a scratch
+// place, installs it with `--offline`, builds the wrapper and loads it. Nothing is published, and the package is never looked up in a registry.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -16,9 +17,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FUNCTIONS } from './check-kit.mjs';
+import { FUNCTIONS, wrapperIndex } from './check-kit.mjs';
 import { isMain } from './is-main.mjs';
 
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -45,8 +47,9 @@ function find(packages, from, name) {
 }
 
 /**
- * The lock file of the folder: the entries of `rootLock` that the kit's dependencies need, without their development marks, and the library as
- * the local file `libraryEntry` describes. A required package that the root lock does not hold throws.
+ * The lock file for the manifest `kit`: the entries of `rootLock` that its dependencies and development dependencies need, without their
+ * development marks, and, when `libraryName` is given, that package as the local file `libraryEntry` describes. A required package that the
+ * root lock does not hold throws.
  */
 export function bundleLock(rootLock, kit, libraryName, libraryEntry) {
   const source = rootLock.packages;
@@ -55,16 +58,18 @@ export function bundleLock(rootLock, kit, libraryName, libraryEntry) {
       name: kit.name,
       version: kit.version,
       dependencies: kit.dependencies,
+      devDependencies: kit.devDependencies,
       peerDependencies: kit.peerDependencies,
       engines: kit.engines,
     },
   };
-  const libraryPath = `node_modules/${libraryName}`;
-  packages[libraryPath] = libraryEntry;
-  const queue = Object.keys(kit.dependencies)
+  const queue = [...Object.keys(kit.dependencies ?? {}), ...Object.keys(kit.devDependencies ?? {})]
     .filter((name) => name !== libraryName)
     .map((name) => ['', name, true]);
-  queue.push(...needs(libraryEntry).required.map((name) => ['', name, true]));
+  if (libraryName !== undefined) {
+    packages[`node_modules/${libraryName}`] = libraryEntry;
+    queue.push(...needs(libraryEntry).required.map((name) => ['', name, true]));
+  }
   while (queue.length > 0) {
     const [from, name, required] = queue.shift();
     if (name === libraryName) continue;
@@ -119,34 +124,71 @@ function pack(folder, into) {
   return join(into, packed.filename);
 }
 
-/** Writes the installable folder. `work` is a scratch folder for the packed files. */
+/** The folder of the pinned firebase-tools templates for a kit's source folder. */
+const templates = (root) =>
+  join(root, 'node_modules', 'firebase-tools', 'templates', 'init', 'functions', 'typescript');
+
+/** The newest Node runtime of the pinned firebase-tools, which its install writes into the wrapper's engines, as in "24". */
+export function wrapperRuntime(root) {
+  const require = createRequire(join(root, 'package.json'));
+  const supported = require('firebase-tools/lib/deploy/functions/runtimes/supported');
+  return supported.latest('nodejs').replace('nodejs', '');
+}
+
+/**
+ * The wrapper's manifest as the install writes it: the template with its runtime, the package, and the Firebase SDKs at the versions this
+ * repository installs (the install saves `firebase-functions` and `firebase-admin` with a caret on the versions it installed).
+ */
+export function wrapperManifest(template, runtime, name, file, installed) {
+  const manifest = JSON.parse(template.replace(/{{RUNTIME}}/g, runtime));
+  manifest.dependencies = {
+    [name]: `file:${file}`,
+    'firebase-admin': `^${installed['firebase-admin']}`,
+    'firebase-functions': `^${installed['firebase-functions']}`,
+  };
+  return manifest;
+}
+
+/** Writes the installable folder. `work` is a scratch folder for the packed file. */
 export function writeBundle(root, work, into) {
   if (existsSync(into) && readdirSync(into).length > 0) throw new Error(`${into} is not empty`);
-  const library = json(join(root, 'package.json'));
-  const kitFile = pack(join(root, 'function-kit'), work);
-  const libraryFile = pack(root, work);
-  mkdirSync(into, { recursive: true });
-  run('tar', ['-xzf', kitFile, '--strip-components=1', '-C', into], work);
-  const file = basename(libraryFile);
-  cpSync(libraryFile, join(into, file));
-  // a shrinkwrap made for publication names the library by version and would override this folder's own lock file
-  rmSync(join(into, 'npm-shrinkwrap.json'), { force: true });
-  const manifest = json(join(into, 'package.json'));
-  manifest.dependencies[library.name] = `file:${file}`;
+  const pkg = json(join(root, 'package.json'));
+  const rootLock = json(join(root, 'package-lock.json'));
+  const packed = pack(root, work);
+  const file = basename(packed);
+  mkdirSync(join(into, 'src'), { recursive: true });
+  cpSync(packed, join(into, file));
+  const installed = Object.fromEntries(
+    ['firebase-admin', 'firebase-functions'].map((n) => [
+      n,
+      rootLock.packages[`node_modules/${n}`].version,
+    ]),
+  );
+  const manifest = wrapperManifest(
+    readFileSync(join(templates(root), 'package-kit.json'), 'utf8'),
+    wrapperRuntime(root),
+    pkg.name,
+    file,
+    installed,
+  );
   write(join(into, 'package.json'), manifest);
+  cpSync(join(templates(root), 'tsconfig.json'), join(into, 'tsconfig.json'));
+  writeFileSync(
+    join(into, 'src', 'index.ts'),
+    wrapperIndex(readFileSync(join(templates(root), 'index-kit.ts'), 'utf8'), pkg.name),
+  );
   writeFileSync(join(into, '.npmrc'), 'audit=false\nfund=false\n');
-  const integrity = `sha512-${createHash('sha512').update(readFileSync(libraryFile)).digest('base64')}`;
+  const integrity = `sha512-${createHash('sha512').update(readFileSync(packed)).digest('base64')}`;
   const entry = {
-    version: library.version,
+    version: pkg.version,
     resolved: `file:${file}`,
     integrity,
-    license: library.license,
-    engines: library.engines,
-    peerDependencies: library.peerDependencies,
-    peerDependenciesMeta: library.peerDependenciesMeta,
+    license: pkg.license,
+    dependencies: pkg.dependencies,
+    engines: pkg.engines,
+    peerDependencies: pkg.peerDependencies,
   };
-  const lock = bundleLock(json(join(root, 'package-lock.json')), manifest, library.name, entry);
-  write(join(into, 'package-lock.json'), lock);
+  write(join(into, 'package-lock.json'), bundleLock(rootLock, manifest, pkg.name, entry));
 }
 
 /** -> [problem strings] after installing a copy of `folder` in a clean place without the network and loading its entry. */
@@ -158,21 +200,20 @@ export function installProblems(folder, work) {
   cpSync(folder, clean, { recursive: true });
   try {
     run('npm', ['ci', '--offline', '--no-audit', '--no-fund', '--ignore-scripts'], clean);
+    run('npm', ['run', 'build'], clean);
     const loaded = JSON.parse(
       run(
         'node',
-        [
-          '--input-type=module',
-          '-e',
-          "console.log(JSON.stringify(Object.keys(await import('./lib/index.js'))))",
-        ],
+        ['-e', "console.log(JSON.stringify(Object.keys(require('./lib/index.js'))))"],
         clean,
       ),
     );
     return FUNCTIONS.filter((name) => !loaded.includes(name)).map((name) => `no export ${name}`);
   } catch (error) {
     const text = String(error.stderr ?? error.message);
-    return [`the install without the network failed: ${text.split('\n').slice(0, 4).join(' ')}`];
+    return [
+      `the install without the network, or the build, failed: ${text.split('\n').slice(0, 4).join(' ')}`,
+    ];
   }
 }
 
@@ -194,7 +235,7 @@ export function main(argv = process.argv.slice(2)) {
     const problems = installProblems(into, work);
     for (const p of problems) console.error(p);
     console.log(
-      `kit:install-check: installed without the network and loaded, with no edit: ${problems.length ? 'FAILED' : 'ok'}`,
+      `kit:install-check: installed without the network, built and loaded, with no edit: ${problems.length ? 'FAILED' : 'ok'}`,
     );
     return problems.length ? 1 : 0;
   } catch (error) {

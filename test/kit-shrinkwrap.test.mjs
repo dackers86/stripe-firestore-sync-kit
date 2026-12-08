@@ -1,18 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { shrinkwrapFor, shrinkwrapProblems } from '../scripts/kit-shrinkwrap.mjs';
 
-const LIBRARY = {
-  name: 'lib',
+const PACKAGE = {
+  name: 'kit',
   version: '1.0.0',
   license: 'Apache-2.0',
   engines: { node: '>=22' },
+  dependencies: { a: '^1', p: '^1' },
   peerDependencies: { p: '^1' },
-};
-const KIT = {
-  name: 'kit',
-  version: '1.0.0',
-  engines: { node: '22' },
-  dependencies: { a: '^1', lib: '1.0.0' },
+  devDependencies: { t: '^1' },
+  scripts: { build: 'x' },
 };
 const ROOT = {
   lockfileVersion: 3,
@@ -26,46 +23,49 @@ const ROOT = {
     },
     'node_modules/b': { version: '2.0.0', devOptional: true },
     'node_modules/p': { version: '1.0.0', peer: true },
+    'node_modules/t': { version: '1.0.0', dev: true },
     'node_modules/unused': { version: '1.0.0' },
   },
 };
 
-describe('the shrinkwrap of the published function kit', () => {
-  it('holds what the kit needs, no development mark, and the library at its exact version', () => {
-    const lock = shrinkwrapFor(ROOT, KIT, LIBRARY);
+describe('the shrinkwrap of the published package', () => {
+  it('holds what the runtime dependencies need, no development package and no development mark', () => {
+    const lock = shrinkwrapFor(ROOT, PACKAGE);
     expect(Object.keys(lock.packages).sort()).toEqual([
       '',
       'node_modules/a',
       'node_modules/b',
-      'node_modules/lib',
       'node_modules/p',
     ]);
-    expect(lock.packages['node_modules/lib']).toMatchObject({ version: '1.0.0' });
-    expect(lock.packages['node_modules/lib']).not.toHaveProperty('resolved');
-    expect(lock.packages['node_modules/lib']).not.toHaveProperty('integrity');
-    expect(shrinkwrapProblems(lock, KIT, LIBRARY)).toEqual([]);
+    expect(lock.packages['']).toEqual({
+      name: 'kit',
+      version: '1.0.0',
+      dependencies: { a: '^1', p: '^1' },
+      peerDependencies: { p: '^1' },
+      engines: { node: '>=22' },
+    });
+    expect(shrinkwrapProblems(lock, PACKAGE)).toEqual([]);
   });
 
-  it('is refused with a development mark, a local source, another dependency list or another library version', () => {
-    const lock = shrinkwrapFor(ROOT, KIT, LIBRARY);
-    const bad = JSON.parse(JSON.stringify(lock));
+  it('is refused with a development mark or package, a local source, or another dependency list', () => {
+    const bad = JSON.parse(JSON.stringify(shrinkwrapFor(ROOT, PACKAGE)));
     bad.packages['node_modules/a'].dev = true;
     bad.packages['node_modules/b'].resolved = 'file:../b';
     bad.packages[''].dependencies = { a: '^1' };
-    bad.packages['node_modules/lib'].version = '2.0.0';
-    expect(shrinkwrapProblems(bad, KIT, LIBRARY)).toEqual([
-      'the shrinkwrap lists other dependencies than the kit',
-      'the shrinkwrap must hold lib at 1.0.0',
+    bad.packages[''].devDependencies = { t: '^1' };
+    expect(shrinkwrapProblems(bad, PACKAGE)).toEqual([
+      'the shrinkwrap lists other dependencies than the package',
+      'the shrinkwrap lists development dependencies',
       'node_modules/a carries the dev mark',
       'node_modules/b comes from a local or git source',
     ]);
-    expect(shrinkwrapProblems({ ...lock, lockfileVersion: 2 }, KIT, LIBRARY)).toEqual([
+    expect(shrinkwrapProblems({ ...bad, lockfileVersion: 2 }, PACKAGE)[0]).toBe(
       'the shrinkwrap must be lockfileVersion 3',
-    ]);
+    );
   });
 
   it('refuses a package that the root lock does not hold', () => {
-    expect(() => shrinkwrapFor(ROOT, { ...KIT, dependencies: { z: '^1' } }, LIBRARY)).toThrow(
+    expect(() => shrinkwrapFor(ROOT, { ...PACKAGE, dependencies: { z: '^1' } })).toThrow(
       'holds no z',
     );
   });

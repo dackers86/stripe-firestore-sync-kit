@@ -1,7 +1,6 @@
 node_modules
 dist/
-function-kit/lib/
-function-kit/npm-shrinkwrap.json
+npm-shrinkwrap.json
 coverage/
 .env
 .env.*

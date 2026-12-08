@@ -36,10 +36,10 @@ npm install @dacks_developer/stripe-firestore-sync-kit
 To get the ready-made function kit instead, install it with the Firebase CLI (firebase-tools 15.32.0 or later):
 
 ```sh
-firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-function-kit
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit
 ```
 
-The kit's readme (`function-kit/README.md` in the repository) says what the command asks for and writes. To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
+The kit's page ([docs/function-kit.md](docs/function-kit.md)) says what the command asks for and writes. To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
 
 ## Usage
 

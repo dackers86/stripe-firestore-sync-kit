@@ -37,7 +37,7 @@ Not proven:
 Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later), in the project folder:
 
 ```sh
-firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-function-kit
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit
 ```
 
 The command asks for the name of the kit and of an instance and writes the kit into `function-kits/<kit>/source`. Then follow steps 4 to 8 below, in the folder it wrote.
@@ -101,7 +101,7 @@ Settings and secrets are read when a request arrives. A missing or wrong value m
 
 ## Region
 
-The kit sets no region. Installed by name, it takes the region from the `FUNCTION_DEFAULT_REGION` setting that the install asks for. Installed from a local folder, as in the steps above, its functions deploy to the Firebase CLI's default region, `us-central1` for HTTPS and callable functions; see [the region section of the kit readme](../function-kit/README.md#region) for how to choose another.
+The kit sets no region. Installed by name, it takes the region from the `FUNCTION_DEFAULT_REGION` setting that the install asks for. Installed from a local folder, as in the steps above, its functions deploy to the Firebase CLI's default region, `us-central1` for HTTPS and callable functions; see [the region section of the kit readme](function-kit.md#region) for how to choose another.
 
 ## App Check and the cap on instances
 
@@ -131,4 +131,4 @@ Any other value of either setting makes both callable functions answer `misconfi
 
 ## Function names, updating and uninstalling
 
-A kit instance deploys its functions with the prefix `kit-<instance>-`: for an instance named `stripe`, `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession`. Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and call the two callable functions by their prefixed names. The [kit readme](../function-kit/README.md#function-names) lists the commands to deploy, update and uninstall an instance, and what stays after an uninstall.
+A kit instance deploys its functions with the prefix `kit-<instance>-`: for an instance named `stripe`, `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession`. Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and call the two callable functions by their prefixed names. The [kit readme](function-kit.md#function-names) lists the commands to deploy, update and uninstall an instance, and what stays after an uninstall.

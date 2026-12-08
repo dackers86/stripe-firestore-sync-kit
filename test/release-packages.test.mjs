@@ -4,8 +4,13 @@ import { parse } from 'yaml';
 
 // Every package that the install docs tell users to install by name must be packed and published by the release workflow.
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const DOCS = ['README.md', 'function-kit/README.md', 'docs/installation-guide.md'];
-const FOLDERS = { '.': 'package.json', './function-kit': 'function-kit/package.json' };
+const DOCS = [
+  'README.md',
+  'docs/function-kit.md',
+  'docs/function-kit-setup.md',
+  'docs/installation-guide.md',
+];
+const FOLDERS = { '.': 'package.json' };
 
 /** -> the scoped package names on the install lines (`npm install`, `kits:install --package`) of a document. */
 export function installedNames(text) {
@@ -28,7 +33,7 @@ const folderOf = Object.fromEntries(
 describe('the packages the install docs name', () => {
   const named = [...new Set(DOCS.flatMap((doc) => installedNames(read(doc))))].sort();
 
-  it('are the two packages of this repository', () => {
+  it('are the one package of this repository', () => {
     expect(named).toEqual(Object.keys(folderOf).sort());
   });
 

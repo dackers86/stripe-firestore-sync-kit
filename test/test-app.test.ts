@@ -12,7 +12,11 @@ describe('the test app', () => {
   it('is not part of the published package and adds nothing to the kit', () => {
     const pkg = json('package.json');
     for (const entry of pkg['files'] as string[]) expect(entry).not.toMatch(/^test-app/);
-    expect(pkg['dependencies']).toBeUndefined();
+    expect(Object.keys(pkg['dependencies'] as object).sort()).toEqual([
+      'firebase-admin',
+      'firebase-functions',
+      'stripe',
+    ]);
     expect(pkg['workspaces']).toBeUndefined();
   });
 

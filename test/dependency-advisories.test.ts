@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { shrinkwrapFor } from '../scripts/kit-shrinkwrap.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path: string): string => readFileSync(resolve(root, path), 'utf8');
@@ -41,7 +42,16 @@ describe('the advisories of the development tools', () => {
     }
   });
 
-  it('keeps the package free of runtime dependencies, so none of them is shipped', () => {
-    expect(pkg.dependencies ?? {}).toEqual({});
+  it('keeps every package that carries one out of the runtime dependencies, so none of them is shipped', () => {
+    const shipped = Object.keys(
+      shrinkwrapFor(JSON.parse(read('package-lock.json')), JSON.parse(read('package.json')))
+        .packages,
+    );
+    for (const name of ['minimatch', 'glob', 'uuid', '@opentelemetry/core']) {
+      expect(
+        shipped.filter((path) => path.endsWith(`node_modules/${name}`)),
+        name,
+      ).toEqual([]);
+    }
   });
 });
