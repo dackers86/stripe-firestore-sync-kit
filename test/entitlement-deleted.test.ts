@@ -173,7 +173,7 @@ describe('late and crossing deliveries', () => {
     await t.removal();
     for (const observedAt of [0, Number.MAX_SAFE_INTEGER]) {
       const late = { customerId: CUSTOMER, features: ['export'], truncated: false, observedAt };
-      expect(await t.store.apply('user_1', late)).toBe('stale');
+      expect(await t.store.apply('user_1', late, await t.store.revision('user_1'))).toBe('stale');
       expect(t.features()).toEqual([]);
     }
   });
@@ -184,7 +184,7 @@ describe('late and crossing deliveries', () => {
     t.stripe.customer = deleted;
     await t.removal();
     const next = { customerId: 'cus_newer', features: ['pro'], truncated: false, observedAt: 9e12 };
-    expect(await t.store.apply('user_1', next)).toBe('written');
+    expect(await t.store.apply('user_1', next, await t.store.revision('user_1'))).toBe('written');
     expect(t.db.docs.get(DOC)).toMatchObject({ features: ['pro'], customerDeleted: false });
   });
 

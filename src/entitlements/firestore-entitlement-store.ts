@@ -2,6 +2,8 @@ import type {
   FirestorePaymentStoreOptions,
   PaymentDatabase,
 } from '../payments/firestore-payment-store.js';
+import { randomUUID } from 'node:crypto';
+import { NO_RECORD, revisionOf } from '../revision.js';
 import type { EntitlementState, EntitlementStore } from './types.js';
 import { isUserId } from '../user-id.js';
 
@@ -25,9 +27,9 @@ export interface EntitlementDatabase extends PaymentDatabase {
 
 /**
  * An entitlement store on Firestore, one document per user in `stripeEntitlements` by default. One transaction reads the document and writes
- * the new state only when it is not older (by the time the kit started fetching it). The list of features is replaced whole, so a revoked
- * feature disappears; other fields are kept. A record of a deleted customer is emptied and marked `customerDeleted`; a newer customer of
- * the same user writes over it and lifts the mark.
+ * the new state only when the document still has the revision read before the fetch (`revision`, a random mark that every write changes), so no
+ * clock is compared. The list of features is replaced whole, so a revoked feature disappears; other fields are kept. A record of a deleted
+ * customer is emptied and marked `customerDeleted`; a later customer of the same user writes over it and lifts the mark.
  */
 export function createFirestoreEntitlementStore(
   db: EntitlementDatabase,
@@ -39,20 +41,38 @@ export function createFirestoreEntitlementStore(
   const collection = options.collection ?? 'stripeEntitlements';
   if (!COLLECTION.test(collection))
     throw new TypeError('collection is not a valid collection name');
+  const refOf = (uid: string) => {
+    if (!isUserId(uid)) throw new TypeError('not a user id');
+    return db.collection(collection).doc(uid);
+  };
+  const revisionOfData = (data: Record<string, unknown> | undefined): string => {
+    if (data === undefined) return NO_RECORD;
+    const at = data['observedAt'];
+    return revisionOf(data['revision'], typeof at === 'number' ? at : 0);
+  };
   return {
-    async apply(uid: string, state: EntitlementState) {
-      if (!isUserId(uid)) throw new TypeError('not a user id');
-      const ref = db.collection(collection).doc(uid);
+    async revision(uid: string) {
+      const ref = refOf(uid);
+      return db.runTransaction(async (transaction) =>
+        revisionOfData((await transaction.get(ref)).data()),
+      );
+    },
+    async apply(uid: string, state: EntitlementState, expected: string) {
+      const ref = refOf(uid);
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
-        const seen = current?.['observedAt'];
         const removed = current?.['customerDeleted'] === true;
-        // A deletion is final: what was fetched for that customer is old, whatever time it carries. Another customer is new state.
+        // A deletion is final: what was fetched for that customer is old. Another customer of the same user is new state.
         if (removed && current['customerId'] === state.customerId) return 'stale';
-        if (!removed && typeof seen === 'number' && seen > state.observedAt) return 'stale';
+        if (revisionOfData(current) !== expected) return 'conflict';
         transaction.set(
           ref,
-          { ...state, features: [...state.features], ...(removed && { customerDeleted: false }) },
+          {
+            ...state,
+            features: [...state.features],
+            revision: randomUUID(),
+            ...(removed && { customerDeleted: false }),
+          },
           { merge: true },
         );
         return 'written';
@@ -79,6 +99,7 @@ export function createFirestoreEntitlementStore(
               features: [],
               truncated: false,
               customerDeleted: true,
+              revision: randomUUID(),
               observedAt: typeof seen === 'number' && seen > observedAt ? seen : observedAt,
             },
             { merge: true },

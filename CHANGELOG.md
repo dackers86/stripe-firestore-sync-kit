@@ -13,6 +13,8 @@ Notable changes to this repository, newest first.
 
 ### Changed
 
+- Entitlements are ordered by revision instead of the clock of each function instance (#484): a list is written only when the record still has the revision read before the list was fetched, else the handler fetches again. A custom entitlement store must now provide `revision(uid)`, and its `apply(uid, state, expected)` takes that revision and answers `conflict` when the record changed meanwhile. Stored documents need no migration; deploy all functions that write entitlements together.
+
 - The function kit no longer reads `FUNCTIONS_REGION` (#530). Its functions take their region from the global options of the kit's source folder. A kit installed by name gets the `FUNCTION_DEFAULT_REGION` setting there. A folder written by `npm run kit:bundle` uses the Firebase CLI's default region, `us-central1`, unless an `index.ts` in it calls `setGlobalOptions({ region })` (see the function kit readme). A `FUNCTIONS_REGION` line in `.env` can be deleted.
 
 ## [0.0.1]

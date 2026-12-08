@@ -26,20 +26,30 @@ export interface EntitlementState {
   /** The lookup keys of the active entitlements, sorted and without duplicates. */
   readonly features: readonly string[];
   readonly truncated: boolean;
-  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  /** The time in milliseconds when the kit started fetching this state, by the clock of the instance that fetched it. Kept for reading; it orders nothing. */
   readonly observedAt: number;
 }
 
 /** Where entitlement documents live, one per user. */
 export interface EntitlementStore {
   /**
-   * Writes the state unless a newer one is already stored, or the stored record says that this customer was deleted. Resolves
-   * `written` or `stale`.
+   * The revision of the user's record, or of its absence: an opaque string that every `apply` and every `clearCustomer` changes. Read it before the
+   * entitlements are fetched and give it to `apply`.
    */
-  apply(uid: string, state: EntitlementState): Promise<'written' | 'stale'>;
+  revision(uid: string): Promise<string>;
   /**
-   * Empties the features of every record that names the deleted customer, however many, and marks each, so that no later write
-   * for that customer brings them back. Creates nothing and is safe to repeat. Resolves how many records name the customer, only
+   * Writes the state in one atomic step when the record still has the revision `expected`, else answers `conflict` and writes nothing, so that a
+   * list fetched before another write never replaces it. A record that says this customer was deleted is never written again (`stale`). The
+   * list of features is replaced whole; other fields are kept.
+   */
+  apply(
+    uid: string,
+    state: EntitlementState,
+    expected: string,
+  ): Promise<'written' | 'stale' | 'conflict'>;
+  /**
+   * Empties the features of every record that names the deleted customer, however many, and marks each, whatever its revision, so that no
+   * later write for that customer brings them back. Each emptied record gets a new revision. Creates nothing and is safe to repeat. Resolves how many records name the customer, only
    * once all of them are emptied; otherwise it rejects, so that the event is delivered again. A store of your own must do the same:
    * never answer after emptying only some.
    */

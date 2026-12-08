@@ -5,6 +5,7 @@ import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
+import { retryOnConflict } from '../retry-on-conflict.js';
 
 export interface EntitlementHandlersInput {
   readonly stripe: EntitlementsStripeClient;
@@ -64,8 +65,12 @@ export function createEntitlementHandlers(
     throw new TypeError('stripe must provide customers.retrieve and entitlements.listActive');
   }
   const store = input.entitlements as Partial<EntitlementStore> | undefined;
-  if (typeof store?.apply !== 'function' || typeof store.clearCustomer !== 'function') {
-    throw new TypeError('entitlements must provide apply and clearCustomer');
+  if (
+    typeof store?.revision !== 'function' ||
+    typeof store.apply !== 'function' ||
+    typeof store.clearCustomer !== 'function'
+  ) {
+    throw new TypeError('entitlements must provide revision, apply and clearCustomer');
   }
   assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
@@ -80,7 +85,6 @@ export function createEntitlementHandlers(
   const onSummary: EventHandler = async (event) => {
     const id = customerIdOf(event);
     if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
     const customer = await orGone(() => input.stripe.customers.retrieve(id));
     if (customer === undefined) return { skipped: 'customer_gone' };
     // A deleted customer carries no `livemode` and no user id; the stored records are found by the customer id.
@@ -93,16 +97,24 @@ export function createEntitlementHandlers(
     ];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-    const active = await orGone(() => input.stripe.entitlements.listActive(id));
-    if (active === undefined) return { skipped: 'customer_gone' };
-    const state: EntitlementState = {
-      customerId: id,
-      features: [...new Set(active.lookupKeys.filter((key) => LOOKUP_KEY.test(key)))].sort(),
-      truncated: active.truncated,
-      observedAt,
-    };
-    await input.entitlements.apply(uid, state);
-    if (state.features.length > 0) {
+    // The list is the state: it is fetched after the record's revision is read, and written only on that revision, else fetched again.
+    const written = await retryOnConflict(async () => {
+      const revision = await input.entitlements.revision(uid);
+      const observedAt = now();
+      const active = await orGone(() => input.stripe.entitlements.listActive(id));
+      if (active === undefined) return undefined;
+      const state: EntitlementState = {
+        customerId: id,
+        features: [...new Set(active.lookupKeys.filter((key) => LOOKUP_KEY.test(key)))].sort(),
+        truncated: active.truncated,
+        observedAt,
+      };
+      return (await input.entitlements.apply(uid, state, revision)) === 'conflict'
+        ? 'conflict'
+        : state;
+    });
+    if (written === undefined) return { skipped: 'customer_gone' };
+    if (written.features.length > 0) {
       // The customer may have been deleted since it was read, and the deletion handled before there was a record: look once more.
       const later = await orGone(() => input.stripe.customers.retrieve(id));
       if (later === undefined || (later.deleted === true && later.id === id)) await empty(id);

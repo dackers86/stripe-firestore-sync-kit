@@ -90,12 +90,11 @@ describe('user erasure on the Firestore emulator', () => {
       priceIds: ['price_1'],
       observedAtMs: NOW,
     });
-    await createFirestoreEntitlementStore(db, { collection: names.entitlements }).apply(uid, {
-      customerId,
-      features: ['pro'],
-      truncated: false,
-      observedAt: NOW,
-    });
+    await createFirestoreEntitlementStore(db, { collection: names.entitlements }).apply(
+      uid,
+      { customerId, features: ['pro'], truncated: false, observedAt: NOW },
+      'absent',
+    );
     await createFirestoreCustomerRecordStore(db, { collection: names.customerRecords }).apply(
       customerId,
       {
