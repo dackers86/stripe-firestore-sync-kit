@@ -23,6 +23,12 @@ import { fileURLToPath } from 'node:url';
 import { PUBLISH_CONFIG } from './check-pack.mjs';
 import { isMain } from './is-main.mjs';
 
+/** The one published package. */
+export const PACKAGE_NAME = '@dacks_developer/stripe-firestore-sync-kit';
+
+/** The name of the former separate kit package, which must never be a package of this repository again. */
+export const RETIRED_NAME = '@dacks_developer/stripe-firestore-sync-function-kit';
+
 const REQUIRED = [
   'README.md',
   'package.json',
@@ -158,6 +164,37 @@ export function evaluateExports(names) {
   const found = [...names].sort().join(', ');
   const expected = FUNCTIONS.join(', ');
   return found === expected ? [] : [`the packed kit exports ${found}; expected ${expected}`];
+}
+
+/**
+ * -> [problem strings] for the manifests of the repository, as [path, manifest] pairs: only the root may be published, and the name of the
+ * former separate kit package is never used again.
+ */
+export function evaluatePackages(manifests) {
+  const problems = [];
+  for (const [path, manifest] of manifests) {
+    if (manifest.name === RETIRED_NAME)
+      problems.push(`${path} is named ${RETIRED_NAME}, which must never be published`);
+    if (path === 'package.json') continue;
+    if (manifest.private !== true)
+      problems.push(`${path} is a second package that could be published: it must be private`);
+    if (manifest.publishConfig !== undefined)
+      problems.push(`${path} has publishConfig: only the root package is published`);
+  }
+  return problems;
+}
+
+/** -> [problem strings] for release-please-config.json: it releases the root package only, and writes its version into no other manifest. */
+export function evaluateReleaseConfig(config) {
+  const problems = [];
+  const packages = Object.keys(config.packages ?? {});
+  if (packages.join() !== '.') problems.push('release-please must release the root package only');
+  for (const file of Object.values(config.packages ?? {}).flatMap((p) => p['extra-files'] ?? [])) {
+    const path = typeof file === 'string' ? file : file.path;
+    if (/(^|\/)package\.json$/.test(path ?? ''))
+      problems.push(`release-please writes a version into ${path}: a second package`);
+  }
+  return problems;
 }
 
 /** -> [problem strings] for the compiler output of the wrapper build: a build with any error stops the installer, so none is accepted. */

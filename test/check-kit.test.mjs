@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { PUBLISH_CONFIG } from '../scripts/check-pack.mjs';
 import {
   FUNCTIONS,
+  PACKAGE_NAME,
+  RETIRED_NAME,
   evaluateExports,
   evaluateKitEngines,
   evaluateKitImports,
   evaluateKitManifest,
   evaluateKitPack,
   evaluateLibraryImport,
+  evaluatePackages,
+  evaluateReleaseConfig,
   evaluateWrapperBuild,
   wrapperIndex,
 } from '../scripts/check-kit.mjs';
@@ -251,6 +255,52 @@ describe('imports of the built kit', () => {
     expect(evaluateExports([...FUNCTIONS])).toEqual([]);
     expect(evaluateExports(['stripeWebhook', 'extra'])).toEqual([
       'the packed kit exports extra, stripeWebhook; expected createCheckoutSession, createPortalSession, stripeWebhook',
+    ]);
+  });
+});
+
+describe('the packages of the repository', () => {
+  const root = ['package.json', { name: PACKAGE_NAME }];
+
+  it('accepts the root and private manifests', () => {
+    expect(
+      evaluatePackages([root, ['test-app/package.json', { name: 'app', private: true }]]),
+    ).toEqual([]);
+  });
+
+  it('refuses a second package that could be published, and the name of the former kit package anywhere', () => {
+    expect(
+      evaluatePackages([
+        root,
+        ['function-kit/package.json', { name: RETIRED_NAME, publishConfig: PUBLISH_CONFIG }],
+        ['other/package.json', { name: 'other' }],
+      ]),
+    ).toEqual([
+      `function-kit/package.json is named ${RETIRED_NAME}, which must never be published`,
+      'function-kit/package.json is a second package that could be published: it must be private',
+      'function-kit/package.json has publishConfig: only the root package is published',
+      'other/package.json is a second package that could be published: it must be private',
+    ]);
+    expect(evaluatePackages([['package.json', { name: RETIRED_NAME }]])).toEqual([
+      `package.json is named ${RETIRED_NAME}, which must never be published`,
+    ]);
+  });
+
+  it('wants release-please to release the root only and to write no other manifest', () => {
+    const one = {
+      packages: { '.': { 'extra-files': [{ type: 'generic', path: 'src/index.ts' }] } },
+    };
+    expect(evaluateReleaseConfig(one)).toEqual([]);
+    expect(
+      evaluateReleaseConfig({
+        packages: {
+          '.': { 'extra-files': [{ type: 'json', path: 'function-kit/package.json' }] },
+          'function-kit': {},
+        },
+      }),
+    ).toEqual([
+      'release-please must release the root package only',
+      'release-please writes a version into function-kit/package.json: a second package',
     ]);
   });
 });
