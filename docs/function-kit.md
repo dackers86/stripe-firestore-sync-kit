@@ -3,17 +3,17 @@
 > [!IMPORTANT]
 > ⚠️ **This is an independent community project.** It is not affiliated with, endorsed by or maintained by Stripe or Google. Stripe, Firebase and Firestore are trademarks of their respective owners.
 
-The ready-made kit beside the library; [the setup page](../docs/function-kit-setup.md) shows how to install it. It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
+The ready-made kit beside the library; [the setup page](function-kit-setup.md) shows how to install it. It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
 
 ## Install
 
 You need a Firebase project, Node.js 22 and firebase-tools 15.32.0 or later. In the project folder:
 
 ```sh
-firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-function-kit
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit
 ```
 
-The command installs the package into `function-kits/<kit>/source`, asks for the name of the kit and of an instance, writes the instance's settings under `function-kits/<kit>/config-<instance>/` and adds the kit to `firebase.json`. It lists the functions that the first deploy creates, `kit-<instance>-stripeWebhook` among them. The package is not one of Firebase's own kits, so the command shows a warning and asks you to confirm. Then set the settings and secrets as [the setup page](../docs/function-kit-setup.md) lists them, and deploy the instance.
+The command installs the package into `function-kits/<kit>/source`, asks for the name of the kit and of an instance, writes the instance's settings under `function-kits/<kit>/config-<instance>/` and adds the kit to `firebase.json`. It lists the functions that the first deploy creates, `kit-<instance>-stripeWebhook` among them. The package is not one of Firebase's own kits, so the command shows a warning and asks you to confirm. Then set the settings and secrets as [the setup page](function-kit-setup.md) lists them, and deploy the instance.
 
 ## Try a change from the repository
 
@@ -76,9 +76,9 @@ STRIPE_WEBHOOK_SECRET=whsec_REPLACE_ME
 ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 ```
 
-7. Merge the kit's `rules/firestore.rules` into your project's rules file. A rules deploy replaces what is there.
+7. Merge the package's `firestore.rules` into your project's rules file. A rules deploy replaces what is there.
 
-8. Start the emulators with `firebase emulators:start --only functions,firestore --project demo-<name>` and wait for `All emulators ready`. The [setup page](../docs/function-kit-setup.md) (in the repository) has the webhook check and the rest of the steps.
+8. Start the emulators with `firebase emulators:start --only functions,firestore --project demo-<name>` and wait for `All emulators ready`. The [setup page](function-kit-setup.md) (in the repository) has the webhook check and the rest of the steps.
 
 ## Region
 
@@ -94,7 +94,7 @@ The kit sets no region of its own: its functions deploy to the region that the g
 | `ENFORCE_APP_CHECK`      | `off`   | `on` or `off`            |
 | `CALLABLE_MAX_INSTANCES` | `10`    | a whole number, 1 to 999 |
 
-**Turn App Check on before going live.** The [setup guide](../docs/function-kit-setup.md#app-check-and-the-cap-on-instances) says how, what stays exposed while it is off, and what the cap does not do. Any other value of either setting makes both callable functions answer `misconfigured`; the webhook reads neither.
+**Turn App Check on before going live.** The [setup guide](function-kit-setup.md#app-check-and-the-cap-on-instances) says how, what stays exposed while it is off, and what the cap does not do. Any other value of either setting makes both callable functions answer `misconfigured`; the webhook reads neither.
 
 ## Wrong or missing settings
 
@@ -102,7 +102,7 @@ A function with a missing or wrong setting answers the fixed error `misconfigure
 
 ## Firestore rules
 
-The kit never deploys rules. Merge [the rules](rules/firestore.rules) into the rules file of the project: a rules deploy replaces the rules of the project with that file ([manage rules](https://firebase.google.com/docs/rules/manage-deploy)). They let a signed-in user read their own payment, invoice, subscription and customer records, close every other collection and close writes to every client.
+The kit never deploys rules. Merge [the rules](../firestore.rules) into the rules file of the project: a rules deploy replaces the rules of the project with that file ([manage rules](https://firebase.google.com/docs/rules/manage-deploy)). They let a signed-in user read their own payment, invoice, subscription and customer records, close every other collection and close writes to every client.
 
 ## Time-to-live for event records
 
@@ -152,8 +152,8 @@ What stays, and what to remove by hand if you want it gone:
 - the time-to-live policy on `stripeEvents`, and the webhook endpoint in the Stripe Dashboard;
 - the customers, sessions and subscriptions in Stripe.
 
-The [uninstall notes](../docs/operations.md#uninstall-and-clean-up) of the library give the commands and the list of collections.
+The [uninstall notes](operations.md#uninstall-and-clean-up) of the library give the commands and the list of collections.
 
 ## Development
 
-Run its tests from the repository root with `npm test`. `npm run build` writes its code to `function-kit/lib`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and its Node engine, and loads it from the packed files. The kit depends on the library by its exact version, and `npm run kit:bundle` writes the folder that installs the two from this repository's build.
+Run its tests from the repository root with `npm test`. `npm run build` writes the functions to `dist/main.js` and the library to `dist/index.js`, and `npm run kit:check`, which `npm run pack:install` runs, then checks what the package would contain and loads its functions from the packed files. `npm run kit:bundle` writes a folder that installs the package from this repository's build.

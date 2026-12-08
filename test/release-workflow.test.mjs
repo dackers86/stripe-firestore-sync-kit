@@ -104,20 +104,17 @@ describe('the one workflow that may publish', () => {
   it('has a release configuration that moves every place the version is written', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const config = JSON.parse(read('release-please-config.json')).packages['.'];
-    expect(config['extra-files'].map((entry) => entry.path)).toEqual([
-      'src/index.ts',
-      'function-kit/package.json',
-    ]);
+    expect(config['extra-files'].map((entry) => entry.path)).toEqual(['src/index.ts']);
     expect(read('src/index.ts')).toContain('// x-release-please-version');
     const version = JSON.parse(read('package.json')).version;
     expect(JSON.parse(read('.release-please-manifest.json'))).toEqual({ '.': version });
   });
 
-  it('makes the first release the version the packages already carry', () => {
+  it('makes the first release the version the package already carries', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const config = JSON.parse(read('release-please-config.json')).packages['.'];
     const version = JSON.parse(read('package.json')).version;
     if (config['release-as'] !== undefined) expect(config['release-as']).toBe(version);
-    expect(JSON.parse(read('function-kit/package.json')).version).toBe(version);
+    expect(JSON.parse(read('.release-please-manifest.json'))['.']).toBe(version);
   });
 });
