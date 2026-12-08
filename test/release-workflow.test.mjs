@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { readFileSync } from 'node:fs';
 import { evaluateWorkflow } from '../scripts/check-pack.mjs';
+import { RETIRED_NAME } from '../scripts/check-kit.mjs';
 import { RELEASE_TEXT } from '../scripts/release-workflow.mjs';
 
 const file = '.github/workflows/release.yml';
@@ -71,13 +72,15 @@ describe('the one workflow that may publish', () => {
     expect(refused(change(from, to))).toBe(true);
   });
 
-  it('packs the function kit with its shrinkwrap, after the library, in the job that ran the checks', () => {
+  it('packs the one package with its shrinkwrap, in the job that ran the checks', () => {
     const runs = flow.jobs.test.steps.map((step) => step.run).filter(Boolean);
-    expect(runs.slice(-3)).toEqual([
-      'npm pack --ignore-scripts',
-      'npm run kit:shrinkwrap',
-      'npm pack --ignore-scripts ./function-kit',
-    ]);
+    expect(runs.slice(-2)).toEqual(['npm run kit:shrinkwrap', 'npm pack --ignore-scripts']);
+  });
+
+  it('never names the former kit package or its folder', () => {
+    expect(RELEASE_TEXT).not.toContain(RETIRED_NAME);
+    expect(RELEASE_TEXT).not.toContain(RETIRED_NAME.slice(1).replace('/', '-'));
+    expect(RELEASE_TEXT).not.toMatch(/function-kit/);
   });
 
   it('starts on pushes to main only, and is off unless the repository variable switches it on', () => {
@@ -87,7 +90,7 @@ describe('the one workflow that may publish', () => {
     expect(flow.jobs.publish.needs).toEqual(['release', 'test']);
   });
 
-  it('gives the identity token to the publish job only, which publishes the library and then the function kit and checks out nothing', () => {
+  it('gives the identity token to the publish job only, which publishes the one package and checks out nothing', () => {
     expect(flow.permissions).toEqual({ contents: 'read' });
     expect(flow.jobs.publish.permissions['id-token']).toBe('write');
     expect(flow.jobs.release.permissions['id-token']).toBeUndefined();
@@ -95,7 +98,6 @@ describe('the one workflow that may publish', () => {
     const steps = flow.jobs.publish.steps;
     expect(steps.map((step) => step.run).filter(Boolean)).toEqual([
       'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public',
-      'npm publish ./dacks_developer-stripe-firestore-sync-function-kit-*.tgz --access public',
     ]);
     expect(steps.some((step) => String(step.uses).startsWith('actions/checkout@'))).toBe(false);
     expect(pinned).not.toMatch(/secrets\./);
