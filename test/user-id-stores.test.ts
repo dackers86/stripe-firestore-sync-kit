@@ -60,12 +60,16 @@ describe('every store takes every user id that the rule accepts', () => {
     const firestore = createFirestoreSubscriptionStore(createFakeFirestore());
     for (const uid of GOOD) {
       expect(
-        await entitlements.apply(uid, {
-          customerId: 'cus_test_1',
-          features: [],
-          truncated: false,
-          observedAt: 1,
-        }),
+        await entitlements.apply(
+          uid,
+          {
+            customerId: 'cus_test_1',
+            features: [],
+            truncated: false,
+            observedAt: 1,
+          },
+          await entitlements.revision(uid),
+        ),
         JSON.stringify(uid),
       ).toBe('written');
       await expect(

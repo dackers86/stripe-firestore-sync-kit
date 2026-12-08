@@ -23,12 +23,11 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
   async 'entitlement store'(uid) {
     const store = createFirestoreEntitlementStore(createFakePaymentDb());
     try {
-      await store.apply(uid, {
-        customerId: 'cus_test_1',
-        features: [],
-        truncated: false,
-        observedAt: 1,
-      });
+      await store.apply(
+        uid,
+        { customerId: 'cus_test_1', features: [], truncated: false, observedAt: 1 },
+        'absent',
+      );
       return true;
     } catch {
       return false;
@@ -120,7 +119,7 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
         },
         entitlements: { listActive: () => Promise.resolve({ lookupKeys: [], truncated: false }) },
       },
-      entitlements: { apply: ok, clearCustomer: ok } as never,
+      entitlements: { revision: ok, apply: ok, clearCustomer: ok } as never,
     });
     const type = 'entitlements.active_entitlement_summary.updated';
     return !skippedNoUser(await handlers[type]?.(asEvent(type, { customer: 'cus_test_1' })));

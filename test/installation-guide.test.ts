@@ -430,9 +430,12 @@ describe('the installation guide matches the code', () => {
     });
     expect([...payments.docs.keys()]).toEqual(['stripePayments/pi_1']);
     const entitlements = createFakePaymentDb();
-    await kit
-      .createFirestoreEntitlementStore(entitlements)
-      .apply('u', { customerId: 'cus_1', features: [], truncated: false, observedAt: 1 });
+    await apply(kit.createFirestoreEntitlementStore(entitlements), 'u', {
+      customerId: 'cus_1',
+      features: [],
+      truncated: false,
+      observedAt: 1,
+    });
     expect([...entitlements.docs.keys()]).toEqual(['stripeEntitlements/u']);
     const sessions = createFakePaymentDb();
     await apply(kit.createFirestoreSessionStore(sessions), 'cs_1', {

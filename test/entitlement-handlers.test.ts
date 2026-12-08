@@ -126,7 +126,7 @@ describe('entitlements.active_entitlement_summary.updated', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(3);
-    expect(t.db.transactions).toBe(1);
+    expect(t.db.transactions).toBe(2); // the revision read before the list, and the write
   });
 
   it('keeps the newer record when a slow older fetch finishes last (out of order)', async () => {

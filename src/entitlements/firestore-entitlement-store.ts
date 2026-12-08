@@ -27,9 +27,9 @@ export interface EntitlementDatabase extends PaymentDatabase {
 
 /**
  * An entitlement store on Firestore, one document per user in `stripeEntitlements` by default. One transaction reads the document and writes
- * the new state only when it is not older (by the time the kit started fetching it). The list of features is replaced whole, so a revoked
- * feature disappears; other fields are kept. A record of a deleted customer is emptied and marked `customerDeleted`; a newer customer of
- * the same user writes over it and lifts the mark.
+ * the new state only when the document still has the revision read before the fetch (`revision`, a random mark that every write changes), so no
+ * clock is compared. The list of features is replaced whole, so a revoked feature disappears; other fields are kept. A record of a deleted
+ * customer is emptied and marked `customerDeleted`; a later customer of the same user writes over it and lifts the mark.
  */
 export function createFirestoreEntitlementStore(
   db: EntitlementDatabase,
@@ -57,15 +57,14 @@ export function createFirestoreEntitlementStore(
         revisionOfData((await transaction.get(ref)).data()),
       );
     },
-    async apply(uid: string, state: EntitlementState) {
+    async apply(uid: string, state: EntitlementState, expected: string) {
       const ref = refOf(uid);
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
-        const seen = current?.['observedAt'];
         const removed = current?.['customerDeleted'] === true;
-        // A deletion is final: what was fetched for that customer is old, whatever time it carries. Another customer is new state.
+        // A deletion is final: what was fetched for that customer is old. Another customer of the same user is new state.
         if (removed && current['customerId'] === state.customerId) return 'stale';
-        if (!removed && typeof seen === 'number' && seen > state.observedAt) return 'stale';
+        if (revisionOfData(current) !== expected) return 'conflict';
         transaction.set(
           ref,
           {
