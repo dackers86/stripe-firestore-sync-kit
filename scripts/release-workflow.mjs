@@ -11,7 +11,7 @@
 // A second path is started by hand (workflow_dispatch) and never runs release-please. It builds an existing version tag that is on main and
 // whose package.json holds that version, runs the same checks, packs the package and fails unless the tarball has the sha256 given as input.
 // Only when the `publish` input is true, and again in the environment `npm-publish`, does it publish that same tarball and then move the
-// `latest` tag to it.
+// `latest` tag to it. The `verbose` input, off by default, makes npm log those two requests in detail.
 
 export const RELEASE_WORKFLOW = 'release.yml';
 
@@ -32,6 +32,11 @@ on:
         type: string
       publish:
         description: Publish the tarball once it is built and checked
+        required: false
+        type: boolean
+        default: false
+      verbose:
+        description: Log npm's publish and dist-tag requests in detail
         required: false
         type: boolean
         default: false
@@ -198,10 +203,12 @@ jobs:
       - run: npm install --global --ignore-scripts npm@11.21.3
       - env:
           VERSION: \${{ needs.tag-build.outputs.version }}
-        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance
+          VERBOSE: \${{ inputs.verbose && 'true' || '' }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance \${VERBOSE:+--loglevel verbose}
       - env:
           VERSION: \${{ needs.tag-build.outputs.version }}
-        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest
+          VERBOSE: \${{ inputs.verbose && 'true' || '' }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest \${VERBOSE:+--loglevel verbose}
 `;
 
 /** An action pinned by a full commit hash, with the version in a comment: the only form of `uses:` the release workflow takes. */

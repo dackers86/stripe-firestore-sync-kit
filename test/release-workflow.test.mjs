@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { evaluateWorkflow } from '../scripts/check-pack.mjs';
@@ -167,6 +167,15 @@ describe('the release of an existing tag, started by hand', () => {
       return error.status;
     }
   };
+  /** -> the argument lines a step passed to npm, with a stand-in `npm` that records them (and prints `printed`) in `dir`. */
+  const npmCalls = (script, env, dir, printed = '') => {
+    const log = join(dir, 'npm-calls');
+    writeFileSync(log, '');
+    writeFileSync(join(dir, 'npm'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n${printed}\n`);
+    chmodSync(join(dir, 'npm'), 0o755);
+    const status = runStep(script, { ...env, PATH: `${dir}:${process.env.PATH}` }, dir);
+    return { status, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+  };
   const withDir = (body) => {
     const dir = mkdtempSync(join(tmpdir(), 'release-tag-'));
     try {
@@ -183,6 +192,7 @@ describe('the release of an existing tag, started by hand', () => {
       type: 'string',
     });
     expect(inputs.publish).toMatchObject({ type: 'boolean', default: false });
+    expect(inputs.verbose).toMatchObject({ type: 'boolean', default: false });
   });
 
   it('runs only when started by hand from main in this repository', () => {
@@ -267,9 +277,28 @@ describe('the release of an existing tag, started by hand', () => {
     expect(publish.steps.map((s) => s.run).filter(Boolean)).toEqual([
       GATE,
       'npm install --global --ignore-scripts npm@11.21.3',
-      `npm publish "./${tarball}$VERSION.tgz" --access public --provenance`,
-      'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest',
+      `npm publish "./${tarball}$VERSION.tgz" --access public --provenance \${VERBOSE:+--loglevel verbose}`,
+      'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest ${VERBOSE:+--loglevel verbose}',
     ]);
+  });
+
+  it('logs the publish and dist-tag requests in detail only when verbose is asked for', () => {
+    const steps = publish.steps.filter((s) => /^npm (publish|dist-tag)/.test(s.run ?? ''));
+    expect(steps).toHaveLength(2);
+    for (const step of steps)
+      expect(step).toMatchObject({ env: { VERBOSE: "${{ inputs.verbose && 'true' || '' }}" } });
+    withDir((dir) => {
+      const calls = (VERBOSE) =>
+        steps.map((step) => npmCalls(step.run, { VERSION: '0.0.2', VERBOSE }, dir).calls[0]);
+      expect(calls('')).toEqual([
+        `publish ./${tarball}0.0.2.tgz --access public --provenance`,
+        'dist-tag add @dacks_developer/stripe-firestore-sync-kit@0.0.2 latest',
+      ]);
+      expect(calls('true')).toEqual([
+        `publish ./${tarball}0.0.2.tgz --access public --provenance --loglevel verbose`,
+        'dist-tag add @dacks_developer/stripe-firestore-sync-kit@0.0.2 latest --loglevel verbose',
+      ]);
+    });
   });
 
   it.each([

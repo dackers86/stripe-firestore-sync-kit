@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: false
+      verbose:
+        description: Log npm's publish and dist-tag requests in detail
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -181,7 +186,9 @@ jobs:
       - run: npm install --global --ignore-scripts npm@11.21.3
       - env:
           VERSION: ${{ needs.tag-build.outputs.version }}
-        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance
+          VERBOSE: ${{ inputs.verbose && 'true' || '' }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance ${VERBOSE:+--loglevel verbose}
       - env:
           VERSION: ${{ needs.tag-build.outputs.version }}
-        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest
+          VERBOSE: ${{ inputs.verbose && 'true' || '' }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest ${VERBOSE:+--loglevel verbose}
