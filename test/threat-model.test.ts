@@ -53,7 +53,7 @@ describe('the threat model page', () => {
       'stripeSubscriptions',
     ]);
     expect(rules).not.toMatch(/allow (?:[a-z, ]*write[a-z, ]*): if (?!false)/);
-    const params = read('function-kit/src/params.ts');
+    const params = read('src/kit/params.ts');
     expect(params).toMatch(/defineString\('ENFORCE_APP_CHECK', \{\n\s+default: 'off'/);
     expect(params).toMatch(/defineInt\('CALLABLE_MAX_INSTANCES', \{\n\s+default: 10,/);
     expect(page).toContain('App Check is **off by default**');

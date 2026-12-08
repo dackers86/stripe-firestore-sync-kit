@@ -95,7 +95,7 @@ function sources(dir: string): string[] {
 describe('every call that changes Stripe is listed with the events it causes', () => {
   it('finds exactly the listed calls, in the listed files', () => {
     const found = new Map<string, Set<string>>();
-    for (const folder of ['src', 'function-kit/src']) {
+    for (const folder of ['src']) {
       for (const file of sources(join(root, folder))) {
         const code = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
         for (const match of code.matchAll(MUTATION)) {
