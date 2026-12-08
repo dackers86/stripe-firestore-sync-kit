@@ -72,7 +72,7 @@ The billing portal also needs a portal configuration in the Stripe account.
 npm run task -- backfill
 ```
 
-The ready-made function kit is a separate package with its own install steps in `function-kit/README.md` of the repository.
+The ready-made function kit is the main entry of the same package, with its own install steps in `docs/function-kit.md` of the repository.
 
 ## Stripe test mode
 
