@@ -85,7 +85,7 @@ ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 The kit sets no region of its own: its functions deploy to the region that the global options of the project's source folder give them.
 
 - A kit installed by name with `firebase functions:kits:install --package <name>` gets a source folder with a `FUNCTION_DEFAULT_REGION` setting, and the install asks for its value ([installing a kit](https://firebase.google.com/docs/extensions/migration-best-practices)). To change it, edit that value in the instance's `.env` file and deploy again.
-- A kit installed from a local folder, such as the folder that `npm run kit:bundle` writes, has no such setting. Its functions deploy to the Firebase CLI's default region, which for HTTPS and callable functions is `us-central1` ([function locations](https://firebase.google.com/docs/functions/locations)). To choose another region, add an `index.ts` that calls `setGlobalOptions({ region: ... })` and re-exports the kit, as the Firebase templates for kits do, and install that folder as the local kit ([kits and other package managers](https://firebase.google.com/docs/extensions/faq-and-troubleshooting)).
+- The folder that `npm run kit:bundle` writes holds the same wrapper, so it has the same `FUNCTION_DEFAULT_REGION` setting. Give it a value in the instance's settings file.
 
 ## App Check and the cap on instances
 

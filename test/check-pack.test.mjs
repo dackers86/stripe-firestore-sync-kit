@@ -43,6 +43,8 @@ const good = [
   'docs/mobile-payment-sheet.md',
   'docs/operations.md',
   'docs/SOURCES.md',
+  'docs/function-kit.md',
+  'docs/function-kit-setup.md',
   'okf/concepts/auth-customer.md',
   'okf/concepts/data-model.md',
   'okf/playbooks/uninstall-and-clean-up.md',
