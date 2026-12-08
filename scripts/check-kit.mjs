@@ -1,10 +1,13 @@
-// Function kit package check (standard library only). After the build: `npm pack --dry-run` of function-kit/ must list only the built
-// code and its declarations, the rules, the guide and the manifest; the manifest is public under the next tag, depends on the library by its exact version and runs nothing at install;
-// engines.node is one exact major that the library and the kit's dependencies admit; the built code imports only declared packages.
-// Then both packages are packed, unpacked with tar into a scratch folder beside links to this repository's node_modules, and the kit's
-// entry is loaded there. Last, the wrapper that `firebase functions:kits:install --package` writes (the template files of the pinned
-// firebase-tools: its tsconfig and `index.ts`) is built against the packed kit, which needs the declarations. No package is installed and no
-// registry is asked for anything.
+// Function kit check (standard library only). After the build: the package is one package, which is the installable kit and the library.
+// `npm pack` of the root must carry the built functions (dist/main.*) and the library (dist/index.*) with their declarations, the rules, the
+// readme and the manifest; the manifest names the package, is public under the next tag, maps the main entry to the functions and ./lib to
+// the library, declares firebase-functions as a dependency and a peer with the same range, and runs nothing at install; engines.node is a
+// ">=N" range that every runtime dependency admits; the built functions import only Node's own modules, declared dependencies and the
+// library's ./lib entry. No other package in the repository can be published: every other manifest is private, none carries the name of
+// the former separate kit package, and release-please releases the root only. Then the package is packed, unpacked with tar into a scratch
+// folder beside links to this repository's node_modules, and its main entry is loaded there through ESM and CommonJS. Last, the wrapper
+// that `firebase functions:kits:install --package` writes (the template files of the pinned firebase-tools: its tsconfig and `index.ts`) is
+// built against the packed package, which needs the declarations. No package is installed and no registry is asked for anything.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -32,9 +35,15 @@ export const RETIRED_NAME = '@dacks_developer/stripe-firestore-sync-function-kit
 const REQUIRED = [
   'README.md',
   'package.json',
-  'rules/firestore.rules',
-  'lib/index.js',
-  'lib/index.d.ts',
+  'firestore.rules',
+  'dist/main.js',
+  'dist/main.cjs',
+  'dist/main.d.ts',
+  'dist/main.d.cts',
+  'dist/index.js',
+  'dist/index.cjs',
+  'dist/index.d.ts',
+  'dist/index.d.cts',
 ];
 
 /** The functions that deploying the kit creates. */
@@ -53,19 +62,9 @@ const INSTALL_SCRIPTS = [
   'postpublish',
 ];
 
-/** -> [problem strings] for the list of packed paths. */
+/** -> [problem strings] for the list of packed paths: what the kit needs. Every other file is the business of check-pack. */
 export function evaluateKitPack(paths) {
-  return [
-    ...paths
-      .filter(
-        (p) =>
-          !REQUIRED.includes(p) &&
-          p !== 'npm-shrinkwrap.json' &&
-          !/^lib\/[^/]+\.(js|d\.ts)$/.test(p),
-      )
-      .map((p) => `unexpected file in the kit package: ${p}`),
-    ...REQUIRED.filter((p) => !paths.includes(p)).map((p) => `missing from the kit package: ${p}`),
-  ];
+  return REQUIRED.filter((p) => !paths.includes(p)).map((p) => `missing from the package: ${p}`);
 }
 
 const entry = (name) => ({
@@ -200,7 +199,7 @@ export function evaluateWrapperBuild(status, output) {
   if (status === 0) return [];
   const message = /error (TS\d+: .*)/.exec(output)?.[1];
   return [
-    `the wrapper that firebase-tools writes does not build against the packed kit: ${message ?? 'no message'}`,
+    `the wrapper that firebase-tools writes does not build against the packed package: ${message ?? 'no message'}`,
   ];
 }
 
@@ -213,61 +212,70 @@ const run = (cmd, args, cwd) =>
   execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-/** Packs the folder and unpacks it into `into`. -> the packed paths */
-function unpack(folder, work, into) {
-  const [packed] = JSON.parse(
-    run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work], folder),
-  );
-  mkdirSync(into, { recursive: true });
-  run('tar', ['-xzf', join(work, packed.filename), '--strip-components=1', '-C', into], work);
-  return packed.files.map((f) => f.path);
-}
-
 function main() {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-  const folder = join(root, 'function-kit');
   const work = mkdtempSync(join(tmpdir(), 'kit-check-'));
   try {
-    const library = json(join(root, 'package.json'));
-    const kit = json(join(folder, 'package.json'));
-    const names = Object.keys(kit.dependencies ?? {});
-    const installed = names.filter((n) => n !== library.name);
+    const pkg = json(join(root, 'package.json'));
     const engines = Object.fromEntries(
-      installed.map((n) => [n, json(join(root, 'node_modules', n, 'package.json')).engines]),
+      Object.keys(pkg.dependencies ?? {}).map((n) => [
+        n,
+        json(join(root, 'node_modules', n, 'package.json')).engines,
+      ]),
     );
+    const manifests = run('git', ['ls-files', '*package.json'], root)
+      .split('\n')
+      .filter((p) => p !== '' && !p.includes('node_modules/'))
+      .map((p) => [p, json(join(root, p))]);
 
-    const project = join(work, 'kit');
-    const paths = unpack(folder, work, project);
+    const [packed] = JSON.parse(
+      run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work], root),
+    );
+    const paths = packed.files.map((f) => f.path);
+    const project = join(work, 'project');
+    const modules = join(project, 'node_modules');
+    const unpacked = join(modules, pkg.name);
+    mkdirSync(unpacked, { recursive: true });
+    run('tar', ['-xzf', join(work, packed.filename), '--strip-components=1', '-C', unpacked], work);
+
     const problems = [
       ...evaluateKitPack(paths),
-      ...evaluateKitManifest(library),
-      ...evaluateKitEngines(kit, { ...engines, [library.name]: library.engines }),
+      ...evaluateKitManifest(pkg),
+      ...evaluateKitEngines(pkg, engines),
+      ...evaluatePackages(manifests),
+      ...evaluateReleaseConfig(json(join(root, 'release-please-config.json'))),
     ];
     const sources = [];
-    for (const path of paths.filter((p) => p.startsWith('lib/'))) {
-      const source = readFileSync(join(project, path), 'utf8');
+    for (const path of paths.filter((p) => /^dist\/main\.c?js$/.test(p))) {
+      const source = readFileSync(join(unpacked, path), 'utf8');
       sources.push(source);
-      problems.push(...evaluateKitImports(path, source, kit.dependencies ?? {}));
+      problems.push(
+        ...evaluateKitImports(path, source, pkg.dependencies ?? {}, [`${pkg.name}/lib`]),
+      );
     }
-    problems.push(...evaluateLibraryImport(sources, library.name));
+    problems.push(...evaluateLibraryImport(sources, pkg.name));
 
-    const modules = join(project, 'node_modules');
-    mkdirSync(modules);
     for (const entry of readdirSync(join(root, 'node_modules'))) {
-      if (entry !== library.name)
+      if (!entry.startsWith('.') && !pkg.name.startsWith(`${entry}/`))
         symlinkSync(join(root, 'node_modules', entry), join(modules, entry));
     }
-    unpack(root, work, join(modules, library.name));
-    const loaded = run(
+    // the package's own scope holds only the package itself
+    const esm = run(
       'node',
       [
         '--input-type=module',
         '-e',
-        "console.log(JSON.stringify(Object.keys(await import('./lib/index.js'))))",
+        `console.log(JSON.stringify(Object.keys(await import('${pkg.name}'))))`,
       ],
       project,
     );
-    problems.push(...evaluateExports(JSON.parse(loaded)));
+    problems.push(...evaluateExports(JSON.parse(esm), 'ESM'));
+    const cjs = run(
+      'node',
+      ['-e', `console.log(JSON.stringify(Object.keys(require('${pkg.name}'))))`],
+      project,
+    );
+    problems.push(...evaluateExports(JSON.parse(cjs), 'CommonJS'));
 
     // The wrapper: the kit's source folder as the CLI writes it, built with its own tsconfig and the compiler of this repository.
     const templates = join(
@@ -285,10 +293,10 @@ function main() {
     copyFileSync(join(templates, 'tsconfig.json'), join(wrapper, 'tsconfig.json'));
     writeFileSync(
       join(wrapper, 'src', 'index.ts'),
-      wrapperIndex(readFileSync(join(templates, 'index-kit.ts'), 'utf8'), kit.name),
+      wrapperIndex(readFileSync(join(templates, 'index-kit.ts'), 'utf8'), pkg.name),
     );
-    mkdirSync(dirname(join(wrapper, 'node_modules', kit.name)), { recursive: true });
-    symlinkSync(project, join(wrapper, 'node_modules', kit.name));
+    mkdirSync(dirname(join(wrapper, 'node_modules', pkg.name)), { recursive: true });
+    symlinkSync(unpacked, join(wrapper, 'node_modules', pkg.name));
     for (const sdk of ['firebase-functions', 'firebase-admin'])
       symlinkSync(join(root, 'node_modules', sdk), join(wrapper, 'node_modules', sdk));
     const build = spawnSync(join(root, 'node_modules', '.bin', 'tsc'), ['-p', wrapper], {
@@ -298,7 +306,7 @@ function main() {
 
     for (const p of problems) console.error(p);
     console.log(
-      `kit:check: ${String(paths.length)} packed files, Node ${String(kit.engines?.node)}, entry loaded from the packed kit and library, wrapper built: ${problems.length ? 'FAILED' : 'ok'}`,
+      `kit:check: ${String(paths.length)} packed files, Node ${String(pkg.engines?.node)}, ${String(manifests.length)} manifests, functions loaded from the packed package through ESM and CommonJS, wrapper built: ${problems.length ? 'FAILED' : 'ok'}`,
     );
     return problems.length ? 1 : 0;
   } catch (error) {

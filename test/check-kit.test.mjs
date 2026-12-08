@@ -23,9 +23,15 @@ const entry = (name) => ({
 const PACKED = [
   'README.md',
   'package.json',
-  'rules/firestore.rules',
-  'lib/index.js',
-  'lib/index.d.ts',
+  'firestore.rules',
+  'dist/main.js',
+  'dist/main.cjs',
+  'dist/main.d.ts',
+  'dist/main.d.cts',
+  'dist/index.js',
+  'dist/index.cjs',
+  'dist/index.d.ts',
+  'dist/index.d.cts',
 ];
 const pkg = {
   name: PACKAGE_NAME,
@@ -49,26 +55,13 @@ const pkg = {
   },
 };
 
-describe('contents of the packed function kit', () => {
-  it('accepts the built entry, the rules, the guide and the manifest', () => {
+describe('contents of the packed package, for the kit', () => {
+  it('accepts the functions, the library, their declarations, the rules, the readme and the manifest', () => {
     expect(evaluateKitPack(PACKED)).toEqual([]);
   });
 
-  it('names a file that does not belong, and each one that is missing', () => {
-    expect(evaluateKitPack([...PACKED, 'src/index.ts', '.secret.local'])).toEqual([
-      'unexpected file in the kit package: src/index.ts',
-      'unexpected file in the kit package: .secret.local',
-    ]);
-    expect(evaluateKitPack([])).toEqual(PACKED.map((p) => `missing from the kit package: ${p}`));
-  });
-});
-
-describe('declarations of the function kit', () => {
-  it('accepts the declarations beside the built entry and no other file of lib', () => {
-    expect(evaluateKitPack([...PACKED, 'lib/chunk.js', 'lib/chunk.d.ts'])).toEqual([]);
-    expect(evaluateKitPack([...PACKED, 'lib/index.js.map'])).toEqual([
-      'unexpected file in the kit package: lib/index.js.map',
-    ]);
+  it('names each file that is missing', () => {
+    expect(evaluateKitPack([])).toEqual(PACKED.map((p) => `missing from the package: ${p}`));
   });
 });
 
@@ -201,10 +194,10 @@ describe('the wrapper that the install writes', () => {
       'Found 1 error.',
     ].join('\n');
     expect(evaluateWrapperBuild(2, output)).toEqual([
-      "the wrapper that firebase-tools writes does not build against the packed kit: TS7016: Could not find a declaration file for module 'kit'.",
+      "the wrapper that firebase-tools writes does not build against the packed package: TS7016: Could not find a declaration file for module 'kit'.",
     ]);
     expect(evaluateWrapperBuild(1, '')).toEqual([
-      'the wrapper that firebase-tools writes does not build against the packed kit: no message',
+      'the wrapper that firebase-tools writes does not build against the packed package: no message',
     ]);
   });
 
