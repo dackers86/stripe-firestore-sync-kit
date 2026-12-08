@@ -41,7 +41,7 @@ const kit = {
   main: 'lib/index.js',
   types: 'lib/index.d.ts',
   exports: { '.': { types: './lib/index.d.ts', default: './lib/index.js' } },
-  engines: { node: '22' },
+  engines: { node: '>=22' },
   peerDependencies: { 'firebase-functions': '^7.4.0' },
   dependencies: {
     'firebase-admin': '^14.2.0',
@@ -191,39 +191,30 @@ describe('the SDK peer range of the function kit', () => {
   });
 });
 
-describe('Node engine of the function kit', () => {
+describe('Node engine of the package', () => {
   const deps = {
     'firebase-admin': { node: '>=22' },
     stripe: { node: '>=20.1.0' },
     other: undefined,
   };
 
-  it('accepts one exact major that the library and every dependency admit', () => {
-    expect(evaluateKitEngines(kit, library, deps)).toEqual([]);
+  it('accepts a floor that every runtime dependency admits', () => {
+    expect(evaluateKitEngines(kit, deps)).toEqual([]);
   });
 
-  it.each(['>=22', '22.x', '^22', '', undefined])('refuses the engine %s', (node) => {
-    expect(evaluateKitEngines({ engines: { node } }, library, deps)).toEqual([
-      'engines.node of the kit must be one exact major such as "22"',
+  it.each(['22', '22.x', '^22', '>=22.1', '', undefined])('refuses the engine %s', (node) => {
+    expect(evaluateKitEngines({ engines: { node } }, deps)).toEqual([
+      'engines.node of the package must be a floor such as ">=22"',
     ]);
   });
 
-  it('names whoever does not admit that major', () => {
-    expect(
-      evaluateKitEngines({ engines: { node: '20' } }, library, {
-        'firebase-admin': { node: '>=22' },
-      }),
-    ).toEqual([
-      'the library asks for Node >=22, the kit runs on 20',
-      'firebase-admin asks for Node >=22, the kit runs on 20',
+  it('names a dependency that asks for more, and a range it cannot read', () => {
+    expect(evaluateKitEngines({ engines: { node: '>=20' } }, deps)).toEqual([
+      'firebase-admin asks for Node >=22, the package admits >=20',
     ]);
-  });
-
-  it('refuses a range that it cannot read', () => {
-    expect(evaluateKitEngines(kit, library, { x: { node: '^20 || ^22' } })).toEqual([
+    expect(evaluateKitEngines(kit, { x: { node: '^20 || ^22' } })).toEqual([
       'x has a Node range this check cannot read: ^20 || ^22',
     ]);
-    expect(evaluateKitEngines(kit, { name: 'l' }, {})).toEqual(['the library names no Node range']);
   });
 });
 

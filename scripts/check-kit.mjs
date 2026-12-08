@@ -112,23 +112,22 @@ export function evaluateKitManifest(kit, library) {
   return problems;
 }
 
-/** -> [problem strings]. `dependencies` maps a package name to its `engines`; only ranges of the form ">=N[.N[.N]]" are read. */
-export function evaluateKitEngines(kit, library, dependencies) {
-  const node = kit.engines?.node;
-  if (!/^\d+$/.test(node ?? ''))
-    return ['engines.node of the kit must be one exact major such as "22"'];
-  if (library.engines?.node === undefined) return ['the library names no Node range'];
-  const asks = [
-    ['the library', library.engines.node],
-    ...Object.entries(dependencies).map(([name, engines]) => [name, engines?.node]),
-  ];
+/**
+ * -> [problem strings]. The package names a Node floor (">=N"), which every runtime dependency must admit; `dependencies` maps a package
+ * name to its `engines`, and only ranges of the form ">=N[.N[.N]]" are read. The exact runtime of a deployment is the one the install
+ * wrapper's own manifest names.
+ */
+export function evaluateKitEngines(pkg, dependencies) {
+  const floor = /^>=\s*(\d+)$/.exec(pkg.engines?.node ?? '');
+  if (!floor) return ['engines.node of the package must be a floor such as ">=22"'];
   const problems = [];
-  for (const [name, range] of asks) {
+  for (const [name, engines] of Object.entries(dependencies)) {
+    const range = engines?.node;
     if (range === undefined) continue;
-    const floor = /^>=\s*(\d+)(?:\.\d+){0,2}$/.exec(range);
-    if (!floor) problems.push(`${name} has a Node range this check cannot read: ${range}`);
-    else if (Number(node) < Number(floor[1]))
-      problems.push(`${name} asks for Node ${range}, the kit runs on ${node}`);
+    const asks = /^>=\s*(\d+)(?:\.\d+){0,2}$/.exec(range);
+    if (!asks) problems.push(`${name} has a Node range this check cannot read: ${range}`);
+    else if (Number(floor[1]) < Number(asks[1]))
+      problems.push(`${name} asks for Node ${range}, the package admits ${pkg.engines.node}`);
   }
   return problems;
 }
@@ -243,7 +242,7 @@ function main() {
     const problems = [
       ...evaluateKitPack(paths),
       ...evaluateKitManifest(kit, library),
-      ...evaluateKitEngines(kit, library, engines),
+      ...evaluateKitEngines(kit, { ...engines, [library.name]: library.engines }),
     ];
     const sources = [];
     for (const path of paths.filter((p) => p.startsWith('lib/'))) {

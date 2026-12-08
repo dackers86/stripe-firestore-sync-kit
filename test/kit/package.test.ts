@@ -9,7 +9,7 @@ const kit = json('../../function-kit/package.json');
 const library = json('../../package.json');
 
 describe('function kit package', () => {
-  it('is public under the next tag and names an exact Node engine', () => {
+  it('is public under the next tag and names a Node floor', () => {
     expect(kit['private']).toBeUndefined();
     expect(kit['publishConfig']).toEqual({ access: 'public', tag: 'next' });
     expect(kit['name']).toBe('@dacks_developer/stripe-firestore-sync-function-kit');
@@ -18,7 +18,7 @@ describe('function kit package', () => {
       url: (library['repository'] as { url: string }).url,
       directory: 'function-kit',
     });
-    expect(kit['engines']).toEqual({ node: '22' });
+    expect(kit['engines']).toEqual({ node: '>=22' });
     expect(kit['main']).toBe('lib/index.js');
     expect(kit['types']).toBe('lib/index.d.ts');
     expect(kit['exports']).toEqual({
