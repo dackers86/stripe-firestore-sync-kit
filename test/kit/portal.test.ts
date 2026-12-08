@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { answerPortal } from '../src/portal.js';
-import {
-  createFakePortalStripe,
-  type FakePortalOptions,
-} from '../../test/support/fake-portal-stripe.js';
+import { answerPortal } from '../../src/kit/portal.js';
+import { createFakePortalStripe, type FakePortalOptions } from '../support/fake-portal-stripe.js';
 import { createFirestoreCustomerStore } from '../../src/index.js';
 import { createFakeDb } from './support/fake-db.js';
 

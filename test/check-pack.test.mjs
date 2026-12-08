@@ -11,6 +11,10 @@ import {
 const pkg = {
   exports: {
     '.': {
+      import: { types: './dist/main.d.ts', default: './dist/main.js' },
+      require: { types: './dist/main.d.cts', default: './dist/main.cjs' },
+    },
+    './lib': {
       import: { types: './dist/index.d.ts', default: './dist/index.js' },
       require: { types: './dist/index.d.cts', default: './dist/index.cjs' },
     },
@@ -28,6 +32,10 @@ const good = [
   'dist/index.cjs',
   'dist/index.d.ts',
   'dist/index.d.cts',
+  'dist/main.js',
+  'dist/main.cjs',
+  'dist/main.d.ts',
+  'dist/main.d.cts',
   'docs/installation-guide.md',
   'docs/features.md',
   'docs/client-readable-catalogue.md',
@@ -190,6 +198,36 @@ describe('evaluateImports', () => {
       'dist/index.js imports firebase-admin/firestore, which is not a declared dependency',
       'dist/index.js imports express, which is not a declared dependency',
       'dist/index.js imports firebase-functions, which is not a declared dependency',
+    ]);
+  });
+});
+
+describe('evaluateImports for the functions of the kit', () => {
+  it('accepts the Firebase SDKs and the library entry in the main entry, and nothing more', () => {
+    const src =
+      'import { onCall } from "firebase-functions/v2/https";\nconst a = require("firebase-admin/app");\nimport { x } from "@dacks_developer/stripe-firestore-sync-kit/lib";';
+    expect(evaluateImports('dist/main.js', src)).toEqual([]);
+    expect(evaluateImports('dist/main.cjs', src)).toEqual([]);
+    expect(
+      evaluateImports(
+        'dist/main.js',
+        'import "@dacks_developer/stripe-firestore-sync-kit";\nimport "firebase-tools";\nimport "express";',
+      ),
+    ).toEqual([
+      'dist/main.js imports @dacks_developer/stripe-firestore-sync-kit, which is not a declared dependency',
+      'dist/main.js imports firebase-tools, which is not a declared dependency',
+      'dist/main.js imports express, which is not a declared dependency',
+    ]);
+  });
+
+  it('keeps the library free of them', () => {
+    expect(
+      evaluateImports(
+        'dist/index.js',
+        'import { x } from "@dacks_developer/stripe-firestore-sync-kit/lib";',
+      ),
+    ).toEqual([
+      'dist/index.js imports @dacks_developer/stripe-firestore-sync-kit/lib, which is not a declared dependency',
     ]);
   });
 });

@@ -1,9 +1,18 @@
 // Install rehearsal (standard library only): packs the built package, installs the tarball into a scratch project, and checks that the
-// package imports as ESM and as CommonJS, that both expose the same names as dist/index.js, and that the type declarations compile for
-// an ESM and a CommonJS consumer. Nothing is published and nothing leaves the machine: the tarball is installed from a local file,
-// the package has no runtime dependencies, and the stripe peer dependency is copied from this repository's node_modules.
+// library entry `./lib` imports as ESM and as CommonJS, that both expose the same names as dist/index.js, that the main entry exports
+// the three functions of the kit and nothing else in both formats, and that the type declarations of `./lib` compile for an ESM and a
+// CommonJS consumer. Nothing is published and nothing leaves the machine: the tarball is installed from a local file, and the packages it
+// needs are linked from this repository's node_modules.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,6 +27,23 @@ export function compareExports(built, esm, cjs) {
   if (!same(built, cjs))
     problems.push(`CommonJS exports differ from the build: ${diff(built, cjs)}`);
   return problems;
+}
+
+/** The functions of the kit, which the main entry exports and nothing else. */
+const FUNCTIONS = ['createCheckoutSession', 'createPortalSession', 'stripeWebhook'];
+
+/** -> [problem strings] for the names the main entry exports through ESM and through CommonJS. */
+export function compareMain(esm, cjs) {
+  const expected = FUNCTIONS.join(', ');
+  return [
+    ['ESM', esm],
+    ['CommonJS', cjs],
+  ]
+    .filter(([, names]) => names.join(', ') !== expected)
+    .map(
+      ([format, names]) =>
+        `the main entry through ${format} exports ${names.join(', ')}; expected ${expected}`,
+    );
 }
 
 function diff(expected, actual) {
@@ -35,12 +61,12 @@ const run = (cmd, args, cwd, env = process.env) =>
 const NAMES =
   'createWebhookHandler, createFirestoreEventStore, createSubscriptionHandlers, VERSION';
 const TYPES = 'EventStore, WebhookConfigInput, SubscriptionStore';
-const ESM_USE = `import { ${NAMES} } from '@dacks_developer/stripe-firestore-sync-kit';
-import type { ${TYPES} } from '@dacks_developer/stripe-firestore-sync-kit';
+const ESM_USE = `import { ${NAMES} } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+import type { ${TYPES} } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 export const version: string = VERSION;
 export type Used = [typeof createWebhookHandler, typeof createFirestoreEventStore, typeof createSubscriptionHandlers, EventStore, WebhookConfigInput, SubscriptionStore];
 `;
-const CJS_USE = `import kit = require('@dacks_developer/stripe-firestore-sync-kit');
+const CJS_USE = `import kit = require('@dacks_developer/stripe-firestore-sync-kit/lib');
 export const version: string = kit.VERSION;
 export type Used = [typeof kit.createWebhookHandler, typeof kit.createFirestoreEventStore, typeof kit.createSubscriptionHandlers, kit.EventStore, kit.WebhookConfigInput, kit.SubscriptionStore];
 `;
@@ -72,13 +98,37 @@ async function main() {
       ],
       project,
     );
-    cpSync(join(root, 'node_modules', 'stripe'), join(project, 'node_modules', 'stripe'), {
-      recursive: true,
-    });
+    const modules = join(project, 'node_modules');
+    for (const entry of readdirSync(join(root, 'node_modules'))) {
+      if (!entry.startsWith('.') && !existsSync(join(modules, entry)))
+        symlinkSync(join(root, 'node_modules', entry), join(modules, entry));
+    }
 
     const names = (m) => Object.keys(m).sort();
     const built = names(await import(pathToFileURL(join(root, 'dist', 'index.js')).href));
     const esm = JSON.parse(
+      run(
+        'node',
+        [
+          '--input-type=module',
+          '-e',
+          "import * as m from '@dacks_developer/stripe-firestore-sync-kit/lib'; console.log(JSON.stringify(Object.keys(m).sort()))",
+        ],
+        project,
+      ),
+    );
+    const cjs = JSON.parse(
+      run(
+        'node',
+        [
+          '-e',
+          "console.log(JSON.stringify(Object.keys(require('@dacks_developer/stripe-firestore-sync-kit/lib')).sort()))",
+        ],
+        project,
+      ),
+    );
+    const problems = compareExports(built, esm, cjs);
+    const mainEsm = JSON.parse(
       run(
         'node',
         [
@@ -89,7 +139,7 @@ async function main() {
         project,
       ),
     );
-    const cjs = JSON.parse(
+    const mainCjs = JSON.parse(
       run(
         'node',
         [
@@ -99,7 +149,7 @@ async function main() {
         project,
       ),
     );
-    const problems = compareExports(built, esm, cjs);
+    problems.push(...compareMain(mainEsm, mainCjs));
 
     writeFileSync(join(project, 'use.mts'), ESM_USE);
     writeFileSync(join(project, 'use.cts'), CJS_USE);
@@ -132,7 +182,7 @@ async function main() {
     }
     for (const p of problems) console.error(p);
     console.log(
-      `pack:install: ${String(built.length)} exports through ESM and CommonJS, type declarations compile for both: ${problems.length ? 'FAILED' : 'ok'}`,
+      `pack:install: ${String(built.length)} library exports through ESM and CommonJS, the three functions from the main entry, type declarations compile for both: ${problems.length ? 'FAILED' : 'ok'}`,
     );
     return problems.length ? 1 : 0;
   } catch (error) {

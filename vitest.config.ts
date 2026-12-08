@@ -3,16 +3,16 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   resolve: {
-    // The function kit imports the library by its public name; its tests run against the library's source.
+    // The functions of the kit import the library by its public ./lib name; their tests run against the library's source.
     alias: [
       {
-        find: /^@dacks_developer\/stripe-firestore-sync-kit$/,
+        find: /^@dacks_developer\/stripe-firestore-sync-kit\/lib$/,
         replacement: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
       },
     ],
   },
   test: {
-    include: ['test/**/*.test.{ts,mjs}', 'function-kit/test/**/*.test.ts'],
+    include: ['test/**/*.test.{ts,mjs}'],
     exclude: [
       '**/node_modules/**',
       '**/.stryker-tmp/**',
@@ -23,7 +23,7 @@ export default defineConfig({
     reporters: ['default', ['junit', { outputFile: 'coverage/junit.xml' }]],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts', 'function-kit/src/**/*.ts'],
+      include: ['src/**/*.ts'],
       reporter: ['text', 'text-summary', 'json-summary'],
       // A run below any of these exits with a failure: 90 percent overall on all four measures, and no single file below 60 on any of them.
       thresholds: {

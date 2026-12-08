@@ -22,6 +22,7 @@ describe('mutation-limits.json', () => {
       'src/backfill': 30,
       'src/auth': 20,
       'src/portal': 20,
+      'src/kit': 50,
     });
   });
 

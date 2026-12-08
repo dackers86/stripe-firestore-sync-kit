@@ -238,9 +238,12 @@ describe('imports of the built kit', () => {
   });
 
   it('asks for the library to stay an import, so that its code is not copied in', () => {
-    expect(evaluateLibraryImport(['import { a } from "lib";'], 'lib')).toEqual([]);
+    expect(evaluateLibraryImport(['import { a } from "lib/lib";'], 'lib')).toEqual([]);
+    expect(evaluateLibraryImport(['import { a } from "lib";'], 'lib')).toEqual([
+      'the built kit does not import lib/lib: its code was copied in',
+    ]);
     expect(evaluateLibraryImport(["import { a } from './lib.js';"], 'lib')).toEqual([
-      'the built kit does not import lib: its code was copied in',
+      'the built kit does not import lib/lib: its code was copied in',
     ]);
   });
 

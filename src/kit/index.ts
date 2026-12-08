@@ -6,7 +6,7 @@ import { onCall, onRequest } from 'firebase-functions/v2/https';
 import {
   createPortalStripeClient,
   createStripeClient,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import { answerCheckout } from './checkout.js';
 import { answerPortal } from './portal.js';
 import {

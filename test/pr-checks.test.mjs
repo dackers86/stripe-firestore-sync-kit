@@ -165,8 +165,8 @@ describe('checkStateTable', () => {
       'src/invoices/a.ts',
       'src/erasure/a.ts',
       'src/auth/a.ts',
-      'function-kit/src/checkout.ts',
-      'function-kit/src/wire.ts',
+      'src/kit/checkout.ts',
+      'src/kit/wire.ts',
     ]) {
       for (const text of [body('- [x] one'), table(''), table('<!-- | a | simulated client | -->')])
         expect(checkStateTable(text, entry(path)), path).toEqual([

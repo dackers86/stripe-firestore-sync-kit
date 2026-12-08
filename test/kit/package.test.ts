@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 const here = import.meta.dirname;
 const json = (path: string) =>
   JSON.parse(readFileSync(join(here, path), 'utf8')) as Record<string, unknown>;
-const kit = json('../package.json');
+const kit = json('../../function-kit/package.json');
 const library = json('../../package.json');
 
 describe('function kit package', () => {
@@ -44,7 +44,7 @@ describe('function kit package', () => {
   });
 
   it('says in the readme how to find, update and uninstall an instance of the kit', () => {
-    const readme = readFileSync(join(here, '../README.md'), 'utf8');
+    const readme = readFileSync(join(here, '../../function-kit/README.md'), 'utf8');
     for (const text of [
       'kit-<instance>-',
       'kit-stripe-createCheckoutSession',
@@ -59,13 +59,13 @@ describe('function kit package', () => {
   });
 
   it('sets no region and no global option: the region comes from the wrapper of the installer', () => {
-    for (const file of readdirSync(join(here, '../src'))) {
-      const source = readFileSync(join(here, '../src', file), 'utf8');
+    for (const file of readdirSync(join(here, '../../src/kit'))) {
+      const source = readFileSync(join(here, '../../src/kit', file), 'utf8');
       expect(source, file).not.toMatch(/setGlobalOptions|\bregion\b|FUNCTIONS_REGION/);
     }
   });
 
-  it('imports the library by its public name only', () => {
+  it('imports the library by its public name and its ./lib entry only', () => {
     for (const file of [
       'index.ts',
       'params.ts',
@@ -76,8 +76,9 @@ describe('function kit package', () => {
       'checkout.ts',
       'portal.ts',
     ]) {
-      const source = readFileSync(join(here, '../src', file), 'utf8');
-      expect(source).not.toMatch(/from '\.\.\/\.\.\/|from '[^']*\/src\//);
+      const source = readFileSync(join(here, '../../src/kit', file), 'utf8');
+      expect(source).not.toMatch(/from '\.\.\/|from '[^']*\/src\//);
+      expect(source).not.toMatch(/from '@dacks_developer\/stripe-firestore-sync-kit'/);
     }
   });
 });

@@ -16,13 +16,11 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
-      "@dacks_developer/stripe-firestore-sync-kit": ["./src/index.ts"]
+      "@dacks_developer/stripe-firestore-sync-kit/lib": ["./src/index.ts"]
     }
   },
   "include": [
     "src",
-    "function-kit/src",
-    "function-kit/test/**/*.ts",
     "test/**/*.ts",
     "tsup.config.ts",
     "vitest.config.ts",

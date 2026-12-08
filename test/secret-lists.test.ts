@@ -60,7 +60,7 @@ describe('every list of secrets names every secret the samples declare', () => {
   it('in the local secrets file of the function kit setup page', () => {
     const page = read('docs/function-kit-setup.md');
     const file = between(page, '.secret.local` with the plain names', '\n6. ');
-    const names = declared(read('function-kit/src/params.ts'));
+    const names = declared(read('src/kit/params.ts'));
     expect(names).toContain('ERASED_MARK_KEY');
     for (const name of names) expect(file, name).toMatch(new RegExp(`^\\s*${name}=`, 'm'));
   });

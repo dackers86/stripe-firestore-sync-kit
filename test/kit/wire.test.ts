@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createFirestoreErasedStore } from '../../src/erasure/erased-firestore-store.js';
-import { parseSettings } from '../src/settings.js';
-import { webhookFunction, webhookHandlers } from '../src/wire.js';
-import { eventBody, FAKE_SECRET, header } from '../../test/support/sign.js';
-import { fakeRequest, fakeResponse } from '../../test/support/fake-function.js';
+import { parseSettings } from '../../src/kit/settings.js';
+import { webhookFunction, webhookHandlers } from '../../src/kit/wire.js';
+import { eventBody, FAKE_SECRET, header } from '../support/sign.js';
+import { fakeRequest, fakeResponse } from '../support/fake-function.js';
 import { createFakeDb } from './support/fake-db.js';
 import { createFakeClients } from './support/fake-clients.js';
 

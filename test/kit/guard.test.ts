@@ -1,6 +1,6 @@
 // The two settings of the callable functions: App Check enforcement (off by default) and the cap on running instances.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { admit } from '../src/callable.js';
+import { admit } from '../../src/kit/callable.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();

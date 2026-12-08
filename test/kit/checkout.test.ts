@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { answerCheckout } from '../src/checkout.js';
-import { createFakeStripe, type FakeStripeOptions } from '../../test/support/fake-stripe.js';
+import { answerCheckout } from '../../src/kit/checkout.js';
+import { createFakeStripe, type FakeStripeOptions } from '../support/fake-stripe.js';
 import { createFakeDb } from './support/fake-db.js';
 
 // No webhook secret here: a callable function does not bind it and must work without it.
