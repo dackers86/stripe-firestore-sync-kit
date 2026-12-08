@@ -12,6 +12,13 @@ const NOW_S = Math.floor(NOW_MS / 1000);
 const DOC = 'stripeInvoices/in_test_0001';
 const UPCOMING_DOC = 'stripeInvoices/upcoming_sub_test_0001';
 
+/** What the Stripe SDK throws when a subscription has no next invoice to preview. */
+const noUpcoming = (): Error =>
+  Object.assign(new Error('No upcoming invoices for customer'), {
+    code: 'invoice_upcoming_none',
+    statusCode: 404,
+  });
+
 function invoice(over: Partial<InvoiceObject> = {}): InvoiceObject {
   return {
     id: 'in_test_0001',
@@ -56,9 +63,11 @@ function setup(options: { retrieved?: InvoiceObject; previewed?: InvoiceObject |
       },
       createPreview(params) {
         calls.push(`preview ${params.subscription}`);
-        return state.previewed instanceof Error
-          ? Promise.reject(state.previewed)
-          : answered(state.previewed);
+        const previewed = state.previewed;
+        if (!(previewed instanceof Error)) return answered(previewed);
+        const during = state.during;
+        delete state.during;
+        return (during?.() ?? Promise.resolve()).then(() => Promise.reject(previewed));
       },
     },
   };
@@ -286,6 +295,57 @@ describe('invoice.upcoming', () => {
     };
     await t.send('evt_test_u3', 'invoice.upcoming', upcomingObject);
     expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({ amountDue: 3100 });
+  });
+
+  it('removes a stored preview when Stripe has no next invoice, and keeps a preview written after the removal', async () => {
+    const t = setup();
+    await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject);
+    expect(t.db.docs.has(UPCOMING_DOC)).toBe(true);
+    t.state.previewed = noUpcoming();
+    t.clock.ms += 10_000;
+    expect((await t.send('evt_test_u2', 'invoice.upcoming', upcomingObject)).body).toEqual({
+      received: true,
+      outcome: 'applied',
+    });
+    expect(t.db.docs.has(UPCOMING_DOC)).toBe(false);
+    t.state.previewed = preview({ amount_due: 2900 });
+    t.clock.ms += 10_000;
+    await t.send('evt_test_u3', 'invoice.upcoming', upcomingObject);
+    expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({ amountDue: 2900 });
+  });
+
+  it('never removes a preview written after its own fetch began, and fetches again', async () => {
+    const t = setup({ previewed: preview({ amount_due: 2400 }) });
+    await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject);
+    t.state.previewed = noUpcoming();
+    t.state.during = async () => {
+      t.state.previewed = preview({ amount_due: 3100 });
+      await t.send('evt_test_u3', 'invoice.upcoming', upcomingObject);
+    };
+    await t.send('evt_test_u2', 'invoice.upcoming', upcomingObject);
+    expect(t.db.docs.get(UPCOMING_DOC)).toMatchObject({ amountDue: 3100 });
+  });
+
+  it('does not bring a removed preview back from a fetch that began before the removal', async () => {
+    const t = setup({ previewed: preview({ amount_due: 2400 }) });
+    await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject);
+    t.state.previewed = preview({ amount_due: 1000 });
+    t.state.during = async () => {
+      t.state.previewed = noUpcoming();
+      await t.send('evt_test_u3', 'invoice.upcoming', upcomingObject);
+    };
+    await t.send('evt_test_u2', 'invoice.upcoming', upcomingObject);
+    expect(t.db.docs.has(UPCOMING_DOC)).toBe(false);
+  });
+
+  it('records the event as skipped when Stripe has no next invoice and no preview is stored', async () => {
+    const t = setup({ previewed: noUpcoming() });
+    expect((await t.send('evt_test_u1', 'invoice.upcoming', upcomingObject)).body).toEqual({
+      received: true,
+      outcome: 'skipped',
+    });
+    expect(t.logs.at(-1)).toMatchObject({ code: 'skipped', reason: 'no_upcoming_invoice' });
+    expect(t.db.docs.size).toBe(0);
   });
 
   it('is not registered when the Stripe client cannot preview an invoice', () => {

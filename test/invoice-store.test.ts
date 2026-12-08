@@ -115,6 +115,30 @@ describe('createFirestoreInvoiceStore', () => {
     expect(db.docs.get('stripeInvoices/in_test_1')?.['note']).toBe('kept');
   });
 
+  it('removes a preview only on the revision read before the fetch, and answers absent when none is stored', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreInvoiceStore(db);
+    const preview = { ...STATE, status: 'upcoming' };
+    expect(await store.removePreview('upcoming_sub_test_1', 'absent')).toBe('absent');
+    await apply(store, 'upcoming_sub_test_1', preview);
+    const before = await store.revision('upcoming_sub_test_1');
+    await apply(store, 'upcoming_sub_test_1', { ...preview, amountDue: 2_900 });
+    expect(await store.removePreview('upcoming_sub_test_1', before)).toBe('conflict');
+    expect(db.docs.get('stripeInvoices/upcoming_sub_test_1')?.['amountDue']).toBe(2_900);
+    const now = await store.revision('upcoming_sub_test_1');
+    expect(await store.removePreview('upcoming_sub_test_1', now)).toBe('removed');
+    expect(db.docs.has('stripeInvoices/upcoming_sub_test_1')).toBe(false);
+    expect(await apply(store, 'upcoming_sub_test_1', preview)).toBe('written');
+  });
+
+  it('never removes an invoice that is not a preview', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreInvoiceStore(db);
+    await apply(store, 'in_test_1', STATE);
+    expect(await store.removePreview('in_test_1', await store.revision('in_test_1'))).toBe('stale');
+    expect(db.docs.has('stripeInvoices/in_test_1')).toBe(true);
+  });
+
   it('refuses a bad collection name, a bad id or a bad database, and lets a failing commit reach the caller', async () => {
     const db = createFakePaymentDb();
     expect(() => createFirestoreInvoiceStore(db, { collection: '../x' })).toThrow(TypeError);
@@ -123,6 +147,9 @@ describe('createFirestoreInvoiceStore', () => {
       TypeError,
     );
     await expect(createFirestoreInvoiceStore(db).revision('a/b')).rejects.toThrow(TypeError);
+    await expect(createFirestoreInvoiceStore(db).removePreview('a/b', 'absent')).rejects.toThrow(
+      TypeError,
+    );
     db.failNextCommit = new Error('store down');
     await expect(
       createFirestoreInvoiceStore(db).apply('in_test_1', STATE, 'absent'),

@@ -65,4 +65,13 @@ export interface InvoiceStore {
     state: InvoiceState,
     expected: string,
   ): Promise<'written' | 'conflict' | 'stale'>;
+  /**
+   * Deletes a stored preview (status `upcoming`) in one atomic step when the document still has the revision `expected`, else answers
+   * `conflict` and deletes nothing. Answers `absent` when no document is stored, and `stale` for a document that is not a preview, which it
+   * leaves alone. Optional: without it, a preview that no longer applies stays stored.
+   */
+  removePreview?(
+    invoiceId: string,
+    expected: string,
+  ): Promise<'removed' | 'conflict' | 'absent' | 'stale'>;
 }

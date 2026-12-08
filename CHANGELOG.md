@@ -4,6 +4,10 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+### Fixed
+
+- A stored upcoming-invoice preview is removed when Stripe has no next invoice for its subscription (#500). The removal follows the revision rule of the invoice writes, so a preview written after its fetch began stays. A custom invoice store can provide `removePreview(id, expected)`; without it the preview stays as before.
+
 ### Changed
 
 - The function kit no longer reads `FUNCTIONS_REGION` (#530). Its functions take their region from the global options of the kit's source folder. A kit installed by name gets the `FUNCTION_DEFAULT_REGION` setting there. A folder written by `npm run kit:bundle` uses the Firebase CLI's default region, `us-central1`, unless an `index.ts` in it calls `setGlobalOptions({ region })` (see the function kit readme). A `FUNCTIONS_REGION` line in `.env` can be deleted.

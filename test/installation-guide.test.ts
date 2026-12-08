@@ -605,11 +605,12 @@ describe('the installation guide matches the code', () => {
       'src/checkout/firestore-customer-store.ts',
       'src/erasure/erase-user.ts',
       'src/erasure/erase-user.ts',
+      'src/invoices/firestore-invoice-store.ts',
       'src/subscriptions/unlinked-firestore-store.ts',
-    ]); // one delete call in each of the two stores, one in the optional display catalogue, and the two of the optional erasure function
+    ]); // one delete call in each of the three stores, one in the optional display catalogue, and the two of the optional erasure function
     const playbook = readFileSync(resolve(root, 'okf/playbooks/uninstall-and-clean-up.md'), 'utf8');
     for (const text of [features, playbook]) expect(text).toContain('createCustomerOnUserDeleted');
-    expect(playbook).toContain('found two deletes');
+    expect(playbook).toContain('found three deletes');
     // the playbook names the erasure function, the page that documents it and each collection it removes records from
     expect(playbook).toContain('docs/user-erasure.md');
     for (const name of [
