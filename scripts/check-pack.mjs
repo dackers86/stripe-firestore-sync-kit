@@ -1,6 +1,6 @@
 // Package contents check: `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules,
 // package.json and the documents under docs/ and okf/ (every relative link in a packaged document must resolve to a packaged file), the built entry points must be present, and every target of the exports map must be packed.
-// It also checks the manifest (no runtime dependencies, the three peer dependencies, the package fields, public access under the next tag, no install-time scripts) and that
+// It also checks the manifest (the runtime dependencies of a function kit, firebase-functions as the one peer, the package fields, public access under the next tag, no install-time scripts) and that
 // the built library imports only Node's own modules and stripe, and the built functions of the kit also the Firebase SDKs and the library's ./lib entry. Only the reviewed release workflow may publish: every other workflow is held to listed commands, actions, permissions and
 // secrets (scripts/workflow-guard.mjs) (publishing needs the owner's explicit go).
 import { execFileSync } from 'node:child_process';
@@ -121,8 +121,8 @@ export function evaluateLinks(files, paths) {
   return problems;
 }
 
-const PEERS = ['firebase-admin', 'firebase-functions', 'stripe'];
-const OPTIONAL_PEERS = ['firebase-admin', 'firebase-functions'];
+/** The runtime dependencies of the package, as an official function kit declares them: the Firebase SDKs and stripe. */
+const DEPENDENCIES = ['firebase-admin', 'firebase-functions', 'stripe'];
 const INSTALL_SCRIPTS = [
   'preinstall',
   'install',
@@ -154,24 +154,19 @@ export const PUBLISH_CONFIG = { access: 'public', tag: 'next' };
 /** -> [problem strings] for a parsed package.json: what a consumer installs and what could run when it is installed or published. */
 export function evaluateManifest(pkg) {
   const problems = [];
-  for (const field of [
-    'dependencies',
-    'optionalDependencies',
-    'bundledDependencies',
-    'bundleDependencies',
-  ]) {
+  for (const field of ['optionalDependencies', 'bundledDependencies', 'bundleDependencies']) {
     if (pkg[field] !== undefined) problems.push(`the package must have no ${field}`);
   }
-  const peers = Object.keys(pkg.peerDependencies ?? {}).sort();
-  if (peers.join() !== PEERS.join())
-    problems.push(`peerDependencies must be exactly ${PEERS.join(', ')}`);
-  for (const name of PEERS) {
-    const optional = pkg.peerDependenciesMeta?.[name]?.optional === true;
-    if (OPTIONAL_PEERS.includes(name) && !optional)
-      problems.push(`${name} must be an optional peer dependency`);
-    if (!OPTIONAL_PEERS.includes(name) && optional)
-      problems.push(`${name} must not be an optional peer dependency`);
-  }
+  const dependencies = Object.keys(pkg.dependencies ?? {}).sort();
+  if (dependencies.join() !== DEPENDENCIES.join())
+    problems.push(`dependencies must be exactly ${DEPENDENCIES.join(', ')}`);
+  if (
+    Object.keys(pkg.peerDependencies ?? {}).join() !== 'firebase-functions' ||
+    pkg.peerDependencies['firebase-functions'] !== pkg.dependencies?.['firebase-functions']
+  )
+    problems.push('peerDependencies must be exactly firebase-functions, with its dependency range');
+  if (pkg.peerDependenciesMeta !== undefined)
+    problems.push('the package must have no peerDependenciesMeta: no peer is optional');
   for (const name of INSTALL_SCRIPTS) {
     if (pkg.scripts?.[name] !== undefined)
       problems.push(`the script ${name} runs when the package is installed or published`);

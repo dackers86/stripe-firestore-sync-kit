@@ -5,7 +5,7 @@
     "access": "public",
     "tag": "next"
   },
-  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. A Firebase function kit that keeps Stripe and Firestore in sync for test and live keys, with the mode read from each key.",
+  "description": "Independent community project, not affiliated with, endorsed by or maintained by Stripe or Google. A Firebase function kit, installed with the Firebase CLI, that keeps Stripe and Firestore in sync for test and live keys: the webhook, the checkout and the customer portal, with the mode read from each key. Its library, under ./lib, wires the same code into your own functions.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -20,6 +20,7 @@
     "firebase",
     "firestore",
     "cloud-functions",
+    "firebase-functions",
     "webhooks",
     "subscriptions"
   ],
@@ -51,11 +52,13 @@
         "default": "./dist/index.cjs"
       }
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./firestore.rules": "./firestore.rules"
   },
   "files": [
     "dist",
     "NOTICE",
+    "npm-shrinkwrap.json",
     "firestore.rules",
     "firestore.catalogue-display.rules",
     "docs/installation-guide.md",
@@ -123,11 +126,8 @@
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.16.0",
-    "firebase-admin": "14.5.1",
-    "firebase-functions": "7.4.0",
     "firebase-tools": "15.37.0",
     "prettier": "3.10.1",
-    "stripe": "23.2.0",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
@@ -140,17 +140,12 @@
       "qs": "6.16.2"
     }
   },
-  "peerDependencies": {
-    "firebase-admin": ">=12.0.0",
-    "firebase-functions": ">=7.4.0",
+  "dependencies": {
+    "firebase-admin": "^14.2.0",
+    "firebase-functions": "^7.4.0",
     "stripe": ">=23.2.0 <24"
   },
-  "peerDependenciesMeta": {
-    "firebase-admin": {
-      "optional": true
-    },
-    "firebase-functions": {
-      "optional": true
-    }
+  "peerDependencies": {
+    "firebase-functions": "^7.4.0"
   }
 }

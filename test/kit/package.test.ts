@@ -39,7 +39,7 @@ describe('function kit package', () => {
       'firebase-functions': dependencies['firebase-functions'],
     });
     expect(dependencies['stripe']).toBe(
-      (library['peerDependencies'] as Record<string, string>)['stripe'],
+      (library['dependencies'] as Record<string, string>)['stripe'],
     );
   });
 

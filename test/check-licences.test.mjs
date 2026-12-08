@@ -124,8 +124,12 @@ describe('check-licences', () => {
     }
   });
 
-  it('keeps the published package free of runtime dependencies', () => {
+  it('allows the published package only the runtime dependencies of a function kit', () => {
     const own = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-    expect(own.dependencies).toBeUndefined();
+    expect(Object.keys(own.dependencies).sort()).toEqual([
+      'firebase-admin',
+      'firebase-functions',
+      'stripe',
+    ]);
   });
 });

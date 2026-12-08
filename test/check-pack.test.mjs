@@ -114,44 +114,44 @@ const manifest = {
   bugs: { url: 'u' },
   keywords: ['k'],
   engines: { node: '>=22' },
-  peerDependencies: { 'firebase-admin': '>=12', 'firebase-functions': '>=6', stripe: '>=23 <24' },
-  peerDependenciesMeta: {
-    'firebase-admin': { optional: true },
-    'firebase-functions': { optional: true },
-  },
+  dependencies: { 'firebase-admin': '^14.2.0', 'firebase-functions': '^7.4.0', stripe: '>=23 <24' },
+  peerDependencies: { 'firebase-functions': '^7.4.0' },
   scripts: { build: 'tsup', test: 'vitest run' },
 };
 
 describe('evaluateManifest', () => {
-  it('accepts three peer dependencies, the two Firebase ones optional, and no runtime dependencies', () => {
+  it('accepts the runtime dependencies of a function kit, with firebase-functions also the one peer', () => {
     expect(evaluateManifest(manifest)).toEqual([]);
   });
 
-  it('rejects runtime dependencies of any kind and a changed set of peer dependencies', () => {
-    for (const field of [
-      'dependencies',
-      'optionalDependencies',
-      'bundledDependencies',
-      'bundleDependencies',
-    ]) {
+  it('rejects other runtime dependencies of any kind', () => {
+    for (const field of ['optionalDependencies', 'bundledDependencies', 'bundleDependencies']) {
       expect(evaluateManifest({ ...manifest, [field]: { x: '1' } }), field).toEqual([
         `the package must have no ${field}`,
       ]);
     }
-    const extra = { ...manifest, peerDependencies: { ...manifest.peerDependencies, express: '4' } };
+    const extra = { ...manifest, dependencies: { ...manifest.dependencies, express: '4' } };
     expect(evaluateManifest(extra)).toEqual([
-      'peerDependencies must be exactly firebase-admin, firebase-functions, stripe',
+      'dependencies must be exactly firebase-admin, firebase-functions, stripe',
+    ]);
+    expect(evaluateManifest({ ...manifest, dependencies: undefined })).toEqual([
+      'dependencies must be exactly firebase-admin, firebase-functions, stripe',
+      'peerDependencies must be exactly firebase-functions, with its dependency range',
     ]);
   });
 
-  it('requires the Firebase peers to be optional and stripe not to be', () => {
+  it('wants firebase-functions as the only peer, with its dependency range, and no optional peer', () => {
+    for (const peerDependencies of [
+      { 'firebase-functions': '^7.0.0' },
+      { 'firebase-functions': '^7.4.0', stripe: '>=23 <24' },
+      undefined,
+    ]) {
+      expect(evaluateManifest({ ...manifest, peerDependencies })).toEqual([
+        'peerDependencies must be exactly firebase-functions, with its dependency range',
+      ]);
+    }
     expect(evaluateManifest({ ...manifest, peerDependenciesMeta: {} })).toEqual([
-      'firebase-admin must be an optional peer dependency',
-      'firebase-functions must be an optional peer dependency',
-    ]);
-    const meta = { ...manifest.peerDependenciesMeta, stripe: { optional: true } };
-    expect(evaluateManifest({ ...manifest, peerDependenciesMeta: meta })).toEqual([
-      'stripe must not be an optional peer dependency',
+      'the package must have no peerDependenciesMeta: no peer is optional',
     ]);
   });
 

@@ -1,8 +1,8 @@
-// Install rehearsal (standard library only): packs the built package, installs the tarball into a scratch project, and checks that the
-// library entry `./lib` imports as ESM and as CommonJS, that both expose the same names as dist/index.js, that the main entry exports
-// the three functions of the kit and nothing else in both formats, and that the type declarations of `./lib` compile for an ESM and a
-// CommonJS consumer. Nothing is published and nothing leaves the machine: the tarball is installed from a local file, and the packages it
-// needs are linked from this repository's node_modules.
+// Install rehearsal (standard library only): packs the built package, unpacks the tarball into the node_modules of a scratch project as an
+// install would place it, and checks that the library entry `./lib` imports as ESM and as CommonJS, that both expose the same names as
+// dist/index.js, that the main entry exports the three functions of the kit and nothing else in both formats, and that the type declarations
+// of `./lib` compile for an ESM and a CommonJS consumer. Nothing is published and nothing leaves the machine: the tarball is unpacked from a
+// local file, and the packages it needs are linked from this repository's node_modules.
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -85,20 +85,10 @@ async function main() {
       join(project, 'package.json'),
       JSON.stringify({ name: 'consumer', private: true, type: 'module' }),
     );
-    run(
-      'npm',
-      [
-        'install',
-        '--ignore-scripts',
-        '--no-audit',
-        '--no-fund',
-        '--no-package-lock',
-        '--legacy-peer-deps',
-        tarball,
-      ],
-      project,
-    );
     const modules = join(project, 'node_modules');
+    const unpacked = join(modules, packed[0].name);
+    mkdirSync(unpacked, { recursive: true });
+    run('tar', ['-xzf', tarball, '--strip-components=1', '-C', unpacked], work);
     for (const entry of readdirSync(join(root, 'node_modules'))) {
       if (!entry.startsWith('.') && !existsSync(join(modules, entry)))
         symlinkSync(join(root, 'node_modules', entry), join(modules, entry));
