@@ -13,6 +13,11 @@ on:
         description: sha256 the packed tarball must have
         required: true
         type: string
+      publish:
+        description: Publish the tarball once it is built and checked
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -148,3 +153,35 @@ jobs:
           sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
           actual="${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+
+  tag-publish:
+    needs: tag-build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tag-package
+      - env:
+          EXPECTED: ${{ inputs.expected_sha256 }}
+          VERSION: ${{ needs.tag-build.outputs.version }}
+        run: |
+          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          actual="${sum%% *}"
+          test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      - env:
+          VERSION: ${{ needs.tag-build.outputs.version }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance
+      - env:
+          VERSION: ${{ needs.tag-build.outputs.version }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest

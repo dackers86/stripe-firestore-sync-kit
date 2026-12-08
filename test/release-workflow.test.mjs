@@ -105,7 +105,7 @@ describe('the one workflow that may publish', () => {
     const withToken = Object.keys(flow.jobs).filter(
       (job) => flow.jobs[job].permissions?.['id-token'],
     );
-    expect(withToken).toEqual(['publish']);
+    expect(withToken).toEqual(['publish', 'tag-publish']);
     const steps = flow.jobs.publish.steps;
     expect(steps.map((step) => step.run).filter(Boolean)).toEqual([
       'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public',
@@ -120,7 +120,9 @@ describe('the one workflow that may publish', () => {
     expect(config['extra-files'].map((entry) => entry.path)).toEqual(['src/index.ts']);
     expect(read('src/index.ts')).toContain('// x-release-please-version');
     const version = JSON.parse(read('package.json')).version;
-    expect(JSON.parse(read('.release-please-manifest.json'))).toEqual({ '.': version });
+    expect(JSON.parse(read('.release-please-manifest.json'))).toEqual({
+      '.': version,
+    });
   });
 
   it('takes the next version from the commit history', () => {
@@ -143,6 +145,7 @@ describe('the one workflow that may publish', () => {
 
 describe('the release of an existing tag, started by hand', () => {
   const build = flow.jobs['tag-build'];
+  const publish = flow.jobs['tag-publish'];
   const inputs = flow.on.workflow_dispatch.inputs;
   const tarball = 'dacks_developer-stripe-firestore-sync-kit-';
   const GATE = [
@@ -173,9 +176,13 @@ describe('the release of an existing tag, started by hand', () => {
     }
   };
 
-  it('asks for the tag and the expected sha256', () => {
+  it('asks for the tag and the expected sha256, and publishes only when asked', () => {
     expect(inputs.tag).toMatchObject({ required: true, type: 'string' });
-    expect(inputs.expected_sha256).toMatchObject({ required: true, type: 'string' });
+    expect(inputs.expected_sha256).toMatchObject({
+      required: true,
+      type: 'string',
+    });
+    expect(inputs.publish).toMatchObject({ type: 'boolean', default: false });
   });
 
   it('runs only when started by hand from main in this repository', () => {
@@ -234,8 +241,8 @@ describe('the release of an existing tag, started by hand', () => {
     expect(setup(build)).toEqual(setup(flow.jobs.test));
   });
 
-  it('fails the build unless the tarball has the expected sha256', () => {
-    const gates = [build.steps.at(-1)];
+  it('fails the build, and the publish, unless the tarball has the expected sha256', () => {
+    const gates = [build.steps.at(-1), publish.steps[1]];
     for (const gate of gates) expect(gate.run).toBe(GATE);
     withDir((dir) => {
       writeFileSync(join(dir, `${tarball}0.0.2.tgz`), 'packed');
@@ -248,7 +255,31 @@ describe('the release of an existing tag, started by hand', () => {
     });
   });
 
+  it('publishes only when asked, after the checked build, in the protected environment', () => {
+    expect(publish.needs).toBe('tag-build');
+    expect(publish.if).toBe('inputs.publish');
+    expect(publish.environment).toBe('npm-publish');
+    expect(publish.permissions).toEqual({
+      contents: 'read',
+      'id-token': 'write',
+    });
+    expect(publish.steps.some((s) => String(s.uses).startsWith('actions/checkout@'))).toBe(false);
+    expect(publish.steps.map((s) => s.run).filter(Boolean)).toEqual([
+      GATE,
+      'npm install --global --ignore-scripts npm@11.21.3',
+      `npm publish "./${tarball}$VERSION.tgz" --access public --provenance`,
+      'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest',
+    ]);
+  });
+
   it.each([
+    ['publishing without the input', '    if: inputs.publish\n', ''],
+    [
+      'publishing outside the environment',
+      '    environment: npm-publish\n    permissions:\n      contents: read\n      id-token: write\n    steps:\n      - uses: actions/download-artifact',
+      '    permissions:\n      contents: read\n      id-token: write\n    steps:\n      - uses: actions/download-artifact',
+    ],
+    ['publishing without the build', '    needs: tag-build\n', ''],
     ['no sha256 check', 'test "$actual" = "$EXPECTED" ||', 'test "$actual" = "$EXPECTED" &&'],
     ['a build from another branch', " && github.ref == 'refs/heads/main'", ''],
     [
@@ -256,6 +287,12 @@ describe('the release of an existing tag, started by hand', () => {
       'fetch-depth: 0\n          persist-credentials: false',
       'fetch-depth: 0',
     ],
+    [
+      'a stored token',
+      '      - run: npm install --global',
+      '      - env:\n          NODE_AUTH_TOKEN: x\n        run: npm install --global',
+    ],
+    ['an npm version that floats', 'npm@11.21.3', 'npm@latest'],
   ])('is refused with %s', (_name, from, to) => {
     expect(refused(change(from, to))).toBe(true);
   });

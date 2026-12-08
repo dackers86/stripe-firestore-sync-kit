@@ -10,6 +10,8 @@
 //
 // A second path is started by hand (workflow_dispatch) and never runs release-please. It builds an existing version tag that is on main and
 // whose package.json holds that version, runs the same checks, packs the package and fails unless the tarball has the sha256 given as input.
+// Only when the `publish` input is true, and again in the environment `npm-publish`, does it publish that same tarball and then move the
+// `latest` tag to it.
 
 export const RELEASE_WORKFLOW = 'release.yml';
 
@@ -28,6 +30,11 @@ on:
         description: sha256 the packed tarball must have
         required: true
         type: string
+      publish:
+        description: Publish the tarball once it is built and checked
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -163,6 +170,38 @@ jobs:
           sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
           actual="\${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+
+  tag-publish:
+    needs: tag-build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@PIN
+        with:
+          name: tag-package
+      - env:
+          EXPECTED: \${{ inputs.expected_sha256 }}
+          VERSION: \${{ needs.tag-build.outputs.version }}
+        run: |
+          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          actual="\${sum%% *}"
+          test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+      - uses: actions/setup-node@PIN
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      - env:
+          VERSION: \${{ needs.tag-build.outputs.version }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance
+      - env:
+          VERSION: \${{ needs.tag-build.outputs.version }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest
 `;
 
 /** An action pinned by a full commit hash, with the version in a comment: the only form of `uses:` the release workflow takes. */
