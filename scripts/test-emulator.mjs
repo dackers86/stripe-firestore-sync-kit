@@ -1,8 +1,8 @@
-// Runs the emulator tests (test/emulator) against the Firestore emulator that firebase-tools starts for the length of one command.
+// Runs the emulator tests (test/emulator) against the Firestore and Auth emulators that firebase-tools starts for the length of one command.
 // It needs a Java runtime. The runtime is found for this one command only: JAVA_HOME if it is set, else the Homebrew openjdk@21 folder if it exists.
 // Nothing is written to a shell file, no link is made and the PATH of the calling shell is not changed. The project id starts with "demo-",
 // so the emulator uses a demo configuration and cannot reach a real Firebase project. Not part of `npm run ci`.
-// The run takes the repository's emulator lock and a free port (see scripts/emulator-lock.mjs), so two runs started together do not collide.
+// The run takes the repository's emulator lock and free ports (see scripts/emulator-lock.mjs), so two runs started together do not collide.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
@@ -71,8 +71,8 @@ async function main(argv = []) {
   });
   let config;
   try {
-    const [firestore] = await freePorts(1);
-    config = writePortedConfig(root, { firestore });
+    const [firestore, auth] = await freePorts(2);
+    config = writePortedConfig(root, { firestore, auth });
     return await new Promise((done) => {
       spawn(
         join(root, 'node_modules', '.bin', 'firebase'),
@@ -81,7 +81,7 @@ async function main(argv = []) {
           '--config',
           config.file,
           '--only',
-          'firestore',
+          'firestore,auth',
           '--project',
           PROJECT,
           '--non-interactive',

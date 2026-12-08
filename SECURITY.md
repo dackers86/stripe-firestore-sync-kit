@@ -1,6 +1,6 @@
 # Security policy
 
-This is release 0.0.1. Only the latest release receives fixes. There is no response time.
+This is release 0.0.2. Only the latest release receives fixes. There is no response time.
 
 What the kit protects against, and what stays possible, is in [the threat model](docs/threat-model.md).
 

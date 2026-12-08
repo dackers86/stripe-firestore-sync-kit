@@ -27,8 +27,8 @@ interface Deps {
 
 describe('the entry of the kit', () => {
   it('hands a request on, starts the app once and only when the database is asked for, and logs entries', async () => {
-    const apps: unknown[] = [];
-    const initializeApp = vi.fn(() => apps.push({}));
+    const apps: { name: string }[] = [];
+    const initializeApp = vi.fn(() => apps.push({ name: '[DEFAULT]' }));
     const info = vi.fn();
     const db = {};
     const answerWebhook = vi.fn<(request: unknown, response: unknown, deps: Deps) => unknown>();
@@ -81,6 +81,32 @@ describe('the entry of the kit', () => {
     expect(portalDeps.database()).toBe(db);
     portalDeps.log({ code: 'no_customer' });
     expect(info).toHaveBeenCalledWith({ code: 'no_customer' });
+  });
+});
+
+describe('the default app of the kit', () => {
+  it('is started although firebase-functions already started an app of its own to check a caller', async () => {
+    const apps: { name: string }[] = [{ name: '__FIREBASE_FUNCTIONS_SDK__' }];
+    const initializeApp = vi.fn(() => apps.push({ name: '[DEFAULT]' }));
+    const db = {};
+    const answerPortal = vi.fn<(request: unknown, deps: Deps) => unknown>();
+    vi.resetModules();
+    vi.doMock('firebase-admin/app', () => ({ getApps: () => apps, initializeApp }));
+    vi.doMock('firebase-admin/firestore', () => ({ getFirestore: () => db }));
+    vi.doMock('firebase-functions/v2/https', () => ({
+      onRequest: (options: unknown, handler: unknown) =>
+        Object.assign(handler as object, { options }),
+      onCall: (options: unknown, handler: unknown) => Object.assign(handler as object, { options }),
+    }));
+    vi.doMock('../../src/kit/portal.js', () => ({ answerPortal }));
+    const entry = await import('../../src/kit/index.js');
+    (entry.createPortalSession as unknown as (request: object) => void)({});
+    const deps = answerPortal.mock.calls[0]?.[1] as Deps;
+    expect(deps.database()).toBe(db);
+    expect(deps.database()).toBe(db);
+    expect(initializeApp).toHaveBeenCalledTimes(1);
+    expect(initializeApp).toHaveBeenCalledWith();
+    expect(apps.map((app) => app.name)).toEqual(['__FIREBASE_FUNCTIONS_SDK__', '[DEFAULT]']);
   });
 });
 
