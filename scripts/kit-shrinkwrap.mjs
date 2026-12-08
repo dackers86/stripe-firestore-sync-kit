@@ -1,9 +1,9 @@
-// The shrinkwrap of the published function kit (standard library only). `node scripts/kit-shrinkwrap.mjs` writes
-// `function-kit/npm-shrinkwrap.json` just before the kit is packed for publication: the entries of this repository's lock file that the
-// kit's dependencies need, with no development entry (those can fail an install with EBADPLATFORM) and with the library as the exact version
-// the kit names, which a registry serves. `firebase functions:kits:install` warns about, and asks every user to confirm, a kit without one.
-// The file is not committed (it is ignored). `--check` writes it, checks it, confirms that `npm pack` would carry it and removes it again.
-// No registry is asked for anything.
+// The shrinkwrap of the published package (standard library only). `node scripts/kit-shrinkwrap.mjs` writes `npm-shrinkwrap.json` at the
+// root just before the package is packed for publication: the entries of this repository's lock file that the package's runtime dependencies
+// need, with no development package and no development mark (those can fail an install with EBADPLATFORM). `firebase functions:kits:install`
+// warns about, and asks every user to confirm, a kit without one. The file is not committed (it is ignored), and it is removed after the pack:
+// while it is there, npm reads it instead of package-lock.json. `--check` writes it, checks it, confirms that `npm pack` would carry it and
+// removes it again. No registry is asked for anything.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,28 +13,21 @@ import { isMain } from './is-main.mjs';
 
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-/** The shrinkwrap for `kit`, taken from `rootLock`. The library entry has no `resolved` or `integrity`: its registry address and hash are not known before it is published. */
-export function shrinkwrapFor(rootLock, kit, library) {
-  const entry = {
-    version: library.version,
-    license: library.license,
-    engines: library.engines,
-    peerDependencies: library.peerDependencies,
-    peerDependenciesMeta: library.peerDependenciesMeta,
-  };
-  return bundleLock(rootLock, kit, library.name, entry);
+/** The shrinkwrap for the package `pkg`, taken from `rootLock`: its runtime dependencies only. */
+export function shrinkwrapFor(rootLock, pkg) {
+  const { name, version, dependencies, peerDependencies, engines } = pkg;
+  return bundleLock(rootLock, { name, version, dependencies, peerDependencies, engines });
 }
 
-/** -> [problem strings] for a shrinkwrap: no development entry, no local or git source, the kit's own dependency list, the exact library version. */
-export function shrinkwrapProblems(lock, kit, library) {
+/** -> [problem strings] for a shrinkwrap: no development package or mark, no local or git source, the package's own dependency list. */
+export function shrinkwrapProblems(lock, pkg) {
   const problems = [];
   if (lock.lockfileVersion !== 3) problems.push('the shrinkwrap must be lockfileVersion 3');
   const root = lock.packages?.[''];
-  if (JSON.stringify(root?.dependencies) !== JSON.stringify(kit.dependencies))
-    problems.push('the shrinkwrap lists other dependencies than the kit');
-  const entry = lock.packages?.[`node_modules/${library.name}`];
-  if (entry?.version !== library.version)
-    problems.push(`the shrinkwrap must hold ${library.name} at ${library.version}`);
+  if (JSON.stringify(root?.dependencies) !== JSON.stringify(pkg.dependencies))
+    problems.push('the shrinkwrap lists other dependencies than the package');
+  if (root?.devDependencies !== undefined)
+    problems.push('the shrinkwrap lists development dependencies');
   for (const [path, value] of Object.entries(lock.packages ?? {})) {
     if (path === '') continue;
     for (const mark of ['dev', 'devOptional', 'peer'])
@@ -45,15 +38,13 @@ export function shrinkwrapProblems(lock, kit, library) {
   return problems;
 }
 
-/** Writes the shrinkwrap into `folder`; -> its path. */
-export function writeShrinkwrap(root, folder) {
-  const kit = json(join(folder, 'package.json'));
+/** Writes the shrinkwrap at the root; -> its path. */
+export function writeShrinkwrap(root) {
   const lock = shrinkwrapFor(
     json(join(root, 'package-lock.json')),
-    kit,
     json(join(root, 'package.json')),
   );
-  const path = join(folder, 'npm-shrinkwrap.json');
+  const path = join(root, 'npm-shrinkwrap.json');
   writeFileSync(path, `${JSON.stringify(lock, null, 2)}\n`);
   return path;
 }
@@ -74,17 +65,15 @@ function packProblems(folder) {
 
 export function main(argv = process.argv.slice(2)) {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-  const folder = join(root, 'function-kit');
   const check = argv[0] === '--check';
   if (argv.length > 1 || (argv.length === 1 && !check)) {
     console.error('usage: kit-shrinkwrap [--check]');
     return 2;
   }
   try {
-    const path = writeShrinkwrap(root, folder);
-    const kit = json(join(folder, 'package.json'));
-    const problems = shrinkwrapProblems(json(path), kit, json(join(root, 'package.json')));
-    if (check) problems.push(...packProblems(folder));
+    const path = writeShrinkwrap(root);
+    const problems = shrinkwrapProblems(json(path), json(join(root, 'package.json')));
+    if (check) problems.push(...packProblems(root));
     for (const p of problems) console.error(p);
     console.log(
       `kit:shrinkwrap: ${check ? 'checked and removed' : `wrote ${path}`}: ${problems.length ? 'FAILED' : 'ok'}`,
@@ -94,7 +83,7 @@ export function main(argv = process.argv.slice(2)) {
     console.error(`kit:shrinkwrap: ${String(error.stderr ?? error.message)}`);
     return 2;
   } finally {
-    if (check) rmSync(join(folder, 'npm-shrinkwrap.json'), { force: true });
+    if (check) rmSync(join(root, 'npm-shrinkwrap.json'), { force: true });
   }
 }
 
