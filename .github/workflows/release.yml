@@ -23,6 +23,12 @@ on:
         required: false
         type: boolean
         default: false
+      dist_tag:
+        description: npm tag to publish under; latest also moves next to the same version
+        required: false
+        type: choice
+        options: [latest, next]
+        default: latest
 
 permissions:
   contents: read
@@ -187,8 +193,10 @@ jobs:
       - env:
           VERSION: ${{ needs.tag-build.outputs.version }}
           VERBOSE: ${{ inputs.verbose && 'true' || '' }}
-        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance ${VERBOSE:+--loglevel verbose}
-      - env:
+          DIST_TAG: ${{ inputs.dist_tag }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance --tag "$DIST_TAG" ${VERBOSE:+--loglevel verbose}
+      - if: inputs.dist_tag == 'latest'
+        env:
           VERSION: ${{ needs.tag-build.outputs.version }}
           VERBOSE: ${{ inputs.verbose && 'true' || '' }}
-        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest ${VERBOSE:+--loglevel verbose}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next ${VERBOSE:+--loglevel verbose}
