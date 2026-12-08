@@ -52,7 +52,8 @@ function subscriptionId(event: WebhookEvent): unknown {
  * so the flag always follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
  * subscription id from the event, asks Stripe to preview that subscription's next invoice, and writes it under the document id
  * `upcoming_<subscription id>` with the status `upcoming`; the next preview replaces it. A preview fetched before the stored one is not written.
- * When Stripe has no next invoice to preview (`invoice_upcoming_none`), the event is skipped as `no_upcoming_invoice` and nothing is written.
+ * When Stripe has no next invoice to preview (`invoice_upcoming_none`), a stored preview is removed, on the revision read before the fetch
+ * like a write, so a preview written after that fetch began stays; with no stored preview the event is skipped as `no_upcoming_invoice`.
  *
  * A subscription part that also handles these two event types should be joined with these handlers through `composeHandlers`.
  */
@@ -137,9 +138,11 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
     try {
       next = await orGone(() => createPreview({ subscription }));
     } catch (error) {
-      // Stripe has no next invoice to preview, for example for a subscription that ends or has ended: nothing to retry.
-      if (errorCodeOf(error) === 'invoice_upcoming_none') return { skipped: 'no_upcoming_invoice' };
-      throw error;
+      // Stripe has no next invoice to preview, for example for a subscription that ends or has ended: a stored preview no longer applies.
+      if (errorCodeOf(error) !== 'invoice_upcoming_none') throw error;
+      const removed = await input.invoices.removePreview?.(`upcoming_${subscription}`, revision);
+      if (removed === 'conflict') return removed;
+      return removed === 'removed' ? undefined : { skipped: 'no_upcoming_invoice' };
     }
     if (next === undefined) return { skipped: 'subscription_gone' };
     const refused = modeRefusal(next.livemode, mode);

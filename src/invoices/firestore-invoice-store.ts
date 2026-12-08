@@ -14,14 +14,14 @@ const INVOICE_ID = /^[A-Za-z0-9_]{1,200}$/;
 const FINAL = new Set(['paid', 'void']);
 
 /**
- * An invoice store on Firestore. One transaction reads the document and writes the new state only when it is not older (by the time
- * the kit started fetching it) and does not undo a paid or void invoice. Writing is a merge. The database has the same small shape
+ * An invoice store on Firestore. One transaction reads the document and writes the new state only on the revision read before the fetch,
+ * and does not undo a paid or void invoice. Writing is a merge. A preview that no longer applies is deleted on the same rule. The database has the same small shape
  * as the one the payment store uses, so the same `firebase-admin` instance fits.
  */
 export function createFirestoreInvoiceStore(
   db: PaymentDatabase,
   options: FirestoreInvoiceStoreOptions = {},
-): InvoiceStore {
+): Required<InvoiceStore> {
   if (typeof (db as Partial<PaymentDatabase> | undefined)?.runTransaction !== 'function') {
     throw new TypeError('db must be a Firestore database');
   }
@@ -57,6 +57,17 @@ export function createFirestoreInvoiceStore(
         if (result !== 'written') return result === 'final' ? 'stale' : result;
         transaction.set(ref, { ...state, revision: randomUUID() }, { merge: true });
         return result;
+      });
+    },
+    async removePreview(invoiceId, expected) {
+      const ref = refOf(invoiceId);
+      return db.runTransaction(async (transaction) => {
+        const data = (await transaction.get(ref)).data();
+        if (data === undefined) return 'absent';
+        if (data['status'] !== 'upcoming') return 'stale';
+        if (storedOf(data)?.revision !== expected) return 'conflict';
+        transaction.delete(ref);
+        return 'removed';
       });
     },
   };
