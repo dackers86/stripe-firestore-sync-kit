@@ -132,8 +132,8 @@ export function evaluateKitEngines(pkg, dependencies) {
   return problems;
 }
 
-/** -> [problem strings] for the text of a built file: Node's own modules, relative files and declared dependencies only. */
-export function evaluateKitImports(file, source, dependencies) {
+/** -> [problem strings] for the text of a built file of the functions: Node's own modules, relative files, declared dependencies and `allowed`. */
+export function evaluateKitImports(file, source, dependencies, allowed = []) {
   const specifiers = new Set();
   for (const m of source.matchAll(
     /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)["']([^"']+)["']/g,
@@ -141,28 +141,30 @@ export function evaluateKitImports(file, source, dependencies) {
     specifiers.add(m[1]);
   return [...specifiers]
     .filter((spec) => {
-      if (spec.startsWith('.') || spec.startsWith('node:')) return false;
+      if (spec.startsWith('.') || spec.startsWith('node:') || allowed.includes(spec)) return false;
       const parts = spec.split('/');
       const name = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
       return !builtinModules.includes(name) && !Object.hasOwn(dependencies, name);
     })
-    .map((spec) => `${file} imports ${spec}, which the kit does not declare`);
+    .map((spec) => `${file} imports ${spec}, which the package does not declare`);
 }
 
-/** -> [problem strings]: the library's `./lib` entry stays an import of the built code, so that a fix reaches the kit through its dependency. */
+/** -> [problem strings]: the functions import the library's `./lib` entry, so both entries load the same library code. */
 export function evaluateLibraryImport(sources, name) {
-  const entry = `${name}/lib`;
-  const imported = sources.some(
-    (s) => s.includes(`from "${entry}"`) || s.includes(`from '${entry}'`),
-  );
-  return imported ? [] : [`the built kit does not import ${entry}: its code was copied in`];
+  const lib = `${name}/lib`;
+  const imported = sources.some((s) => s.includes(`from "${lib}"`) || s.includes(`from '${lib}'`));
+  return imported
+    ? []
+    : [`the built functions do not import ${lib}: the library's code was copied in`];
 }
 
-/** -> [problem strings] for the names that the packed entry exports. */
-export function evaluateExports(names) {
+/** -> [problem strings] for the names that the packed main entry exports, through `format`. */
+export function evaluateExports(names, format = 'ESM') {
   const found = [...names].sort().join(', ');
   const expected = FUNCTIONS.join(', ');
-  return found === expected ? [] : [`the packed kit exports ${found}; expected ${expected}`];
+  return found === expected
+    ? []
+    : [`the packed main entry exports ${found} through ${format}; expected ${expected}`];
 }
 
 /**

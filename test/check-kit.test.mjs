@@ -218,34 +218,36 @@ describe('Node engine of the package', () => {
   });
 });
 
-describe('imports of the built kit', () => {
-  it('accepts Node modules, relative files and declared dependencies with their subpaths', () => {
-    const source = `import { a } from 'firebase-admin/app';\nimport 'node:fs';\nimport b from './b.js';`;
-    expect(evaluateKitImports('lib/index.js', source, kit.dependencies)).toEqual([]);
+describe('imports of the built functions', () => {
+  it("accepts Node modules, relative files, declared dependencies with their subpaths and the library's entry", () => {
+    const source = `import { a } from 'firebase-admin/app';\nimport 'node:fs';\nimport b from './b.js';\nimport { c } from '${PACKAGE_NAME}/lib';`;
+    expect(
+      evaluateKitImports('dist/main.js', source, kit.dependencies, [`${PACKAGE_NAME}/lib`]),
+    ).toEqual([]);
   });
 
-  it('names a package that the kit does not declare', () => {
-    const source = `import x from 'left-pad';\nconst y = await import('@scope/pkg/sub');`;
-    expect(evaluateKitImports('lib/index.js', source, kit.dependencies)).toEqual([
-      'lib/index.js imports left-pad, which the kit does not declare',
-      'lib/index.js imports @scope/pkg/sub, which the kit does not declare',
+  it('names a package that the package does not declare', () => {
+    const source = `import x from 'left-pad';\nconst y = await import('@scope/pkg/sub');\nimport z from '${PACKAGE_NAME}';`;
+    expect(evaluateKitImports('dist/main.js', source, kit.dependencies, [])).toEqual([
+      'dist/main.js imports left-pad, which the package does not declare',
+      'dist/main.js imports @scope/pkg/sub, which the package does not declare',
+      `dist/main.js imports ${PACKAGE_NAME}, which the package does not declare`,
     ]);
   });
 
-  it('asks for the library to stay an import, so that its code is not copied in', () => {
+  it('asks for the library to stay an import of its ./lib entry, so that its code is not copied in', () => {
     expect(evaluateLibraryImport(['import { a } from "lib/lib";'], 'lib')).toEqual([]);
-    expect(evaluateLibraryImport(['import { a } from "lib";'], 'lib')).toEqual([
-      'the built kit does not import lib/lib: its code was copied in',
-    ]);
-    expect(evaluateLibraryImport(["import { a } from './lib.js';"], 'lib')).toEqual([
-      'the built kit does not import lib/lib: its code was copied in',
-    ]);
+    for (const source of ['import { a } from "lib";', "import { a } from './lib.js';"]) {
+      expect(evaluateLibraryImport([source], 'lib')).toEqual([
+        "the built functions do not import lib/lib: the library's code was copied in",
+      ]);
+    }
   });
 
-  it('accepts exactly the three functions that a deployment creates', () => {
+  it('accepts exactly the three functions that a deployment creates, in either format', () => {
     expect(evaluateExports([...FUNCTIONS])).toEqual([]);
-    expect(evaluateExports(['stripeWebhook', 'extra'])).toEqual([
-      'the packed kit exports extra, stripeWebhook; expected createCheckoutSession, createPortalSession, stripeWebhook',
+    expect(evaluateExports(['stripeWebhook', 'extra'], 'CommonJS')).toEqual([
+      'the packed main entry exports extra, stripeWebhook through CommonJS; expected createCheckoutSession, createPortalSession, stripeWebhook',
     ]);
   });
 });
