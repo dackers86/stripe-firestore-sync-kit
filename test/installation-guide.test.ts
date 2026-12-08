@@ -587,8 +587,10 @@ describe('the installation guide matches the code', () => {
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = resolve(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        else if (path.endsWith('.ts')) files.push(path);
+        // src/kit holds the functions of the kit, which are built on firebase-functions; the library is the rest of src.
+        if (entry.isDirectory()) {
+          if (path !== resolve(root, 'src', 'kit')) walk(path);
+        } else if (path.endsWith('.ts')) files.push(path);
       }
     };
     walk(resolve(root, 'src'));
@@ -627,7 +629,7 @@ describe('the installation guide matches the code', () => {
     expect(operations).not.toContain('never deletes a document');
   });
 
-  it('names one import path for the Auth triggers, and the source imports nothing from firebase-functions', () => {
+  it('names one import path for the Auth triggers, and the library imports nothing from firebase-functions', () => {
     const fromPaths = [...guide.matchAll(/from `(firebase-functions\/[a-z0-9/]*identity)`/g)].map(
       (m) => m[1],
     );
@@ -637,8 +639,10 @@ describe('the installation guide matches the code', () => {
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = resolve(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        else if (path.endsWith('.ts')) sources.push(readFileSync(path, 'utf8'));
+        // src/kit holds the functions of the kit, which are built on firebase-functions; the library is the rest of src.
+        if (entry.isDirectory()) {
+          if (path !== resolve(root, 'src', 'kit')) walk(path);
+        } else if (path.endsWith('.ts')) sources.push(readFileSync(path, 'utf8'));
       }
     };
     walk(resolve(root, 'src'));
