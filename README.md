@@ -1,5 +1,7 @@
 # stripe-firestore-sync-kit
 
+[![npm](https://img.shields.io/npm/v/@dacks_developer/stripe-firestore-sync-kit)](https://www.npmjs.com/package/@dacks_developer/stripe-firestore-sync-kit)
+
 > [!IMPORTANT]
 > ⚠️ **This is an independent community project.** It is not affiliated with, endorsed by or maintained by Stripe or Google. Stripe, Firebase and Firestore are trademarks of their respective owners.
 
@@ -24,6 +26,8 @@ Not affiliated with or endorsed by Stripe or Google.
 **Refunds and disputes do not change access.** The kit writes the refund and dispute fields on the payment or invoice record (`refunded`, `amountRefunded`, `fullyRefunded`, `disputed` and the dispute status). It changes no access: payment status, subscription records and entitlements follow only what Stripe reports. Your app must remove access itself, using these fields, when a refund or dispute should end a purchase. Stripe's [refunds](https://docs.stripe.com/refunds) reference describes the refund and dispute events; it does not say how an app should treat access.
 
 ## Install
+
+The package is [`@dacks_developer/stripe-firestore-sync-kit`](https://www.npmjs.com/package/@dacks_developer/stripe-firestore-sync-kit) on npm.
 
 Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later), in your Firebase project folder:
 
