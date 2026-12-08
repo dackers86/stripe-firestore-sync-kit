@@ -1,7 +1,7 @@
 // Package contents check: `npm pack --dry-run` must list only dist, LICENSE, NOTICE, README.md, firestore.rules,
 // package.json and the documents under docs/ and okf/ (every relative link in a packaged document must resolve to a packaged file), the built entry points must be present, and every target of the exports map must be packed.
 // It also checks the manifest (no runtime dependencies, the three peer dependencies, the package fields, public access under the next tag, no install-time scripts) and that
-// the built files import only Node's own modules and stripe. Only the reviewed release workflow may publish: every other workflow is held to listed commands, actions, permissions and
+// the built library imports only Node's own modules and stripe, and the built functions of the kit also the Firebase SDKs and the library's ./lib entry. Only the reviewed release workflow may publish: every other workflow is held to listed commands, actions, permissions and
 // secrets (scripts/workflow-guard.mjs) (publishing needs the owner's explicit go).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -37,6 +37,10 @@ const REQUIRED = [
   'dist/index.cjs',
   'dist/index.d.ts',
   'dist/index.d.cts',
+  'dist/main.js',
+  'dist/main.cjs',
+  'dist/main.d.ts',
+  'dist/main.d.cts',
   ...DOCUMENTS,
 ];
 
@@ -182,8 +186,17 @@ export function evaluateManifest(pkg) {
   return problems;
 }
 
-/** -> [problem strings] for the text of a built file: it may import only Node's own modules and stripe. */
+/** What the built functions of the kit may import besides Node's own modules and stripe: the Firebase SDKs and the library's ./lib entry. */
+export const KIT_IMPORTS = [
+  'firebase-admin',
+  'firebase-functions',
+  '@dacks_developer/stripe-firestore-sync-kit/lib',
+];
+
+/** -> [problem strings] for the text of a built file: the library (dist/index.*) may import only Node's own modules and stripe; the functions
+ * of the kit (dist/main.*) also the packages in KIT_IMPORTS, a Firebase SDK by any of its paths. */
 export function evaluateImports(file, source) {
+  const kit = /^dist\/main\.c?js$/.test(file);
   const problems = [];
   const specifiers = new Set();
   for (const m of source.matchAll(
@@ -192,7 +205,12 @@ export function evaluateImports(file, source) {
     specifiers.add(m[1]);
   for (const spec of specifiers) {
     const node = spec.startsWith('node:') || builtinModules.includes(spec.split('/')[0]);
-    if (!node && spec !== 'stripe')
+    const allowed =
+      kit &&
+      KIT_IMPORTS.some((name) =>
+        name.startsWith('firebase-') ? spec === name || spec.startsWith(`${name}/`) : spec === name,
+      );
+    if (!node && spec !== 'stripe' && !allowed)
       problems.push(`${file} imports ${spec}, which is not a declared dependency`);
   }
   return problems;

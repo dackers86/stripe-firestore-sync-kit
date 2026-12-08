@@ -144,12 +144,13 @@ export function evaluateKitImports(file, source, dependencies) {
     .map((spec) => `${file} imports ${spec}, which the kit does not declare`);
 }
 
-/** -> [problem strings]: the library stays an import of the built code, so that a fix reaches the kit through its dependency. */
+/** -> [problem strings]: the library's `./lib` entry stays an import of the built code, so that a fix reaches the kit through its dependency. */
 export function evaluateLibraryImport(sources, name) {
+  const entry = `${name}/lib`;
   const imported = sources.some(
-    (s) => s.includes(`from "${name}"`) || s.includes(`from '${name}'`),
+    (s) => s.includes(`from "${entry}"`) || s.includes(`from '${entry}'`),
   );
-  return imported ? [] : [`the built kit does not import ${name}: its code was copied in`];
+  return imported ? [] : [`the built kit does not import ${entry}: its code was copied in`];
 }
 
 /** -> [problem strings] for the names that the packed entry exports. */

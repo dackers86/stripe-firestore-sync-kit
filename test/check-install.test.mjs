@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareExports } from '../scripts/check-install.mjs';
+import { compareExports, compareMain } from '../scripts/check-install.mjs';
 
 describe('compareExports', () => {
   it('accepts the same names through ESM, through CommonJS and in the build', () => {
@@ -15,5 +15,24 @@ describe('compareExports', () => {
 
   it('rejects a build that exports nothing', () => {
     expect(compareExports([], [], [])).toEqual(['the build exports nothing']);
+  });
+});
+
+describe('compareMain', () => {
+  it('accepts the three functions of the kit through ESM and CommonJS', () => {
+    const three = ['createCheckoutSession', 'createPortalSession', 'stripeWebhook'];
+    expect(compareMain(three, three)).toEqual([]);
+  });
+
+  it('rejects a main entry that exports the library or misses a function', () => {
+    expect(
+      compareMain(
+        ['createCheckoutSession', 'createPortalSession', 'createWebhookHandler', 'stripeWebhook'],
+        ['createCheckoutSession', 'stripeWebhook'],
+      ),
+    ).toEqual([
+      'the main entry through ESM exports createCheckoutSession, createPortalSession, createWebhookHandler, stripeWebhook; expected createCheckoutSession, createPortalSession, stripeWebhook',
+      'the main entry through CommonJS exports createCheckoutSession, stripeWebhook; expected createCheckoutSession, createPortalSession, stripeWebhook',
+    ]);
   });
 });
