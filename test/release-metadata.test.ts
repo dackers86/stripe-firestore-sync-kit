@@ -15,23 +15,25 @@ const libraryName = pkg['name'] as string;
 /** The file name `npm pack` gives the library: the scope loses its `@`, and its `/` becomes `-`. */
 const tarball = `${libraryName.replace(/^@/, '').replace('/', '-')}-${String(pkg['version'])}.tgz`;
 
-describe('version 0.0.1', () => {
+describe('version 0.0.2', () => {
   it('is the same in the manifest, the lock file and the source', () => {
-    expect(pkg['version']).toBe('0.0.1');
-    expect(VERSION).toBe('0.0.1');
+    expect(pkg['version']).toBe('0.0.2');
+    expect(VERSION).toBe('0.0.2');
     const lock = json('package-lock.json') as {
       version: string;
       packages: Record<string, { version?: string }>;
     };
-    expect([lock.version, lock.packages['']?.version]).toEqual(['0.0.1', '0.0.1']);
+    expect([lock.version, lock.packages['']?.version]).toEqual(['0.0.2', '0.0.2']);
   });
 
-  it('heads the changelog with the 0.0.1 entry, under the Unreleased list', () => {
+  it('heads the changelog with the 0.0.2 entry, under the Unreleased list and above 0.0.1', () => {
     const changelog = read('CHANGELOG.md');
     const unreleased = changelog.indexOf('\n## [Unreleased]\n');
     expect(unreleased).toBeGreaterThan(0);
-    expect(changelog.indexOf('\n## [0.0.1]\n\n### ')).toBeGreaterThan(unreleased);
-    expect(changelog.match(/^## \[0\./gm)).toHaveLength(1);
+    const current = changelog.indexOf('\n## [0.0.2]\n\n### ');
+    expect(current).toBeGreaterThan(unreleased);
+    expect(changelog.indexOf('\n## [0.0.1]\n\n### ')).toBeGreaterThan(current);
+    expect(changelog.match(/^## \[0\./gm)).toHaveLength(2);
   });
 
   it('is the version in the package file name the documents use', () => {

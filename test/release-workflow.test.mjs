@@ -112,11 +112,20 @@ describe('the one workflow that may publish', () => {
     expect(JSON.parse(read('.release-please-manifest.json'))).toEqual({ '.': version });
   });
 
-  it('makes the first release the version the package already carries', () => {
+  it('takes the next version from the commit history', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const config = JSON.parse(read('release-please-config.json')).packages['.'];
     const version = JSON.parse(read('package.json')).version;
-    if (config['release-as'] !== undefined) expect(config['release-as']).toBe(version);
+    expect(config).not.toHaveProperty('release-as');
     expect(JSON.parse(read('.release-please-manifest.json'))['.']).toBe(version);
+  });
+
+  // Both options are documented in release-please's docs/manifest-releaser.md:
+  // https://github.com/googleapis/release-please/blob/818e766791348adde830353b4f518a635a391ff7/docs/manifest-releaser.md
+  it('keeps a feature on a patch bump before 1.0.0, so leaving 0.0.x is a deliberate choice', () => {
+    const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+    const config = JSON.parse(read('release-please-config.json')).packages['.'];
+    expect(config['bump-patch-for-minor-pre-major']).toBe(true);
+    expect(config['bump-minor-pre-major']).toBe(true);
   });
 });

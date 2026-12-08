@@ -4,6 +4,8 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+## [0.0.2]
+
 ### Fixed
 
 - The kit's callable functions answered `INTERNAL` to every signed-in user when installed (#566): firebase-functions starts an app of its own to check the caller's ID token, and the kit then took that for its own app and never started the default one, so Firestore found no default app. The kit now starts the default app whenever it is missing.

@@ -12,7 +12,7 @@ Copy this folder out of the clone, so that it is used as an app of its own. Belo
 
 ```sh
 (cd KIT && npm ci && npm run build && npm pack)
-cp KIT/dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz APP/functions/
+cp KIT/dacks_developer-stripe-firestore-sync-kit-0.0.2.tgz APP/functions/
 cd APP
 npm install --no-audit --no-fund
 (cd functions && npm install --no-audit --no-fund)
