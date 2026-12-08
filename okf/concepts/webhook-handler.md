@@ -92,7 +92,7 @@ The record's `expiresAt` field is for a time-to-live policy; the in-memory store
 
 ### The Firestore store
 
-`createFirestoreEventStore(db)` keeps the records in a Firestore collection (`stripeEvents` by default), one document per event id. The caller passes in a database it created with `firebase-admin`, which is an optional peer dependency; the package imports nothing from it. One call runs one transaction: it reads the event document, stops with "already recorded" when it exists, otherwise runs the work and then creates the document. A failure in the work or the commit records nothing, so the handler answers 500 and Stripe sends the event again.
+`createFirestoreEventStore(db)` keeps the records in a Firestore collection (`stripeEvents` by default), one document per event id. The caller passes in a database it created with `firebase-admin`, which the package brings as a dependency; the library imports nothing from it. One call runs one transaction: it reads the event document, stops with "already recorded" when it exists, otherwise runs the work and then creates the document. A failure in the work or the commit records nothing, so the handler answers 500 and Stripe sends the event again.
 
 * The transaction function may run more than once when a concurrent edit touches a document it read, and reads must come before writes, so the work must be safe to repeat.[^firestore-transactions]
 * `expiresAt` is written as a date. A time-to-live policy on that field deletes expired documents, typically within 24 hours of the time; expired documents can still be read until then.[^firestore-ttl]

@@ -22,7 +22,7 @@ async function load(code: string): Promise<Record<string, unknown>> {
   const file = join(dir, `sample${String(loaded)}.ts`);
   writeFileSync(
     file,
-    code.replaceAll("'@dacks_developer/stripe-firestore-sync-kit'", "'../../src/index.js'"),
+    code.replaceAll("'@dacks_developer/stripe-firestore-sync-kit/lib'", "'../../src/index.js'"),
   );
   return (await import(/* @vite-ignore */ file)) as Record<string, unknown>;
 }

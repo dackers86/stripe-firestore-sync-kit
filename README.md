@@ -3,9 +3,9 @@
 > [!IMPORTANT]
 > ⚠️ **This is an independent community project.** It is not affiliated with, endorsed by or maintained by Stripe or Google. Stripe, Firebase and Firestore are trademarks of their respective owners.
 
-A Firebase function kit: an npm package that exports Cloud Functions factories which keep Stripe and Firestore in sync, for test and live Stripe keys, with the mode read from each key. It holds the webhook handler, the checkout session and billing portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, a key guard that reads the mode of each key, and the build and quality checks.
+A Firebase function kit that keeps Stripe and Firestore in sync, for test and live Stripe keys, with the mode read from each key. Installed with the Firebase CLI, it deploys three functions: the Stripe webhook (`stripeWebhook`) and the callable functions that start a Checkout session (`createCheckoutSession`) and a billing portal session (`createPortalSession`) for a signed-in user. The same package holds a library, under `/lib`, for wiring the parts into functions of your own: the webhook handler, the checkout and portal functions, the stores and handlers that write payments, invoices, subscriptions, customers and entitlements to Firestore, and a key guard that reads the mode of each key.
 
-The first release is version 0.0.1. Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package).
+Contributions are welcome; see `CONTRIBUTING.md` (in the repository, not in the package).
 
 The kit works with Stripe test and live keys. Each client reads the mode from its key, and an event or object is used only in that mode. Use a separate Firebase project for test and for live, each with its own Stripe key and webhook signing secret. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 
@@ -25,23 +25,25 @@ Not affiliated with or endorsed by Stripe or Google.
 
 ## Install
 
-In your Firebase `functions/` folder:
-
-```sh
-npm install @dacks_developer/stripe-firestore-sync-kit
-```
-
-`stripe` 23.2.0 or later below 24 is a required peer dependency. `firebase-admin` and `firebase-functions` are optional peers. The full setup is in the [installation guide](docs/installation-guide.md).
-
-To get the ready-made function kit instead, install it with the Firebase CLI (firebase-tools 15.32.0 or later):
+Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later), in your Firebase project folder:
 
 ```sh
 firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit
 ```
 
-The kit's page ([docs/function-kit.md](docs/function-kit.md)) says what the command asks for and writes. To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
+The kit's page ([docs/function-kit.md](docs/function-kit.md)) says what the command asks for and writes, and the [setup page](docs/function-kit-setup.md) lists the settings and secrets to give the kit before you deploy it.
+
+To use the library in functions of your own instead, install the package in your Firebase `functions/` folder and import it from `@dacks_developer/stripe-firestore-sync-kit/lib`:
+
+```sh
+npm install @dacks_developer/stripe-firestore-sync-kit
+```
+
+It brings `firebase-admin`, `firebase-functions` and `stripe` 23.2.0 or later below 24 as dependencies. The full setup is in the [installation guide](docs/installation-guide.md). To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
 
 ## Usage
+
+With the library, your own functions wire the parts. A webhook that keeps invoices in sync:
 
 ```ts
 import { onRequest } from 'firebase-functions/v2/https';
@@ -55,7 +57,7 @@ import {
   createInvoiceHandlers,
   createInvoiceStripeClient,
   createWebhookFunction,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -86,7 +88,7 @@ The webhook verifies the signature on the raw body, records each event once and 
 
 Every parameter, its default and the Stripe and Firebase steps are in the [installation guide](docs/installation-guide.md). What each part does is in [features](docs/features.md). Security rules, recovering missed events, the upstream watcher and uninstalling are in [operations](docs/operations.md). The public pages the code relies on are listed in [sources](docs/SOURCES.md). The flows are also run against the Stripe test API by `npm run test:integration` (see `docs/integration-tests.md` (in the repository, not in the package)).
 
-**What the kit creates, and what it does not.** The kit is a package that your own functions call. It creates no function, secret, queue, endpoint, time-to-live policy or security rule; you deploy those (the installation guide shows how, and `node scripts/ttl-policy.mjs command` (in the repository, not in the package) prints the time-to-live command). At run time the functions you wire write documents to Firestore collections you name and, only through the checkout and Auth functions you wire, create Stripe customers and Checkout sessions in the mode of the key they are given. Removing it deletes nothing: see the uninstall notes in `docs/operations.md`.
+**What the kit creates, and what it does not.** Deploying an installed kit creates its three functions; the install asks for their settings and secrets. The library creates nothing by itself: it creates no function, secret, queue, endpoint, time-to-live policy or security rule; you deploy those (the installation guide shows how, and `node scripts/ttl-policy.mjs command` (in the repository, not in the package) prints the time-to-live command). At run time the functions you wire write documents to Firestore collections you name and, only through the checkout and Auth functions you wire, create Stripe customers and Checkout sessions in the mode of the key they are given. Removing it deletes nothing: see the uninstall notes in `docs/operations.md`.
 
 ## Quality gates
 

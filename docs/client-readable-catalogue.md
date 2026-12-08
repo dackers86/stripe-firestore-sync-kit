@@ -24,7 +24,7 @@ import {
   createFirestoreCatalogueStore,
   createFirestoreDisplayCatalogue,
   syncCatalogue,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const display = createFirestoreDisplayCatalogue(db); // db: your Firestore database
 const handlers = createCatalogueHandlers({
@@ -47,7 +47,7 @@ Events and the sync leave one gap: a product archived while no event reached the
 import {
   createCatalogueStripeClient,
   refreshDisplayCatalogue,
-} from '@dacks_developer/stripe-firestore-sync-kit';
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripe = createCatalogueStripeClient(process.env.STRIPE_SECRET_KEY); // test-mode key only
 let after: string | undefined; // keep this between runs, for example in your scheduler's state

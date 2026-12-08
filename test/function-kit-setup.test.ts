@@ -15,17 +15,16 @@ function block(heading: string, language: string): string {
 }
 
 describe('the function kit setup guide', () => {
-  it('says what is not proven and what the install does not do', () => {
-    expect(guide).toMatch(/not proven/i);
-    expect(guide).toContain('firebase functions:kits:install');
+  it('installs the kit by name, and a change from a clone with an install and a build', () => {
     expect(guide).toContain(
       'firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit',
     );
     expect(guide).toContain('firebase-tools 15.32.0 or later');
-    expect(guide).toContain('--no-audit --no-fund');
-    expect(guide).toMatch(
-      /with `--package`, which looks the package up in the registry: it was not run/,
-    );
+    expect(guide).toContain('npm ci --no-audit --no-fund\n   npm run build');
+  });
+
+  it('is a setup page, not a report of a run', () => {
+    expect(guide).not.toMatch(/not proven|was not run|were run locally|The run showed/);
   });
 
   it('states the required separate projects and the things the kit does not do', () => {
@@ -42,7 +41,7 @@ describe('the function kit setup guide', () => {
     expect(guide).toMatch(/Neither setting limits calls per user/);
     expect(guide).toContain('`CALLABLE_MAX_INSTANCES` caps');
     expect(block('## Install', 'text')).toContain(
-      'ENFORCE_APP_CHECK=off\nCALLABLE_MAX_INSTANCES=10',
+      'ENFORCE_APP_CHECK=off\nCALLABLE_MAX_INSTANCES=10\nFUNCTION_DEFAULT_REGION=us-central1',
     );
   });
 

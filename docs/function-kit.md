@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > ⚠️ **This is an independent community project.** It is not affiliated with, endorsed by or maintained by Stripe or Google. Stripe, Firebase and Firestore are trademarks of their respective owners.
 
-The ready-made kit beside the library; [the setup page](function-kit-setup.md) shows how to install it. It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
+The kit is the main entry of the package `@dacks_developer/stripe-firestore-sync-kit`: an install by name deploys its three functions, and [the setup page](function-kit-setup.md) shows how. It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
 
 ## Install
 
@@ -17,7 +17,7 @@ The command installs the package into `function-kits/<kit>/source`, asks for the
 
 ## Try a change from the repository
 
-To use a change that is not released, write an installable folder from a clone of the repository. The kit as packed names the library by its version; the folder points at the library's own package file instead, so it installs without a registry.
+To use a change that is not released, write an installable folder from a clone of the repository. It is the folder that an install by name writes, with the package packed from the clone instead of one from a registry.
 
 1. In the repository: `npm ci && npm run build`.
 2. Write the folder; it must be new or empty:
@@ -26,12 +26,13 @@ To use a change that is not released, write an installable folder from a clone o
 npm run kit:bundle -- PROJECT/function-kits/stripe/source
 ```
 
-It holds the built kit, the library's package file, a manifest that points at that file, a lock file taken from the repository's, and an `.npmrc` that switches off npm's audit and funding requests.
+It holds the files that the install writes from the templates of the Firebase CLI (a package file, the TypeScript settings and an entry that re-exports the kit), the packed package as a local file, a lock file taken from the repository's, and an `.npmrc` that switches off npm's audit and funding requests.
 
-3. In that folder, install without any edit:
+3. In that folder, install and build without any edit:
 
 ```sh
 npm ci --no-audit --no-fund
+npm run build
 ```
 
 Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a tool runs, would otherwise send an audit request.
@@ -66,6 +67,7 @@ CHECKOUT_CANCEL_URLS=http://localhost:3000/cancel
 PORTAL_RETURN_URLS=http://localhost:3000/account
 ENFORCE_APP_CHECK=off
 CALLABLE_MAX_INSTANCES=10
+FUNCTION_DEFAULT_REGION=us-central1
 ```
 
 6. Write the secrets in `function-kits/stripe/source/.secret.local` with the plain names. Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint (`whsec_`). `ERASED_MARK_KEY` is a random value of at least 16 characters that you make up.

@@ -22,7 +22,7 @@ cp dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz functions/
 (cd functions && npm install --no-audit --no-fund ./dacks_developer-stripe-firestore-sync-kit-0.0.1.tgz)
 ```
 
-For the function kit, `npm run kit:bundle -- PROJECT/function-kits/stripe/source` writes a folder with the packed package that installs with `npm ci --no-audit --no-fund`; the steps are in `docs/function-kit.md`. Both work from a clone of the repository and need nothing published.
+For the function kit, `npm run kit:bundle -- PROJECT/function-kits/stripe/source` writes the folder that an install by name writes, with the packed package; it installs with `npm ci --no-audit --no-fund` and builds with `npm run build`, and the steps are in `docs/function-kit.md`. Both work from a clone of the repository and need nothing published.
 
 ## Rules for a change
 

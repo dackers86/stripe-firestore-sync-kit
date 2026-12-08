@@ -2,7 +2,7 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { defineSecret } from 'firebase-functions/params';
-import { createFirestoreErasedStore } from '@dacks_developer/stripe-firestore-sync-kit';
+import { createFirestoreErasedStore } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 initializeApp();
 
