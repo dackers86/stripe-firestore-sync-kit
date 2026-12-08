@@ -7,6 +7,11 @@
 // on that commit, and the one package is packed with the shrinkwrap of its runtime dependencies; and only then, in the protected environment
 // `npm-publish`, the package is published with trusted publishing (no stored token), under the tag its publishConfig names. The job that may ask
 // for an identity token checks out no code and installs nothing from the repository.
+//
+// A second path is started by hand (workflow_dispatch) and never runs release-please. It builds an existing version tag that is on main and
+// whose package.json holds that version, runs the same checks, packs the package and fails unless the tarball has the sha256 given as input.
+// Only when the `publish` input is true, and again in the environment `npm-publish`, does it publish that same tarball and then move the
+// `latest` tag to it.
 
 export const RELEASE_WORKFLOW = 'release.yml';
 
@@ -15,6 +20,21 @@ export const RELEASE_TEXT = `name: release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag on main to build, such as v0.1.2
+        required: true
+        type: string
+      expected_sha256:
+        description: sha256 the packed tarball must have
+        required: true
+        type: string
+      publish:
+        description: Publish the tarball once it is built and checked
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +45,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'dackers86/stripe-firestore-sync-kit' && vars.RELEASE_ENABLED == 'true'
+    if: github.event_name == 'push' && github.repository == 'dackers86/stripe-firestore-sync-kit' && vars.RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -90,6 +110,98 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public
+
+  tag-build:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'dackers86/stripe-firestore-sync-kit' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: \${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        env:
+          TAG: \${{ inputs.tag }}
+          EXPECTED: \${{ inputs.expected_sha256 }}
+        run: |
+          [[ "$TAG" =~ ^v0\\.[0-9]+\\.[0-9]+$ ]] || { echo "::error::tag must be v0.<minor>.<patch>"; exit 1; }
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::expected_sha256 must be 64 lower-case hex digits"; exit 1; }
+          echo "version=\${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@PIN
+        with:
+          ref: refs/tags/\${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@PIN
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-java@PIN
+        with:
+          distribution: temurin
+          java-version: '21'
+      - env:
+          TAG: \${{ inputs.tag }}
+          VERSION: \${{ steps.tag.outputs.version }}
+        run: |
+          commit="$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}")" || { echo "::error::tag $TAG does not exist"; exit 1; }
+          git merge-base --is-ancestor "$commit" origin/main || { echo "::error::$TAG is not on main"; exit 1; }
+          test "$(node -p 'require("./package.json").version')" = "$VERSION" || { echo "::error::package.json version is not $VERSION"; exit 1; }
+          echo "$TAG is $commit on main, version $VERSION"
+      - run: npm ci
+      - run: npm run ci
+      - run: npm run test:emulator
+      - run: npm run kit:shrinkwrap
+      - run: npm pack --ignore-scripts
+      - env:
+          VERSION: \${{ steps.tag.outputs.version }}
+        run: |
+          file="dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz"
+          echo "$file: sha256 $(sha256sum "$file" | cut -d ' ' -f 1), $(tar -tzf "$file" | wc -l) files"
+      - uses: actions/upload-artifact@PIN
+        with:
+          name: tag-package
+          path: '*.tgz'
+          if-no-files-found: error
+          retention-days: 7
+      - env:
+          EXPECTED: \${{ inputs.expected_sha256 }}
+          VERSION: \${{ steps.tag.outputs.version }}
+        run: |
+          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          actual="\${sum%% *}"
+          test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+
+  tag-publish:
+    needs: tag-build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@PIN
+        with:
+          name: tag-package
+      - env:
+          EXPECTED: \${{ inputs.expected_sha256 }}
+          VERSION: \${{ needs.tag-build.outputs.version }}
+        run: |
+          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          actual="\${sum%% *}"
+          test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+      - uses: actions/setup-node@PIN
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      - env:
+          VERSION: \${{ needs.tag-build.outputs.version }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance
+      - env:
+          VERSION: \${{ needs.tag-build.outputs.version }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest
 `;
 
 /** An action pinned by a full commit hash, with the version in a comment: the only form of `uses:` the release workflow takes. */

@@ -3,6 +3,21 @@ name: release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag on main to build, such as v0.1.2
+        required: true
+        type: string
+      expected_sha256:
+        description: sha256 the packed tarball must have
+        required: true
+        type: string
+      publish:
+        description: Publish the tarball once it is built and checked
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +28,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'dackers86/stripe-firestore-sync-kit' && vars.RELEASE_ENABLED == 'true'
+    if: github.event_name == 'push' && github.repository == 'dackers86/stripe-firestore-sync-kit' && vars.RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -78,3 +93,95 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public
+
+  tag-build:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'dackers86/stripe-firestore-sync-kit' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+          EXPECTED: ${{ inputs.expected_sha256 }}
+        run: |
+          [[ "$TAG" =~ ^v0\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must be v0.<minor>.<patch>"; exit 1; }
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::expected_sha256 must be 64 lower-case hex digits"; exit 1; }
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          commit="$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}")" || { echo "::error::tag $TAG does not exist"; exit 1; }
+          git merge-base --is-ancestor "$commit" origin/main || { echo "::error::$TAG is not on main"; exit 1; }
+          test "$(node -p 'require("./package.json").version')" = "$VERSION" || { echo "::error::package.json version is not $VERSION"; exit 1; }
+          echo "$TAG is $commit on main, version $VERSION"
+      - run: npm ci
+      - run: npm run ci
+      - run: npm run test:emulator
+      - run: npm run kit:shrinkwrap
+      - run: npm pack --ignore-scripts
+      - env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          file="dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz"
+          echo "$file: sha256 $(sha256sum "$file" | cut -d ' ' -f 1), $(tar -tzf "$file" | wc -l) files"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tag-package
+          path: '*.tgz'
+          if-no-files-found: error
+          retention-days: 7
+      - env:
+          EXPECTED: ${{ inputs.expected_sha256 }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          actual="${sum%% *}"
+          test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+
+  tag-publish:
+    needs: tag-build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tag-package
+      - env:
+          EXPECTED: ${{ inputs.expected_sha256 }}
+          VERSION: ${{ needs.tag-build.outputs.version }}
+        run: |
+          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          actual="${sum%% *}"
+          test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      - env:
+          VERSION: ${{ needs.tag-build.outputs.version }}
+        run: npm publish "./dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" --access public --provenance
+      - env:
+          VERSION: ${{ needs.tag-build.outputs.version }}
+        run: npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" latest
