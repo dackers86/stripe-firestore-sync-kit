@@ -1,8 +1,8 @@
 import { getApps } from 'firebase-admin/app';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { answerWebhook } from '../src/webhook.js';
-import { eventBody, FAKE_SECRET, header } from '../../test/support/sign.js';
-import { fakeRequest, fakeResponse } from '../../test/support/fake-function.js';
+import { answerWebhook } from '../../src/kit/webhook.js';
+import { eventBody, FAKE_SECRET, header } from '../support/sign.js';
+import { fakeRequest, fakeResponse } from '../support/fake-function.js';
 import { createFakeDb } from './support/fake-db.js';
 import { createFakeClients } from './support/fake-clients.js';
 
@@ -46,7 +46,7 @@ const signed = () => {
 
 describe('the webhook function of the kit', () => {
   it('is exported with exactly the three secrets and no region of its own', async () => {
-    const entry = await import('../src/index.js');
+    const entry = await import('../../src/kit/index.js');
     expect(Object.keys(entry).sort()).toEqual([
       'createCheckoutSession',
       'createPortalSession',
@@ -98,17 +98,17 @@ describe('the webhook function of the kit', () => {
 
   it('does not call an unexpected failure a wrong setting', async () => {
     vi.resetModules();
-    vi.doMock('../src/params.js', () => ({
+    vi.doMock('../../src/kit/params.js', () => ({
       readSettings: () => {
         throw new RangeError('unexpected');
       },
     }));
-    const { answerWebhook: answer } = await import('../src/webhook.js');
+    const { answerWebhook: answer } = await import('../../src/kit/webhook.js');
     const { use, logs, database } = deps();
     await expect(answer(signed(), fakeResponse(), use)).rejects.toThrow(RangeError);
     expect(logs).toEqual([]);
     expect(database).not.toHaveBeenCalled();
-    vi.doUnmock('../src/params.js');
+    vi.doUnmock('../../src/kit/params.js');
     vi.resetModules();
   });
 

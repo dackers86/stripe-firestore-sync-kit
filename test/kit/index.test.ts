@@ -6,9 +6,9 @@ afterEach(() => {
     'firebase-admin/firestore',
     'firebase-functions/logger',
     'firebase-functions/v2/https',
-    '../src/webhook.js',
-    '../src/checkout.js',
-    '../src/portal.js',
+    '../../src/kit/webhook.js',
+    '../../src/kit/checkout.js',
+    '../../src/kit/portal.js',
   ]) {
     vi.doUnmock(module);
   }
@@ -42,11 +42,11 @@ describe('the entry of the kit', () => {
       onCall: (options: unknown, handler: unknown) => Object.assign(handler as object, { options }),
     }));
     const answerCheckout = vi.fn<(request: unknown, deps: Deps) => unknown>();
-    vi.doMock('../src/checkout.js', () => ({ answerCheckout }));
+    vi.doMock('../../src/kit/checkout.js', () => ({ answerCheckout }));
     const answerPortal = vi.fn<(request: unknown, deps: Deps) => unknown>();
-    vi.doMock('../src/portal.js', () => ({ answerPortal }));
-    vi.doMock('../src/webhook.js', () => ({ answerWebhook }));
-    const entry = await import('../src/index.js');
+    vi.doMock('../../src/kit/portal.js', () => ({ answerPortal }));
+    vi.doMock('../../src/kit/webhook.js', () => ({ answerWebhook }));
+    const entry = await import('../../src/kit/index.js');
     const handler = entry.stripeWebhook as unknown as (request: object, response: object) => void;
     const request = {};
     const response = {};
@@ -87,7 +87,7 @@ describe('the entry of the kit', () => {
 describe('what a deployment of the kit is told', () => {
   it('caps the instances of both callable functions with the setting, and not those of the webhook', async () => {
     vi.resetModules();
-    const entry = await import('../src/index.js');
+    const entry = await import('../../src/kit/index.js');
     const cap = (fn: unknown) =>
       String((fn as { __endpoint: { maxInstances?: unknown } }).__endpoint.maxInstances);
     expect(cap(entry.createCheckoutSession)).toBe('params.CALLABLE_MAX_INSTANCES');

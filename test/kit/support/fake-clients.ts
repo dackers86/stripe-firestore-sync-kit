@@ -1,5 +1,5 @@
 import { stripeKeyMode } from '../../../src/index.js';
-import type { KitClients } from '../../src/wire.js';
+import type { KitClients } from '../../../src/kit/wire.js';
 
 export interface FakeObjects {
   /** The user id on the payment; give it as undefined for a payment that has none (a subscription invoice's payment). */

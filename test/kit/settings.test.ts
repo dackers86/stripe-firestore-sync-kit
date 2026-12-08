@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KitSettingError, parseSettings, type RawSettings } from '../src/settings.js';
+import { KitSettingError, parseSettings, type RawSettings } from '../../src/kit/settings.js';
 
 // Made-up key-shaped strings, built at run time: no key is written in the repository.
 const key = ['sk', 'test', 'x'.repeat(24)].join('_');

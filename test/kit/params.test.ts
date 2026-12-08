@@ -35,7 +35,7 @@ describe('function kit parameters', () => {
       defineString: define('text'),
       defineInt: define('whole number'),
     }));
-    await import('../src/params.js');
+    await import('../../src/kit/params.js');
     expect(declared).toEqual([
       ['STRIPE_API_KEY', 'secret', undefined],
       ['STRIPE_WEBHOOK_SECRET', 'secret', undefined],
@@ -56,8 +56,8 @@ describe('function kit parameters', () => {
 
   it('answers the fixed error, never a crash, when nothing is set', async () => {
     for (const name of NAMES) vi.stubEnv(name, undefined);
-    const { readSettings } = await import('../src/params.js');
-    const { KitSettingError } = await import('../src/settings.js');
+    const { readSettings } = await import('../../src/kit/params.js');
+    const { KitSettingError } = await import('../../src/kit/settings.js');
     expect(() => readSettings()).toThrow(KitSettingError);
     expect(() => readSettings()).toThrow('the setting STRIPE_API_KEY is missing or not valid');
   });
@@ -67,7 +67,7 @@ describe('function kit parameters', () => {
     vi.stubEnv('STRIPE_API_KEY', ['sk', 'test', 'x'.repeat(24)].join('_'));
     vi.stubEnv('STRIPE_WEBHOOK_SECRET', ['whsec', 'y'.repeat(32)].join('_'));
     vi.stubEnv('ERASED_MARK_KEY', 'made-up-erasure-key-for-tests');
-    const { readSettings } = await import('../src/params.js');
+    const { readSettings } = await import('../../src/kit/params.js');
     expect(() => readSettings()).toThrow(
       'the setting SUBSCRIPTION_PRICE_IDS is missing or not valid',
     );
@@ -88,7 +88,7 @@ describe('function kit parameters', () => {
       });
       return { defineSecret: define, defineString: define, defineInt: define };
     });
-    const { readSettings } = await import('../src/params.js');
+    const { readSettings } = await import('../../src/kit/params.js');
     expect(() => readSettings()).toThrow(
       'the setting CHECKOUT_CANCEL_URLS is missing or not valid',
     );
