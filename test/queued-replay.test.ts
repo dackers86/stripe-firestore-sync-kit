@@ -94,6 +94,7 @@ describe('replaying events whose record stays queued', () => {
       unavailable: 0,
       refused: 0,
       failed: 0,
+      givenUp: 0,
     });
     expect(events.asked).toEqual(['evt_test_0001']);
     expect(queue.jobs).toEqual([
@@ -188,6 +189,7 @@ describe('replaying events whose record stays queued', () => {
       unavailable: 1,
       refused: 2,
       failed: 1,
+      givenUp: 0,
     });
     expect(queue.jobs).toEqual([]);
     expect(logs.map((l) => [l.code, l.eventId])).toEqual([
@@ -233,5 +235,138 @@ describe('replaying events whose record stays queued', () => {
       expect(() => createQueuedEventReplay({ ...base, maxEvents }), String(maxEvents)).toThrow(
         RangeError,
       );
+  });
+
+  it('counts only a replay that cannot succeed by waiting against the record, with a fixed code only', async () => {
+    const ledger = createMemoryEventLedger();
+    for (const id of ['evt_fail', 'evt_gone', 'evt_other'])
+      await ledger.reserve(record(id, START_MS));
+    const events = {
+      mode: 'test' as const,
+      retrieve(id: string) {
+        if (id === 'evt_other') return Promise.resolve({ ...EVENT, id: 'evt_else' });
+        if (id === 'evt_fail')
+          return Promise.reject(
+            Object.assign(new TypeError('timeout for cus_123 evt_fail'), { code: 'ETIMEDOUT' }),
+          );
+        return Promise.reject(
+          Object.assign(new Error('No such event'), { statusCode: 404, code: 'resource_missing' }),
+        );
+      },
+    };
+    const replay = createQueuedEventReplay({
+      ledger,
+      queue: createMemoryEventQueue(),
+      events,
+      now: () => START_MS + 2 * HOUR_MS,
+    });
+    await replay();
+    expect(ledger.get('evt_fail')).not.toHaveProperty('replayFailures');
+    expect(ledger.get('evt_gone')).toMatchObject({
+      replayFailures: 1,
+      replayLastError: 'replay_unavailable',
+    });
+    expect(ledger.get('evt_other')).toMatchObject({
+      replayFailures: 1,
+      replayLastError: 'replay_refused',
+    });
+    expect(
+      JSON.stringify([...['evt_fail', 'evt_gone', 'evt_other'].map((id) => ledger.get(id))]),
+    ).not.toMatch(/cus_123|timeout|No such/);
+  });
+
+  it('never counts a fetch or enqueue that failed, or an event of the other mode, however many runs it takes', async () => {
+    const ledger = createMemoryEventLedger();
+    for (const id of ['evt_down', 'evt_queue', 'evt_live'])
+      await ledger.reserve(record(id, START_MS));
+    const replay = createQueuedEventReplay({
+      ledger,
+      queue: { enqueue: () => Promise.reject(new Error('quota')) },
+      events: {
+        mode: 'test' as const,
+        retrieve(id: string) {
+          if (id === 'evt_down') return Promise.reject(new Error('stripe is down'));
+          if (id === 'evt_live') return Promise.resolve({ ...EVENT, id, livemode: true });
+          return Promise.resolve({ ...EVENT, id });
+        },
+      },
+      now: () => START_MS + 2 * HOUR_MS,
+    });
+    for (let run = 1; run <= 8; run += 1)
+      expect(await replay(), `run ${String(run)}`).toMatchObject({ found: 3, givenUp: 0 });
+    for (const id of ['evt_down', 'evt_queue', 'evt_live'])
+      expect(ledger.get(id), id).not.toHaveProperty('replayFailures');
+  });
+
+  it('tries a record that keeps failing four times more, gives it up on the fifth failure, logs it once and leaves it queued', async () => {
+    const ledger = createMemoryEventLedger();
+    await ledger.reserve(record('evt_stuck', START_MS));
+    const events = eventsSource([]);
+    const logs: LogEntry[] = [];
+    const replay = createQueuedEventReplay({
+      ledger,
+      queue: createMemoryEventQueue(),
+      events,
+      now: () => START_MS + 2 * HOUR_MS,
+      log: (entry) => logs.push(entry),
+    });
+    for (let run = 1; run <= 4; run += 1)
+      expect(await replay(), `run ${String(run)}`).toMatchObject({
+        found: 1,
+        unavailable: 1,
+        givenUp: 0,
+      });
+    expect(logs.some((l) => l.code === 'replay_given_up')).toBe(false);
+    expect(await replay()).toMatchObject({ found: 1, unavailable: 1, givenUp: 1 });
+    expect(logs.filter((l) => l.code === 'replay_given_up')).toEqual([
+      { code: 'replay_given_up', eventId: 'evt_stuck', type: 'customer.subscription.updated' },
+    ]);
+    expect(await replay()).toMatchObject({ found: 0, givenUp: 0 });
+    expect(events.asked).toHaveLength(5);
+    expect(ledger.get('evt_stuck')).toMatchObject({ outcome: 'queued', replayFailures: 5 });
+  });
+
+  it('still replays a newer record when more than a thousand older records cannot be replayed', async () => {
+    const ledger = createMemoryEventLedger();
+    const stuck = 1001;
+    for (let i = 0; i < stuck; i += 1)
+      await ledger.reserve(record(`evt_stuck_${String(i).padStart(4, '0')}`, START_MS + i));
+    await ledger.reserve(record('evt_test_0001', START_MS + 5000));
+    const queue = createMemoryEventQueue();
+    const replay = createQueuedEventReplay({
+      ledger,
+      queue,
+      events: eventsSource([EVENT]),
+      maxEvents: 1000,
+      now: () => START_MS + 2 * HOUR_MS,
+    });
+    let runs = 0;
+    while (queue.jobs.length === 0 && runs < 20) {
+      runs += 1;
+      await replay();
+    }
+    expect(queue.jobs.map((job) => job.event.id)).toEqual(['evt_test_0001']);
+    expect(runs).toBeLessThanOrEqual(6);
+    expect(ledger.get('evt_stuck_1000')).toMatchObject({ outcome: 'queued' });
+    expect(ledger.get('evt_stuck_0000')).toMatchObject({ outcome: 'queued', replayFailures: 5 });
+  });
+
+  it('leaves a ledger that cannot record failures working as before', async () => {
+    const memory = createMemoryEventLedger();
+    await memory.reserve(record('evt_test_0001', START_MS));
+    const custom = {
+      reserve: (r: Parameters<typeof memory.reserve>[0]) => memory.reserve(r),
+      status: (id: string) => memory.status(id),
+      complete: (id: string, outcome: 'applied' | 'skipped') => memory.complete(id, outcome),
+      findQueued: (before: string, limit: number) => memory.findQueued(before, limit),
+    };
+    const replay = createQueuedEventReplay({
+      ledger: custom,
+      queue: createMemoryEventQueue(),
+      events: eventsSource([]),
+      now: () => START_MS + 2 * HOUR_MS,
+    });
+    for (let run = 0; run < 7; run += 1)
+      expect(await replay()).toMatchObject({ found: 1, unavailable: 1, givenUp: 0 });
   });
 });

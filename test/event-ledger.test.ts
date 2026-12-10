@@ -20,7 +20,7 @@ describe.each(['memory', 'firestore'] as const)('the %s event ledger', (kind) =>
   } => {
     if (kind === 'memory') {
       const ledger = createMemoryEventLedger();
-      return { ledger, read: (id) => ledger.get(id) as Record<string, unknown> | undefined };
+      return { ledger, read: (id) => ledger.get(id) };
     }
     const db = createFakeFirestore();
     return {

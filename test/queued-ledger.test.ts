@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFirestoreEventLedger, createMemoryEventLedger } from '../src/index.js';
 import { QUEUED_SCAN_LIMIT } from '../src/webhook/firestore-ledger.js';
+import { REPLAY_FAILURE_LIMIT } from '../src/webhook/ledger.js';
 import { createFakeFirestore } from './support/fake-firestore.js';
 
 const START_MS = Date.parse('2026-11-20T12:00:00Z');
@@ -61,5 +62,104 @@ describe.each(Object.entries(LEDGERS))('the queued records of the %s ledger', (_
       `evt_${String(total - 2).padStart(5, '0')}`,
     ]);
     expect(await ledger.findQueued(before, 1000)).toHaveLength(1000);
+  });
+});
+
+const BEFORE = new Date(START_MS + HOUR_MS).toISOString();
+
+describe.each([
+  [
+    'memory',
+    () => {
+      const ledger = createMemoryEventLedger();
+      return {
+        ledger,
+        read: (id: string): Record<string, unknown> | undefined => ledger.get(id),
+      };
+    },
+  ],
+  [
+    'firestore',
+    () => {
+      const db = createFakeFirestore();
+      return {
+        ledger: createFirestoreEventLedger(db),
+        read: (id: string) => db.docs.get(`stripeEvents/${id}`),
+      };
+    },
+  ],
+])('the replay failures of a queued record of the %s ledger', (_name, make) => {
+  it('gives a record up after five failed replays, and keeps it queued', async () => {
+    expect(REPLAY_FAILURE_LIMIT).toBe(5);
+    const { ledger, read } = make();
+    await ledger.reserve(record('evt_stuck', START_MS));
+    await ledger.reserve(record('evt_fine', START_MS + 1000));
+    for (let failures = 1; failures <= 4; failures += 1) {
+      expect(await ledger.recordReplayFailure('evt_stuck', 'StripeAPIError')).toEqual({
+        status: 'recorded',
+        failures,
+      });
+      expect((await ledger.findQueued(BEFORE, 10)).map((r) => r.id)).toEqual([
+        'evt_stuck',
+        'evt_fine',
+      ]);
+    }
+    expect(await ledger.recordReplayFailure('evt_stuck', 'StripeAPIError')).toEqual({
+      status: 'recorded',
+      failures: 5,
+    });
+    expect((await ledger.findQueued(BEFORE, 10)).map((r) => r.id)).toEqual(['evt_fine']);
+    expect(await ledger.status('evt_stuck')).toBe('queued');
+    expect(read('evt_stuck')).toMatchObject({
+      outcome: 'queued',
+      replayFailures: 5,
+      replayLastError: 'StripeAPIError',
+    });
+    expect(read('evt_fine')).not.toHaveProperty('replayFailures');
+    expect(read('evt_fine')).not.toHaveProperty('replayLastError');
+  });
+
+  it('lists a record that has none of the new fields, as before, and a worker can still finish a record at the limit', async () => {
+    const { ledger, read } = make();
+    await ledger.reserve(record('evt_old', START_MS));
+    expect(read('evt_old')).not.toHaveProperty('replayFailures');
+    expect((await ledger.findQueued(BEFORE, 10)).map((r) => r.id)).toEqual(['evt_old']);
+    for (let i = 0; i < 5; i += 1) await ledger.recordReplayFailure('evt_old', 'Error');
+    expect(await ledger.findQueued(BEFORE, 10)).toEqual([]);
+    expect(await ledger.complete('evt_old', 'applied')).toBe('completed');
+    expect(await ledger.status('evt_old')).toBe('applied');
+    expect(read('evt_old')).toMatchObject({ outcome: 'applied', replayFailures: 5 });
+  });
+
+  it('records nothing for a record that is finished or unknown', async () => {
+    const { ledger, read } = make();
+    await ledger.reserve(record('evt_done', START_MS));
+    await ledger.complete('evt_done', 'applied');
+    expect(await ledger.recordReplayFailure('evt_done', 'Error')).toEqual({
+      status: 'already_done',
+    });
+    expect(await ledger.recordReplayFailure('evt_none', 'Error')).toEqual({ status: 'unknown' });
+    expect(read('evt_done')).not.toHaveProperty('replayFailures');
+    expect(read('evt_none')).toBeUndefined();
+  });
+
+  it('keeps only an error class or code as the last error, never message text, an id or a payload', async () => {
+    const { ledger, read } = make();
+    await ledger.reserve(record('evt_a', START_MS));
+    const stored = async (value: string) => {
+      await ledger.recordReplayFailure('evt_a', value);
+      return read('evt_a')?.['replayLastError'];
+    };
+    expect(await stored('StripeAPIError')).toBe('StripeAPIError');
+    expect(await stored('resource_missing')).toBe('resource_missing');
+    for (const text of [
+      'No such event: evt_1Abc for cus_9 failed',
+      'card 4242424242424242 declined',
+      '{"id":"evt_1"}',
+      'a'.repeat(61),
+      '',
+    ])
+      expect(await stored(text), text).toBe('unknown');
+    expect(read('evt_a')?.['replayFailures']).toBe(7);
   });
 });

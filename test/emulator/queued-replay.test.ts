@@ -84,4 +84,26 @@ describe('replaying queued records of the Firestore ledger on the emulator', () 
     const before = new Date(START_MS + 365 * 24 * HOUR_MS).toISOString();
     expect((await ledger.findQueued(before, 3)).map((r) => r.id)).toEqual(ids.slice(0, 3));
   }, 60_000);
+
+  it('leaves out a record after five failed replays, keeps it queued, and lists a record without the fields', async () => {
+    const db = emulatorDb();
+    const ledger = createFirestoreEventLedger(db, { collection: uniqueCollection('events') });
+    await ledger.reserve(record('evt_stuck', START_MS));
+    await ledger.reserve(record('evt_plain', START_MS + 1000));
+    const before = new Date(START_MS + HOUR_MS).toISOString();
+    for (let failures = 1; failures <= 4; failures += 1) {
+      expect(await ledger.recordReplayFailure('evt_stuck', 'StripeAPIError')).toEqual({
+        status: 'recorded',
+        failures,
+      });
+      expect((await ledger.findQueued(before, 10)).map((r) => r.id)).toEqual([
+        'evt_stuck',
+        'evt_plain',
+      ]);
+    }
+    await ledger.recordReplayFailure('evt_stuck', 'No such event: evt_1 for cus_2');
+    expect((await ledger.findQueued(before, 10)).map((r) => r.id)).toEqual(['evt_plain']);
+    expect(await ledger.status('evt_stuck')).toBe('queued');
+    expect(await ledger.complete('evt_stuck', 'applied')).toBe('completed');
+  });
 });

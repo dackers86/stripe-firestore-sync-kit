@@ -46,8 +46,39 @@ export interface QueuedLedgerRecord {
   readonly receivedAt: string;
 }
 
+/** How many failed replays a `queued` record takes before the listing leaves it out, so it stops taking a place in each run. */
+export const REPLAY_FAILURE_LIMIT = 5;
+
 /** A ledger that can list the records still `queued`, for `createQueuedEventReplay`. Both ledgers of the kit can. */
 export interface QueuedRecordFinder {
-  /** Up to `limit` records still `queued` that were received before `before` (ISO 8601), oldest first. */
+  /**
+   * Up to `limit` records still `queued` that were received before `before` (ISO 8601), oldest first. A record that has failed
+   * `REPLAY_FAILURE_LIMIT` replays is left out; it stays `queued`.
+   */
   findQueued(before: string, limit: number): Promise<readonly QueuedLedgerRecord[]>;
+}
+
+/** What `recordReplayFailure` did: counted the failure, or found no queued record to count it on. */
+export type ReplayFailureResult =
+  | { readonly status: 'recorded'; readonly failures: number }
+  | { readonly status: 'already_done' }
+  | { readonly status: 'unknown' };
+
+/**
+ * A ledger that can count the failed replays of a record. Both ledgers of the kit can; `createQueuedEventReplay` uses it when the ledger has it and
+ * otherwise never gives a record up.
+ */
+export interface ReplayFailureRecorder {
+  /**
+   * Counts one failed replay on a record still `queued` (`replayFailures`) and keeps what it failed with (`replayLastError`): an error class or a fixed
+   * code, never message text, an id or a payload (anything else is kept as `unknown`). The record stays `queued`.
+   */
+  recordReplayFailure(id: string, lastError: string): Promise<ReplayFailureResult>;
+}
+
+const LAST_ERROR = /^[A-Za-z][A-Za-z0-9_.-]{0,59}$/;
+
+/** The last error a record keeps: the given class or code when it is a short plain token, else `unknown`. */
+export function plainLastError(value: string): string {
+  return LAST_ERROR.test(value) ? value : 'unknown';
 }

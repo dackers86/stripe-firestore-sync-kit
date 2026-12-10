@@ -4,7 +4,9 @@ import type {
   LedgerOutcome,
   QueuedLedgerRecord,
   QueuedRecordFinder,
+  ReplayFailureRecorder,
 } from './ledger.js';
+import { REPLAY_FAILURE_LIMIT, plainLastError } from './ledger.js';
 
 /** A queued document as a listing reads it. */
 interface QueuedDoc {
@@ -30,6 +32,12 @@ interface QueuedQuery {
 /** The most queued records one page of a listing reads. A listing reads page after page, so every queued record is seen. */
 export const QUEUED_SCAN_LIMIT = 1000;
 
+/** The failed replays a document counts: a whole number, and none for a document that has no such field. */
+function failuresOf(data: Record<string, unknown> | undefined): number {
+  const failures = data?.['replayFailures'];
+  return typeof failures === 'number' && Number.isInteger(failures) && failures > 0 ? failures : 0;
+}
+
 const oldestFirst = (a: QueuedLedgerRecord, b: QueuedLedgerRecord): number =>
   a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id);
 
@@ -47,12 +55,14 @@ function outcomeOf(data: Record<string, unknown> | undefined): LedgerOutcome | u
  * the time-to-live policy on `expiresAt` covers it). `reserve` creates the document as `queued` in one transaction that reads it first; `complete` reads
  * it and moves it from `queued` to its final outcome. Neither runs handler work inside a transaction. The document never holds the event body.
  * `findQueued` queries the records whose outcome is `queued`, `QUEUED_SCAN_LIMIT` at a time in document id order, until it has read them all, and
- * answers the oldest of those received before the time.
+ * answers the oldest of those received before the time, leaving out a record that has failed `REPLAY_FAILURE_LIMIT` replays. `recordReplayFailure`
+ * counts a failed replay on a queued record (`replayFailures`, and `replayLastError` as a plain error class or code); both fields are optional, and a
+ * record without them has no failures.
  */
 export function createFirestoreEventLedger(
   db: FirestoreDatabase,
   options: FirestoreEventStoreOptions = {},
-): EventLedger & QueuedRecordFinder {
+): EventLedger & QueuedRecordFinder & ReplayFailureRecorder {
   if (typeof (db as Partial<FirestoreDatabase> | undefined)?.runTransaction !== 'function') {
     throw new TypeError('db must be a Firestore database');
   }
@@ -100,6 +110,7 @@ export function createFirestoreEventLedger(
           const type = data['type'];
           if (typeof receivedAt !== 'string' || typeof type !== 'string' || !(receivedAt < before))
             continue;
+          if (failuresOf(data) >= REPLAY_FAILURE_LIMIT) continue;
           found.push({ id: doc.id, type, receivedAt });
         }
         // Only the oldest `limit` can be answered, so the list never holds more than a page beyond them.
@@ -112,6 +123,22 @@ export function createFirestoreEventLedger(
       }
       found.sort(oldestFirst);
       return found.slice(0, limit);
+    },
+    recordReplayFailure(id, lastError) {
+      const ref = refOf(id);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.data();
+        if (!snapshot.exists || data === undefined) return { status: 'unknown' } as const;
+        if (outcomeOf(data) !== 'queued') return { status: 'already_done' } as const;
+        const failures = failuresOf(data) + 1;
+        transaction.set(ref, {
+          ...data,
+          replayFailures: failures,
+          replayLastError: plainLastError(lastError),
+        });
+        return { status: 'recorded', failures } as const;
+      });
     },
     complete(id, outcome, skipCode) {
       const ref = refOf(id);

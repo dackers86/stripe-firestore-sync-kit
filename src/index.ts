@@ -361,7 +361,10 @@ export type {
   LedgerRecord,
   QueuedLedgerRecord,
   QueuedRecordFinder,
+  ReplayFailureRecorder,
+  ReplayFailureResult,
 } from './webhook/ledger.js';
+export { REPLAY_FAILURE_LIMIT } from './webhook/ledger.js';
 export { createQueuedEventReplay } from './webhook/replay-queued.js';
 export type {
   EventRetrieveApi,
