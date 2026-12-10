@@ -53,13 +53,13 @@ describe('the readme of the published package', () => {
   it('shows the install from the registry and says each repository path once', () => {
     expect(readme).not.toMatch(/not published|marked private|not on a registry/);
     expect(readme).not.toContain('(in the repository, not in the package) in the repository');
-    expect(install).toContain(`npm install ${libraryName}`);
+    expect(install).toContain(`npm install ${libraryName}@next`);
   });
 
   it('shows the install of the kit first and the library second', () => {
-    const kit = install.indexOf(`firebase functions:kits:install --package ${libraryName}`);
+    const kit = install.indexOf(`firebase functions:kits:install --package ${libraryName}@next`);
     expect(kit).toBeGreaterThan(-1);
-    expect(kit).toBeLessThan(install.indexOf(`npm install ${libraryName}`));
+    expect(kit).toBeLessThan(install.indexOf(`npm install ${libraryName}@next`));
     expect(install).toContain('firebase-tools 15.32.0 or later');
     expect(install).toContain(`${libraryName}/lib`);
   });

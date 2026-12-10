@@ -621,7 +621,7 @@ Save as `functions/package.json`:
 Install the package from inside `functions/`, with what it needs, then copy the rules. To try a change that is not released, install the package file that `npm pack` makes instead, as "Try a change in your own project" in `CONTRIBUTING.md` (in the repository, not in the package) describes:
 
 ```sh
-(cd functions && npm install --no-audit --no-fund @dacks_developer/stripe-firestore-sync-kit stripe firebase-admin firebase-functions)
+(cd functions && npm install --no-audit --no-fund @dacks_developer/stripe-firestore-sync-kit@next stripe firebase-admin firebase-functions)
 cp functions/node_modules/@dacks_developer/stripe-firestore-sync-kit/firestore.rules firestore.rules
 ```
 

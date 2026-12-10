@@ -7,7 +7,7 @@ This page sets up the function kit in a Firebase project: the three functions, t
 Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later), in the project folder:
 
 ```sh
-firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next
 ```
 
 The command asks for the name of the kit, of an instance and for the region of its functions, writes the kit into `function-kits/<kit>/source` and adds it to `firebase.json`. Then give the instance its settings and secrets (steps 4 to 6 below, in the folders it wrote), merge the rules, and deploy.

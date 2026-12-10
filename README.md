@@ -29,10 +29,12 @@ Not affiliated with or endorsed by Stripe or Google.
 
 The package is [`@dacks_developer/stripe-firestore-sync-kit`](https://www.npmjs.com/package/@dacks_developer/stripe-firestore-sync-kit) on npm.
 
+The version published under the `next` tag is the one the install lines name. Without a tag, npm installs the `latest` tag, and npm's [install reference](https://docs.npmjs.com/cli/v11/commands/npm-install) says that by default `npm install <pkg>` without a tag installs the `latest` tag. Name the tag in the command to get the version these docs describe.
+
 Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later), in your Firebase project folder:
 
 ```sh
-firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next
 ```
 
 The kit's page ([docs/function-kit.md](docs/function-kit.md)) says what the command asks for and writes, and the [setup page](docs/function-kit-setup.md) lists the settings and secrets to give the kit before you deploy it.
@@ -40,7 +42,7 @@ The kit's page ([docs/function-kit.md](docs/function-kit.md)) says what the comm
 To use the library in functions of your own instead, install the package in your Firebase `functions/` folder and import it from `@dacks_developer/stripe-firestore-sync-kit/lib`:
 
 ```sh
-npm install @dacks_developer/stripe-firestore-sync-kit
+npm install @dacks_developer/stripe-firestore-sync-kit@next
 ```
 
 It brings `firebase-admin`, `firebase-functions` and `stripe` 23.2.0 or later below 24 as dependencies. The full setup is in the [installation guide](docs/installation-guide.md). To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).

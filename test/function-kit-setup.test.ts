@@ -17,7 +17,7 @@ function block(heading: string, language: string): string {
 describe('the function kit setup guide', () => {
   it('installs the kit by name, and a change from a clone with an install and a build', () => {
     expect(guide).toContain(
-      'firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit',
+      'firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next',
     );
     expect(guide).toContain('firebase-tools 15.32.0 or later');
     expect(guide).toContain('npm ci --no-audit --no-fund\n   npm run build');
