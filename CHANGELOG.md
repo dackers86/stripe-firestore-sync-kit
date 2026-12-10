@@ -12,6 +12,10 @@ Notable changes to this repository, newest first.
 
 - Entitlements are ordered by revision instead of the clock of each function instance (#484): a list is written only when the record still has the revision read before the list was fetched, else the handler fetches again. A custom entitlement store must now provide `revision(uid)`, and its `apply(uid, state, expected)` takes that revision and answers `conflict` when the record changed meanwhile. Stored documents need no migration; deploy all functions that write entitlements together.
 
+### Fixed
+
+- The queued-event replay no longer lets records it cannot replay hold back newer ones (#567). The Firestore ledger now lists queued records oldest first across all of them, not only the first 1000 in document id order, and a record whose event Stripe no longer has, or returns with another id or type, on 5 replays is left out of the listing and stays `queued`; a failed fetch or enqueue is never counted. Such a record keeps `replayFailures` and `replayLastError` (an error class or a fixed code); both fields are optional and old records need no migration. A custom ledger can provide `recordReplayFailure(id, lastError)` for the same behaviour; without it a record is never given up. The operations guide says how to find and clear records at the limit.
+
 ## [0.0.2]
 
 ### Fixed

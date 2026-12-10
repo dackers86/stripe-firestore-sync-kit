@@ -58,7 +58,7 @@ Watch the function logs ([logs](https://firebase.google.com/docs/functions/writi
 - `processing_failed`: a handler or the store failed. `misconfigured`: a secret is missing or malformed. `no_match` more than once: a wrong or rolled signing secret.
 - `enqueue_failed` and `invalid_job` in the queued flow.
 - `live_event_refused`, `test_event_refused` or `mode_mismatch`: an endpoint, key or client of the wrong mode.
-- Records in `stripeEvents` whose `outcome` stays `queued`, and `replay_unavailable`, `replay_refused` or `replay_failed` from a scheduled `createQueuedEventReplay`.
+- Records in `stripeEvents` whose `outcome` stays `queued`, and `replay_unavailable`, `replay_refused`, `replay_failed` or `replay_given_up` from a scheduled `createQueuedEventReplay`, and records with a `replayFailures` of 5, which the replay no longer tries.
 
 Stripe shows each delivery as delivered, pending or failed in the Dashboard ([manage webhook endpoints](https://docs.stripe.com/events/manage-webhook-endpoints)). The meaning of each code is in [troubleshooting.md](troubleshooting.md).
 
