@@ -6,23 +6,32 @@ import type {
   QueuedRecordFinder,
 } from './ledger.js';
 
-/** The query the ledger runs to list queued records: one equality filter and a limit, which Firestore serves from its automatic single-field index. */
+/** A queued document as a listing reads it. */
+interface QueuedDoc {
+  readonly id: string;
+  data(): Record<string, unknown>;
+}
+
+/**
+ * The query the ledger runs to list queued records: one equality filter, a limit and a start after the last document of the page before. With no
+ * other ordering Firestore answers in document id order, so this needs only its automatic single-field index.
+ */
 interface QueuedQuery {
   where(
     field: string,
     op: '==',
     value: string,
   ): {
-    limit(count: number): {
-      get(): Promise<{
-        readonly docs: readonly { readonly id: string; data(): Record<string, unknown> }[];
-      }>;
-    };
+    startAfter(cursor: QueuedDoc): ReturnType<QueuedQuery['where']>;
+    limit(count: number): { get(): Promise<{ readonly docs: readonly QueuedDoc[] }> };
   };
 }
 
-/** The most queued records one listing reads. Records younger than the cut-off are read too and left out, so this is larger than one replay run. */
+/** The most queued records one page of a listing reads. A listing reads page after page, so every queued record is seen. */
 export const QUEUED_SCAN_LIMIT = 1000;
+
+const oldestFirst = (a: QueuedLedgerRecord, b: QueuedLedgerRecord): number =>
+  a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id);
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const SKIP_CODE = /^[a-z_]{1,40}$/;
@@ -37,7 +46,8 @@ function outcomeOf(data: Record<string, unknown> | undefined): LedgerOutcome | u
  * An event ledger on Firestore, one document per event id in `stripeEvents` by default (the same collection and fields as the inline event store, so
  * the time-to-live policy on `expiresAt` covers it). `reserve` creates the document as `queued` in one transaction that reads it first; `complete` reads
  * it and moves it from `queued` to its final outcome. Neither runs handler work inside a transaction. The document never holds the event body.
- * `findQueued` queries the records whose outcome is `queued` (at most `QUEUED_SCAN_LIMIT` of them) and keeps those received before the time.
+ * `findQueued` queries the records whose outcome is `queued`, `QUEUED_SCAN_LIMIT` at a time in document id order, until it has read them all, and
+ * answers the oldest of those received before the time.
  */
 export function createFirestoreEventLedger(
   db: FirestoreDatabase,
@@ -77,17 +87,30 @@ export function createFirestoreEventLedger(
       if (limit < 1) return [];
       const query = db.collection(collection) as unknown as Partial<QueuedQuery>;
       if (typeof query.where !== 'function') throw new TypeError('db cannot query a collection');
-      const page = await query.where('outcome', '==', 'queued').limit(QUEUED_SCAN_LIMIT).get();
       const found: QueuedLedgerRecord[] = [];
-      for (const doc of page.docs) {
-        const data = doc.data();
-        const receivedAt = data['receivedAt'];
-        const type = data['type'];
-        if (typeof receivedAt !== 'string' || typeof type !== 'string' || !(receivedAt < before))
-          continue;
-        found.push({ id: doc.id, type, receivedAt });
+      let last: QueuedDoc | undefined;
+      for (;;) {
+        const filtered = query.where('outcome', '==', 'queued');
+        const page = await (last === undefined ? filtered : filtered.startAfter(last))
+          .limit(QUEUED_SCAN_LIMIT)
+          .get();
+        for (const doc of page.docs) {
+          const data = doc.data();
+          const receivedAt = data['receivedAt'];
+          const type = data['type'];
+          if (typeof receivedAt !== 'string' || typeof type !== 'string' || !(receivedAt < before))
+            continue;
+          found.push({ id: doc.id, type, receivedAt });
+        }
+        // Only the oldest `limit` can be answered, so the list never holds more than a page beyond them.
+        if (found.length > limit + QUEUED_SCAN_LIMIT) {
+          found.sort(oldestFirst);
+          found.length = limit;
+        }
+        if (page.docs.length < QUEUED_SCAN_LIMIT) break;
+        last = page.docs[page.docs.length - 1];
       }
-      found.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id));
+      found.sort(oldestFirst);
       return found.slice(0, limit);
     },
     complete(id, outcome, skipCode) {
