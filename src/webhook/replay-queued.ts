@@ -1,6 +1,11 @@
 import { parseEventFields, type LogEntry } from './handler.js';
 import { errorClassOf, errorCodeEntry, isObjectGone } from './gone.js';
-import type { EventLedger, QueuedRecordFinder } from './ledger.js';
+import {
+  REPLAY_FAILURE_LIMIT,
+  type EventLedger,
+  type QueuedRecordFinder,
+  type ReplayFailureRecorder,
+} from './ledger.js';
 import type { EventQueue } from './queue.js';
 import { clientMode } from '../mode.js';
 import type { StripeKeyMode } from '../api-key.js';
@@ -13,15 +18,18 @@ export interface EventRetrieveApi {
 }
 
 export interface QueuedEventReplayOptions {
-  /** The ledger of the queued endpoint. Both ledgers of the kit can list their queued records. */
-  readonly ledger: EventLedger & QueuedRecordFinder;
+  /**
+   * The ledger of the queued endpoint. Both ledgers of the kit can list their queued records and count failed replays; a ledger that cannot count them
+   * never gives a record up.
+   */
+  readonly ledger: EventLedger & QueuedRecordFinder & Partial<ReplayFailureRecorder>;
   /** The queue the endpoint puts jobs on. */
   readonly queue: EventQueue;
   /** Fetches an event from Stripe by its id, with the key of the worker's handlers. */
   readonly events: EventRetrieveApi;
   /** A record is replayed only once it has been `queued` this long, so a job the queue still retries is left alone. 1 to 43200, default 60. */
   readonly minAgeMinutes?: number;
-  /** The most records one run replays (default 100, 1 to 1000). Later runs take the rest. */
+  /** The most records one run replays (default 100, 1 to 1000), oldest first. Later runs take the rest. Raise it to clear a large backlog faster. */
   readonly maxEvents?: number;
   readonly now?: () => number;
   readonly log?: (entry: LogEntry) => void;
@@ -41,6 +49,8 @@ export interface QueuedEventReplayResult {
   readonly refused: number;
   /** Records whose fetch or enqueue failed; the next run tries them again. */
   readonly failed: number;
+  /** Records whose failure in this run was their `REPLAY_FAILURE_LIMIT`th: they stay `queued` and later runs leave them out. */
+  readonly givenUp: number;
 }
 
 const MINUTE_MS = 60_000;
@@ -64,7 +74,9 @@ function wholeNumber(value: number, min: number, max: number, name: string): num
  * and dropped the job. The ledger keeps no event body, so each event is fetched again from Stripe by its id and must be of the mode of the
  * events client, with the id and type of the record. It is then put on the queue again with the time it was first received, the same job the
  * endpoint enqueues, and the worker runs it and completes the record. A record that a worker finished meanwhile is left alone, and the worker
- * itself skips an event that is already finished, so a run that overlaps a retry, or two runs, record nothing twice. Run it on a schedule.
+ * itself skips an event that is already finished, so a run that overlaps a retry, or two runs, record nothing twice. A replay that cannot succeed by waiting (Stripe no
+ * longer has the event, or returns another id or type) is counted on
+ * the record; a failed fetch or enqueue, or an event of another mode, is not, as a later run may well succeed. After `REPLAY_FAILURE_LIMIT` of them the ledger no longer lists the record, so it stops taking a place in each run. Run it on a schedule.
  */
 export function createQueuedEventReplay(
   options: QueuedEventReplayOptions,
@@ -81,7 +93,19 @@ export function createQueuedEventReplay(
   return async () => {
     const before = new Date(now() - minAgeMs).toISOString();
     const records = await options.ledger.findQueued(before, maxEvents);
-    const tally = { enqueued: 0, finished: 0, unavailable: 0, refused: 0, failed: 0 };
+    const tally = { enqueued: 0, finished: 0, unavailable: 0, refused: 0, failed: 0, givenUp: 0 };
+    /** Counts a replay that cannot succeed by waiting on the record, and logs it once when it was the last the record gets. */
+    const countFailure = async (ids: { eventId: string; type: string }, lastError: string) => {
+      try {
+        const result = await options.ledger.recordReplayFailure?.(ids.eventId, lastError);
+        if (result?.status === 'recorded' && result.failures === REPLAY_FAILURE_LIMIT) {
+          tally.givenUp += 1;
+          log({ code: 'replay_given_up', ...ids });
+        }
+      } catch {
+        // The next run counts it again; a ledger that cannot write must not stop the rest of this run.
+      }
+    };
     for (const record of records) {
       const ids = { eventId: record.id, type: record.type };
       try {
@@ -97,6 +121,7 @@ export function createQueuedEventReplay(
           if (!isObjectGone(error)) throw error;
           tally.unavailable += 1;
           log({ code: 'replay_unavailable', ...ids });
+          await countFailure(ids, 'replay_unavailable');
           continue;
         }
         const parsed = parseEventFields(raw, mode);
@@ -107,6 +132,8 @@ export function createQueuedEventReplay(
         ) {
           tally.refused += 1;
           log({ code: 'replay_refused', ...ids });
+          // Another mode is a setting to fix, not a fault of the record, so only an event that is not the record's counts.
+          if (parsed.kind === 'event') await countFailure(ids, 'replay_refused');
           continue;
         }
         await options.queue.enqueue({

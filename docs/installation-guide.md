@@ -421,13 +421,13 @@ The queued endpoint takes the same `endpointSecret`, `toleranceSeconds`, `ttlDay
 | `handlers` (worker) | Handlers     | One handler per event type, as for the webhook.                                                                                                                                                                                            | an object of functions                                          |
 | `mode`              | Mode         | For the queued endpoint, which has no handlers: set `stripeKeyMode(key)` for a live key (default test). The worker takes it from its handlers.                                                                                             | `live` or `test`; a mode that differs from the handlers' throws |
 
-`createQueuedEventReplay` takes the same `ledger` and `queue`, and the options below. One run answers how many records it found, enqueued, found finished meanwhile, could not fetch from Stripe (`unavailable`), refused, and failed on; a refused, unavailable or failed record stays `queued`.
+`createQueuedEventReplay` takes the same `ledger` and `queue`, and the options below. One run answers how many records it found, enqueued, found finished meanwhile, could not fetch from Stripe (`unavailable`), refused, failed on, and gave up (`givenUp`); a refused, unavailable or failed record stays `queued`. A record whose event Stripe no longer has, or returns with another id or type, 5 times is no longer listed and stays `queued`; the operations guide says how to find and clear such records.
 
 | Option          | Label         | Description                                                                                                                      | Validation                     | Default |
 | --------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------- |
 | `events`        | Events source | Fetches an event by id: `createStripeEventsApi(key)` with the key of the worker's handlers. An event of another mode is refused. | must provide `retrieve`        | none    |
 | `minAgeMinutes` | Minimum age   | A record is replayed only once it was received this long ago.                                                                    | a whole number from 1 to 43200 | 60      |
-| `maxEvents`     | Records a run | The most records one run replays; a later run takes the rest.                                                                    | a whole number from 1 to 1000  | 100     |
+| `maxEvents`     | Records a run | The most records one run replays, oldest first; a later run takes the rest. Raise it to clear a backlog faster.                  | a whole number from 1 to 1000  | 100     |
 
 ### Webhook (`createWebhookHandler`, and `createWebhookFunction` with a different `endpointSecret`)
 
@@ -708,7 +708,7 @@ It prints the type, the time received, `expiresAt` and the outcome `skipped`, an
 ## 9. Check it
 
 1. The local walkthrough of section 8 answers 200 and the record is there.
-2. After a deployment, deliver one test event to the endpoint and read the `stripeEvents` document: it holds the type, the time received, the outcome and `expiresAt`, never the body.
+2. After a deployment, deliver one test event to the endpoint and read the `stripeEvents` document: it holds the type, the time received, the outcome and `expiresAt`, never the body (a queued record that failed replays also holds `replayFailures` and `replayLastError`, see the operations guide).
 3. Check that the time-to-live policy of section 4 is active. The kit's repository has a script for that: `scripts/ttl-policy.mjs` (in the repository, not in the package).
 
 [^stripe-keys]: API keys and test mode (Stripe documentation, read 20 Nov 2026).

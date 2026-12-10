@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createEventWorker } from '../../src/webhook/worker.js';
-import { createFirestoreEventLedger } from '../../src/webhook/firestore-ledger.js';
+import {
+  QUEUED_SCAN_LIMIT,
+  createFirestoreEventLedger,
+} from '../../src/webhook/firestore-ledger.js';
 import { createMemoryEventQueue } from '../../src/webhook/queue.js';
 import { createQueuedEventReplay } from '../../src/webhook/replay-queued.js';
 import { emulatorDb, uniqueCollection } from './support.js';
@@ -60,5 +63,47 @@ describe('replaying queued records of the Firestore ledger on the emulator', () 
     expect(await ledger.status('evt_old')).toBe('applied');
     expect(await ledger.status('evt_young')).toBe('queued');
     expect(await ledger.findQueued(before, 10)).toEqual([]);
+  });
+
+  it('reaches the oldest queued records among more than one page of them', async () => {
+    const db = emulatorDb();
+    const ledger = createFirestoreEventLedger(db, { collection: uniqueCollection('events') });
+    // The ids sort the other way round to the times, so a read in id order meets the oldest records last.
+    const total = QUEUED_SCAN_LIMIT + 20;
+    const ids = Array.from(
+      { length: total },
+      (_, i) => `evt_${String(total - i).padStart(5, '0')}`,
+    );
+    for (let from = 0; from < total; from += 100) {
+      await Promise.all(
+        ids
+          .slice(from, from + 100)
+          .map((id, i) => ledger.reserve(record(id, START_MS + (from + i) * 1000))),
+      );
+    }
+    const before = new Date(START_MS + 365 * 24 * HOUR_MS).toISOString();
+    expect((await ledger.findQueued(before, 3)).map((r) => r.id)).toEqual(ids.slice(0, 3));
+  }, 60_000);
+
+  it('leaves out a record after five failed replays, keeps it queued, and lists a record without the fields', async () => {
+    const db = emulatorDb();
+    const ledger = createFirestoreEventLedger(db, { collection: uniqueCollection('events') });
+    await ledger.reserve(record('evt_stuck', START_MS));
+    await ledger.reserve(record('evt_plain', START_MS + 1000));
+    const before = new Date(START_MS + HOUR_MS).toISOString();
+    for (let failures = 1; failures <= 4; failures += 1) {
+      expect(await ledger.recordReplayFailure('evt_stuck', 'StripeAPIError')).toEqual({
+        status: 'recorded',
+        failures,
+      });
+      expect((await ledger.findQueued(before, 10)).map((r) => r.id)).toEqual([
+        'evt_stuck',
+        'evt_plain',
+      ]);
+    }
+    await ledger.recordReplayFailure('evt_stuck', 'No such event: evt_1 for cus_2');
+    expect((await ledger.findQueued(before, 10)).map((r) => r.id)).toEqual(['evt_plain']);
+    expect(await ledger.status('evt_stuck')).toBe('queued');
+    expect(await ledger.complete('evt_stuck', 'applied')).toBe('completed');
   });
 });

@@ -26,17 +26,24 @@ export function createFakeFirestore(): FakeFirestore {
     transactions: 0,
     collection(path: string) {
       return {
-        where: (field: string, _op: '==', value: string) => ({
-          limit: (count: number) => ({
-            get: () =>
-              Promise.resolve({
-                docs: [...docs.entries()]
-                  .filter(([key, data]) => key.startsWith(`${path}/`) && data[field] === value)
-                  .slice(0, count)
-                  .map(([key, data]) => ({ id: key.slice(path.length + 1), data: () => data })),
-              }),
-          }),
-        }),
+        // Like Firestore, a query with only an equality filter answers in document id order, and a document cursor starts after that document.
+        where: (field: string, _op: '==', value: string) => {
+          const query = (after?: { readonly id: string }) => ({
+            startAfter: (cursor: { readonly id: string }) => query(cursor),
+            limit: (count: number) => ({
+              get: () =>
+                Promise.resolve({
+                  docs: [...docs.entries()]
+                    .filter(([key, data]) => key.startsWith(`${path}/`) && data[field] === value)
+                    .map(([key, data]) => ({ id: key.slice(path.length + 1), data: () => data }))
+                    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+                    .filter((doc) => after === undefined || doc.id > after.id)
+                    .slice(0, count),
+                }),
+            }),
+          });
+          return query();
+        },
         doc: (id: string): FirestoreDocumentRef =>
           ({ id, path: `${path}/${id}` }) as FirestoreDocumentRef,
       };
