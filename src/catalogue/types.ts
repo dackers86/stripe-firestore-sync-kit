@@ -102,9 +102,27 @@ export interface Tombstone {
 
 /** Where the catalogue lives: one document per product and one per price. */
 export interface CatalogueStore {
-  /** Writes the state unless a newer one is stored, or the product is already deleted. Resolves `written` or `stale`. */
-  applyProduct(id: string, state: ProductState | Tombstone): Promise<'written' | 'stale'>;
-  applyPrice(id: string, state: PriceState | Tombstone): Promise<'written' | 'stale'>;
+  /** The revision of the stored product, or `absent` when there is none. Read it before fetching the product from Stripe. */
+  productRevision(id: string): Promise<string>;
+  /**
+   * With `expected`, the revision read before the fetch that produced the state, writes the state only when the stored product still has that
+   * revision, so no clock is compared. Resolves `written`; `stale` when the product is already deleted and the state is not; or `conflict` when
+   * the product changed meanwhile. A tombstone replaces a product that is not deleted whatever its revision. Without `expected` it writes unless
+   * a newer state is stored, by the clock in `observedAt`, or the product is already deleted, and resolves `written` or `stale`.
+   */
+  applyProduct(
+    id: string,
+    state: ProductState | Tombstone,
+    expected?: string,
+  ): Promise<'written' | 'stale' | 'conflict'>;
+  /** The revision of the stored price, or `absent` when there is none. */
+  priceRevision(id: string): Promise<string>;
+  /** The same for a price. */
+  applyPrice(
+    id: string,
+    state: PriceState | Tombstone,
+    expected?: string,
+  ): Promise<'written' | 'stale' | 'conflict'>;
   getProduct(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
   getPrice(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
 }

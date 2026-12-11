@@ -31,6 +31,21 @@ const PRICE: PriceState = {
   observedAt: 1_000,
 };
 
+/** Writes with the revision just read, as a handler does, and answers what the store said. */
+async function writeProduct(
+  store: ReturnType<typeof createFirestoreCatalogueStore>,
+  id: string,
+  state: Parameters<typeof store.applyProduct>[1],
+) {
+  return store.applyProduct(id, state, await store.productRevision(id));
+}
+async function writePrice(
+  store: ReturnType<typeof createFirestoreCatalogueStore>,
+  id: string,
+  state: Parameters<typeof store.applyPrice>[1],
+) {
+  return store.applyPrice(id, state, await store.priceRevision(id));
+}
 describe('createFirestoreCatalogueStore', () => {
   it('writes a product and a price under their ids, and reads them back', async () => {
     const db = createFakePaymentDb();
@@ -143,5 +158,97 @@ describe('createFirestoreCatalogueStore', () => {
       createFirestoreCatalogueStore(db).applyPrice('price_test_1', PRICE),
     ).rejects.toThrow('store down');
     expect(db.docs.size).toBe(0);
+  });
+});
+
+describe('createFirestoreCatalogueStore, by revision', () => {
+  it('reads `absent` for a record it does not have, and a new mark after every write', async () => {
+    const store = createFirestoreCatalogueStore(createFakePaymentDb());
+    expect(await store.productRevision('prod_test_1')).toBe('absent');
+    expect(await store.priceRevision('price_test_1')).toBe('absent');
+    await writeProduct(store, 'prod_test_1', PRODUCT);
+    const first = await store.productRevision('prod_test_1');
+    expect(first).not.toBe('absent');
+    await writeProduct(store, 'prod_test_1', PRODUCT);
+    expect(await store.productRevision('prod_test_1')).not.toBe(first);
+  });
+
+  it('answers conflict, and writes nothing, when the record changed after the revision was read', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCatalogueStore(db);
+    await writeProduct(store, 'prod_test_1', PRODUCT);
+    const read = await store.productRevision('prod_test_1');
+    await writeProduct(store, 'prod_test_1', { ...PRODUCT, name: 'Newer name' }); // another writer
+    expect(await store.applyProduct('prod_test_1', { ...PRODUCT, name: 'Older name' }, read)).toBe(
+      'conflict',
+    );
+    expect(db.docs.get('stripeProducts/prod_test_1')?.['name']).toBe('Newer name');
+    await writePrice(store, 'price_test_1', PRICE);
+    const priceRead = await store.priceRevision('price_test_1');
+    await writePrice(store, 'price_test_1', { ...PRICE, unitAmount: 2500 });
+    expect(await store.applyPrice('price_test_1', { ...PRICE, unitAmount: 100 }, priceRead)).toBe(
+      'conflict',
+    );
+    expect(db.docs.get('stripePrices/price_test_1')?.['unitAmount']).toBe(2500);
+  });
+
+  it('answers conflict for a record that appeared after `absent` was read', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCatalogueStore(db);
+    const read = await store.productRevision('prod_test_1');
+    await writeProduct(store, 'prod_test_1', PRODUCT);
+    expect(await store.applyProduct('prod_test_1', { ...PRODUCT, name: 'Other' }, read)).toBe(
+      'conflict',
+    );
+    expect(db.docs.get('stripeProducts/prod_test_1')?.['name']).toBe('Pro plan');
+  });
+
+  it('reads a document written before the revision existed as a legacy record', async () => {
+    const db = createFakePaymentDb();
+    db.docs.set('stripeProducts/prod_test_1', { ...PRODUCT, observedAt: 500 }); // no `revision` field
+    db.docs.set('stripePrices/price_test_1', { ...PRICE, observedAt: 500 });
+    const store = createFirestoreCatalogueStore(db);
+    expect(await store.productRevision('prod_test_1')).toBe('@500');
+    expect(await store.priceRevision('price_test_1')).toBe('@500');
+    expect(await writeProduct(store, 'prod_test_1', { ...PRODUCT, name: 'Renamed' })).toBe(
+      'written',
+    );
+    expect(await store.applyPrice('price_test_1', PRICE, '@499')).toBe('conflict');
+    expect(await store.applyPrice('price_test_1', PRICE, '@500')).toBe('written');
+    expect(db.docs.get('stripeProducts/prod_test_1')?.['name']).toBe('Renamed');
+    expect(typeof db.docs.get('stripeProducts/prod_test_1')?.['revision']).toBe('string');
+    expect(typeof db.docs.get('stripePrices/price_test_1')?.['revision']).toBe('string');
+  });
+
+  it('lets only one of several simultaneous writes to one product win each round', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCatalogueStore(db);
+    await writeProduct(store, 'prod_test_1', PRODUCT);
+    const read = await store.productRevision('prod_test_1');
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        store.applyProduct('prod_test_1', { ...PRODUCT, name: `Name ${String(i)}` }, read),
+      ),
+    );
+    expect(answers.filter((a) => a === 'written')).toHaveLength(1);
+    expect(answers.filter((a) => a === 'conflict')).toHaveLength(19);
+    const winner = answers.indexOf('written');
+    expect(db.docs.get('stripeProducts/prod_test_1')?.['name']).toBe(`Name ${String(winner)}`);
+  });
+
+  it('writes a tombstone over a product that changed meanwhile', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCatalogueStore(db);
+    await writeProduct(store, 'prod_test_1', PRODUCT);
+    const read = await store.productRevision('prod_test_1');
+    await writeProduct(store, 'prod_test_1', { ...PRODUCT, name: 'Newer name' });
+    expect(
+      await store.applyProduct(
+        'prod_test_1',
+        { active: false, deleted: true, observedAt: 3 },
+        read,
+      ),
+    ).toBe('written');
+    expect(db.docs.get('stripeProducts/prod_test_1')?.['deleted']).toBe(true);
   });
 });
