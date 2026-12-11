@@ -13,6 +13,7 @@ import {
   independentRunFor,
   securityCheckedFor,
   outsideRepo,
+  describeIgnored,
   GUIDANCE_CONFIG,
   CHECK_NAME,
 } from './merge-helper.mjs';
@@ -1248,4 +1249,191 @@ test("a dismissed or comment review does not lift a maintainer's request for cha
     const lifted = await judged(pr, [asked, at(2, {}), standing]);
     assert.equal(lifted.merged, true, lifted.reasons.join('; '));
   }
+});
+
+// The latest run of a required check decides, for a pull request from a branch of this repository.
+const RUN_URL = (run, jobId) =>
+  `https://github.com/o/r/actions/runs/${String(run)}/job/${String(jobId)}`;
+const ran = (name, run, startedAt, conclusion = 'SUCCESS', over = {}) => ({
+  __typename: 'CheckRun',
+  workflowName: 'ci',
+  name,
+  status: conclusion === '' ? 'IN_PROGRESS' : 'COMPLETED',
+  conclusion,
+  startedAt,
+  completedAt: conclusion === '' ? null : startedAt.replace(':00Z', ':30Z'),
+  detailsUrl: RUN_URL(run, run * 10),
+  ...over,
+});
+const T1 = '2026-12-11T19:33:00Z';
+const T2 = '2026-12-11T19:40:00Z';
+const latest = async (statusCheckRollup, over = {}) => {
+  const pr = PR({ statusCheckRollup, ...over });
+  return attempt({ pr, gh: fakeGh(pr) });
+};
+
+test('an older failed run of a check and a newer passed one merges, and the failed run is named in the result and the log', async () => {
+  for (const order of [1, -1]) {
+    const runs = [
+      ran('pr-checks', 100, T1, 'FAILURE'),
+      ran('pr-checks', 200, T2),
+      ran('gates', 200, T2),
+    ];
+    const r = await latest(order === 1 ? runs : [...runs].reverse());
+    assert.equal(r.merged, true, r.reasons.join('; '));
+    assert.equal(r.gh.merges().length, 1);
+    assert.equal(r.ignored.length, 1);
+    assert.deepEqual(
+      { check: r.ignored[0].check, runId: r.ignored[0].runId, conclusion: r.ignored[0].conclusion },
+      { check: 'pr-checks', runId: '100', conclusion: 'FAILURE' },
+    );
+    assert.match(r.ignored[0].startedAt, /^2026-12-11T19:33/);
+    assert.match(r.logText, /superseded/);
+    assert.match(r.logText, /"runId":"100"/);
+    assert.match(r.logText, /pr-checks/);
+  }
+});
+
+test('an older passed run and a newer failed one refuses, in either order of the list', async () => {
+  for (const conclusion of [
+    'FAILURE',
+    'CANCELLED',
+    'TIMED_OUT',
+    'STARTUP_FAILURE',
+    'ACTION_REQUIRED',
+  ]) {
+    for (const order of [1, -1]) {
+      const runs = [ran('pr-checks', 100, T1), ran('pr-checks', 200, T2, conclusion)];
+      const r = await latest(order === 1 ? runs : [...runs].reverse());
+      assert.equal(r.merged, false, conclusion);
+      assert.ok(
+        r.reasons.some((x) => /not green/.test(x)),
+        conclusion,
+      );
+      assert.equal(r.gh.merges().length, 0);
+      assert.deepEqual(r.ignored, []); // the older run passed: nothing failed was set aside
+    }
+  }
+});
+
+test('a pending or queued latest run refuses, whatever passed before it', async () => {
+  for (const newest of [
+    ran('pr-checks', 200, T2, ''),
+    ran('pr-checks', 200, T2, '', {
+      status: 'QUEUED',
+      startedAt: '0001-01-01T00:00:00Z',
+      completedAt: null,
+    }),
+    ran('pr-checks', 200, T2, '', { status: 'QUEUED', startedAt: null, completedAt: null }),
+    ran('pr-checks', 200, T2, '', { status: 'WAITING' }),
+  ]) {
+    for (const older of ['SUCCESS', 'FAILURE']) {
+      const r = await latest([ran('pr-checks', 100, T1, older), newest]);
+      assert.equal(r.merged, false, JSON.stringify(newest));
+      assert.equal(r.gh.merges().length, 0);
+    }
+  }
+});
+
+test('a run on another head never counts: it neither rescues an older failed run nor blocks a passed one', async () => {
+  const rescued = await latest([
+    ran('pr-checks', 100, T1, 'FAILURE', { headSha: SHA }),
+    ran('pr-checks', 300, '2026-12-11T20:00:00Z', 'SUCCESS', { headSha: OTHER }),
+  ]);
+  assert.equal(rescued.merged, false);
+  const unblocked = await latest([
+    ran('pr-checks', 100, T1, 'SUCCESS', { head_sha: SHA }),
+    ran('pr-checks', 300, '2026-12-11T20:00:00Z', 'FAILURE', { head_sha: OTHER }),
+  ]);
+  assert.equal(unblocked.merged, true, unblocked.reasons.join('; '));
+  assert.deepEqual(unblocked.ignored, []); // set aside as not this head's, not as a superseded failure
+});
+
+test('a pull request from a fork keeps every run of the required jobs: an old failed run still refuses', async () => {
+  for (const isCrossRepository of [true, undefined]) {
+    const pr = PR({
+      isCrossRepository,
+      statusCheckRollup: [
+        job('gates'),
+        job('emulator'),
+        job('gates', { conclusion: 'FAILURE', startedAt: T1 }),
+      ].map((c, i) => (i < 2 ? { ...c, startedAt: T2 } : c)),
+    });
+    const gh = fakeGh(pr);
+    const r = await attempt({ pr, gh });
+    assert.equal(r.merged, false);
+    assert.ok(r.reasons.some((x) => /a pull request from a fork needs the/.test(x)));
+    assert.equal(gh.merges().length, 0);
+  }
+});
+
+test('runs that start together are ordered by their id, and a run without a time is the latest', async () => {
+  const same = [ran('pr-checks', 100, T1, 'FAILURE'), ran('pr-checks', 200, T1)];
+  assert.equal((await latest(same)).merged, true);
+  assert.equal((await latest([...same].reverse())).merged, true);
+  const failedLater = [ran('pr-checks', 100, T1), ran('pr-checks', 200, T1, 'FAILURE')];
+  assert.equal((await latest(failedLater)).merged, false);
+  assert.equal((await latest([...failedLater].reverse())).merged, false);
+  // a run with no time at all cannot be shown to be older, so it is the latest
+  const untimed = ran('pr-checks', 300, T1, 'FAILURE', { startedAt: null, completedAt: null });
+  assert.equal((await latest([ran('pr-checks', 100, T1), untimed])).merged, false);
+});
+
+test('only checks of the same workflow and name supersede each other, and a commit status is still read as it is', async () => {
+  const other = await latest([ran('pr-checks', 100, T1, 'FAILURE'), ran('gates', 200, T2)]);
+  assert.equal(other.merged, false); // a newer run of another check does not replace it
+  const otherWorkflow = await latest([
+    ran('pr-checks', 100, T1, 'FAILURE'),
+    ran('pr-checks', 200, T2, 'SUCCESS', { workflowName: 'other' }),
+  ]);
+  assert.equal(otherWorkflow.merged, false);
+  const status = await latest([
+    ran('gates', 100, T2),
+    { __typename: 'StatusContext', context: 'x', state: 'FAILURE' },
+  ]);
+  assert.equal(status.merged, false);
+});
+
+test('the superseded failed runs are printed in a line each, with the check, the run and the time', () => {
+  const lines = describeIgnored([
+    {
+      check: 'pr-checks',
+      workflow: 'ci',
+      runId: '100',
+      jobId: '1000',
+      conclusion: 'FAILURE',
+      startedAt: T1,
+      completedAt: '2026-12-11T19:33:30Z',
+    },
+    {
+      check: 'emulator',
+      workflow: 'ci',
+      runId: null,
+      jobId: null,
+      conclusion: 'CANCELLED',
+      startedAt: null,
+      completedAt: null,
+    },
+  ]);
+  assert.equal(lines.length, 2);
+  assert.match(
+    lines[0],
+    /superseded failed run ignored: pr-checks \(ci\) run 100 FAILURE .*2026-12-11T19:33/,
+  );
+  assert.match(lines[1], /emulator \(ci\) run unknown CANCELLED/);
+  assert.deepEqual(describeIgnored([]), []);
+});
+
+test('the other gates are not touched: a superseded failure does not replace a clearance, an approval or an acceptance box', async () => {
+  const runs = [ran('pr-checks', 100, T1, 'FAILURE'), ran('pr-checks', 200, T2)];
+  const noClearance = await attempt({ pr: PR({ statusCheckRollup: runs }), clearancesText: '' });
+  assert.equal(noClearance.merged, false);
+  const unticked = await attempt({
+    pr: PR({ statusCheckRollup: runs, body: BODY.replace('[x] one', '[ ] one') }),
+  });
+  assert.equal(unticked.merged, false);
+  const guidance = guidancePr();
+  const pr = { ...guidance, statusCheckRollup: runs };
+  const refused = await attempt({ pr, gh: fakeGh(pr, { checkRuns: [] }) }); // no evals-gate check run
+  assert.equal(refused.merged, false); // a guidance pull request still needs its evals-gate check run
 });
