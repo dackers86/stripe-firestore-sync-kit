@@ -67,14 +67,14 @@ export function createFirestoreCustomerRecordStore(
       ),
     };
   };
-  const impl = {
+  return {
     async revision(customerId: string) {
       const ref = refOf(customerId);
       return db.runTransaction(
         async (transaction) => storedOf((await transaction.get(ref)).data())?.revision ?? NO_RECORD,
       );
     },
-    async applyByRevision(
+    async apply(
       customerId: string,
       state: CustomerRecordState,
       expected: string,
@@ -95,7 +95,7 @@ export function createFirestoreCustomerRecordStore(
         return result;
       });
     },
-    async taxIdsByRevision(customerId: string, state: TaxIdsState, expected: string) {
+    async applyTaxIds(customerId: string, state: TaxIdsState, expected: string) {
       const ref = refOf(customerId);
       return db.runTransaction(async (transaction) => {
         const data = (await transaction.get(ref)).data();
@@ -107,72 +107,18 @@ export function createFirestoreCustomerRecordStore(
         return result;
       });
     },
-    async legacyApply(customerId: string, state: CustomerRecordState, taxIds?: TaxIdsState) {
-      const ref = refOf(customerId);
-      return db.runTransaction(async (transaction) => {
-        const current = (await transaction.get(ref)).data();
-        if (current?.['deleted'] === true) return 'stale';
-        const seen = current?.['observedAt'];
-        const customerStale = typeof seen === 'number' && seen > state.observedAt;
-        const seenTax = current?.['taxIdsObservedAt'];
-        const taxStale =
-          taxIds === undefined ||
-          (typeof seenTax === 'number' && seenTax > taxIds.taxIdsObservedAt);
-        if (customerStale && taxStale) return 'stale';
-        transaction.set(
-          ref,
-          {
-            ...(customerStale ? {} : { ...state }),
-            ...(taxStale ? {} : taxIdsFields(taxIds)),
-          },
-          { merge: true },
-        );
-        return 'written';
-      });
-    },
-    async legacyTaxIds(customerId: string, state: TaxIdsState) {
-      const ref = refOf(customerId);
-      return db.runTransaction(async (transaction) => {
-        const current = (await transaction.get(ref)).data();
-        if (current === undefined) return 'absent';
-        if (current['deleted'] === true) return 'stale';
-        const seen = current['taxIdsObservedAt'];
-        if (typeof seen === 'number' && seen > state.taxIdsObservedAt) return 'stale';
-        transaction.set(ref, taxIdsFields(state), { merge: true });
-        return 'written';
-      });
-    },
     async markDeleted(customerId: string, observedAt: number) {
       const ref = refOf(customerId);
       return db.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(ref);
-        const current = snapshot.data();
-        if (current === undefined) return 'absent';
-        const seen = current['observedAt'];
-        if (typeof seen === 'number' && seen > observedAt) return 'stale';
-        transaction.set(ref, { deleted: true, taxExempt: null, observedAt }, { merge: true });
-        return 'written';
+        const current = (await transaction.get(ref)).data();
+        if (current === undefined) return 'absent' as const;
+        transaction.set(
+          ref,
+          { deleted: true, taxExempt: null, observedAt, revision: randomUUID() },
+          { merge: true },
+        );
+        return 'written' as const;
       });
     },
-  };
-  return {
-    revision: (customerId: string) => impl.revision(customerId),
-    markDeleted: (customerId: string, observedAt: number) =>
-      impl.markDeleted(customerId, observedAt),
-    // With the revision read before the fetch, the write is checked against it; without it, the old clock rule still applies until the handlers
-    // pass the revision.
-    apply: ((
-      customerId: string,
-      state: CustomerRecordState,
-      third?: string | TaxIdsState,
-      fourth?: TaxIdsState,
-    ) =>
-      typeof third === 'string'
-        ? impl.applyByRevision(customerId, state, third, fourth)
-        : impl.legacyApply(customerId, state, third)) as CustomerRecordStore['apply'],
-    applyTaxIds: (customerId: string, state: TaxIdsState, expected?: string) =>
-      expected === undefined
-        ? impl.legacyTaxIds(customerId, state)
-        : impl.taxIdsByRevision(customerId, state, expected),
   };
 }

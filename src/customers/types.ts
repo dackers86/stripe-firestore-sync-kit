@@ -44,7 +44,7 @@ export interface CustomerRecordState {
   readonly taxExempt: 'none' | 'exempt' | 'reverse' | null;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
-  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  /** The time in milliseconds when the kit started fetching this state. It is kept for reading; a write is ordered by the record's revision, not by this time. */
   readonly observedAt: number;
 }
 
@@ -59,7 +59,7 @@ export interface TaxIdsState {
   }[];
   /** True when the customer has more tax IDs than were listed. */
   readonly taxIdsTruncated: boolean;
-  /** The time in milliseconds when the kit started fetching the list. It orders tax ID writes on their own, apart from `observedAt`. */
+  /** The time in milliseconds when the kit started fetching the list. It is kept for reading; the list is written on the same revision as the customer fields. */
   readonly taxIdsObservedAt: number;
 }
 
@@ -79,20 +79,11 @@ export interface CustomerRecordStore {
     taxIds?: TaxIdsState,
   ): Promise<'written' | 'stale' | 'conflict'>;
   /**
-   * Without `expected`, writes by the old clock rule: unless a newer state is stored, by the time in `observedAt`, or the customer was deleted.
-   * Resolves `written` or `stale`.
-   */
-  apply(
-    customerId: string,
-    state: CustomerRecordState,
-    taxIds?: TaxIdsState,
-  ): Promise<'written' | 'stale'>;
-  /**
    * Marks a stored customer deleted and clears its tax setting, keeping the user id. A deleted customer stays deleted, so no revision is needed and
    * the mark replaces any record that is not deleted. Resolves `absent` when no record exists (a customer the kit never stored has no user id to
    * attach one to), else `written`.
    */
-  markDeleted(customerId: string, observedAt: number): Promise<'written' | 'stale' | 'absent'>;
+  markDeleted(customerId: string, observedAt: number): Promise<'written' | 'absent'>;
   /**
    * Writes the tax ID list only when the stored record still has the revision `expected`. Resolves `written`, `stale` when the customer was deleted,
    * `conflict` when the record changed meanwhile, or `absent` when no record exists (a record starts with a customer event, so a tax ID event alone
@@ -101,6 +92,6 @@ export interface CustomerRecordStore {
   applyTaxIds(
     customerId: string,
     state: TaxIdsState,
-    expected?: string,
+    expected: string,
   ): Promise<'written' | 'stale' | 'conflict' | 'absent'>;
 }

@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryEventStore } from '../src/webhook/memory-store.js';
 import { createWebhookHandler, type LogEntry } from '../src/webhook/handler.js';
 import { createCustomerRecordHandlers } from '../src/customers/handlers.js';
-import type {
-  CustomerRecordState,
-  CustomerRecordStore,
-  TaxIdsState,
-} from '../src/customers/types.js';
+import type { CustomerRecordStore } from '../src/customers/types.js';
 import { createFirestoreCustomerRecordStore } from '../src/customers/firestore-record-store.js';
 import { createCustomerRecordsStripeClient } from '../src/customers/stripe-client.js';
 import type { CustomerRecordObject, CustomerRecordsStripeClient } from '../src/customers/types.js';
@@ -201,10 +197,8 @@ describe('customer events', () => {
     let conflicts = 0;
     const t = setup(customer(), (real) => ({
       ...real,
-      apply: ((id: string, state: CustomerRecordState, expected: string, taxIds?: TaxIdsState) =>
-        conflicts-- > 0
-          ? Promise.resolve('conflict')
-          : real.apply(id, state, expected, taxIds)) as CustomerRecordStore['apply'],
+      apply: (id, state, expected, taxIds) =>
+        conflicts-- > 0 ? Promise.resolve('conflict') : real.apply(id, state, expected, taxIds),
     }));
     conflicts = 2;
     expect((await t.send('evt_test_k1', 'customer.updated')).status).toBe(200);

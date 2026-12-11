@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createFirestoreCustomerRecordStore } from '../src/customers/firestore-record-store.js';
-import { createFakePaymentDb } from './support/fake-payment-db.js';
 
 /*
  * The limits of 0.0.1 that docs/operations.md states: what the stores ordered by instance clocks do, and what an app does with a queued event
@@ -12,7 +10,6 @@ const section = operations.slice(
   operations.indexOf('## Order of stored state'),
   operations.indexOf('### Repair a stale subscription record'),
 );
-const AHEAD = 3_600_000;
 
 describe('the 0.0.1 limits in docs/operations.md', () => {
   it('names the stores that are ordered by instance clocks and how a record is corrected', () => {
@@ -27,21 +24,5 @@ describe('the 0.0.1 limits in docs/operations.md', () => {
     expect(section).toContain('send the event again');
     expect(section).toContain('Run `createQueuedEventReplay` on a schedule');
     expect(section).not.toContain('nothing sweeps it');
-  });
-});
-
-describe('what the stated clock limit means', () => {
-  it('skips a later deletion of a customer record when the stored fetch time is ahead', async () => {
-    const db = createFakePaymentDb();
-    const store = createFirestoreCustomerRecordStore(db);
-    await store.apply('cus_test_1', {
-      firebaseUid: 'user_1',
-      deleted: false,
-      taxExempt: 'none',
-      created: 1,
-      observedAt: AHEAD,
-    });
-    expect(await store.markDeleted('cus_test_1', 1_000)).toBe('stale');
-    expect(db.docs.get('stripeCustomerRecords/cus_test_1')).toMatchObject({ deleted: false });
   });
 });

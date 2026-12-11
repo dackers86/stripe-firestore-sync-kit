@@ -104,6 +104,7 @@ describe('user erasure on the Firestore emulator', () => {
         created: 1_700_000_000,
         observedAt: NOW,
       },
+      'absent',
     );
     await createFirestoreTrialStore(db, { collection: names.trials }).claim(
       uid,

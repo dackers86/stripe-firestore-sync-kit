@@ -21,68 +21,11 @@ const list = (id: string, at: number): TaxIdsState => ({
   taxIdsObservedAt: at,
 });
 
-describe('the customer record store: written, stale and absent', () => {
-  it("answers 'stale' and writes nothing when the customer fields and the tax ID list are both older than what is stored", async () => {
-    const db = createFakePaymentDb();
-    const store = createFirestoreCustomerRecordStore(db);
-    expect(await store.apply('cus_test_1', state(5_000, 'reverse'), list('txi_new', 5_000))).toBe(
-      'written',
-    );
-    const before = structuredClone(db.docs.get(DOC));
-    const transactionsBefore = db.transactions;
-    expect(await store.apply('cus_test_1', state(1_000, 'exempt'), list('txi_old', 1_000))).toBe(
-      'stale',
-    );
-    expect(db.docs.get(DOC)).toEqual(before);
-    expect(db.transactions).toBe(transactionsBefore + 1); // it read, and wrote nothing
-    expect(db.docs.get(DOC)).toMatchObject({ taxExempt: 'reverse', taxIds: [{ id: 'txi_new' }] });
-  });
-
-  it("answers 'stale' for older customer fields without a list, and 'written' when either part is newer", async () => {
-    const db = createFakePaymentDb();
-    const store = createFirestoreCustomerRecordStore(db);
-    await store.apply('cus_test_1', state(5_000), list('txi_a', 5_000));
-    expect(await store.apply('cus_test_1', state(1_000, 'exempt'))).toBe('stale');
-    expect(await store.apply('cus_test_1', state(1_000, 'exempt'), list('txi_b', 6_000))).toBe(
-      'written',
-    ); // only the newer list is written
-    expect(db.docs.get(DOC)).toMatchObject({
-      taxExempt: 'none',
-      observedAt: 5_000,
-      taxIds: [{ id: 'txi_b' }],
-      taxIdsObservedAt: 6_000,
-    });
-    expect(await store.apply('cus_test_1', state(7_000, 'exempt'), list('txi_c', 2_000))).toBe(
-      'written',
-    ); // only the newer fields are written
-    expect(db.docs.get(DOC)).toMatchObject({
-      taxExempt: 'exempt',
-      observedAt: 7_000,
-      taxIds: [{ id: 'txi_b' }],
-      taxIdsObservedAt: 6_000,
-    });
-  });
-
-  it("answers 'stale' for a deleted record, 'stale' for an older list alone and 'absent' when there is no record to attach a list to", async () => {
-    const db = createFakePaymentDb();
-    const store = createFirestoreCustomerRecordStore(db);
-    expect(await store.applyTaxIds('cus_test_1', list('txi_a', 1_000))).toBe('absent');
-    expect(db.docs.size).toBe(0);
-    await store.apply('cus_test_1', state(5_000), list('txi_a', 5_000));
-    expect(await store.applyTaxIds('cus_test_1', list('txi_old', 1_000))).toBe('stale');
-    expect(await store.markDeleted('cus_test_1', 6_000)).toBe('written');
-    const deleted = structuredClone(db.docs.get(DOC));
-    expect(await store.apply('cus_test_1', state(9_000), list('txi_z', 9_000))).toBe('stale');
-    expect(await store.applyTaxIds('cus_test_1', list('txi_z', 9_000))).toBe('stale');
-    expect(db.docs.get(DOC)).toEqual(deleted);
-  });
-});
-
 /** A record that has just been written has a revision; read it, as a handler does before its fetch. */
 const revisionOf = (store: ReturnType<typeof createFirestoreCustomerRecordStore>) =>
   store.revision('cus_test_1');
 
-describe('the customer record store, by revision', () => {
+describe('the customer record store: written, stale, conflict and absent', () => {
   it('reads `absent` for a record it does not have, and a new mark after every write', async () => {
     const store = createFirestoreCustomerRecordStore(createFakePaymentDb());
     expect(await revisionOf(store)).toBe('absent');
@@ -152,6 +95,21 @@ describe('the customer record store, by revision', () => {
     expect(await store.apply('cus_test_1', state(9_000), read, list('txi_z', 9_000))).toBe('stale');
     expect(await store.applyTaxIds('cus_test_1', list('txi_z', 9_000), read)).toBe('stale');
     expect(db.docs.get(DOC)).toEqual(deleted);
+  });
+
+  it('marks a customer deleted whatever the revision, keeps its user id, and answers absent for one it never stored', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCustomerRecordStore(db);
+    expect(await store.markDeleted('cus_never', 1)).toBe('absent');
+    await store.apply('cus_test_1', state(5_000, 'reverse'), 'absent', list('txi_a', 5_000));
+    const stale = await revisionOf(store);
+    await store.apply('cus_test_1', state(6_000), stale); // the record moves on
+    expect(await store.markDeleted('cus_test_1', 1_000)).toBe('written'); // an older fetch time still deletes
+    expect(db.docs.get(DOC)).toMatchObject({
+      deleted: true,
+      taxExempt: null,
+      firebaseUid: 'user_1',
+    });
   });
 
   it('writes nothing, and keeps the revision, when the record already holds the fields and the list, whatever revision was read', async () => {
