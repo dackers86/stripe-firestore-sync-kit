@@ -36,6 +36,25 @@ describe('the customer record store: written, stale, conflict and absent', () =>
     expect(await revisionOf(store)).not.toBe(first);
   });
 
+  it('reads the revision outside a transaction when the database allows it, and inside one when it does not', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCustomerRecordStore(db);
+    await store.apply('cus_test_1', state(1_000), 'absent');
+    const before = db.transactions;
+    const mark = await revisionOf(store);
+    expect(db.transactions).toBe(before);
+    expect(db.reads).toBe(1);
+    const plain = {
+      ...db,
+      collection: (path: string) => ({
+        ...db.collection(path),
+        doc: (id: string) => ({ id, path: `${path}/${id}` }) as never,
+      }),
+    } as typeof db;
+    expect(await revisionOf(createFirestoreCustomerRecordStore(plain))).toBe(mark);
+    expect(db.reads).toBe(1);
+  });
+
   it("answers 'conflict' and writes nothing when the record changed after the revision was read", async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreCustomerRecordStore(db);

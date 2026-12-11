@@ -250,7 +250,7 @@ describe('customer events', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(2); // both of the first delivery
-    expect(t.db.transactions).toBe(2); // one to read the revision, one to write
+    expect(t.db.transactions).toBe(1); // the revision is read outside a transaction, then one write
   });
 
   it('keeps fields that other code sets on the same document', async () => {

@@ -70,9 +70,13 @@ export function createFirestoreCustomerRecordStore(
   return {
     async revision(customerId: string) {
       const ref = refOf(customerId);
-      return db.runTransaction(
-        async (transaction) => storedOf((await transaction.get(ref)).data())?.revision ?? NO_RECORD,
-      );
+      // Only a value read before the fetch is needed; the write checks it inside its transaction. A plain read takes no lock, so many handlers
+      // that read it do not wait for each other or for a write.
+      const read = (): Promise<{ data(): Record<string, unknown> | undefined }> =>
+        ref.get === undefined
+          ? db.runTransaction((transaction) => transaction.get(ref))
+          : ref.get();
+      return storedOf((await read()).data())?.revision ?? NO_RECORD;
     },
     async apply(
       customerId: string,

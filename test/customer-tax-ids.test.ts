@@ -256,7 +256,7 @@ describe('tax ID events', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(2);
-    expect(t.db.transactions).toBe(2); // one to read the revision, one to write
+    expect(t.db.transactions).toBe(1); // the revision is read outside a transaction, then one write
   });
 
   it('does not write to a customer record that was deleted', async () => {
@@ -376,7 +376,7 @@ describe('tax ID events', () => {
     it('writes the customer fields and the list in one transaction, with one list call', async () => {
       const t = setup([taxId('txi_1')], true, false);
       await t.send('evt_test_c1', 'customer.created', customerEvent);
-      expect(t.db.transactions).toBe(2); // the revision read, then one write
+      expect(t.db.transactions).toBe(1); // the revision is read outside a transaction, then one write
       const again = 'retrieve cus_test_0001'; // after the write, in case the customer was deleted meanwhile
       expect(t.calls).toEqual(['retrieve cus_test_0001', 'list cus_test_0001', again]);
       expect(t.db.docs.get(DOC)).toMatchObject({
