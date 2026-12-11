@@ -26,6 +26,7 @@ const handlers = createCustomerRecordHandlers({
     taxIds: { list: () => Promise.resolve({ data: [] }) },
   },
   customers: {
+    revision: () => Promise.resolve('absent'),
     apply: () => Promise.resolve(undefined),
     markDeleted: () => Promise.resolve(undefined),
     applyTaxIds: () => Promise.resolve(undefined),

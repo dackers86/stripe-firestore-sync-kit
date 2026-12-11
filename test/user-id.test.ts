@@ -138,7 +138,12 @@ const PARTS: Record<string, (uid: string) => Promise<boolean>> = {
             }),
         },
       },
-      customers: { apply: ok, markDeleted: ok, applyTaxIds: ok } as never,
+      customers: {
+        revision: () => Promise.resolve('absent'),
+        apply: ok,
+        markDeleted: ok,
+        applyTaxIds: ok,
+      } as never,
     });
     return !skippedNoUser(
       await handlers['customer.updated']?.(asEvent('customer.updated', { id: 'cus_test_1' })),

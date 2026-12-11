@@ -8,6 +8,7 @@ import type {
   TaxIdsState,
 } from './types.js';
 import { isUserId } from '../user-id.js';
+import { retryOnConflict } from '../retry-on-conflict.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
@@ -86,9 +87,11 @@ function customerIdOfTaxId(event: WebhookEvent): unknown {
  *
  * When the Stripe client can list tax IDs (`taxIds.list`), `customer.created` and `customer.updated` also list the customer's tax IDs and write the list
  * with the customer fields in one transaction, so a record never depends on which event arrived first; a failed list answers 500 with nothing written.
+ * Every write is checked against the record's revision, read before the fetch, for the customer fields and the tax ID list together: when the record
+ * changed meanwhile, the handler fetches again, up to five times, and then the delivery fails and is sent again. A deletion needs no revision.
  * `customer.tax_id.created`, `.updated` and `.deleted` are handled too: such an event names a customer; the handler fetches the customer (for the user
  * id) and its tax IDs again and replaces the record's `taxIds` list with the type and verification status of each, only on a record that exists. The
- * list is ordered on its own time, apart from the customer fields. The tax ID value, verified name and address are never kept.
+ * tax ID value, verified name and address are never kept.
  * The list holds at most 100 tax IDs; `taxIdsTruncated` says when there are more.
  */
 export function createCustomerRecordHandlers(
@@ -102,11 +105,12 @@ export function createCustomerRecordHandlers(
   }
   const store = input.customers as Partial<CustomerRecordStore> | undefined;
   if (
-    typeof store?.apply !== 'function' ||
+    typeof store?.revision !== 'function' ||
+    typeof store.apply !== 'function' ||
     typeof store.markDeleted !== 'function' ||
     typeof store.applyTaxIds !== 'function'
   ) {
-    throw new TypeError('customers must provide apply, markDeleted and applyTaxIds');
+    throw new TypeError('customers must provide revision, apply, markDeleted and applyTaxIds');
   }
   assertErasedChoice(input.erased);
   const now = input.now ?? Date.now;
@@ -121,40 +125,46 @@ export function createCustomerRecordHandlers(
   const handler: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-    const customer = await orGone(() => input.stripe.customers.retrieve(id));
-    if (customer === undefined) return { skipped: 'customer_gone' }; // Stripe no longer has it: nothing to retry
-    const refused = refusalOf(customer);
-    if (refused !== undefined) return { skipped: refused };
-    if (customer.id !== id) return { skipped: 'object_mismatch' };
-    if (customer.deleted === true) {
-      const result = await input.customers.markDeleted(id, observedAt);
-      return result === 'absent' ? { skipped: 'unknown_customer' } : undefined;
-    }
-    const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
-      'firebaseUid'
-    ];
-    if (!isUserId(uid)) return { skipped: 'no_user_id' };
-    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-    const taxExempt = customer.tax_exempt;
-    const state: CustomerRecordState = {
-      firebaseUid: uid,
-      deleted: false,
-      taxExempt:
-        typeof taxExempt === 'string' && TAX_EXEMPT.has(taxExempt)
-          ? (taxExempt as CustomerRecordState['taxExempt'])
-          : null,
-      created: customer.created ?? 0,
-      observedAt,
-    };
-    const listed = listTaxIds === undefined ? undefined : await orGone(() => listTaxIds(id)); // a failed list answers 500 before anything is written
-    if (listTaxIds !== undefined && listed === undefined) return { skipped: 'customer_gone' }; // deleted since the fetch
-    const written = await input.customers.apply(
-      id,
-      state,
-      listed === undefined ? undefined : taxIdsStateOf(uid, listed, observedAt),
-    );
-    if (written === 'written') {
+    const answer = await retryOnConflict(async () => {
+      const expected = await input.customers.revision(id); // read before the fetch: the write is accepted only on this revision
+      const observedAt = now();
+      const customer = await orGone(() => input.stripe.customers.retrieve(id));
+      if (customer === undefined) return { skipped: 'customer_gone' } as const; // Stripe no longer has it: nothing to retry
+      const refused = refusalOf(customer);
+      if (refused !== undefined) return { skipped: refused } as const;
+      if (customer.id !== id) return { skipped: 'object_mismatch' } as const;
+      if (customer.deleted === true) {
+        const result = await input.customers.markDeleted(id, observedAt);
+        return result === 'absent' ? ({ skipped: 'unknown_customer' } as const) : ('done' as const);
+      }
+      const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
+        'firebaseUid'
+      ];
+      if (!isUserId(uid)) return { skipped: 'no_user_id' } as const;
+      if (await isErased(input.erased, uid)) return { skipped: 'user_erased' } as const;
+      const taxExempt = customer.tax_exempt;
+      const state: CustomerRecordState = {
+        firebaseUid: uid,
+        deleted: false,
+        taxExempt:
+          typeof taxExempt === 'string' && TAX_EXEMPT.has(taxExempt)
+            ? (taxExempt as CustomerRecordState['taxExempt'])
+            : null,
+        created: customer.created ?? 0,
+        observedAt,
+      };
+      const listed = listTaxIds === undefined ? undefined : await orGone(() => listTaxIds(id)); // a failed list answers 500 before anything is written
+      if (listTaxIds !== undefined && listed === undefined)
+        return { skipped: 'customer_gone' } as const; // deleted since the fetch
+      return input.customers.apply(
+        id,
+        state,
+        expected,
+        listed === undefined ? undefined : taxIdsStateOf(uid, listed, observedAt),
+      );
+    });
+    if (typeof answer === 'object') return answer;
+    if (answer === 'written') {
       // The customer may have been deleted since it was read, and the deletion handled while there was no record to mark: look once more.
       const later = await orGone(() => input.stripe.customers.retrieve(id));
       if (later === undefined || (later.deleted === true && later.id === id)) {
@@ -172,23 +182,26 @@ export function createCustomerRecordHandlers(
     const taxIdHandler: EventHandler = async (event) => {
       const id = customerIdOfTaxId(event);
       if (typeof id !== 'string' || !CUSTOMER_ID.test(id)) return { skipped: 'no_customer_id' };
-      const observedAt = now();
-      const customer = await orGone(() => input.stripe.customers.retrieve(id));
-      if (customer === undefined) return { skipped: 'customer_gone' };
-      const refused = refusalOf(customer);
-      if (refused !== undefined) return { skipped: refused };
-      if (customer.id !== id) return { skipped: 'object_mismatch' };
-      if (customer.deleted === true) return { skipped: 'customer_deleted' };
-      const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
-        'firebaseUid'
-      ];
-      if (!isUserId(uid)) return { skipped: 'no_user_id' };
-      if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-      const listed = await orGone(() => listTaxIds(id));
-      if (listed === undefined) return { skipped: 'customer_gone' };
-      const state = taxIdsStateOf(uid, listed, observedAt);
-      const result = await input.customers.applyTaxIds(id, state);
-      return result === 'absent' ? { skipped: 'unknown_customer' } : undefined;
+      const answer = await retryOnConflict(async () => {
+        const expected = await input.customers.revision(id);
+        const observedAt = now();
+        const customer = await orGone(() => input.stripe.customers.retrieve(id));
+        if (customer === undefined) return { skipped: 'customer_gone' } as const;
+        const refused = refusalOf(customer);
+        if (refused !== undefined) return { skipped: refused } as const;
+        if (customer.id !== id) return { skipped: 'object_mismatch' } as const;
+        if (customer.deleted === true) return { skipped: 'customer_deleted' } as const;
+        const uid = (customer.metadata as Partial<Record<string, string>> | null | undefined)?.[
+          'firebaseUid'
+        ];
+        if (!isUserId(uid)) return { skipped: 'no_user_id' } as const;
+        if (await isErased(input.erased, uid)) return { skipped: 'user_erased' } as const;
+        const listed = await orGone(() => listTaxIds(id));
+        if (listed === undefined) return { skipped: 'customer_gone' } as const;
+        return input.customers.applyTaxIds(id, taxIdsStateOf(uid, listed, observedAt), expected);
+      });
+      if (typeof answer === 'object') return answer;
+      return answer === 'absent' ? { skipped: 'unknown_customer' } : undefined;
     };
     handlers['customer.tax_id.created'] = taxIdHandler;
     handlers['customer.tax_id.updated'] = taxIdHandler;

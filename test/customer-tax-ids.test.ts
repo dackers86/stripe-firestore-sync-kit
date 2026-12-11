@@ -6,6 +6,7 @@ import { createFirestoreCustomerRecordStore } from '../src/customers/firestore-r
 import { createCustomerRecordsStripeClient } from '../src/customers/stripe-client.js';
 import type {
   CustomerRecordObject,
+  CustomerRecordStore,
   CustomerRecordsStripeClient,
   TaxIdObject,
 } from '../src/customers/types.js';
@@ -40,7 +41,19 @@ const SEED = {
 };
 
 /** A customer record already exists (as it does once `customer.created` was handled) unless `seeded` is false. */
-function setup(taxIds: readonly TaxIdObject[] = [taxId('txi_1')], hasMore = false, seeded = true) {
+/** A stored document without its revision mark. */
+const plain = (data: Record<string, unknown> | undefined) => {
+  const rest = { ...data };
+  delete rest['revision'];
+  return rest;
+};
+
+function setup(
+  taxIds: readonly TaxIdObject[] = [taxId('txi_1')],
+  hasMore = false,
+  seeded = true,
+  wrap?: (store: CustomerRecordStore) => CustomerRecordStore,
+) {
   const state: {
     customer: CustomerRecordObject;
     taxIds: readonly TaxIdObject[];
@@ -74,7 +87,8 @@ function setup(taxIds: readonly TaxIdObject[] = [taxId('txi_1')], hasMore = fals
     handlers: createCustomerRecordHandlers({
       erased: false,
       stripe: client,
-      customers: createFirestoreCustomerRecordStore(db),
+      customers:
+        wrap?.(createFirestoreCustomerRecordStore(db)) ?? createFirestoreCustomerRecordStore(db),
       now: () => clock.ms,
     }),
     now: () => clock.ms,
@@ -134,7 +148,7 @@ describe('tax ID events', () => {
     const response = await t.send('evt_test_t1', 'customer.tax_id.created');
     expect(response.body).toEqual({ received: true, outcome: 'applied' });
     expect(t.calls).toEqual(['retrieve cus_test_0001', 'list cus_test_0001']);
-    expect(t.db.docs.get(DOC)).toEqual({
+    expect(plain(t.db.docs.get(DOC))).toEqual({
       ...SEED,
       taxIds: [
         { id: 'txi_1', type: 'eu_vat', status: 'pending' },
@@ -200,22 +214,38 @@ describe('tax ID events', () => {
     await t.send('evt_test_c2', 'customer.updated', { id: 'cus_test_0001' });
     expect(t.db.docs.get(DOC)).toMatchObject({
       taxExempt: 'none',
-      observedAt: NOW_MS + 2_000,
+      observedAt: NOW_MS, // later events fetched the same state, so nothing was rewritten
       taxIds: [{ id: 'txi_1', type: 'eu_vat', status: 'pending' }],
-      taxIdsObservedAt: NOW_MS + 2_000, // the customer event lists the tax IDs again
+      taxIdsObservedAt: NOW_MS,
     });
   });
 
-  it('keeps the newer list when an event fetched earlier is written later (out of order)', async () => {
+  it('writes what Stripe says now on each event, whatever the clock says', async () => {
     const t = setup([taxId('txi_1', { verification_status: 'verified' })]);
     await t.send('evt_test_t2', 'customer.tax_id.updated');
     t.state.taxIds = [taxId('txi_1', { verification_status: 'pending' })];
-    t.clock.ms -= 60_000;
+    t.clock.ms -= 60_000; // an instance whose clock is behind
     await t.send('evt_test_t1', 'customer.tax_id.created');
     expect(t.db.docs.get(DOC)).toMatchObject({
-      taxIds: [{ id: 'txi_1', type: 'eu_vat', status: 'verified' }],
-      taxIdsObservedAt: NOW_MS,
+      taxIds: [{ id: 'txi_1', type: 'eu_vat', status: 'pending' }],
     });
+  });
+
+  it('retries a conflict with a new fetch, and answers 500 after five conflicts in a row', async () => {
+    let conflicts = 0;
+    const t = setup([taxId('txi_1')], false, true, (real) => ({
+      ...real,
+      applyTaxIds: (id, state, expected) =>
+        conflicts-- > 0 ? Promise.resolve('conflict') : real.applyTaxIds(id, state, expected),
+    }));
+    conflicts = 2;
+    expect((await t.send('evt_test_k1', 'customer.tax_id.created')).status).toBe(200);
+    expect(t.calls.filter((c) => c.startsWith('list'))).toHaveLength(3);
+    expect(t.db.docs.get(DOC)).toMatchObject({ taxIds: [{ id: 'txi_1' }] });
+    conflicts = Infinity;
+    t.calls.length = 0;
+    expect((await t.send('evt_test_k2', 'customer.tax_id.updated')).status).toBe(500);
+    expect(t.calls.filter((c) => c.startsWith('list'))).toHaveLength(5);
   });
 
   it('is repeat-safe: a repeat delivery fetches and writes nothing more', async () => {
@@ -226,7 +256,7 @@ describe('tax ID events', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(2);
-    expect(t.db.transactions).toBe(1);
+    expect(t.db.transactions).toBe(2); // one to read the revision, one to write
   });
 
   it('does not write to a customer record that was deleted', async () => {
@@ -331,7 +361,7 @@ describe('tax ID events', () => {
       expect(t.db.docs.size).toBe(0);
       t.clock.ms += 1_000;
       await t.send('evt_test_c1', 'customer.created', customerEvent);
-      expect(t.db.docs.get(DOC)).toEqual({
+      expect(plain(t.db.docs.get(DOC))).toEqual({
         firebaseUid: 'user_test_1',
         deleted: false,
         taxExempt: 'none',
@@ -346,7 +376,7 @@ describe('tax ID events', () => {
     it('writes the customer fields and the list in one transaction, with one list call', async () => {
       const t = setup([taxId('txi_1')], true, false);
       await t.send('evt_test_c1', 'customer.created', customerEvent);
-      expect(t.db.transactions).toBe(1);
+      expect(t.db.transactions).toBe(2); // the revision read, then one write
       const again = 'retrieve cus_test_0001'; // after the write, in case the customer was deleted meanwhile
       expect(t.calls).toEqual(['retrieve cus_test_0001', 'list cus_test_0001', again]);
       expect(t.db.docs.get(DOC)).toMatchObject({
@@ -377,49 +407,38 @@ describe('tax ID events', () => {
       expect(t.db.docs.get(DOC)).toMatchObject({ taxExempt: 'none', taxIds: [{ id: 'txi_1' }] });
     });
 
-    it('orders the list on its own time: an older list never replaces a newer one, while the customer fields still update', async () => {
+    it('writes the customer fields and the list together, whatever times are stored', async () => {
       const t = setup([taxId('txi_old')], false, false);
       t.db.docs.set(DOC, {
         ...SEED,
         taxIds: [{ id: 'txi_new', type: 'eu_vat', status: 'verified' }],
         taxIdsTruncated: false,
         taxIdsObservedAt: NOW_MS + 10_000,
-      });
+        observedAt: NOW_MS + 10_000,
+      }); // a record from an earlier version, with no revision, whose times are ahead of this clock
       t.state.customer = customer({ tax_exempt: 'exempt' });
       await t.send('evt_test_u1', 'customer.updated', customerEvent);
       expect(t.db.docs.get(DOC)).toMatchObject({
         taxExempt: 'exempt',
         observedAt: NOW_MS,
-        taxIds: [{ id: 'txi_new' }],
-        taxIdsObservedAt: NOW_MS + 10_000,
-      });
-    });
-
-    it('orders the customer fields on their own time too: a newer list is written while older customer fields are kept', async () => {
-      const t = setup([taxId('txi_1')], false, false);
-      t.db.docs.set(DOC, { ...SEED, taxExempt: 'reverse', observedAt: NOW_MS + 10_000 });
-      await t.send('evt_test_u1', 'customer.updated', customerEvent);
-      expect(t.db.docs.get(DOC)).toMatchObject({
-        taxExempt: 'reverse',
-        observedAt: NOW_MS + 10_000,
-        taxIds: [{ id: 'txi_1' }],
+        taxIds: [{ id: 'txi_old' }],
         taxIdsObservedAt: NOW_MS,
       });
+      expect(typeof t.db.docs.get(DOC)?.['revision']).toBe('string');
     });
 
-    it('writes nothing when both the customer fields and the list are older than what is stored', async () => {
-      const t = setup([taxId('txi_old')], false, false);
-      const stored = {
-        ...SEED,
-        taxExempt: 'reverse',
-        observedAt: NOW_MS + 10_000,
-        taxIds: [{ id: 'txi_new', type: 'eu_vat', status: null }],
-        taxIdsTruncated: false,
-        taxIdsObservedAt: NOW_MS + 10_000,
-      };
-      t.db.docs.set(DOC, { ...stored });
-      await t.send('evt_test_u1', 'customer.updated', customerEvent);
-      expect(t.db.docs.get(DOC)).toEqual(stored);
+    it('changes one revision for a list write and for a customer write, and none for an event that changes nothing', async () => {
+      const t = setup([taxId('txi_1')]);
+      const revision = () => t.db.docs.get(DOC)?.['revision'];
+      await t.send('evt_test_t1', 'customer.tax_id.created');
+      const afterList = revision();
+      expect(typeof afterList).toBe('string');
+      await t.send('evt_test_u1', 'customer.updated', customerEvent); // the same list and the same fields
+      const afterSame = revision();
+      t.state.customer = customer({ tax_exempt: 'exempt' });
+      await t.send('evt_test_u2', 'customer.updated', customerEvent);
+      expect(afterSame).toBe(afterList);
+      expect(revision()).not.toBe(afterSame);
     });
 
     it('does not write to a deleted record', async () => {
@@ -471,6 +490,7 @@ describe('tax ID events', () => {
         'deleted',
         'firebaseUid',
         'observedAt',
+        'revision',
         'taxExempt',
       ]);
     });
