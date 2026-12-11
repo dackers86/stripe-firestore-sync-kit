@@ -44,7 +44,7 @@ export interface CustomerRecordState {
   readonly taxExempt: 'none' | 'exempt' | 'reverse' | null;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
-  /** The time in milliseconds when the kit started fetching this state; a write from an earlier fetch never replaces a later one. */
+  /** The time in milliseconds when the kit started fetching this state. It is kept for reading; a write is ordered by the record's revision, not by this time. */
   readonly observedAt: number;
 }
 
@@ -59,30 +59,39 @@ export interface TaxIdsState {
   }[];
   /** True when the customer has more tax IDs than were listed. */
   readonly taxIdsTruncated: boolean;
-  /** The time in milliseconds when the kit started fetching the list. It orders tax ID writes on their own, apart from `observedAt`. */
+  /** The time in milliseconds when the kit started fetching the list. It is kept for reading; the list is written on the same revision as the customer fields. */
   readonly taxIdsObservedAt: number;
 }
 
-/** Where customer record documents live, one per Stripe customer. */
+/** Where customer record documents live, one per Stripe customer. One revision covers the customer fields and the tax ID list together. */
 export interface CustomerRecordStore {
+  /** The revision of the stored record, or `absent` when there is none. Read it before fetching the customer from Stripe. */
+  revision(customerId: string): Promise<string>;
   /**
-   * Writes the state unless a newer one is stored or the customer was deleted. Resolves `written` or `stale`. Fields that other code sets are kept.
-   * With `taxIds` the tax ID list is written in the same transaction, ordered by its own time: the customer fields and the list are written together,
-   * or one of them is left as it was when only that part is older than what is stored, and nothing is written when both are (`stale`).
+   * Writes the state only when the stored record still has the revision `expected`, read before the fetch that produced it, so no clock is compared.
+   * Resolves `written`; `stale` when the customer was deleted; or `conflict` when the record changed meanwhile, and the handler fetches again.
+   * With `taxIds` the tax ID list is written in the same transaction, on the same revision. Fields that other code sets are kept.
    */
   apply(
     customerId: string,
     state: CustomerRecordState,
+    expected: string,
     taxIds?: TaxIdsState,
-  ): Promise<'written' | 'stale'>;
+  ): Promise<'written' | 'stale' | 'conflict'>;
   /**
-   * Marks a stored customer deleted and clears its tax setting, keeping the user id. Resolves `absent` when no record exists (a customer the kit never
-   * stored has no user id to attach one to), `stale` when a later fetch is already stored, else `written`.
+   * Marks a stored customer deleted and clears its tax setting, keeping the user id. A deleted customer stays deleted, so no revision is needed and
+   * the mark replaces any record that is not deleted. Resolves `absent` when no record exists (a customer the kit never stored has no user id to
+   * attach one to), else `written`.
    */
-  markDeleted(customerId: string, observedAt: number): Promise<'written' | 'stale' | 'absent'>;
+  markDeleted(customerId: string, observedAt: number): Promise<'written' | 'absent'>;
   /**
-   * Writes the tax ID list unless a newer list is stored or the customer was deleted. Resolves `written`, `stale`, or `absent` when no record exists
-   * (a record starts with a customer event, so a tax ID event alone never creates a partial one). Other fields are kept.
+   * Writes the tax ID list only when the stored record still has the revision `expected`. Resolves `written`, `stale` when the customer was deleted,
+   * `conflict` when the record changed meanwhile, or `absent` when no record exists (a record starts with a customer event, so a tax ID event alone
+   * never creates a partial one). Other fields are kept.
    */
-  applyTaxIds(customerId: string, state: TaxIdsState): Promise<'written' | 'stale' | 'absent'>;
+  applyTaxIds(
+    customerId: string,
+    state: TaxIdsState,
+    expected: string,
+  ): Promise<'written' | 'stale' | 'conflict' | 'absent'>;
 }

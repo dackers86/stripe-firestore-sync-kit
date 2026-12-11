@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { vi, describe, expect, it } from 'vitest';
 import { createMemoryEventStore } from '../src/webhook/memory-store.js';
 import { createWebhookHandler, type LogEntry } from '../src/webhook/handler.js';
 import { createCatalogueHandlers } from '../src/catalogue/handlers.js';
@@ -11,6 +11,16 @@ import type {
 } from '../src/catalogue/types.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { FAKE_SECRET, eventBody, header } from './support/sign.js';
+
+// These tests drive the rounds by hand, so the random wait between two tries is left out: the tries then follow each other as they did before it.
+vi.mock('../src/retry-on-conflict.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/retry-on-conflict.js')>();
+  return {
+    ...real,
+    retryOnConflict: <T>(attempt: () => Promise<T>, attempts?: number) =>
+      real.retryOnConflict(attempt, attempts, () => Promise.resolve()),
+  };
+});
 
 const NOW_MS = Date.parse('2026-11-20T12:00:00Z');
 const PRODUCT_DOC = 'stripeProducts/prod_test_1';

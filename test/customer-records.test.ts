@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryEventStore } from '../src/webhook/memory-store.js';
 import { createWebhookHandler, type LogEntry } from '../src/webhook/handler.js';
 import { createCustomerRecordHandlers } from '../src/customers/handlers.js';
+import type { CustomerRecordStore } from '../src/customers/types.js';
 import { createFirestoreCustomerRecordStore } from '../src/customers/firestore-record-store.js';
 import { createCustomerRecordsStripeClient } from '../src/customers/stripe-client.js';
 import type { CustomerRecordObject, CustomerRecordsStripeClient } from '../src/customers/types.js';
@@ -21,7 +22,17 @@ const customer = (over: Partial<CustomerRecordObject> = {}): CustomerRecordObjec
   ...over,
 });
 
-function setup(answer: CustomerRecordObject | Error = customer()) {
+/** A stored document without its revision mark. */
+const plain = (data: Record<string, unknown> | undefined) => {
+  const rest = { ...data };
+  delete rest['revision'];
+  return rest;
+};
+
+function setup(
+  answer: CustomerRecordObject | Error = customer(),
+  wrap?: (store: CustomerRecordStore) => CustomerRecordStore,
+) {
   const state = { answer };
   const calls: string[] = [];
   const client: CustomerRecordsStripeClient = {
@@ -43,7 +54,8 @@ function setup(answer: CustomerRecordObject | Error = customer()) {
     handlers: createCustomerRecordHandlers({
       erased: false,
       stripe: client,
-      customers: createFirestoreCustomerRecordStore(db),
+      customers:
+        wrap?.(createFirestoreCustomerRecordStore(db)) ?? createFirestoreCustomerRecordStore(db),
       now: () => clock.ms,
     }),
     now: () => clock.ms,
@@ -90,7 +102,7 @@ describe('customer events', () => {
     });
     expect(response.body).toEqual({ received: true, outcome: 'applied' });
     expect(t.calls).toEqual(['cus_test_0001', 'cus_test_0001']); // read, written, then read once more
-    expect(t.db.docs.get(DOC)).toEqual({
+    expect(plain(t.db.docs.get(DOC))).toEqual({
       firebaseUid: 'user_test_1',
       deleted: false,
       taxExempt: 'exempt',
@@ -139,7 +151,7 @@ describe('customer events', () => {
     t.state.answer = { id: 'cus_test_0001', deleted: true };
     t.clock.ms += 1_000;
     await t.send('evt_test_d1', 'customer.deleted');
-    expect(t.db.docs.get(DOC)).toEqual({
+    expect(plain(t.db.docs.get(DOC))).toEqual({
       firebaseUid: 'user_test_1',
       deleted: true,
       taxExempt: null,
@@ -172,13 +184,62 @@ describe('customer events', () => {
     expect(t.db.docs.get(DOC)).toMatchObject({ deleted: true });
   });
 
-  it('keeps the newer state when an event fetched earlier is written later (out of order)', async () => {
+  it('writes what Stripe says now on each event, whatever the clock says', async () => {
     const t = setup(customer({ tax_exempt: 'exempt' }));
     await t.send('evt_test_u2', 'customer.updated');
     t.state.answer = customer({ tax_exempt: 'none' });
-    t.clock.ms -= 60_000;
+    t.clock.ms -= 60_000; // an instance whose clock is behind
     await t.send('evt_test_u1', 'customer.updated');
-    expect(t.db.docs.get(DOC)).toMatchObject({ taxExempt: 'exempt', observedAt: NOW_MS });
+    expect(t.db.docs.get(DOC)).toMatchObject({ taxExempt: 'none' });
+  });
+
+  it('retries a conflict with a new fetch, and answers 500 after five conflicts in a row', async () => {
+    let conflicts = 0;
+    const t = setup(customer(), (real) => ({
+      ...real,
+      apply: (id, state, expected, taxIds) =>
+        conflicts-- > 0 ? Promise.resolve('conflict') : real.apply(id, state, expected, taxIds),
+    }));
+    conflicts = 2;
+    expect((await t.send('evt_test_k1', 'customer.updated')).status).toBe(200);
+    expect(t.calls).toHaveLength(4); // three fetches, then the look for a deletion
+    expect(t.db.docs.get(DOC)).toMatchObject({ taxExempt: 'none' });
+    conflicts = Infinity;
+    t.calls.length = 0;
+    expect((await t.send('evt_test_k2', 'customer.updated')).status).toBe(500);
+    expect(t.calls).toHaveLength(5);
+  });
+
+  it('lets five simultaneous events for one customer all finish', async () => {
+    const t = setup();
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, (_, i) => t.send(`evt_test_s${String(i)}`, 'customer.updated')),
+    );
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(t.db.docs.get(DOC)).toMatchObject({ firebaseUid: 'user_test_1', deleted: false });
+  });
+
+  it('reads a legacy record with no revision field and writes it', async () => {
+    const t = setup(customer({ tax_exempt: 'reverse' }));
+    t.db.docs.set(DOC, {
+      firebaseUid: 'user_test_1',
+      deleted: false,
+      taxExempt: 'none',
+      observedAt: 500,
+    });
+    await t.send('evt_test_l1', 'customer.updated');
+    expect(t.db.docs.get(DOC)).toMatchObject({ taxExempt: 'reverse' });
+    expect(typeof t.db.docs.get(DOC)?.['revision']).toBe('string');
+  });
+
+  it('keeps a deleted customer deleted when a later event still shows a live one', async () => {
+    const t = setup();
+    await t.send('evt_test_c1', 'customer.created');
+    t.state.answer = { id: 'cus_test_0001', deleted: true };
+    await t.send('evt_test_d1', 'customer.deleted');
+    t.state.answer = customer();
+    await t.send('evt_test_u1', 'customer.updated');
+    expect(t.db.docs.get(DOC)).toMatchObject({ deleted: true, taxExempt: null });
   });
 
   it('is repeat-safe: a repeat delivery fetches and writes nothing more', async () => {
@@ -189,7 +250,7 @@ describe('customer events', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(2); // both of the first delivery
-    expect(t.db.transactions).toBe(1);
+    expect(t.db.transactions).toBe(1); // the revision is read outside a transaction, then one write
   });
 
   it('keeps fields that other code sets on the same document', async () => {

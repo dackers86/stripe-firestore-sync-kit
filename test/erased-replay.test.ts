@@ -106,7 +106,12 @@ function lateEvents(erased?: ErasedUserStore) {
           }),
       },
     },
-    customers: { apply: customers, markDeleted: applied(), applyTaxIds: applied() } as never,
+    customers: {
+      revision: () => Promise.resolve('absent'),
+      apply: customers,
+      markDeleted: applied(),
+      applyTaxIds: applied(),
+    } as never,
     ...withErased,
   });
   const entitlementHandlers = createEntitlementHandlers({

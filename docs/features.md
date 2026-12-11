@@ -64,7 +64,7 @@ If your app needs one of them, write a handler for it and join it with the kit's
 
 ## Limits in 0.0.1
 
-Customer records are still ordered by the clock of each function instance, not by Stripe's revision numbers; see [operations](operations.md). A queued event that uses up its attempts is not retried by the kit; it must be resent.
+A queued event that uses up its attempts is not retried by the kit; it must be resent.
 
 ## What the tests cover
 

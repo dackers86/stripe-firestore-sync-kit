@@ -9,6 +9,8 @@ export interface FakePaymentDb extends DisplayDatabase {
   /** Every stored document as `collection/id` to its data. */
   readonly docs: Map<string, Record<string, unknown>>;
   transactions: number;
+  /** The reads made outside a transaction, with `get` on a document reference. */
+  reads: number;
   /** When set, the next commit fails with this error and nothing is written. */
   failNextCommit?: Error | undefined;
 }
@@ -21,6 +23,7 @@ export function createFakePaymentDb(): FakePaymentDb {
   const fake: FakePaymentDb = {
     docs,
     transactions: 0,
+    reads: 0,
     collection(path: string) {
       const rows = (field?: string, value?: string) =>
         [...docs.entries()]
@@ -30,7 +33,16 @@ export function createFakePaymentDb(): FakePaymentDb {
           )
           .map(([key, data]) => ({ id: key.slice(path.length + 1), data: () => data }));
       return {
-        doc: (id: string) => ({ id, path: `${path}/${id}` }) as PaymentDocumentRef,
+        doc: (id: string) =>
+          ({
+            id,
+            path: `${path}/${id}`,
+            get: () => {
+              fake.reads += 1;
+              const data = docs.get(`${path}/${id}`);
+              return Promise.resolve({ exists: data !== undefined, data: () => data });
+            },
+          }) as PaymentDocumentRef,
         where: (field: string, _op: '==', value: string) => ({
           limit: (count: number) => ({
             get: () => Promise.resolve({ docs: rows(field, value).slice(0, count) }),

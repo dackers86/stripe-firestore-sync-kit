@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { retryOnConflict, WRITE_ATTEMPTS } from '../src/retry-on-conflict.js';
+import {
+  backoffMs,
+  BACKOFF_CAP_MS,
+  retryOnConflict,
+  WRITE_ATTEMPTS,
+} from '../src/retry-on-conflict.js';
 
 describe('retryOnConflict', () => {
   const answers = (...list: string[]) => {
@@ -37,5 +42,29 @@ describe('retryOnConflict', () => {
       }),
     ).rejects.toThrow('fetch failed');
     expect(calls).toBe(1);
+  });
+
+  it('waits a random, growing time between two tries, and not after the last', async () => {
+    const waits: number[] = [];
+    const w = answers();
+    await expect(
+      retryOnConflict(w.attempt, WRITE_ATTEMPTS, (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      }),
+    ).rejects.toMatchObject({ name: 'WriteConflictError' });
+    expect(waits).toHaveLength(WRITE_ATTEMPTS - 1);
+    expect(backoffMs(0, () => 0.999)).toBeLessThan(20);
+    expect(backoffMs(1, () => 0.999)).toBeLessThan(40);
+    expect(backoffMs(0, () => 0)).toBe(0);
+    for (const tried of [4, 10, 50]) {
+      expect(backoffMs(tried, () => 0.999)).toBeLessThan(BACKOFF_CAP_MS);
+    }
+  });
+
+  it('does not wait when the first try is answered', async () => {
+    const w = answers('written');
+    await retryOnConflict(w.attempt, WRITE_ATTEMPTS, () => Promise.reject(new Error('waited')));
+    expect(w.calls()).toBe(1);
   });
 });

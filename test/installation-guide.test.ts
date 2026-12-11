@@ -94,7 +94,12 @@ describe('the installation guide matches the code', () => {
             customers: { retrieve: noop },
             taxIds: { list: noop },
           },
-          customers: { apply: noop, markDeleted: noop, applyTaxIds: noop },
+          customers: {
+            revision: noop,
+            apply: noop,
+            markDeleted: noop,
+            applyTaxIds: noop,
+          },
         }),
       ),
       'Catalogue (`createCatalogueHandlers`)': Object.keys(
@@ -160,6 +165,7 @@ describe('the installation guide matches the code', () => {
         taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
       },
       customers: {
+        revision: () => Promise.resolve('absent'),
         apply: noop,
         markDeleted: noop,
         applyTaxIds: () => Promise.resolve('absent' as const),
@@ -188,6 +194,7 @@ describe('the installation guide matches the code', () => {
         },
         markDeleted: noop,
         applyTaxIds: noop,
+        revision: () => Promise.resolve('absent'),
       },
     });
     await created['customer.created']?.({
@@ -197,7 +204,7 @@ describe('the installation guide matches the code', () => {
       data: { object: { id: 'cus_1' } },
     });
     expect(applied).toHaveLength(1);
-    expect(applied[0]).toHaveLength(3); // the customer fields and the tax ID list, written together
+    expect(applied[0]).toHaveLength(4); // the id, the customer fields, the revision and the tax ID list, written together
   });
 
   it('states the Checkout tax ID setting as the code enforces it', () => {
@@ -496,13 +503,17 @@ describe('the installation guide matches the code', () => {
       'stripeProducts/prod_1',
     ]);
     const records = createFakePaymentDb();
-    await kit.createFirestoreCustomerRecordStore(records).apply('cus_1', {
-      firebaseUid: 'u',
-      deleted: false,
-      taxExempt: null,
-      created: 1,
-      observedAt: 1,
-    });
+    await kit.createFirestoreCustomerRecordStore(records).apply(
+      'cus_1',
+      {
+        firebaseUid: 'u',
+        deleted: false,
+        taxExempt: null,
+        created: 1,
+        observedAt: 1,
+      },
+      'absent',
+    );
     expect([...records.docs.keys()]).toEqual(['stripeCustomerRecords/cus_1']);
     const tableRows = [
       'stripeEvents',

@@ -8,6 +8,8 @@ import type { PaymentStore } from './types.js';
  */
 export interface PaymentDocumentRef {
   readonly id: string;
+  /** A Firestore document reference has it: a read outside a transaction, which takes no lock. A store uses it for a read that needs no lock, when it is there. */
+  get?(): Promise<PaymentSnapshot>;
 }
 export interface PaymentSnapshot {
   readonly exists: boolean;
