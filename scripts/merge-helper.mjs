@@ -1,5 +1,8 @@
 // Merge helper (standard library only): merges a pull request only when every gate agrees. It refuses on a missing clearance for this exact head,
-// a missing security check of this exact head, a missing approval posted on the pull request for this exact head, red, pending or missing checks, unticked acceptance boxes and co-author trailers. A pull request
+// a missing security check of this exact head, a missing approval posted on the pull request for this exact head, red, pending or missing checks, unticked acceptance boxes and co-author trailers.
+// For a pull request from a branch of this repository, a check is green when its latest run on this exact head succeeded (latest by start time, then by
+// check run id); an earlier failed run that a later run replaced is printed and written to the log, never hidden. A pull request from a fork keeps
+// the rule that every run of its required jobs succeeded. A pull request
 // from a fork is never accepted on local run records, because its code is not run on a maintainer's machine, and with the checks on it needs the
 // gates and emulator jobs of the ci workflow to have succeeded. While the workflows are switched off (--ci-off) a recorded passing
 // local run of this exact head, with an independent full run and its log hashes, takes the place of the missing checks; a check that is reported must still be green. A priority 1
@@ -222,14 +225,89 @@ function forkCheckProblems(rollup) {
   );
 }
 
-function checkProblems(rollup) {
-  if (!Array.isArray(rollup) || rollup.length === 0) return ['no checks reported on this head'];
-  const notGreen = rollup.filter((c) =>
+/** The run and job id of a check run, read from its details URL (`.../actions/runs/<run>/job/<job>`). Null when the URL does not have them. */
+function idsOf(check) {
+  const m = /\/actions\/runs\/(\d+)(?:\/job\/(\d+))?/.exec(check.detailsUrl ?? '');
+  return { runId: m?.[1] ?? null, jobId: m?.[2] ?? null };
+}
+
+/** When a check run started, in ms; null when it has no usable time (a queued run has none, or the zero time). Falls back to when it completed. */
+function timeOf(check) {
+  for (const text of [check.startedAt, check.completedAt]) {
+    const at = typeof text === 'string' ? Date.parse(text) : Number.NaN;
+    if (Number.isFinite(at) && at > Date.UTC(2000, 0, 1)) return at;
+  }
+  return null;
+}
+
+/**
+ * Whether `a` is a later run than `b` of the same check: by start time (completion time when it has no start), then by check run id. A run with no
+ * usable time cannot be shown to be older, so it counts as the latest.
+ */
+function laterThan(a, b) {
+  const ta = timeOf(a);
+  const tb = timeOf(b);
+  if (ta !== tb) return ta === null || (tb !== null && ta > tb);
+  const ia = BigInt(idsOf(a).jobId ?? idsOf(a).runId ?? 0);
+  const ib = BigInt(idsOf(b).jobId ?? idsOf(b).runId ?? 0);
+  return ia > ib;
+}
+
+const isRun = (c) => c.__typename !== 'StatusContext';
+
+/**
+ * For a pull request from a branch of this repository, a required check passes when its latest run on this exact head succeeded. Runs of one check
+ * (the same workflow and name) are ordered by `laterThan`; an earlier run that did not succeed is set aside and returned, so that a past failure is
+ * never hidden. A run that names another head is not counted at all. A commit status is read as it is.
+ */
+function latestRunChecks(rollup, head) {
+  const here = rollup.filter(
+    (c) => !isRun(c) || [c.headSha, c.head_sha].every((sha) => sha === undefined || sha === head),
+  );
+  const latest = new Map();
+  for (const c of here.filter(isRun)) {
+    const key = `${c.workflowName ?? ''}\u0000${c.name ?? ''}`;
+    const held = latest.get(key);
+    if (held === undefined || laterThan(c, held)) latest.set(key, c);
+  }
+  const ignored = here
+    .filter(isRun)
+    .filter((c) => latest.get(`${c.workflowName ?? ''}\u0000${c.name ?? ''}`) !== c)
+    .filter((c) => !(c.status === 'COMPLETED' && GREEN.has(c.conclusion)))
+    .map((c) => ({
+      check: c.name ?? '',
+      workflow: c.workflowName ?? '',
+      ...idsOf(c),
+      conclusion: c.status === 'COMPLETED' ? c.conclusion : c.status,
+      startedAt: c.startedAt ?? null,
+      completedAt: c.completedAt ?? null,
+    }));
+  return { counted: [...here.filter((c) => !isRun(c)), ...latest.values()], ignored };
+}
+
+/** One line for each failed run that a later run of the same check replaced, for the terminal and the merge note. */
+export function describeIgnored(ignored) {
+  return ignored.map(
+    (r) =>
+      `superseded failed run ignored: ${r.check} (${r.workflow}) run ${r.runId ?? 'unknown'} ${r.conclusion} started ${r.startedAt ?? 'unknown'} completed ${r.completedAt ?? 'unknown'}`,
+  );
+}
+
+function checkProblems(rollup, { latestRun = false, head } = {}) {
+  if (!Array.isArray(rollup) || rollup.length === 0)
+    return { problems: ['no checks reported on this head'], ignored: [] };
+  const { counted, ignored } = latestRun
+    ? latestRunChecks(rollup, head)
+    : { counted: rollup, ignored: [] };
+  const notGreen = counted.filter((c) =>
     c.__typename === 'StatusContext'
       ? c.state !== 'SUCCESS'
       : !(c.status === 'COMPLETED' && GREEN.has(c.conclusion)),
   );
-  return notGreen.length ? [`${String(notGreen.length)} check(s) not green on this head`] : [];
+  return {
+    problems: notGreen.length ? [`${String(notGreen.length)} check(s) not green on this head`] : [],
+    ignored,
+  };
 }
 
 function acceptanceBoxes(body) {
@@ -453,7 +531,16 @@ export async function mergeIfCleared({
       'the pull request is not shown to be a branch of this repository: code from a fork is not run locally, so it merges only with the checks on',
     );
   const reported = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.length : 0;
-  if (!ciOff || reported > 0) hard.push(...checkProblems(pr.statusCheckRollup));
+  let ignored = [];
+  if (!ciOff || reported > 0) {
+    // a branch of this repository: the latest run of each check decides; a fork keeps the rule that every run of its required jobs succeeded
+    const checked = checkProblems(pr.statusCheckRollup, {
+      latestRun: pr.isCrossRepository === false,
+      head: pr.headRefOid,
+    });
+    hard.push(...checked.problems);
+    ignored = checked.ignored;
+  }
   if (pr.isCrossRepository !== false) hard.push(...forkCheckProblems(pr.statusCheckRollup));
   if (ciOff && localRunFor(localRunsText, number, pr.headRefOid) !== 'pass')
     hard.push(
@@ -507,13 +594,21 @@ export async function mergeIfCleared({
   }
 
   const reasons = [...hard, ...soft];
-  if (hard.length > 0) return { merged: false, reasons };
+  if (hard.length > 0) return { merged: false, reasons, ignored };
   const overriding = soft.length > 0;
   if (
     overriding &&
     !(override && typeof override.reason === 'string' && override.reason.trim().length >= 10)
   )
-    return { merged: false, reasons };
+    return { merged: false, reasons, ignored };
+  if (ignored.length > 0) {
+    // every failed run that a later run replaced is written down before the merge, so the merge note can quote it
+    mkdirSync(dirname(log), { recursive: true });
+    appendFileSync(
+      log,
+      `${JSON.stringify({ at: now().toISOString(), repo, pr: number, sha: pr.headRefOid, superseded: ignored })}\n`,
+    );
+  }
   if (overriding) {
     mkdirSync(dirname(log), { recursive: true });
     appendFileSync(
@@ -536,11 +631,12 @@ export async function mergeIfCleared({
     return {
       merged: false,
       reasons: [...reasons, `the merge was refused by GitHub: ${error.message}`],
+      ignored,
     };
   }
   // The squash commit is on main now. A trailer that GitHub added cannot be undone here, so it is reported loudly.
   const trailerFound = await mergeCommitHasTrailer(gh, repo, number);
-  return { merged: true, reasons, overridden: overriding, trailerFound };
+  return { merged: true, reasons, overridden: overriding, trailerFound, ignored };
 }
 
 /**
@@ -609,6 +705,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     ciOff,
     localRunsText: localRuns ? readFileSync(localRuns, 'utf8') : undefined,
   });
+  for (const line of describeIgnored(result.ignored ?? [])) console.error(line);
   if (!result.merged) {
     for (const r of result.reasons) console.error(`refused: ${r}`);
     return 1;

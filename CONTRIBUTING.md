@@ -49,6 +49,7 @@ Merges are squash-only. The squash commit takes the pull request title as its su
 
 - Merges are made with `node scripts/merge-helper.mjs` from a clean checkout of `main`, never from the branch of the pull request.
 - Every merge needs an approval posted on the pull request for its exact head, and a security check of that head by a maintainer, recorded as `PR <number> sha <40 hex> security pass` (or `fail`) in the clearances file. A new commit voids both. Plain comments do not count.
+- For a pull request from a branch of this repository, a required check passes when its latest run on the exact head succeeded; a failed run that a later run of the same check replaced is printed and written to the merge log, never hidden. A pull request from a fork needs every run of its required jobs to have succeeded.
 - A pull request from a fork is read, never run on a maintainer's machine: no person and no coding agent checks it out, installs it, tests it or builds it there.
 - A change of money or erasure paths is checked against the commits its reviewer wrote, with `scripts/review-overlap.mjs`.
 - The release pull request is opened by the release workflow with the repository's built-in token, so GitHub holds its workflow runs until someone with write access selects **Approve workflows to run** on that pull request. Approve them before you merge it, then check that the `gates` check reports. The release workflow runs only when the repository variable `RELEASE_ENABLED` is `true`.
