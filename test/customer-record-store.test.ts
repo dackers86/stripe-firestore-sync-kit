@@ -116,6 +116,22 @@ describe('the customer record store: written, stale, conflict and absent', () =>
     expect(db.docs.get(DOC)).toEqual(deleted);
   });
 
+  it('writes nothing, and keeps the revision, when the record is already marked deleted; a deleted record that still holds a tax exemption is marked', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCustomerRecordStore(db);
+    await store.apply('cus_test_1', state(5_000, 'exempt'), 'absent');
+    expect(await store.markDeleted('cus_test_1', 6_000)).toBe('written');
+    const marked = structuredClone(db.docs.get(DOC));
+    const transactions = db.transactions;
+    expect(await store.markDeleted('cus_test_1', 7_000)).toBe('written');
+    expect(db.transactions).toBe(transactions + 1); // it looked, and did not write
+    expect(db.docs.get(DOC)).toEqual(marked);
+    db.docs.set(DOC, { ...marked, taxExempt: 'exempt' }); // deleted, but not as the kit marks it: every field is compared
+    expect(await store.markDeleted('cus_test_1', 8_000)).toBe('written');
+    expect(db.docs.get(DOC)).toMatchObject({ deleted: true, taxExempt: null, observedAt: 8_000 });
+    expect(db.docs.get(DOC)?.['revision']).not.toBe(marked?.['revision']);
+  });
+
   it('marks a customer deleted whatever the revision, keeps its user id, and answers absent for one it never stored', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreCustomerRecordStore(db);

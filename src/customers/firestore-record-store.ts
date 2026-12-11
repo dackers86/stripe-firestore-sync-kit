@@ -116,6 +116,7 @@ export function createFirestoreCustomerRecordStore(
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
         if (current === undefined) return 'absent' as const;
+        if (current['deleted'] === true && current['taxExempt'] === null) return 'written' as const; // already marked: nothing to change, so no new revision
         transaction.set(
           ref,
           { deleted: true, taxExempt: null, observedAt, revision: randomUUID() },
