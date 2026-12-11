@@ -71,29 +71,37 @@ describe('the client-readable catalogue on the emulator', () => {
     const catalogue = createFirestoreCatalogueStore(db);
     const display = createFirestoreDisplayCatalogue(db);
     const base = { observedAt: 1, deleted: false, created: 1 };
-    await catalogue.applyProduct(id, {
-      ...base,
-      name: 'Pro plan',
-      active: true,
-      description: 'All features',
-      defaultPriceId: priceId,
-      images: ['https://files.example.test/pro.png'],
-    });
-    await catalogue.applyPrice(priceId, {
-      ...base,
-      productId: id,
-      active: true,
-      currency: 'eur',
-      unitAmount: 1900,
-      type: 'recurring',
-      interval: 'month',
-      intervalCount: 1,
-      billingScheme: 'per_unit',
-      usageType: 'licensed',
-      tiersMode: null,
-      tiers: null,
-      lookupKey: null,
-    });
+    await catalogue.applyProduct(
+      id,
+      {
+        ...base,
+        name: 'Pro plan',
+        active: true,
+        description: 'All features',
+        defaultPriceId: priceId,
+        images: ['https://files.example.test/pro.png'],
+      },
+      'absent',
+    );
+    await catalogue.applyPrice(
+      priceId,
+      {
+        ...base,
+        productId: id,
+        active: true,
+        currency: 'eur',
+        unitAmount: 1900,
+        type: 'recurring',
+        interval: 'month',
+        intervalCount: 1,
+        billingScheme: 'per_unit',
+        usageType: 'licensed',
+        tiersMode: null,
+        tiers: null,
+        lookupKey: null,
+      },
+      'absent',
+    );
     await expect(display.refresh(id)).resolves.toBe('written');
 
     await loadRules(OPT_IN);
@@ -121,15 +129,19 @@ describe('the client-readable catalogue on the emulator', () => {
       await call('PATCH', `stripeProducts/${id}?updateMask.fieldPaths=name`, 'user_a', { fields }),
     ).toBe(403);
     // an archived product disappears from what a client reads
-    await catalogue.applyProduct(id, {
-      ...base,
-      observedAt: 2,
-      name: 'Pro plan',
-      active: false,
-      description: null,
-      defaultPriceId: null,
-      images: [],
-    });
+    await catalogue.applyProduct(
+      id,
+      {
+        ...base,
+        observedAt: 2,
+        name: 'Pro plan',
+        active: false,
+        description: null,
+        defaultPriceId: null,
+        images: [],
+      },
+      await catalogue.productRevision(id),
+    );
     await expect(display.refresh(id)).resolves.toBe('removed');
     expect(await call('GET', `stripeCatalogueDisplay/${id}`, 'user_a')).toBe(404);
   });

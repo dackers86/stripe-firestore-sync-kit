@@ -456,33 +456,41 @@ describe('the installation guide matches the code', () => {
     expect([...sessions.docs.keys()]).toEqual(['stripeCheckoutSessions/cs_1']);
     const catalogue = createFakePaymentDb();
     const store = kit.createFirestoreCatalogueStore(catalogue);
-    await store.applyProduct('prod_1', {
-      name: 'n',
-      active: true,
-      description: null,
-      defaultPriceId: null,
-      images: [],
-      created: 1,
-      deleted: false,
-      observedAt: 1,
-    });
-    await store.applyPrice('price_1', {
-      productId: 'prod_1',
-      active: true,
-      currency: 'gbp',
-      unitAmount: 1,
-      type: 'one_time',
-      interval: null,
-      intervalCount: null,
-      billingScheme: null,
-      usageType: null,
-      tiersMode: null,
-      tiers: null,
-      lookupKey: null,
-      created: 1,
-      deleted: false,
-      observedAt: 1,
-    });
+    await store.applyProduct(
+      'prod_1',
+      {
+        name: 'n',
+        active: true,
+        description: null,
+        defaultPriceId: null,
+        images: [],
+        created: 1,
+        deleted: false,
+        observedAt: 1,
+      },
+      'absent',
+    );
+    await store.applyPrice(
+      'price_1',
+      {
+        productId: 'prod_1',
+        active: true,
+        currency: 'gbp',
+        unitAmount: 1,
+        type: 'one_time',
+        interval: null,
+        intervalCount: null,
+        billingScheme: null,
+        usageType: null,
+        tiersMode: null,
+        tiers: null,
+        lookupKey: null,
+        created: 1,
+        deleted: false,
+        observedAt: 1,
+      },
+      'absent',
+    );
     expect([...catalogue.docs.keys()].sort()).toEqual([
       'stripePrices/price_1',
       'stripeProducts/prod_1',

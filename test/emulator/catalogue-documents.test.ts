@@ -98,7 +98,7 @@ describe('the catalogue on the emulator', () => {
     expect(await lookup.lookup('price_test_999')).toBeUndefined();
   });
 
-  it('refuses an older observation, keeps a deleted price deleted and keeps fields it does not own', async () => {
+  it('reads a legacy document, answers conflict for an older revision, keeps a deleted price deleted and keeps fields it does not own', async () => {
     const db = emulatorDb();
     const options = names();
     const store = createFirestoreCatalogueStore(db, options);
@@ -122,20 +122,57 @@ describe('the catalogue on the emulator', () => {
     await db
       .collection(options.pricesCollection)
       .doc('price_test_1')
-      .set({ ...state, observedAt: 1_000, note: 'kept' });
-    expect(
-      await store.applyPrice('price_test_1', { ...state, observedAt: 500, unitAmount: 99 }),
-    ).toBe('stale');
-    expect(await store.applyPrice('price_test_1', state)).toBe('written');
+      .set({ ...state, observedAt: 1_000, note: 'kept' }); // a document with no revision field
+    expect(await store.priceRevision('price_test_1')).toBe('@1000');
+    expect(await store.applyPrice('price_test_1', { ...state, unitAmount: 99 }, '@500')).toBe(
+      'conflict',
+    );
+    expect(await store.applyPrice('price_test_1', state, '@1000')).toBe('written');
     expect(
       (await db.collection(options.pricesCollection).doc('price_test_1').get()).data(),
     ).toMatchObject({ note: 'kept', unitAmount: 1 });
     expect(
-      await store.applyPrice('price_test_1', { active: false, deleted: true, observedAt: 3_000 }),
+      await store.applyPrice(
+        'price_test_1',
+        { active: false, deleted: true, observedAt: 3_000 },
+        await store.priceRevision('price_test_1'),
+      ),
     ).toBe('written');
-    expect(await store.applyPrice('price_test_1', { ...state, observedAt: 9_000 })).toBe('stale');
+    expect(
+      await store.applyPrice(
+        'price_test_1',
+        { ...state, observedAt: 9_000 },
+        await store.priceRevision('price_test_1'),
+      ),
+    ).toBe('stale');
     expect(
       (await db.collection(options.pricesCollection).doc('price_test_1').get()).data(),
     ).toMatchObject({ note: 'kept', unitAmount: 1, active: false, deleted: true });
+  });
+
+  it('lets exactly one of many simultaneous writes to one product win a round', async () => {
+    const db = emulatorDb();
+    const store = createFirestoreCatalogueStore(db, names());
+    const base = { active: true, description: null, defaultPriceId: null, images: [] as string[] };
+    await store.applyProduct(
+      'prod_test_1',
+      { ...base, name: 'first', created: 1, deleted: false, observedAt: 1 },
+      'absent',
+    );
+    const read = await store.productRevision('prod_test_1');
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        store.applyProduct(
+          'prod_test_1',
+          { ...base, name: `writer ${String(i)}`, created: 1, deleted: false, observedAt: 2 },
+          read,
+        ),
+      ),
+    );
+    expect(answers.filter((a) => a === 'written')).toHaveLength(1);
+    expect(answers.filter((a) => a === 'conflict')).toHaveLength(19);
+    expect((await store.getProduct('prod_test_1'))?.['name']).toBe(
+      `writer ${String(answers.indexOf('written'))}`,
+    );
   });
 });
