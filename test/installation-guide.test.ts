@@ -94,7 +94,12 @@ describe('the installation guide matches the code', () => {
             customers: { retrieve: noop },
             taxIds: { list: noop },
           },
-          customers: { apply: noop, markDeleted: noop, applyTaxIds: noop },
+          customers: {
+            revision: noop,
+            apply: noop,
+            markDeleted: noop,
+            applyTaxIds: noop,
+          },
         }),
       ),
       'Catalogue (`createCatalogueHandlers`)': Object.keys(
@@ -160,6 +165,7 @@ describe('the installation guide matches the code', () => {
         taxIds: { list: () => Promise.resolve({ data: [], hasMore: false }) },
       },
       customers: {
+        revision: () => Promise.resolve('absent'),
         apply: noop,
         markDeleted: noop,
         applyTaxIds: () => Promise.resolve('absent' as const),
@@ -188,6 +194,7 @@ describe('the installation guide matches the code', () => {
         },
         markDeleted: noop,
         applyTaxIds: noop,
+        revision: () => Promise.resolve('absent'),
       },
     });
     await created['customer.created']?.({

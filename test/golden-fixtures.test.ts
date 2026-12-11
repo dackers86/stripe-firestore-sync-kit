@@ -44,7 +44,7 @@ const RECORD_EVENT_TYPES = Object.keys({
   ...createCustomerRecordHandlers({
     erased: false,
     stripe: { customers: { retrieve: unused }, taxIds: { list: unused } },
-    customers: { apply: unused, markDeleted: unused, applyTaxIds: unused },
+    customers: { revision: unused, apply: unused, markDeleted: unused, applyTaxIds: unused },
   }),
   ...createCatalogueHandlers({
     stripe: { products: { retrieve: unused }, prices: { retrieve: unused } },

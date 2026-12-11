@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { NO_RECORD, decideRevision, revisionOf } from '../revision.js';
 import type {
   FirestorePaymentStoreOptions,
   PaymentDatabase,
@@ -12,9 +14,11 @@ const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
 
 /**
  * A customer record store on Firestore, one document per Stripe customer in `stripeCustomerRecords` by default. One transaction reads the
- * document and writes the new state only when it is not older (by the time the kit started fetching it) and does not bring a deleted customer back.
- * Writing is a merge, so fields that other code sets are kept. This is not the user-to-customer mapping, which is closed to clients: a signed-in
- * client may read its own record. The database has the same small shape as the one the payment store uses.
+ * document and writes the new state only when it still has the revision read before the fetch (`revision`, a random mark that every write changes,
+ * for the customer fields and the tax ID list together), so no clock is compared; a document written by an earlier version, with no mark, has the
+ * revision of its fetch times. A deleted customer is never brought back. Writing is a merge, so fields that other code sets are kept. This is not
+ * the user-to-customer mapping, which is closed to clients: a signed-in client may read its own record. The database has the same small shape as
+ * the one the payment store uses.
  */
 export function createFirestoreCustomerRecordStore(
   db: PaymentDatabase,
@@ -30,8 +34,58 @@ export function createFirestoreCustomerRecordStore(
     if (!CUSTOMER_ID.test(customerId)) throw new TypeError('not a customer id');
     return db.collection(collection).doc(customerId);
   };
-  return {
-    async apply(customerId: string, state: CustomerRecordState, taxIds?: TaxIdsState) {
+  /** What the write rule needs of a stored document. */
+  const storedOf = (data: Record<string, unknown> | undefined) => {
+    if (data === undefined) return undefined;
+    const at = data['observedAt'];
+    const taxAt = data['taxIdsObservedAt'];
+    return {
+      final: data['deleted'] === true,
+      revision: revisionOf(
+        data['revision'],
+        Math.max(typeof at === 'number' ? at : 0, typeof taxAt === 'number' ? taxAt : 0),
+      ),
+    };
+  };
+  const impl = {
+    async revision(customerId: string) {
+      const ref = refOf(customerId);
+      return db.runTransaction(
+        async (transaction) => storedOf((await transaction.get(ref)).data())?.revision ?? NO_RECORD,
+      );
+    },
+    async applyByRevision(
+      customerId: string,
+      state: CustomerRecordState,
+      expected: string,
+      taxIds?: TaxIdsState,
+    ) {
+      const ref = refOf(customerId);
+      return db.runTransaction(async (transaction) => {
+        const data = (await transaction.get(ref)).data();
+        const stored = storedOf(data);
+        const result = decideRevision(stored, false, expected);
+        if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
+        transaction.set(
+          ref,
+          { ...state, ...taxIdsFields(taxIds), revision: randomUUID() },
+          { merge: true },
+        );
+        return result;
+      });
+    },
+    async taxIdsByRevision(customerId: string, state: TaxIdsState, expected: string) {
+      const ref = refOf(customerId);
+      return db.runTransaction(async (transaction) => {
+        const data = (await transaction.get(ref)).data();
+        if (data === undefined) return 'absent' as const;
+        const result = decideRevision(storedOf(data), false, expected);
+        if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
+        transaction.set(ref, { ...taxIdsFields(state), revision: randomUUID() }, { merge: true });
+        return result;
+      });
+    },
+    async legacyApply(customerId: string, state: CustomerRecordState, taxIds?: TaxIdsState) {
       const ref = refOf(customerId);
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
@@ -54,7 +108,7 @@ export function createFirestoreCustomerRecordStore(
         return 'written';
       });
     },
-    async applyTaxIds(customerId: string, state: TaxIdsState) {
+    async legacyTaxIds(customerId: string, state: TaxIdsState) {
       const ref = refOf(customerId);
       return db.runTransaction(async (transaction) => {
         const current = (await transaction.get(ref)).data();
@@ -78,5 +132,25 @@ export function createFirestoreCustomerRecordStore(
         return 'written';
       });
     },
+  };
+  return {
+    revision: (customerId: string) => impl.revision(customerId),
+    markDeleted: (customerId: string, observedAt: number) =>
+      impl.markDeleted(customerId, observedAt),
+    // With the revision read before the fetch, the write is checked against it; without it, the old clock rule still applies until the handlers
+    // pass the revision.
+    apply: ((
+      customerId: string,
+      state: CustomerRecordState,
+      third?: string | TaxIdsState,
+      fourth?: TaxIdsState,
+    ) =>
+      typeof third === 'string'
+        ? impl.applyByRevision(customerId, state, third, fourth)
+        : impl.legacyApply(customerId, state, third)) as CustomerRecordStore['apply'],
+    applyTaxIds: (customerId: string, state: TaxIdsState, expected?: string) =>
+      expected === undefined
+        ? impl.legacyTaxIds(customerId, state)
+        : impl.taxIdsByRevision(customerId, state, expected),
   };
 }
