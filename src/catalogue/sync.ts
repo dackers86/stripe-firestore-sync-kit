@@ -1,10 +1,11 @@
 import type { DisplayCatalogue } from './display.js';
-import { priceState, productState } from './mapping.js';
-import type { CatalogueListApi, CatalogueStore } from './types.js';
+import type { CatalogueListApi, CatalogueStore, CatalogueStripeClient } from './types.js';
+import { writePrice, writeProduct } from './write.js';
 import { clientMode, isModeObject } from '../mode.js';
 
 export interface CatalogueSyncOptions {
-  readonly stripe: CatalogueListApi;
+  /** The list calls find the items; each one is then fetched and written by its id, as the event handlers do. */
+  readonly stripe: CatalogueListApi & CatalogueStripeClient;
   readonly catalogue: CatalogueStore;
   /** Items per request, 1 to 100 (default 100: Stripe's largest page). */
   readonly pageSize?: number;
@@ -32,20 +33,39 @@ export interface CatalogueSyncResult {
 
 /**
  * A one-off sync of the active products and prices from Stripe into the catalogue, a page at a time (Stripe's `active` filter, a limit of up
- * to 100 and the id of the last item as the cursor). Each page's items carry the time the request for that page was started, so a newer
- * state that an event wrote in the meantime is never replaced, and running the sync again writes the same documents. It lists only active
+ * to 100 and the id of the last item as the cursor). The list only finds the items: each one is then read, fetched from Stripe and written
+ * by its id exactly as an event handler does it, checked against the revision of the stored record, so a state that an event wrote in the
+ * meantime is never replaced by an older one, and running the sync again writes the same documents. It lists only active
  * items: an item that was archived or deleted while no event reached the kit is not changed here; recover those with the backfill of missed
  * events. An item that is not in the mode of the client is never written; it is counted as refused. A failure in a list or a write throws; what was already written stays, and a later run finishes.
  */
 export async function syncCatalogue(options: CatalogueSyncOptions): Promise<CatalogueSyncResult> {
   const stripe = options.stripe as
-    { products?: { list?: unknown }; prices?: { list?: unknown } } | undefined;
-  if (typeof stripe?.products?.list !== 'function' || typeof stripe.prices?.list !== 'function') {
-    throw new TypeError('stripe must provide products.list and prices.list');
+    | {
+        products?: { list?: unknown; retrieve?: unknown };
+        prices?: { list?: unknown; retrieve?: unknown };
+      }
+    | undefined;
+  if (
+    typeof stripe?.products?.list !== 'function' ||
+    typeof stripe.prices?.list !== 'function' ||
+    typeof stripe.products.retrieve !== 'function' ||
+    typeof stripe.prices.retrieve !== 'function'
+  ) {
+    throw new TypeError(
+      'stripe must provide products.list, prices.list, products.retrieve and prices.retrieve',
+    );
   }
   const catalogue = options.catalogue as Partial<CatalogueStore> | undefined;
-  if (typeof catalogue?.applyProduct !== 'function' || typeof catalogue.applyPrice !== 'function') {
-    throw new TypeError('catalogue must provide applyProduct and applyPrice');
+  if (
+    typeof catalogue?.applyProduct !== 'function' ||
+    typeof catalogue.applyPrice !== 'function' ||
+    typeof catalogue.productRevision !== 'function' ||
+    typeof catalogue.priceRevision !== 'function'
+  ) {
+    throw new TypeError(
+      'catalogue must provide applyProduct, applyPrice, productRevision and priceRevision',
+    );
   }
   const pageSize = options.pageSize ?? 100;
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
@@ -57,6 +77,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
   const now = options.now ?? Date.now;
   const mode = clientMode(options.stripe);
 
+  const deps = { stripe: options.stripe, catalogue: options.catalogue, mode, now };
   const touched = new Set<string>();
   let refused = 0;
   let stopped: CatalogueSyncResult['stopped'] = 'complete';
@@ -67,13 +88,12 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       limit: number;
       starting_after?: string;
     }) => Promise<{ data: readonly T[]; has_more: boolean }>,
-    write: (item: T, observedAt: number) => Promise<unknown>,
+    write: (item: T) => Promise<{ readonly skipped: string } | undefined>,
   ): Promise<number> {
     let handled = 0;
     let seen = 0;
     let cursor: string | undefined;
     for (;;) {
-      const observedAt = now(); // taken before the request: a later fetch always carries a later time
       const page = await list({
         active: true,
         limit: pageSize,
@@ -89,7 +109,10 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
           refused += 1;
           continue;
         }
-        await write(item, observedAt);
+        if ((await write(item)) !== undefined) {
+          refused += 1; // the fetch showed another mode, or another object
+          continue;
+        }
         handled += 1;
       }
       const last = page.data.at(-1);
@@ -104,16 +127,18 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
 
   const products = await walk(
     (params) => options.stripe.products.list(params),
-    async (item, at) => {
-      await options.catalogue.applyProduct(item.id, productState(item, at));
-      touched.add(item.id);
+    async (item) => {
+      const skipped = await writeProduct(deps, item.id);
+      if (skipped === undefined) touched.add(item.id);
+      return skipped;
     },
   );
   const prices = await walk(
     (params) => options.stripe.prices.list(params),
-    async (item, at) => {
-      await options.catalogue.applyPrice(item.id, priceState(item, at));
-      touched.add(item.product);
+    async (item) => {
+      const skipped = await writePrice(deps, item.id);
+      if (skipped === undefined) touched.add(item.product);
+      return skipped;
     },
   );
   for (const productId of touched) await options.display?.refresh(productId);

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { createCatalogueLookup } from '../../src/catalogue/lookup.js';
 import { createFirestoreCatalogueStore } from '../../src/catalogue/firestore-catalogue-store.js';
 import { syncCatalogue } from '../../src/catalogue/sync.js';
-import type { CatalogueListApi, PriceObject, ProductObject } from '../../src/catalogue/types.js';
+import type {
+  CatalogueListApi,
+  CatalogueStripeClient,
+  PriceObject,
+  ProductObject,
+} from '../../src/catalogue/types.js';
 import { emulatorDb, uniqueCollection } from './support.js';
 
 const product = (n: number): ProductObject => ({
@@ -35,7 +40,10 @@ function names() {
   };
 }
 
-function pagedApi(products: ProductObject[], prices: PriceObject[]): CatalogueListApi {
+function pagedApi(
+  products: ProductObject[],
+  prices: PriceObject[],
+): CatalogueListApi & CatalogueStripeClient {
   const page = <T extends { id: string }>(
     all: T[],
     params: { limit: number; starting_after?: string },
@@ -49,7 +57,16 @@ function pagedApi(products: ProductObject[], prices: PriceObject[]): CatalogueLi
       has_more: start + params.limit < all.length,
     });
   };
-  return { products: { list: (p) => page(products, p) }, prices: { list: (p) => page(prices, p) } };
+  return {
+    products: {
+      list: (p) => page(products, p),
+      retrieve: (id) => Promise.resolve(products.find((x) => x.id === id) ?? null),
+    },
+    prices: {
+      list: (p) => page(prices, p),
+      retrieve: (id) => Promise.resolve(prices.find((x) => x.id === id) ?? null),
+    },
+  };
 }
 
 describe('the catalogue on the emulator', () => {

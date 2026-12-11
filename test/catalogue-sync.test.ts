@@ -4,10 +4,12 @@ import { createFirestoreCatalogueStore } from '../src/catalogue/firestore-catalo
 import type {
   CatalogueListApi,
   CatalogueListParams,
+  CatalogueStripeClient,
   ListPage,
   PriceObject,
   ProductObject,
 } from '../src/catalogue/types.js';
+import { WriteConflictError } from '../src/retry-on-conflict.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 
 const NOW_MS = Date.parse('2026-11-20T12:00:00Z');
@@ -42,8 +44,10 @@ function fakeApi(
   products: ProductObject[],
   prices: PriceObject[],
   failAt?: { kind: 'products' | 'prices'; page: number },
+  onRetrieve?: (kind: 'products' | 'prices', id: string) => Promise<void> | void,
 ) {
   const requests: { kind: string; params: CatalogueListParams }[] = [];
+  const retrieved: string[] = [];
   const pageOf = <T extends { id: string }>(
     kind: 'products' | 'prices',
     all: T[],
@@ -60,12 +64,39 @@ function fakeApi(
     const data = active.slice(start, start + params.limit);
     return Promise.resolve({ data, has_more: start + params.limit < active.length });
   };
-  const api: CatalogueListApi = {
-    products: { list: (p) => pageOf('products', products, p) },
-    prices: { list: (p) => pageOf('prices', prices, p) },
+  const fetchOne = async <T extends { id: string }>(
+    kind: 'products' | 'prices',
+    all: T[],
+    id: string,
+  ): Promise<T | null> => {
+    retrieved.push(id);
+    const found = all.find((x) => x.id === id) ?? null;
+    await onRetrieve?.(kind, id);
+    return found;
   };
-  return { api, requests };
+  const api: CatalogueListApi & CatalogueStripeClient = {
+    products: {
+      list: (p) => pageOf('products', products, p),
+      retrieve: (id) => fetchOne('products', products, id),
+    },
+    prices: {
+      list: (p) => pageOf('prices', prices, p),
+      retrieve: (id) => fetchOne('prices', prices, id),
+    },
+  };
+  return { api, requests, retrieved };
 }
+
+const STALE_PRODUCT = {
+  name: 'Stale',
+  active: false,
+  description: null,
+  defaultPriceId: null,
+  images: [],
+  created: 1,
+  deleted: false,
+  observedAt: NOW_MS - 1_000,
+};
 
 describe('syncCatalogue', () => {
   it('lists active products and prices and writes each one', async () => {
@@ -249,49 +280,47 @@ describe('syncCatalogue', () => {
     const { api } = fakeApi([product(1)], [price(1)]);
     const store = createFirestoreCatalogueStore(db);
     await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
-    const once = structuredClone([...db.docs.entries()]);
+    const snapshot = () =>
+      [...db.docs.entries()].map(([path, data]) => [path, { ...data, revision: undefined }]); // every write sets a new revision mark
+    const once = structuredClone(snapshot());
     await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
-    expect([...db.docs.entries()]).toEqual(once);
+    expect(snapshot()).toEqual(once);
   });
 
-  it('does not replace newer state that an event wrote while the sync was running', async () => {
+  it('fetches again when an event wrote the record between the revision read and the write', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreCatalogueStore(db);
-    await store.applyPrice(rid(1), {
-      productId: pid(1),
-      active: false,
-      currency: 'eur',
-      unitAmount: 100,
-      type: 'one_time',
-      interval: null,
-      intervalCount: null,
-      billingScheme: null,
-      usageType: null,
-      tiersMode: null,
-      tiers: null,
-      lookupKey: null,
-      created: 1,
-      deleted: false,
-      observedAt: NOW_MS + 5_000,
+    let interfered = false;
+    const { api, retrieved } = fakeApi([product(1)], [], undefined, async (kind) => {
+      if (kind !== 'products' || interfered) return;
+      interfered = true;
+      await store.applyProduct(pid(1), STALE_PRODUCT, await store.productRevision(pid(1))); // an event writes meanwhile
     });
-    const { api } = fakeApi([product(1)], [price(1)]);
-    await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
-    expect(db.docs.get(`stripePrices/${rid(1)}`)?.['active']).toBe(false);
+    const result = await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
+    expect(result).toMatchObject({ products: 1, stopped: 'complete' });
+    expect(retrieved).toEqual([pid(1), pid(1)]); // the second fetch followed the conflict
+    expect(db.docs.get(`stripeProducts/${pid(1)}`)).toMatchObject({
+      name: 'Product 1',
+      active: true,
+    });
   });
 
-  it('replaces older state, because each item carries the time its page was requested', async () => {
+  it('fails the run, and keeps what was written, when one record keeps changing', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreCatalogueStore(db);
-    await store.applyProduct(pid(1), {
-      name: 'Stale',
-      active: false,
-      description: null,
-      defaultPriceId: null,
-      images: [],
-      created: 1,
-      deleted: false,
-      observedAt: NOW_MS - 1_000,
+    const { api, retrieved } = fakeApi([product(1)], [], undefined, async () => {
+      await store.applyProduct(pid(1), STALE_PRODUCT, await store.productRevision(pid(1)));
     });
+    await expect(
+      syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS }),
+    ).rejects.toBeInstanceOf(WriteConflictError);
+    expect(retrieved).toHaveLength(5);
+  });
+
+  it('replaces older state with what Stripe says now', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCatalogueStore(db);
+    await store.applyProduct(pid(1), STALE_PRODUCT, 'absent');
     const { api } = fakeApi([product(1)], []);
     await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
     expect(db.docs.get(`stripeProducts/${pid(1)}`)).toMatchObject({
@@ -299,6 +328,15 @@ describe('syncCatalogue', () => {
       active: true,
       observedAt: NOW_MS,
     });
+  });
+
+  it('keeps a deleted product deleted and counts it as handled', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCatalogueStore(db);
+    await store.applyProduct(pid(1), { active: false, deleted: true, observedAt: 1 }, 'absent');
+    const { api } = fakeApi([product(1)], []);
+    await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
+    expect(db.docs.get(`stripeProducts/${pid(1)}`)?.['deleted']).toBe(true);
   });
 
   it('lets a failing list or write reach the caller, and a retry finishes the work', async () => {
@@ -338,5 +376,24 @@ describe('syncCatalogue', () => {
     await expect(
       syncCatalogue({ stripe: fakeApi([], []).api, catalogue: {} as never }),
     ).rejects.toThrow(TypeError);
+  });
+
+  it('refuses a client that lists but cannot retrieve, before it requests anything', async () => {
+    const store = createFirestoreCatalogueStore(createFakePaymentDb());
+    const { api, requests } = fakeApi([product(1)], [price(1)]);
+    const noProductRetrieve = {
+      products: { list: (p: CatalogueListParams) => api.products.list(p) },
+      prices: api.prices,
+    };
+    const noPriceRetrieve = {
+      products: api.products,
+      prices: { list: (p: CatalogueListParams) => api.prices.list(p) },
+    };
+    for (const client of [noProductRetrieve, noPriceRetrieve]) {
+      await expect(syncCatalogue({ stripe: client as never, catalogue: store })).rejects.toThrow(
+        /retrieve/,
+      );
+    }
+    expect(requests).toEqual([]);
   });
 });

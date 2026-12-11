@@ -365,8 +365,11 @@ describe('a one-off catalogue sync', () => {
       const result = await kit.syncCatalogue({
         stripe: {
           mode,
-          products: { list: resolved({ data: [product], has_more: false }) },
-          prices: { list: empty },
+          products: {
+            list: resolved({ data: [product], has_more: false }),
+            retrieve: resolved(product),
+          },
+          prices: { list: empty, retrieve: () => Promise.resolve(null) },
         } as never,
         catalogue: recorder(writes),
       });

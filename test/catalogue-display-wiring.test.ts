@@ -149,16 +149,21 @@ describe('syncCatalogue with a display', () => {
     const db = createFakePaymentDb();
     const refreshed: string[] = [];
     const page = <T>(data: T[]) => Promise.resolve({ data, has_more: false });
+    const products = [product(), product({ id: 'prod_test_2' })];
+    const prices = [
+      price(),
+      price({ id: 'price_test_2' }),
+      price({ id: 'price_test_3', product: 'prod_test_9' }),
+    ];
     await syncCatalogue({
       stripe: {
-        products: { list: () => page([product(), product({ id: 'prod_test_2' })]) },
+        products: {
+          list: () => page(products),
+          retrieve: (id) => Promise.resolve(products.find((x) => x.id === id) ?? null),
+        },
         prices: {
-          list: () =>
-            page([
-              price(),
-              price({ id: 'price_test_2' }),
-              price({ id: 'price_test_3', product: 'prod_test_9' }),
-            ]),
+          list: () => page(prices),
+          retrieve: (id) => Promise.resolve(prices.find((x) => x.id === id) ?? null),
         },
       },
       catalogue: createFirestoreCatalogueStore(db),
@@ -173,8 +178,8 @@ describe('syncCatalogue with a display', () => {
     const page = <T>(data: T[]) => Promise.resolve({ data, has_more: false });
     await syncCatalogue({
       stripe: {
-        products: { list: () => page([product()]) },
-        prices: { list: () => page([price()]) },
+        products: { list: () => page([product()]), retrieve: () => Promise.resolve(product()) },
+        prices: { list: () => page([price()]), retrieve: () => Promise.resolve(price()) },
       },
       catalogue: createFirestoreCatalogueStore(db),
       display: createFirestoreDisplayCatalogue(db),
