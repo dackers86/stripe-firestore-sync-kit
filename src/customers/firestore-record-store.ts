@@ -9,6 +9,26 @@ import type { CustomerRecordState, CustomerRecordStore, TaxIdsState } from './ty
 const taxIdsFields = (state: TaxIdsState | undefined): Record<string, unknown> =>
   state === undefined ? {} : { ...state, taxIds: state.taxIds.map((t) => ({ ...t })) };
 
+/** True when the stored list already says what `state` says: the same ids, types and statuses, and the same truncation. Times are not compared. */
+const sameTaxIds = (data: Record<string, unknown>, state: TaxIdsState): boolean =>
+  data['firebaseUid'] === state.firebaseUid &&
+  data['taxIdsTruncated'] === state.taxIdsTruncated &&
+  JSON.stringify(data['taxIds']) ===
+    JSON.stringify(state.taxIds.map((t) => ({ id: t.id, type: t.type, status: t.status })));
+
+/** True when the stored record already holds these fields (and this list, when one is given), so a write would change nothing but times. */
+const alreadyHolds = (
+  data: Record<string, unknown> | undefined,
+  state: CustomerRecordState,
+  taxIds: TaxIdsState | undefined,
+): boolean =>
+  data !== undefined &&
+  data['deleted'] === false &&
+  data['firebaseUid'] === state.firebaseUid &&
+  data['taxExempt'] === state.taxExempt &&
+  data['created'] === state.created &&
+  (taxIds === undefined || sameTaxIds(data, taxIds));
+
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
 
@@ -64,6 +84,7 @@ export function createFirestoreCustomerRecordStore(
       return db.runTransaction(async (transaction) => {
         const data = (await transaction.get(ref)).data();
         const stored = storedOf(data);
+        if (stored?.final !== true && alreadyHolds(data, state, taxIds)) return 'written' as const; // nothing to change, so no new revision
         const result = decideRevision(stored, false, expected);
         if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
         transaction.set(
@@ -79,6 +100,7 @@ export function createFirestoreCustomerRecordStore(
       return db.runTransaction(async (transaction) => {
         const data = (await transaction.get(ref)).data();
         if (data === undefined) return 'absent' as const;
+        if (data['deleted'] !== true && sameTaxIds(data, state)) return 'written' as const;
         const result = decideRevision(storedOf(data), false, expected);
         if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
         transaction.set(ref, { ...taxIdsFields(state), revision: randomUUID() }, { merge: true });
