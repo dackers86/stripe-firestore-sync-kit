@@ -1,8 +1,8 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { DisplayCatalogue } from './display.js';
-import { priceState, productState } from './mapping.js';
-import type { CatalogueStore, CatalogueStripeClient, Tombstone } from './types.js';
-import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
+import type { CatalogueStore, CatalogueStripeClient } from './types.js';
+import { writePrice, writeProduct } from './write.js';
+import { clientMode, withModeOnHandlers } from '../mode.js';
 
 export interface CatalogueHandlersInput {
   readonly stripe: CatalogueStripeClient;
@@ -31,8 +31,9 @@ function objectId(event: WebhookEvent): unknown {
  *
  * An event only says which product or price changed. The handler fetches the object from Stripe again and writes what Stripe says now, never what
  * the event body says, so a stale or replayed body cannot set a name, an amount or an active flag. An archived object is written as inactive. An
- * object Stripe no longer has is written as a tombstone (inactive and deleted) over the fields it had, and a deleted object is never revived. A
- * object of another mode and an object that is not the one the event named are skipped with a code and nothing is written.
+ * object Stripe no longer has is written as a tombstone (inactive and deleted) over the fields it had, and a deleted object is never revived.
+ * The write is checked against the record's revision, read before the fetch: when the record changed meanwhile, the handler fetches again, up to
+ * five times, and then the delivery fails and is sent again. An object of another mode and an object that is not the one the event named are skipped with a code and nothing is written.
  */
 export function createCatalogueHandlers(
   input: CatalogueHandlersInput,
@@ -46,25 +47,25 @@ export function createCatalogueHandlers(
     throw new TypeError('stripe must provide products.retrieve and prices.retrieve');
   }
   const store = input.catalogue as Partial<CatalogueStore> | undefined;
-  if (typeof store?.applyProduct !== 'function' || typeof store.applyPrice !== 'function') {
-    throw new TypeError('catalogue must provide applyProduct and applyPrice');
+  if (
+    typeof store?.applyProduct !== 'function' ||
+    typeof store.applyPrice !== 'function' ||
+    typeof store.productRevision !== 'function' ||
+    typeof store.priceRevision !== 'function'
+  ) {
+    throw new TypeError(
+      'catalogue must provide applyProduct, applyPrice, productRevision and priceRevision',
+    );
   }
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
-  const gone = (observedAt: number): Tombstone => ({ active: false, deleted: true, observedAt });
+  const deps = { stripe: input.stripe, catalogue: input.catalogue, mode, now };
 
   const onProduct: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !PRODUCT_ID.test(id)) return { skipped: 'no_object_id' };
-    const observedAt = now(); // taken before the fetch: a later fetch always carries a later time
-    const product = await input.stripe.products.retrieve(id);
-    if (product === null) await input.catalogue.applyProduct(id, gone(observedAt));
-    else {
-      const refused = modeRefusal(product.livemode, mode);
-      if (refused !== undefined) return { skipped: refused };
-      if (product.id !== id) return { skipped: 'object_mismatch' };
-      await input.catalogue.applyProduct(id, productState(product, observedAt));
-    }
+    const skipped = await writeProduct(deps, id);
+    if (skipped !== undefined) return skipped;
     await input.display?.refresh(id);
     return undefined;
   };
@@ -72,15 +73,8 @@ export function createCatalogueHandlers(
   const onPrice: EventHandler = async (event) => {
     const id = objectId(event);
     if (typeof id !== 'string' || !PRICE_ID.test(id)) return { skipped: 'no_object_id' };
-    const observedAt = now();
-    const price = await input.stripe.prices.retrieve(id);
-    if (price === null) await input.catalogue.applyPrice(id, gone(observedAt));
-    else {
-      const refused = modeRefusal(price.livemode, mode);
-      if (refused !== undefined) return { skipped: refused };
-      if (price.id !== id) return { skipped: 'object_mismatch' };
-      await input.catalogue.applyPrice(id, priceState(price, observedAt));
-    }
+    const skipped = await writePrice(deps, id);
+    if (skipped !== undefined) return skipped;
     if (input.display !== undefined) {
       const productId = (await input.catalogue.getPrice(id))?.['productId']; // a deleted price keeps the product it had
       if (typeof productId === 'string' && PRODUCT_ID.test(productId))

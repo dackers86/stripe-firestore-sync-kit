@@ -141,7 +141,14 @@ function registeredTypes(): string[] {
     }),
     createCatalogueHandlers({
       stripe: { products: { retrieve: unused }, prices: { retrieve: unused } },
-      catalogue: { applyProduct: unused, applyPrice: unused, getProduct: unused, getPrice: unused },
+      catalogue: {
+        applyProduct: unused,
+        applyPrice: unused,
+        productRevision: unused,
+        priceRevision: unused,
+        getProduct: unused,
+        getPrice: unused,
+      },
     }),
     createEntitlementHandlers({
       erased: false,

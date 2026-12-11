@@ -3,7 +3,12 @@ import { createMemoryEventStore } from '../src/webhook/memory-store.js';
 import { createWebhookHandler, type LogEntry } from '../src/webhook/handler.js';
 import { createCatalogueHandlers } from '../src/catalogue/handlers.js';
 import { createFirestoreCatalogueStore } from '../src/catalogue/firestore-catalogue-store.js';
-import type { CatalogueStripeClient, PriceObject, ProductObject } from '../src/catalogue/types.js';
+import type {
+  CatalogueStore,
+  CatalogueStripeClient,
+  PriceObject,
+  ProductObject,
+} from '../src/catalogue/types.js';
 import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { FAKE_SECRET, eventBody, header } from './support/sign.js';
 
@@ -35,7 +40,14 @@ const price = (over: Partial<PriceObject> = {}): PriceObject => ({
   ...over,
 });
 
-function setup() {
+/** A stored document without its revision mark. */
+const plain = (data: Record<string, unknown> | undefined) => {
+  const rest = { ...data };
+  delete rest['revision'];
+  return rest;
+};
+
+function setup(wrap?: (store: CatalogueStore) => CatalogueStore) {
   const state = {
     product: product() as ProductObject | null | Error,
     price: price() as PriceObject | null | Error,
@@ -69,7 +81,7 @@ function setup() {
     store: events,
     handlers: createCatalogueHandlers({
       stripe,
-      catalogue: createFirestoreCatalogueStore(db),
+      catalogue: wrap?.(createFirestoreCatalogueStore(db)) ?? createFirestoreCatalogueStore(db),
       now: () => clock.ms,
     }),
     now: () => clock.ms,
@@ -96,7 +108,7 @@ describe('product events', () => {
     });
     expect(response).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
     expect(t.calls).toEqual(['product:prod_test_1']);
-    expect(t.db.docs.get(PRODUCT_DOC)).toEqual({
+    expect(plain(t.db.docs.get(PRODUCT_DOC))).toEqual({
       name: 'Pro plan',
       active: true,
       description: 'All features',
@@ -146,7 +158,7 @@ describe('product events', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(1);
-    expect(t.db.transactions).toBe(1);
+    expect(t.db.transactions).toBe(2); // one to read the revision, one to write
   });
 
   it('keeps the newer record when a slow older fetch finishes last (out of order)', async () => {
@@ -198,6 +210,7 @@ describe('product events', () => {
       'images',
       'name',
       'observedAt',
+      'revision',
     ]);
   });
 });
@@ -207,7 +220,7 @@ describe('price events', () => {
     const t = setup();
     await t.send('evt_test_r1', 'price.created', { id: 'price_test_1', unit_amount: 1 });
     expect(t.calls).toEqual(['price:price_test_1']);
-    expect(t.db.docs.get(PRICE_DOC)).toEqual({
+    expect(plain(t.db.docs.get(PRICE_DOC))).toEqual({
       productId: 'prod_test_1',
       active: true,
       currency: 'eur',
@@ -260,7 +273,7 @@ describe('price events', () => {
     expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ active: false, deleted: true });
   });
 
-  it('writes nothing more for a repeat, and keeps a newer record against an older fetch', async () => {
+  it('writes nothing more for a repeat, and a later event writes what Stripe says now', async () => {
     const t = setup();
     await t.send('evt_test_r1', 'price.created', { id: 'price_test_1' });
     expect((await t.send('evt_test_r1', 'price.created', { id: 'price_test_1' })).body).toEqual({
@@ -268,12 +281,25 @@ describe('price events', () => {
       duplicate: true,
     });
     expect(t.calls).toHaveLength(1);
-    t.clock.ms += 60_000;
     t.state.price = price({ unit_amount: 2500 });
     await t.send('evt_test_r2', 'price.updated', { id: 'price_test_1' });
-    t.clock.ms -= 120_000;
-    t.state.price = price({ unit_amount: 100 }); // an older fetch arrives last
-    await t.send('evt_test_r3', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)?.['unitAmount']).toBe(2500);
+  });
+
+  it('fetches again when another delivery wrote the price while a fetch was in flight', async () => {
+    const t = setup();
+    t.state.price = price({ unit_amount: 100 });
+    let release: () => void = () => undefined;
+    t.state.hold = [new Promise<void>((resolve) => (release = resolve))];
+    const reached = new Promise<void>((resolve) => (t.state.entered = resolve));
+    const first = t.send('evt_test_o1', 'price.updated', { id: 'price_test_1' });
+    await reached;
+    t.state.entered = undefined;
+    t.state.price = price({ unit_amount: 2500 });
+    await t.send('evt_test_o2', 'price.updated', { id: 'price_test_1' });
+    release();
+    expect((await first).status).toBe(200);
+    expect(t.calls).toEqual(['price:price_test_1', 'price:price_test_1', 'price:price_test_1']);
     expect(t.db.docs.get(PRICE_DOC)?.['unitAmount']).toBe(2500);
   });
 });
@@ -318,6 +344,78 @@ describe('both kinds of event', () => {
   });
 });
 
+describe('the revision of a record', () => {
+  it('reads a legacy document with no revision field, and the next write adds one', async () => {
+    const t = setup();
+    t.db.docs.set(PRODUCT_DOC, { name: 'Old', active: false, deleted: false, observedAt: 500 });
+    t.db.docs.set(PRICE_DOC, {
+      productId: 'prod_test_1',
+      active: false,
+      deleted: false,
+      observedAt: 500,
+    });
+    await t.send('evt_test_g1', 'product.updated', { id: 'prod_test_1' });
+    await t.send('evt_test_g2', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({ name: 'Pro plan', active: true });
+    expect(typeof t.db.docs.get(PRODUCT_DOC)?.['revision']).toBe('string');
+    expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ unitAmount: 1900, active: true });
+    expect(typeof t.db.docs.get(PRICE_DOC)?.['revision']).toBe('string');
+  });
+
+  it('keeps a legacy deleted record deleted', async () => {
+    const t = setup();
+    t.db.docs.set(PRODUCT_DOC, { name: 'Old', active: false, deleted: true, observedAt: 500 });
+    await t.send('evt_test_g1', 'product.updated', { id: 'prod_test_1' });
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({ name: 'Old', deleted: true });
+  });
+
+  it('retries a conflict with a new fetch, and answers 500 after five conflicts in a row', async () => {
+    let conflicts = 0;
+    const t = setup((real) => ({
+      ...real,
+      applyProduct: (id, state, expected) =>
+        conflicts-- > 0 ? Promise.resolve('conflict') : real.applyProduct(id, state, expected),
+    }));
+    conflicts = 2;
+    expect((await t.send('evt_test_c1', 'product.updated', { id: 'prod_test_1' })).status).toBe(
+      200,
+    );
+    expect(t.calls).toHaveLength(3);
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({ name: 'Pro plan' });
+    conflicts = Infinity;
+    t.calls.length = 0;
+    expect((await t.send('evt_test_c2', 'product.updated', { id: 'prod_test_1' })).status).toBe(
+      500,
+    );
+    expect(t.calls).toHaveLength(5);
+    expect(t.events.size()).toBe(1); // only the first delivery is recorded; Stripe sends the second again
+  });
+
+  it('answers 500 for the deliveries that lose every round when more than five arrive at once, and a redelivery then succeeds', async () => {
+    const t = setup();
+    const send = (i: number) =>
+      t.send(`evt_test_m${String(i)}`, 'product.updated', { id: 'prod_test_1' });
+    const responses = await Promise.all(Array.from({ length: 12 }, (_, i) => send(i)));
+    const failed = responses.flatMap((r, i) => (r.status === 500 ? [i] : []));
+    expect(failed.length).toBeGreaterThan(0);
+    expect(responses.filter((r) => r.status === 200).length).toBeGreaterThanOrEqual(5);
+    for (const i of failed) expect((await send(i)).status).toBe(200); // Stripe sends it again
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({ name: 'Pro plan' });
+  });
+
+  it('lets five simultaneous deliveries for one product all finish with the latest state', async () => {
+    const t = setup();
+    t.state.product = product({ name: 'Latest' });
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        t.send(`evt_test_s${String(i)}`, 'product.updated', { id: 'prod_test_1' }),
+      ),
+    );
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({ name: 'Latest' });
+  });
+});
+
 describe('createCatalogueHandlers', () => {
   it('registers exactly the six event types and refuses an unusable client or store', () => {
     const stripe = {
@@ -335,5 +433,9 @@ describe('createCatalogueHandlers', () => {
     ]);
     expect(() => createCatalogueHandlers({ stripe: {} as never, catalogue })).toThrow(TypeError);
     expect(() => createCatalogueHandlers({ stripe, catalogue: {} as never })).toThrow(TypeError);
+    const withoutRevision = { ...catalogue, productRevision: undefined };
+    expect(() => createCatalogueHandlers({ stripe, catalogue: withoutRevision as never })).toThrow(
+      TypeError,
+    );
   });
 });

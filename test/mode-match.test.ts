@@ -38,7 +38,8 @@ function recorder(writes: string[]): never {
                 return Promise.resolve({ records: [{ id: 'sub_1' }], truncated: false });
               }
               if (name === 'list') return Promise.resolve({ records: [], truncated: false });
-              if (name === 'revision') return Promise.resolve('absent'); // a read
+              if (name === 'revision' || name.endsWith('Revision'))
+                return Promise.resolve('absent'); // a read
               if (name.startsWith('get') || name.startsWith('is'))
                 return Promise.resolve(undefined);
               writes.push(name);
@@ -364,8 +365,11 @@ describe('a one-off catalogue sync', () => {
       const result = await kit.syncCatalogue({
         stripe: {
           mode,
-          products: { list: resolved({ data: [product], has_more: false }) },
-          prices: { list: empty },
+          products: {
+            list: resolved({ data: [product], has_more: false }),
+            retrieve: resolved(product),
+          },
+          prices: { list: empty, retrieve: () => Promise.resolve(null) },
         } as never,
         catalogue: recorder(writes),
       });

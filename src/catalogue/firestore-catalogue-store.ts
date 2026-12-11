@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type { PaymentDatabase } from '../payments/firestore-payment-store.js';
+import { NO_RECORD, decideRevision, revisionOf } from '../revision.js';
 import type { CatalogueStore, PriceState, ProductState, Tombstone } from './types.js';
 
 export interface FirestoreCatalogueStoreOptions {
@@ -12,10 +14,11 @@ const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const DOC_ID = /^[A-Za-z0-9_]{1,200}$/;
 
 /**
- * A catalogue store on Firestore: one document per product and one per price. One transaction reads the document and writes the new state
- * only when it is not older (by the time the kit started fetching it) and the document is not marked deleted. A product or price that Stripe
- * no longer has is written as a tombstone (inactive and deleted) over the fields it had, and never comes back. Writes merge, so fields other code
- * adds are kept. The database has the same small shape as the one the payment store uses.
+ * A catalogue store on Firestore: one document per product and one per price. A product is written in one transaction that checks the document
+ * still has the revision read before the fetch (`revision`, a random mark that every write changes), so no clock is compared; a document written
+ * by an earlier version, with no mark, has the revision of its fetch time. A product that Stripe no longer has is written as a tombstone
+ * (inactive and deleted) over the fields it had, and never comes back. Writes merge, so fields other code adds are kept. The database has the
+ * same small shape as the one the payment store uses.
  */
 export function createFirestoreCatalogueStore(
   db: PaymentDatabase,
@@ -33,21 +36,34 @@ export function createFirestoreCatalogueStore(
     if (!DOC_ID.test(id)) throw new TypeError('not a product or price id');
     return id;
   };
-  const apply = async (
+  /** What the write rule needs of a stored document. */
+  const storedOf = (data: Record<string, unknown> | undefined) => {
+    if (data === undefined) return undefined;
+    const at = data['observedAt'];
+    return {
+      final: data['deleted'] === true,
+      revision: revisionOf(data['revision'], typeof at === 'number' ? at : 0),
+    };
+  };
+  const revisionIn = async (collection: string, id: string): Promise<string> => {
+    const ref = db.collection(collection).doc(checked(id));
+    return db.runTransaction(
+      async (transaction) => storedOf((await transaction.get(ref)).data())?.revision ?? NO_RECORD,
+    );
+  };
+  const applyByRevision = async (
     collection: string,
     id: string,
     state: ProductState | PriceState | Tombstone,
+    expected: string,
   ) => {
     const ref = db.collection(collection).doc(checked(id));
     return db.runTransaction(async (transaction) => {
-      const current = (await transaction.get(ref)).data();
-      if (current !== undefined) {
-        const seen = current['observedAt'];
-        if (typeof seen === 'number' && seen > state.observedAt) return 'stale' as const;
-        if (current['deleted'] === true && !state.deleted) return 'stale' as const;
-      }
-      transaction.set(ref, { ...state }, { merge: true });
-      return 'written' as const;
+      const stored = storedOf((await transaction.get(ref)).data());
+      const result = decideRevision(stored, state.deleted, expected);
+      if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
+      transaction.set(ref, { ...state, revision: randomUUID() }, { merge: true });
+      return result;
     });
   };
   const read = async (collection: string, id: string) => {
@@ -55,8 +71,10 @@ export function createFirestoreCatalogueStore(
     return db.runTransaction(async (transaction) => (await transaction.get(ref)).data());
   };
   return {
-    applyProduct: (id, state) => apply(products, id, state),
-    applyPrice: (id, state) => apply(prices, id, state),
+    productRevision: (id) => revisionIn(products, id),
+    applyProduct: (id, state, expected) => applyByRevision(products, id, state, expected),
+    priceRevision: (id) => revisionIn(prices, id),
+    applyPrice: (id, state, expected) => applyByRevision(prices, id, state, expected),
     getProduct: (id) => read(products, id),
     getPrice: (id) => read(prices, id),
   };

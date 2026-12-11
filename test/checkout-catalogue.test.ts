@@ -49,6 +49,18 @@ const price = (over: Partial<PriceState> = {}): PriceState => ({
   ...over,
 });
 
+/** Writes a record with the revision just read, as a handler does. */
+const seedProduct = async (
+  store: CatalogueStore,
+  id: string,
+  state: Parameters<CatalogueStore['applyProduct']>[1],
+) => store.applyProduct(id, state, await store.productRevision(id));
+const seedPrice = async (
+  store: CatalogueStore,
+  id: string,
+  state: Parameters<CatalogueStore['applyPrice']>[1],
+) => store.applyPrice(id, state, await store.priceRevision(id));
+
 async function setup(
   options: { prices?: Record<string, 'payment' | 'subscription'>; catalogue?: boolean } = {},
 ) {
@@ -66,9 +78,10 @@ async function setup(
       return real.getProduct(id);
     },
   };
-  await real.applyProduct('prod_test_1', product());
-  await real.applyPrice(SYNCED_ONCE, price());
-  await real.applyPrice(
+  await seedProduct(real, 'prod_test_1', product());
+  await seedPrice(real, SYNCED_ONCE, price());
+  await seedPrice(
+    real,
     SYNCED_RECURRING,
     price({ type: 'recurring', interval: 'month', intervalCount: 1 }),
   );
@@ -99,7 +112,7 @@ describe('Checkout with a synced catalogue', () => {
 
   it('keeps the allowlist working, without reading the catalogue, even for a price the catalogue calls archived', async () => {
     const t = await setup();
-    await t.real.applyPrice(ALLOWED, price({ active: false, observedAt: 2_000 }));
+    await seedPrice(t.real, ALLOWED, price({ active: false, observedAt: 2_000 }));
     expect(await t.checkout({ uid: UID, priceId: ALLOWED })).toMatchObject({ ok: true });
     expect(t.reads).toEqual([]);
     expect(t.sessionCalls[0]).toMatchObject({ mode: 'payment' });
@@ -117,14 +130,14 @@ describe('Checkout with a synced catalogue', () => {
 
   it('refuses an archived price, a deleted price, a price of an archived, deleted or missing product, and a price of an unknown type', async () => {
     const t = await setup();
-    await t.real.applyPrice('price_archived1', price({ active: false }));
-    await t.real.applyPrice('price_deleted1', { active: false, deleted: true, observedAt: 1_000 });
-    await t.real.applyProduct('prod_archived', product({ active: false }));
-    await t.real.applyPrice('price_ofArchived1', price({ productId: 'prod_archived' }));
-    await t.real.applyProduct('prod_deleted', { active: false, deleted: true, observedAt: 1_000 });
-    await t.real.applyPrice('price_ofDeleted1', price({ productId: 'prod_deleted' }));
-    await t.real.applyPrice('price_noProduct1', price({ productId: 'prod_never_synced' }));
-    await t.real.applyPrice('price_odd1', price({ type: 'metered_thing' }));
+    await seedPrice(t.real, 'price_archived1', price({ active: false }));
+    await seedPrice(t.real, 'price_deleted1', { active: false, deleted: true, observedAt: 1_000 });
+    await seedProduct(t.real, 'prod_archived', product({ active: false }));
+    await seedPrice(t.real, 'price_ofArchived1', price({ productId: 'prod_archived' }));
+    await seedProduct(t.real, 'prod_deleted', { active: false, deleted: true, observedAt: 1_000 });
+    await seedPrice(t.real, 'price_ofDeleted1', price({ productId: 'prod_deleted' }));
+    await seedPrice(t.real, 'price_noProduct1', price({ productId: 'prod_never_synced' }));
+    await seedPrice(t.real, 'price_odd1', price({ type: 'metered_thing' }));
     for (const priceId of [
       'price_archived1',
       'price_deleted1',
@@ -152,12 +165,12 @@ describe('Checkout with a synced catalogue', () => {
 
   it('follows the catalogue when a price is archived later, and when it is revived', async () => {
     const t = await setup();
-    await t.real.applyPrice(SYNCED_ONCE, price({ active: false, observedAt: 2_000 }));
+    await seedPrice(t.real, SYNCED_ONCE, price({ active: false, observedAt: 2_000 }));
     expect(await t.checkout({ uid: UID, priceId: SYNCED_ONCE })).toEqual({
       ok: false,
       code: 'price_not_allowed',
     });
-    await t.real.applyPrice(SYNCED_ONCE, price({ active: true, observedAt: 3_000 }));
+    await seedPrice(t.real, SYNCED_ONCE, price({ active: true, observedAt: 3_000 }));
     expect(await t.checkout({ uid: UID, priceId: SYNCED_ONCE })).toMatchObject({ ok: true });
   });
 
