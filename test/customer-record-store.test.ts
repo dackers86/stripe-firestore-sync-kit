@@ -41,9 +41,10 @@ describe('the customer record store: written, stale, conflict and absent', () =>
     const store = createFirestoreCustomerRecordStore(db);
     await store.apply('cus_test_1', state(1_000), 'absent');
     const before = db.transactions;
+    const reads = db.reads;
     const mark = await revisionOf(store);
     expect(db.transactions).toBe(before);
-    expect(db.reads).toBe(1);
+    expect(db.reads).toBe(reads + 1);
     const plain = {
       ...db,
       collection: (path: string) => ({
@@ -52,7 +53,14 @@ describe('the customer record store: written, stale, conflict and absent', () =>
       }),
     } as typeof db;
     expect(await revisionOf(createFirestoreCustomerRecordStore(plain))).toBe(mark);
-    expect(db.reads).toBe(1);
+    const without = createFirestoreCustomerRecordStore(plain); // the same answers, from a transaction each
+    const transactions = db.transactions;
+    expect(await without.apply('cus_test_1', state(2_000), mark)).toBe('written');
+    expect(await without.apply('cus_test_1', state(3_000, 'exempt'), 'absent')).toBe('conflict');
+    expect(await without.applyTaxIds('cus_never', list('txi_a', 1), 'absent')).toBe('absent');
+    expect(await without.markDeleted('cus_never', 1)).toBe('absent');
+    expect(db.transactions).toBe(transactions + 4);
+    expect(db.reads).toBe(reads + 1);
   });
 
   it("answers 'conflict' and writes nothing when the record changed after the revision was read", async () => {
@@ -116,6 +124,31 @@ describe('the customer record store: written, stale, conflict and absent', () =>
     expect(db.docs.get(DOC)).toEqual(deleted);
   });
 
+  it('opens no transaction, which locks the document, when there is nothing to write: no change, a conflict, a deleted record, no record', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCustomerRecordStore(db);
+    expect(await store.applyTaxIds('cus_test_1', list('txi_a', 1), 'absent')).toBe('absent');
+    expect(await store.markDeleted('cus_test_1', 1)).toBe('absent');
+    expect(db.transactions).toBe(0);
+    await store.apply('cus_test_1', state(1_000), 'absent', list('txi_a', 1_000));
+    const mark = await revisionOf(store);
+    const written = db.transactions; // the write itself
+    expect(await store.apply('cus_test_1', state(2_000), mark, list('txi_a', 2_000))).toBe(
+      'written',
+    ); // the same fields
+    expect(await store.applyTaxIds('cus_test_1', list('txi_a', 2_000), mark)).toBe('written');
+    expect(await store.apply('cus_test_1', state(3_000, 'exempt'), 'absent')).toBe('conflict'); // not the revision read
+    expect(await store.applyTaxIds('cus_test_1', list('txi_b', 3_000), 'absent')).toBe('conflict');
+    expect(db.transactions).toBe(written);
+    await store.markDeleted('cus_test_1', 4_000);
+    const deleted = db.transactions;
+    const read = await revisionOf(store);
+    expect(await store.apply('cus_test_1', state(5_000, 'exempt'), read)).toBe('stale');
+    expect(await store.applyTaxIds('cus_test_1', list('txi_b', 5_000), read)).toBe('stale');
+    expect(await store.markDeleted('cus_test_1', 6_000)).toBe('written');
+    expect(db.transactions).toBe(deleted);
+  });
+
   it('writes nothing, and keeps the revision, when the record is already marked deleted; a deleted record that still holds a tax exemption is marked', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreCustomerRecordStore(db);
@@ -124,7 +157,7 @@ describe('the customer record store: written, stale, conflict and absent', () =>
     const marked = structuredClone(db.docs.get(DOC));
     const transactions = db.transactions;
     expect(await store.markDeleted('cus_test_1', 7_000)).toBe('written');
-    expect(db.transactions).toBe(transactions + 1); // it looked, and did not write
+    expect(db.transactions).toBe(transactions); // it looked with a plain read, and opened no transaction
     expect(db.docs.get(DOC)).toEqual(marked);
     db.docs.set(DOC, { ...marked, taxExempt: 'exempt' }); // deleted, but not as the kit marks it: every field is compared
     expect(await store.markDeleted('cus_test_1', 8_000)).toBe('written');

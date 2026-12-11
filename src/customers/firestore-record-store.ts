@@ -3,6 +3,7 @@ import { NO_RECORD, decideRevision, revisionOf } from '../revision.js';
 import type {
   FirestorePaymentStoreOptions,
   PaymentDatabase,
+  PaymentDocumentRef,
 } from '../payments/firestore-payment-store.js';
 import type { CustomerRecordState, CustomerRecordStore, TaxIdsState } from './types.js';
 
@@ -67,17 +68,50 @@ export function createFirestoreCustomerRecordStore(
       ),
     };
   };
+  /** A plain read, outside a transaction, when the database has one on its document reference: it takes no lock. */
+  const peek = async (
+    ref: PaymentDocumentRef,
+  ): Promise<{ data(): Record<string, unknown> | undefined } | undefined> =>
+    ref.get === undefined ? undefined : ref.get();
+  /** What a write of `state` on a record as `data` comes to: `write` when the record is to be written, else the answer. */
+  const decideApply = (
+    data: Record<string, unknown> | undefined,
+    state: CustomerRecordState,
+    expected: string,
+    taxIds: TaxIdsState | undefined,
+  ): 'write' | 'written' | 'stale' | 'conflict' => {
+    const stored = storedOf(data);
+    if (stored?.final !== true && alreadyHolds(data, state, taxIds)) return 'written'; // nothing to change, so no new revision
+    const result = decideRevision(stored, false, expected);
+    return result === 'written' ? 'write' : result === 'final' ? 'stale' : result;
+  };
+  const decideTaxIds = (
+    data: Record<string, unknown> | undefined,
+    state: TaxIdsState,
+    expected: string,
+  ): 'write' | 'written' | 'stale' | 'conflict' | 'absent' => {
+    if (data === undefined) return 'absent';
+    if (data['deleted'] !== true && sameTaxIds(data, state)) return 'written';
+    const result = decideRevision(storedOf(data), false, expected);
+    return result === 'written' ? 'write' : result === 'final' ? 'stale' : result;
+  };
+  const decideDeleted = (
+    data: Record<string, unknown> | undefined,
+  ): 'write' | 'written' | 'absent' => {
+    if (data === undefined) return 'absent';
+    return data['deleted'] === true && data['taxExempt'] === null ? 'written' : 'write'; // already marked: nothing to change
+  };
   return {
     async revision(customerId: string) {
       const ref = refOf(customerId);
       // Only a value read before the fetch is needed; the write checks it inside its transaction. A plain read takes no lock, so many handlers
       // that read it do not wait for each other or for a write.
-      const read = (): Promise<{ data(): Record<string, unknown> | undefined }> =>
-        ref.get === undefined
-          ? db.runTransaction((transaction) => transaction.get(ref))
-          : ref.get();
-      return storedOf((await read()).data())?.revision ?? NO_RECORD;
+      const read =
+        (await peek(ref)) ?? (await db.runTransaction((transaction) => transaction.get(ref)));
+      return storedOf(read.data())?.revision ?? NO_RECORD;
     },
+    // The three writes look first with a plain read and open a transaction, which locks the one document, only for a write that is to be made:
+    // many events for one customer then do not queue for the lock to find out that there is nothing to do. The transaction decides again.
     async apply(
       customerId: string,
       state: CustomerRecordState,
@@ -85,38 +119,46 @@ export function createFirestoreCustomerRecordStore(
       taxIds?: TaxIdsState,
     ) {
       const ref = refOf(customerId);
+      const snapshot = await peek(ref);
+      if (snapshot !== undefined) {
+        const first = decideApply(snapshot.data(), state, expected, taxIds);
+        if (first !== 'write') return first;
+      }
       return db.runTransaction(async (transaction) => {
-        const data = (await transaction.get(ref)).data();
-        const stored = storedOf(data);
-        if (stored?.final !== true && alreadyHolds(data, state, taxIds)) return 'written' as const; // nothing to change, so no new revision
-        const result = decideRevision(stored, false, expected);
-        if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
+        const decided = decideApply((await transaction.get(ref)).data(), state, expected, taxIds);
+        if (decided !== 'write') return decided;
         transaction.set(
           ref,
           { ...state, ...taxIdsFields(taxIds), revision: randomUUID() },
           { merge: true },
         );
-        return result;
+        return 'written' as const;
       });
     },
     async applyTaxIds(customerId: string, state: TaxIdsState, expected: string) {
       const ref = refOf(customerId);
+      const snapshot = await peek(ref);
+      if (snapshot !== undefined) {
+        const first = decideTaxIds(snapshot.data(), state, expected);
+        if (first !== 'write') return first;
+      }
       return db.runTransaction(async (transaction) => {
-        const data = (await transaction.get(ref)).data();
-        if (data === undefined) return 'absent' as const;
-        if (data['deleted'] !== true && sameTaxIds(data, state)) return 'written' as const;
-        const result = decideRevision(storedOf(data), false, expected);
-        if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
+        const decided = decideTaxIds((await transaction.get(ref)).data(), state, expected);
+        if (decided !== 'write') return decided;
         transaction.set(ref, { ...taxIdsFields(state), revision: randomUUID() }, { merge: true });
-        return result;
+        return 'written' as const;
       });
     },
     async markDeleted(customerId: string, observedAt: number) {
       const ref = refOf(customerId);
+      const snapshot = await peek(ref);
+      if (snapshot !== undefined) {
+        const first = decideDeleted(snapshot.data());
+        if (first !== 'write') return first;
+      }
       return db.runTransaction(async (transaction) => {
-        const current = (await transaction.get(ref)).data();
-        if (current === undefined) return 'absent' as const;
-        if (current['deleted'] === true && current['taxExempt'] === null) return 'written' as const; // already marked: nothing to change, so no new revision
+        const decided = decideDeleted((await transaction.get(ref)).data());
+        if (decided !== 'write') return decided;
         transaction.set(
           ref,
           { deleted: true, taxExempt: null, observedAt, revision: randomUUID() },
