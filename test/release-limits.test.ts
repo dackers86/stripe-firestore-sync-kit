@@ -16,11 +16,8 @@ const AHEAD = 3_600_000;
 
 describe('the 0.0.1 limits in docs/operations.md', () => {
   it('names the stores that are ordered by instance clocks and how a record is corrected', () => {
-    expect(section).toContain(
-      '**Customer records and the catalogue: ordered by instance clocks.**',
-    );
+    expect(section).toContain('**Customer records: ordered by instance clocks.**');
     expect(section).toContain('**Entitlements** follow the same rule.');
-    expect(section).toContain('run `syncCatalogue` again');
     expect(section).toContain('compare it with the object in Stripe');
   });
 
