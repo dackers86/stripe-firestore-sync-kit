@@ -66,38 +66,15 @@ export function createFirestoreCatalogueStore(
       return result;
     });
   };
-  const apply = async (
-    collection: string,
-    id: string,
-    state: ProductState | PriceState | Tombstone,
-  ) => {
-    const ref = db.collection(collection).doc(checked(id));
-    return db.runTransaction(async (transaction) => {
-      const current = (await transaction.get(ref)).data();
-      if (current !== undefined) {
-        const seen = current['observedAt'];
-        if (typeof seen === 'number' && seen > state.observedAt) return 'stale' as const;
-        if (current['deleted'] === true && !state.deleted) return 'stale' as const;
-      }
-      transaction.set(ref, { ...state }, { merge: true });
-      return 'written' as const;
-    });
-  };
   const read = async (collection: string, id: string) => {
     const ref = db.collection(collection).doc(checked(id));
     return db.runTransaction(async (transaction) => (await transaction.get(ref)).data());
   };
   return {
     productRevision: (id) => revisionIn(products, id),
-    applyProduct: (id, state, expected) =>
-      expected === undefined
-        ? apply(products, id, state)
-        : applyByRevision(products, id, state, expected),
+    applyProduct: (id, state, expected) => applyByRevision(products, id, state, expected),
     priceRevision: (id) => revisionIn(prices, id),
-    applyPrice: (id, state, expected) =>
-      expected === undefined
-        ? apply(prices, id, state)
-        : applyByRevision(prices, id, state, expected),
+    applyPrice: (id, state, expected) => applyByRevision(prices, id, state, expected),
     getProduct: (id) => read(products, id),
     getPrice: (id) => read(prices, id),
   };
