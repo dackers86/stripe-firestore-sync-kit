@@ -100,7 +100,12 @@ describe('the installation guide matches the code', () => {
       'Catalogue (`createCatalogueHandlers`)': Object.keys(
         kit.createCatalogueHandlers({
           stripe: { products: { retrieve: noop }, prices: { retrieve: noop } },
-          catalogue: { applyProduct: noop, applyPrice: noop },
+          catalogue: {
+            applyProduct: noop,
+            applyPrice: noop,
+            productRevision: noop,
+            priceRevision: noop,
+          },
         } as never),
       ),
     };
