@@ -16,6 +16,10 @@
 // the `dist_tag` input names (`latest` by default, or `next`): a tarball file is published under the tag given on the command line, not the
 // one in its publishConfig. Publishing under `latest` also moves `next` to the same version, so `next` never points below `latest`. The
 // `verbose` input, off by default, makes npm log those requests in detail.
+//
+// Both publish jobs refuse unless a deployed run is recorded as passed for the exact package: the by-hand path takes the sha256 of the
+// package's uncompressed tar as the `deployed_run_sha256` input, the push path takes it from the repository variable DEPLOYED_RUN_SHA256, and
+// each compares it with the uncompressed tar of the package built in the run (the same on every machine, unlike the gzip file) before npm runs.
 
 export const RELEASE_WORKFLOW = 'release.yml';
 
@@ -34,6 +38,11 @@ on:
         description: sha256 the packed tarball must have
         required: true
         type: string
+      deployed_run_sha256:
+        description: sha256 of the uncompressed tar of the package that a deployed run passed for; needed to publish
+        required: false
+        type: string
+        default: ''
       publish:
         description: Publish the tarball once it is built and checked
         required: false
@@ -121,6 +130,13 @@ jobs:
       - uses: actions/download-artifact@PIN
         with:
           name: package
+      - env:
+          DEPLOYED: \${{ vars.DEPLOYED_RUN_SHA256 }}
+          VERSION: \${{ needs.release.outputs.version }}
+        run: |
+          [[ "$DEPLOYED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no deployed run is recorded as passed for this package: give the sha256 of its uncompressed tar"; exit 1; }
+          actual="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum | cut -d ' ' -f 1)"
+          test "$actual" = "$DEPLOYED" || { echo "::error::the uncompressed tar of this package has sha256 $actual, not $DEPLOYED, the one a deployed run passed for"; exit 1; }
       - uses: actions/setup-node@PIN
         with:
           node-version: 24
@@ -211,6 +227,13 @@ jobs:
           sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
           actual="\${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+      - env:
+          DEPLOYED: \${{ inputs.deployed_run_sha256 }}
+          VERSION: \${{ needs.tag-build.outputs.version }}
+        run: |
+          [[ "$DEPLOYED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no deployed run is recorded as passed for this package: give the sha256 of its uncompressed tar"; exit 1; }
+          actual="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum | cut -d ' ' -f 1)"
+          test "$actual" = "$DEPLOYED" || { echo "::error::the uncompressed tar of this package has sha256 $actual, not $DEPLOYED, the one a deployed run passed for"; exit 1; }
       - uses: actions/setup-node@PIN
         with:
           node-version: 24
