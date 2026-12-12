@@ -1,6 +1,6 @@
 # stripe-firestore-sync-kit
 
-[![npm](https://img.shields.io/npm/v/@dacks_developer/stripe-firestore-sync-kit)](https://www.npmjs.com/package/@dacks_developer/stripe-firestore-sync-kit)
+[![ci](https://github.com/dackers86/stripe-firestore-sync-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dackers86/stripe-firestore-sync-kit/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@dacks_developer/stripe-firestore-sync-kit)](https://www.npmjs.com/package/@dacks_developer/stripe-firestore-sync-kit)
 
 > [!IMPORTANT]
 > ⚠️ **This is an independent community project.** It is not affiliated with, endorsed by or maintained by Stripe or Google. Stripe, Firebase and Firestore are trademarks of their respective owners.
