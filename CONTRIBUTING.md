@@ -45,6 +45,8 @@ For the function kit, `npm run kit:bundle -- PROJECT/function-kits/stripe/source
 
 Merges are squash-only. The squash commit takes the pull request title as its subject and the pull request body as its message, so both must follow the commit and pull request rules in AGENTS.md. A co-author trailer on any commit stops a merge.
 
+The merge helper gives GitHub that subject and body itself, because the message GitHub writes by itself can gain a co-author line.
+
 ## For maintainers
 
 - Merges are made with `node scripts/merge-helper.mjs` from a clean checkout of `main`, never from the branch of the pull request.
