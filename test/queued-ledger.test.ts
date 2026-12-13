@@ -63,6 +63,22 @@ describe.each(Object.entries(LEDGERS))('the queued records of the %s ledger', (_
     ]);
     expect(await ledger.findQueued(before, 1000)).toHaveLength(1000);
   });
+
+  it('answers exactly the limit when the queued records are one more than the limit, across a page boundary', async () => {
+    const ledger = make();
+    // limit + 1 records: the limit is one scan page, so the extra record starts a second page and is the newest, so it is the one left out.
+    const limit = QUEUED_SCAN_LIMIT;
+    const total = limit + 1;
+    const id = (i: number) => `evt_${String(i).padStart(5, '0')}`;
+    for (let i = 0; i < total; i += 1) await ledger.reserve(record(id(i), START_MS + i * 1000));
+    const before = new Date(START_MS + 365 * 24 * HOUR_MS).toISOString();
+    const found = (await ledger.findQueued(before, limit)).map((r) => r.id);
+    expect(found).toHaveLength(limit);
+    expect(found[0]).toBe(id(0));
+    expect(found.at(-1)).toBe(id(limit - 1));
+    expect(found).not.toContain(id(total - 1));
+    expect(await ledger.findQueued(before, total)).toHaveLength(total);
+  });
 });
 
 const BEFORE = new Date(START_MS + HOUR_MS).toISOString();
