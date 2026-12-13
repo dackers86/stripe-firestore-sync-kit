@@ -14,7 +14,7 @@ The command asks for the name of the kit, of an instance and for the region of i
 
 ### Non-interactive install
 
-In a script or a CI job, where nobody can answer a prompt, add `--force`, which answers the prompts yes, and `--no-configure`, which skips the parameter prompts:
+In a script or a CI job, where nobody can answer a prompt, add `--force`, which accepts the confirmation prompts, and `--no-configure`, which skips the parameter prompts:
 
 ```sh
 firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next --force --no-configure
@@ -122,7 +122,7 @@ firebase functions:secrets:set ERASED_MARK_KEY
 firebase deploy --only functions:<instance>
 ```
 
-Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint. Do not run `firebase functions:secrets:prune` in a project with other functions: it destroys every secret that no deployed function uses.
+Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint. `firebase functions:secrets:prune` destroys the versions of secrets managed by the Firebase CLI that no deployed function uses, so check which functions use a secret before you run it.
 
 ## Function names, updating and uninstalling
 
