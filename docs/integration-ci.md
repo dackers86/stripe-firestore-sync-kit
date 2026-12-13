@@ -6,7 +6,7 @@
 
 - Starts on a weekly schedule (Tuesdays, 06:23 UTC) or by hand, and never on a push, a pull request or `pull_request_target`. A test checks this.
 - Does nothing unless the repository variable `INTEGRATION_CI_ENABLED` is exactly `true` (the kill switch: set it to anything else, or delete it, to stop the run), and only for the main branch, so a manual start from another branch is skipped.
-- Checks out main without keeping the token, installs the Stripe CLI at a pinned version after checking its checksum, and runs the suite with the Stripe key in the environment of that one step only. Before any Stripe call the step stops if the key is missing or is not a test-mode secret key; it never prints the key, and the workflow never prints the environment.
+- Checks out main without keeping the token, installs the Stripe CLI at a pinned version after checking its checksum, and runs the suite with the Stripe key in the environment of that one step only. Before any Stripe call the step stops if the key is missing or is not a test-mode secret key (`sk_test_`) or restricted key (`rk_test_`), so a live key is never accepted; it never prints the key, and the workflow never prints the environment.
 - Every object a run creates is tagged and cleaned up as [integration-tests.md](integration-tests.md) says, and the rules for the shared test account are unchanged: an untagged object is never deleted or archived.
 - Runs one at a time (a concurrency group), with a time limit of 45 minutes.
 - On a failure, a separate job with no secret and the permission to write issues opens one issue labelled `integration-ci`, or adds a comment to the one that is open. It holds the address of the run and nothing from its output; close the issue when the cause is fixed.

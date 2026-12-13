@@ -4,11 +4,36 @@
 
 ## Prerequisites
 
-- A Stripe test-mode secret key in the environment variable `STRIPE_TEST_SECRET_KEY`. A live or restricted key is refused before any request. The key goes only to the test process, never to the emulator, and is never printed.
+- A Stripe test-mode secret key (`sk_test_`) or restricted key (`rk_test_`, see [below](#a-restricted-key)) in the environment variable `STRIPE_TEST_SECRET_KEY`. A live key is refused before any request. The key goes only to the test process, never to the emulator, and is never printed.
 - The [Stripe CLI](https://docs.stripe.com/stripe-cli) on the path.
 - Java 21 for the Firestore emulator (`JAVA_HOME`). The command starts the Firestore, Auth and Cloud Functions emulators together; the Functions emulator runs the small codebase in `test/functions-fixture`. The Firebase CLI is the `firebase-tools` development dependency (`npm ci` installs it), so nothing else is needed for the emulators. The command builds the package first (the fixture loads `dist`).
 
 With any of these missing the command prints one line per missing item and exits 0 without running a test.
+
+## A restricted key
+
+The suite creates, changes and deletes objects in the sandbox, so a restricted key needs more than a deployed function does. The rows below are read from the code of the tests and of the kit, by the rule in the [installation guide](installation-guide.md#restricted-key-permissions). The suite has not been run with a restricted key, the names the Dashboard uses for the resources were not checked, and what the Stripe CLI needs for `stripe listen` and `stripe trigger` is not listed. When a permission is missing, Stripe answers with an error that names it.
+
+| Resource                      | Access |
+| ----------------------------- | ------ |
+| Customers, with their tax IDs | Write  |
+| Products                      | Write  |
+| Prices                        | Write  |
+| PaymentMethods                | Write  |
+| PaymentIntents                | Write  |
+| SetupIntents                  | Write  |
+| Ephemeral keys                | Write  |
+| Subscriptions                 | Write  |
+| Subscription Schedules        | Write  |
+| Checkout Sessions             | Write  |
+| Invoices                      | Write  |
+| Refunds                       | Write  |
+| Disputes                      | Write  |
+| Test clocks                   | Write  |
+| Webhook endpoints             | Write  |
+| Charges                       | Read   |
+| Events                        | Read   |
+| Account                       | Read   |
 
 ## What the output holds
 
