@@ -115,6 +115,34 @@ describe('npm run audit', () => {
     }
   }, 90_000);
 
+  it.each([
+    ['stripe', 'a shipped package', 1],
+    ['eslint', 'a development tool', 0],
+  ])(
+    'reads a moderate advisory in %s, %s',
+    async (name, _kind, code) => {
+      const advisory = {
+        id: 2,
+        url: 'https://example.com/moderate',
+        title: 'made up for this test',
+        severity: 'moderate',
+        vulnerable_versions: '*',
+      };
+      const registry = await standIn(200, { [name]: [advisory] });
+      try {
+        const result = await npm(['run', 'audit'], root, registry.url);
+        expect(result.code, result.out).toBe(code);
+        expect(result.out).toContain(
+          code === 1 ? `node_modules/${name} is shipped` : 'shipped packages: no advisory',
+        );
+        expectNoName(registry.requests);
+      } finally {
+        registry.close();
+      }
+    },
+    90_000,
+  );
+
   it('hands npm a copy that holds neither name', () => {
     const copy = auditCopy(json('package.json'), json('package-lock.json'));
     for (const name of NAMES) expect(JSON.stringify(copy)).not.toContain(name);
@@ -170,6 +198,8 @@ describe('installing', () => {
     for (const page of pages.filter((name) => name !== 'scripts/audit.mjs')) {
       expect(read(page), page).not.toMatch(/`npm audit(?! fix)[^`]*`|'npm', \['audit'/);
     }
-    expect(json('package.json').scripts.audit).toBe('node scripts/audit.mjs --audit-level=high');
+    expect(json('package.json').scripts.audit).toBe(
+      'node scripts/audit.mjs --audit-level=high --shipped',
+    );
   });
 });

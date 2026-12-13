@@ -35,7 +35,7 @@ Expected result: all commands exit 0 and print their pass counts. A pull request
 
 ## Advisories and install warnings
 
-None of the packages with an advisory is in the runtime tree of the published package: a test builds that tree from the lock file, the way the shrinkwrap is made at pack time, and checks it. `npm run audit` fails only at high severity and passes, so a moderate finding does not fail the checks; read the full report with `npm run audit -- --audit-level=low`. Never run the audit command of the package manager by itself in this repository: when its first request fails, a second one carries the package name to the registry. `npm run audit` audits a copy under a placeholder name, and `.npmrc` turns the audit during an install off.
+None of the packages with an advisory is in the runtime tree of the published package: a test builds that tree from the lock file, the way the shrinkwrap is made at pack time, and checks it. `npm run audit` fails at high severity anywhere, and at any severity in a package that the published `npm-shrinkwrap.json` installs, so a moderate finding in a development tool does not fail the checks; read the full report with `npm run audit -- --audit-level=low`. Never run the audit command of the package manager by itself in this repository: when its first request fails, a second one carries the package name to the registry. `npm run audit` audits a copy under a placeholder name, and `.npmrc` turns the audit during an install off.
 
 Four advisories in `qs` (below 6.16.1) were fixed by an override: `typed-rest-client` pins an older `qs`, and `package.json` makes it use 6.16.2, which other packages here already use. Remove the override when `typed-rest-client` no longer pins it.
 
