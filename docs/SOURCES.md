@@ -89,6 +89,8 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 26 Nov 2026
 | Firebase blog feed | https://firebase.blog/rss.xml | the RSS item shape (title, link, guid, date) that the watcher's parser reads and its fixture copies | 2026-11-19 |
 | Stripe: API changelog | https://docs.stripe.com/changelog | the dated version headings (for example 2026-10-28.endive) that the watcher reads as one entry each | 2026-11-19 |
 | Stripe: upgrades | https://docs.stripe.com/upgrades | the page headings, which the watcher hashes to notice a change | 2026-11-19 |
+| Stripe: migrate from snapshot events to thin events | https://docs.stripe.com/webhooks/migrate-snapshot-to-thin-events | a thin event carries its id, its type and a link to the object, not the object, and fetching the object returns its latest state, not its state at the event time; the kit stays on snapshot events for that reason | 2026-12-13 |
+| Stripe: upgrades, snapshot events | https://docs.stripe.com/upgrades | snapshot events are kept when an integration needs a point-in-time view of the object; no retirement date is published for them | 2026-12-13 |
 | Firestore: release notes | https://cloud.google.com/firestore/docs/release-notes | the dated headings (for example October 22, 2026) that the watcher reads as one entry each | 2026-11-19 |
 | Firebase: release notes | https://firebase.google.com/support/releases | the dated headings and the product headings under them | 2026-11-19 |
 | Firebase: Extensions | https://firebase.google.com/docs/extensions | the page headings, which the watcher hashes to notice a new migration or function kit page | 2026-11-19 |
