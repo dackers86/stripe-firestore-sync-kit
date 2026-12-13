@@ -1,7 +1,7 @@
 // Runs the integration tests (test/integration): the Firestore emulator plus the real Stripe TEST-mode API, with the Stripe CLI forwarding
 // events to a local webhook server. Not part of `npm run ci`. The key is read from the environment variable STRIPE_TEST_SECRET_KEY by the
-// test process only: it is never printed, never put on a command line and never written to a file. A live or restricted key is refused
-// here before any request (exit 2). A missing key, Stripe CLI or Java runtime skips the run with a plain message (exit 0).
+// test process only: it is never printed, never put on a command line and never written to a file. A test-mode secret or restricted key is taken; a
+// live key is refused here before any request (exit 2). A missing key, Stripe CLI or Java runtime skips the run with a plain message (exit 0).
 import { spawn, spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { setTimeout } from 'node:timers';
@@ -50,17 +50,17 @@ function waitForPort(host, port, timeoutMs) {
   });
 }
 
-const TEST_SECRET_KEY = /^sk_test_[A-Za-z0-9]{8,200}$/;
+const TEST_KEY = /^(?:sk|rk)_test_[A-Za-z0-9]{8,200}$/; // secret or restricted, test mode only
 
 /** -> { run: true } or { run: false, exitCode, messages }. No message ever contains the key. */
 export function checkPrerequisites({ env, stripeCli, java }) {
   const key = env['STRIPE_TEST_SECRET_KEY'];
-  if (key !== undefined && key !== '' && !TEST_SECRET_KEY.test(key)) {
+  if (key !== undefined && key !== '' && !TEST_KEY.test(key)) {
     return {
       run: false,
       exitCode: 2,
       messages: [
-        'STRIPE_TEST_SECRET_KEY is not a test-mode secret key (sk_test_...); nothing was run.',
+        'STRIPE_TEST_SECRET_KEY is not a test-mode secret or restricted key (sk_test_... or rk_test_...); nothing was run.',
       ],
     };
   }
@@ -75,7 +75,9 @@ export function checkPrerequisites({ env, stripeCli, java }) {
   }
   const messages = [];
   if (key === undefined || key === '') {
-    messages.push('STRIPE_TEST_SECRET_KEY is not set: set it to a Stripe test-mode secret key.');
+    messages.push(
+      'STRIPE_TEST_SECRET_KEY is not set: set it to a Stripe test-mode secret or restricted key.',
+    );
   }
   if (!stripeCli)
     messages.push(

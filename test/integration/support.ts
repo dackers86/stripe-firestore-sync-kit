@@ -3,7 +3,6 @@ import { spawn, execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { promisify } from 'node:util';
-import { assertTestModeKey } from '../../src/test-key.js';
 import type { WebhookRequest, WebhookResponse } from '../../src/webhook/handler.js';
 
 const run = promisify(execFile);
@@ -14,11 +13,15 @@ const LEFTOVER_AGE_S = 3_600;
 /** The exact shape of a tag made by `runTag`; nothing else counts as a tag. */
 const TAG_VALUE = /^kit-it-[a-f0-9]{12}$/;
 
+/** A test-mode secret or restricted key. The library's `assertTestModeKey` takes a secret key only, so the suite has its own check. */
+const TEST_KEY = /^(?:sk|rk)_test_[A-Za-z0-9]{8,200}$/;
+
 /** The key for this run, from the environment only; undefined when the suite should skip. A key that is not a test key throws first. */
 export function integrationKey(): string | undefined {
   const key = process.env['STRIPE_TEST_SECRET_KEY'];
   if (key === undefined || key === '') return undefined;
-  assertTestModeKey(key);
+  if (!TEST_KEY.test(key))
+    throw new TypeError('the Stripe API key must be a test-mode secret or restricted key');
   return key;
 }
 

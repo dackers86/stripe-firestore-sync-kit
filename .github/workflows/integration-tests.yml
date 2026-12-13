@@ -53,8 +53,8 @@ jobs:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
         run: |
           case "$STRIPE_TEST_SECRET_KEY" in
-            sk_test_?*) ;;
-            *) echo "The Stripe key secret is missing or is not a test-mode secret key; nothing was run."; exit 1 ;;
+            sk_test_?* | rk_test_?*) ;;
+            *) echo "The Stripe key secret is missing or is not a test-mode secret or restricted key; nothing was run."; exit 1 ;;
           esac
           npm run test:integration
 

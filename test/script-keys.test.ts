@@ -17,15 +17,17 @@ const read = (path: string): string => readFileSync(resolve(root, path), 'utf8')
 /** Key-shaped fakes built at run time, so no key-shaped literal sits in the repository. */
 const fake = (kind: string, mode: string): string =>
   [kind, mode, 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('_');
-const NOT_TEST_SECRET = [fake('sk', 'live'), fake('rk', 'live'), fake('rk', 'test')];
+const LIVE = [fake('sk', 'live'), fake('rk', 'live')];
+/** The library and the checkout smoke run take a test-mode secret key only; the integration run also takes a restricted test-mode key. */
+const NOT_TEST_SECRET = [...LIVE, fake('rk', 'test')];
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-describe('what writes to Stripe takes a test-mode secret key only', () => {
-  it.each(NOT_TEST_SECRET)('the integration run refuses %#, before anything starts', (key) => {
+describe('what writes to Stripe takes a test-mode key only', () => {
+  it.each(LIVE)('the integration run refuses %#, before anything starts', (key) => {
     const verdict = (
       checkPrerequisites as (input: object) => {
         run: boolean;
@@ -37,9 +39,19 @@ describe('what writes to Stripe takes a test-mode secret key only', () => {
     expect(verdict.messages.join(' ')).not.toContain(key);
   });
 
-  it.each(NOT_TEST_SECRET)('the integration tests refuse %# when run on their own', (key) => {
+  it('the integration run and its tests take a restricted test-mode key', () => {
+    const key = fake('rk', 'test');
+    const verdict = (checkPrerequisites as (input: object) => { run: boolean; messages: string[] })(
+      { env: { STRIPE_TEST_SECRET_KEY: key }, stripeCli: true, java: true },
+    );
+    expect(verdict).toMatchObject({ run: true });
     vi.stubEnv('STRIPE_TEST_SECRET_KEY', key);
-    expect(() => integrationKey()).toThrow('test-mode secret key');
+    expect(integrationKey()).toBe(key);
+  });
+
+  it.each(LIVE)('the integration tests refuse %# when run on their own', (key) => {
+    vi.stubEnv('STRIPE_TEST_SECRET_KEY', key);
+    expect(() => integrationKey()).toThrow('test-mode secret or restricted key');
     expect(() => integrationKey()).not.toThrow(key);
   });
 
@@ -68,7 +80,7 @@ describe('the setup check', () => {
   it.each([
     [fake('sk', 'live'), 'FAIL api_key', 'live-mode key'],
     [fake('rk', 'live'), 'FAIL api_key', 'live-mode key'],
-    [fake('rk', 'test'), 'FAIL api_key', 'restricted test-mode key'],
+    [fake('rk', 'test'), 'ok api_key', 'restricted test-mode key'],
     [fake('sk', 'test'), 'ok api_key', 'test-mode secret key'],
   ])('says which mode it saw and makes no request to Stripe (%#)', async (key, line, mode) => {
     const fetched = vi.spyOn(globalThis, 'fetch');
