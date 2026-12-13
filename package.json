@@ -119,7 +119,7 @@
     "okf:check": "node scripts/okf-check.mjs okf --package package.json",
     "okf:check:stale": "node scripts/okf-check.mjs okf --package package.json --fail-on-stale",
     "test:okf": "node --test scripts/okf-check.test.mjs",
-    "test:merge-helper": "node --test scripts/merge-helper.test.mjs"
+    "test:merge-helper": "node --test scripts/merge-helper.test.mjs && node scripts/check-main-commit.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
