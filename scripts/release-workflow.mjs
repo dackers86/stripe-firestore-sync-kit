@@ -11,7 +11,8 @@
 // that may ask for an identity token checks out no code and installs nothing from the repository.
 //
 // A second path is started by hand (workflow_dispatch) and never runs release-please. It builds an existing version tag that is on main and
-// whose package.json holds that version, runs the same checks, packs the package and fails unless the tarball has the sha256 given as input.
+// whose package.json holds that version, runs the same checks, packs the package and fails unless the uncompressed tar of the tarball has the sha256
+// given as input (the gzip file itself differs between macOS and Linux for the same package).
 // Only when the `publish` input is true, and again in the environment `npm-publish`, does it publish that same tarball, under the npm tag
 // the `dist_tag` input names (`latest` by default, or `next`): a tarball file is published under the tag given on the command line, not the
 // one in its publishConfig. Publishing under `latest` also moves `next` to the same version, so `next` never points below `latest`. The
@@ -31,7 +32,7 @@ on:
         required: true
         type: string
       expected_sha256:
-        description: sha256 the packed tarball must have
+        description: sha256 of the uncompressed tar of the packed package (gzip -dc <file>.tgz | sha256sum)
         required: true
         type: string
       publish:
@@ -176,7 +177,7 @@ jobs:
           VERSION: \${{ steps.tag.outputs.version }}
         run: |
           file="dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz"
-          echo "$file: sha256 $(sha256sum "$file" | cut -d ' ' -f 1), $(tar -tzf "$file" | wc -l) files"
+          echo "$file: sha256 of the uncompressed tar $(gzip -dc "$file" | sha256sum | cut -d ' ' -f 1), $(tar -tzf "$file" | wc -l) files"
       - uses: actions/upload-artifact@PIN
         with:
           name: tag-package
@@ -187,7 +188,7 @@ jobs:
           EXPECTED: \${{ inputs.expected_sha256 }}
           VERSION: \${{ steps.tag.outputs.version }}
         run: |
-          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          sum="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum)"
           actual="\${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
 
@@ -208,7 +209,7 @@ jobs:
           EXPECTED: \${{ inputs.expected_sha256 }}
           VERSION: \${{ needs.tag-build.outputs.version }}
         run: |
-          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          sum="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum)"
           actual="\${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
       - uses: actions/setup-node@PIN
