@@ -4,13 +4,23 @@ This page sets up the function kit in a Firebase project: the three functions, t
 
 ## Install
 
-Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later), in the project folder:
+Install the kit with the Firebase CLI (firebase-tools 15.32.0 or later) and Node.js 22 or later ([requirements](installation-guide.md#before-you-install)), in the project folder:
 
 ```sh
 firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next
 ```
 
 The command asks for the name of the kit, of an instance and for the region of its functions, writes the kit into `function-kits/<kit>/source` and adds it to `firebase.json`. Then give the instance its settings and secrets (steps 4 to 6 below, in the folders it wrote), merge the rules, and deploy.
+
+### Non-interactive install
+
+In a script or a CI job, where nobody can answer a prompt, add `--force`, which accepts the confirmation prompts, and `--no-configure`, which skips the parameter prompts:
+
+```sh
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next --force --no-configure
+```
+
+`--no-configure` does not ask for the region, so set `FUNCTION_DEFAULT_REGION` in the instance's `.env.local` (step 4 below) before you deploy. `--force` also accepts the confirmation for a package that is not one of Firebase's own kits, so check the package name before you run it.
 
 To try a change that is not released, write the installable folder from a clone of this repository instead, and install it with `--no-audit --no-fund`:
 
@@ -101,6 +111,19 @@ Any other value of either setting makes both callable functions answer `misconfi
 - The kit has no rate limiting. It has no App Check until `ENFORCE_APP_CHECK` is `on`.
 - Refunds and disputes do not change entitlements. The kit writes the refund and dispute fields on the payment or invoice record. An entitlement changes only when Stripe sends `entitlements.active_entitlement_summary.updated`, or when the customer is deleted (`customer.deleted`), which empties its stored features.
 
+## Secrets of a deployed instance
+
+The kit reads three secrets by these names, which its code fixes: `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` and `ERASED_MARK_KEY`. An instance cannot rename them. Before you set one, check whether the project already has a secret of that name: `firebase functions:secrets:get <name>` shows its versions if it exists. Setting a name that exists adds a new version, and every function that reads that name takes the new value, including a function of other code in the same project.
+
+```sh
+firebase functions:secrets:set STRIPE_API_KEY
+firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+firebase functions:secrets:set ERASED_MARK_KEY
+firebase deploy --only functions:<instance>
+```
+
+Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint. `firebase functions:secrets:prune` destroys the versions of secrets managed by the Firebase CLI that no deployed function uses, so check which functions use a secret before you run it.
+
 ## Function names, updating and uninstalling
 
-A kit instance deploys its functions with the prefix `kit-<instance>-`: for an instance named `stripe`, `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession`. Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and call the two callable functions by their prefixed names. The [kit page](function-kit.md#function-names) lists the commands to deploy, update and uninstall an instance, and what stays after an uninstall.
+A kit instance deploys its functions with the prefix `kit-<instance>-`: for an instance named `stripe`, `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession`. Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and call the two callable functions by their prefixed names. The [kit page](function-kit.md#function-names) lists the commands to deploy, update and uninstall an instance, and what stays after an uninstall. The uninstall commands remove the instance's functions and its config folder; the three secrets stay until you destroy them by name with `firebase functions:secrets:destroy <name>`, once no other function uses them.

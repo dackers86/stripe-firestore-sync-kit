@@ -7,13 +7,13 @@ The kit is the main entry of the package `@dacks_developer/stripe-firestore-sync
 
 ## Install
 
-You need a Firebase project, Node.js 22 and firebase-tools 15.32.0 or later. In the project folder:
+You need a Firebase project, Node.js 22 or later ([requirements](installation-guide.md#before-you-install)) and firebase-tools 15.32.0 or later. In the project folder:
 
 ```sh
 firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next
 ```
 
-The command installs the package into `function-kits/<kit>/source`, asks for the name of the kit and of an instance, writes the instance's settings under `function-kits/<kit>/config-<instance>/` and adds the kit to `firebase.json`. It lists the functions that the first deploy creates, `kit-<instance>-stripeWebhook` among them. The package is not one of Firebase's own kits, so the command shows a warning and asks you to confirm. Then set the settings and secrets as [the setup page](function-kit-setup.md) lists them, and deploy the instance.
+For a script or a CI job, the non-interactive flags (`--force` and `--no-configure`) and the secrets of a deployed instance are in [the setup page](function-kit-setup.md). The command installs the package into `function-kits/<kit>/source`, asks for the name of the kit and of an instance, writes the instance's settings under `function-kits/<kit>/config-<instance>/` and adds the kit to `firebase.json`. It lists the functions that the first deploy creates, `kit-<instance>-stripeWebhook` among them. The package is not one of Firebase's own kits, so the command shows a warning and asks you to confirm. Then set the settings and secrets as [the setup page](function-kit-setup.md) lists them, and deploy the instance.
 
 ## Try a change from the repository
 
