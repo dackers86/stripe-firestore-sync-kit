@@ -1,6 +1,7 @@
 node_modules
 dist/
 npm-shrinkwrap.json
+package.json.full
 coverage/
 .env
 .env.*

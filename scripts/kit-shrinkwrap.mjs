@@ -4,12 +4,21 @@
 // warns about, and asks every user to confirm, a kit without one. The file is not committed (it is ignored), and it is removed after the pack:
 // while it is there, npm reads it instead of package-lock.json. `--check` writes it, checks it, confirms that `npm pack` would carry it and
 // removes it again. No registry is asked for anything.
-import { execFileSync } from 'node:child_process';
+//
+// `--prepare`, which `npm run kit:shrinkwrap` passes and the release runs before it packs, also puts the published package.json in place
+// (no scripts, scripts/published-manifest.mjs); `--restore` puts the repository's own back and removes the shrinkwrap. `--check` does both
+// steps on a copy of the package's files, packs that copy and reads the manifest inside the tarball.
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundleLock } from './kit-bundle.mjs';
 import { isMain } from './is-main.mjs';
+import {
+  preparePublishedManifest,
+  restoreManifest,
+  scriptProblems,
+  shippedPackage,
+} from './published-manifest.mjs';
 
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -49,28 +58,35 @@ export function writeShrinkwrap(root) {
   return path;
 }
 
-/** -> [problem strings]: the folder packs with the shrinkwrap in it. */
-function packProblems(folder) {
-  const [packed] = JSON.parse(
-    execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
-      cwd: folder,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }),
-  );
-  return packed.files.some((f) => f.path === 'npm-shrinkwrap.json')
-    ? []
-    : ['npm pack does not carry npm-shrinkwrap.json'];
+/** -> [problem strings]: a prepared copy of the package packs with the shrinkwrap in it and with no script that names a missing file. */
+function packProblems(root) {
+  const { manifest, paths } = shippedPackage(root, (copy) => {
+    writeShrinkwrap(copy);
+    preparePublishedManifest(copy);
+  });
+  const problems = scriptProblems(manifest, paths);
+  if (!paths.includes('npm-shrinkwrap.json'))
+    problems.push('npm pack does not carry npm-shrinkwrap.json');
+  return problems;
 }
 
 export function main(argv = process.argv.slice(2)) {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-  const check = argv[0] === '--check';
-  if (argv.length > 1 || (argv.length === 1 && !check)) {
-    console.error('usage: kit-shrinkwrap [--check]');
+  const [option] = argv;
+  if (argv.length > 1 || ![undefined, '--prepare', '--check', '--restore'].includes(option)) {
+    console.error('usage: kit-shrinkwrap [--prepare | --check | --restore]');
     return 2;
   }
+  const check = option === '--check';
   try {
+    if (option === '--restore') {
+      const restored = restoreManifest(root);
+      rmSync(join(root, 'npm-shrinkwrap.json'), { force: true });
+      console.log(
+        `kit:shrinkwrap: removed the shrinkwrap${restored ? ' and put package.json back' : ''}`,
+      );
+      return 0;
+    }
     const path = writeShrinkwrap(root);
     const problems = shrinkwrapProblems(json(path), json(join(root, 'package.json')));
     if (check) problems.push(...packProblems(root));
@@ -78,6 +94,12 @@ export function main(argv = process.argv.slice(2)) {
     console.log(
       `kit:shrinkwrap: ${check ? 'checked and removed' : `wrote ${path}`}: ${problems.length ? 'FAILED' : 'ok'}`,
     );
+    if (option === '--prepare' && problems.length === 0) {
+      preparePublishedManifest(root);
+      console.log(
+        'kit:shrinkwrap: package.json is now the published one, with no scripts; after the pack, `node scripts/kit-shrinkwrap.mjs --restore` puts yours back',
+      );
+    }
     return problems.length ? 1 : 0;
   } catch (error) {
     console.error(`kit:shrinkwrap: ${String(error.stderr ?? error.message)}`);

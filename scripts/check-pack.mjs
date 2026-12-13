@@ -2,13 +2,15 @@
 // package.json and the documents under docs/ and okf/ (every relative link in a packaged document must resolve to a packaged file), the built entry points must be present, and every target of the exports map must be packed.
 // It also checks the manifest (the runtime dependencies of a function kit, firebase-functions as the one peer, the package fields, public access under the next tag, no install-time scripts) and that
 // the built library imports only Node's own modules and stripe, and the built functions of the kit also the Firebase SDKs and the library's ./lib entry. Only the reviewed release workflow may publish: every other workflow is held to listed commands, actions, permissions and
-// secrets (scripts/workflow-guard.mjs) (publishing needs the owner's explicit go).
+// secrets (scripts/workflow-guard.mjs) (publishing needs the owner's explicit go). A copy of the package is prepared as the release prepares
+// it and packed, and no script of the package.json inside that tarball may name a file that is not packed (scripts/published-manifest.mjs).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './is-main.mjs';
+import { scriptProblems, shippedPackage } from './published-manifest.mjs';
 import { RELEASE_WORKFLOW, evaluateReleaseWorkflow } from './release-workflow.mjs';
 import { evaluateOtherWorkflow } from './workflow-guard.mjs';
 
@@ -232,6 +234,12 @@ export function evaluateWorkflow(file, text) {
   return found.length > 0 ? found : evaluateOtherWorkflow(file, text);
 }
 
+/** -> [problem strings]: every script of the package.json that would ship from `root` must name packed files only. */
+export function evaluateShipped(root, prepare) {
+  const { manifest, paths } = shippedPackage(root, prepare);
+  return scriptProblems(manifest, paths);
+}
+
 function main() {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
   let out;
@@ -252,6 +260,7 @@ function main() {
     paths.filter((p) => p.endsWith('.md')).map((p) => [p, readFileSync(join(root, p), 'utf8')]),
   );
   problems.push(...evaluateLinks(documents, paths));
+  problems.push(...evaluateShipped(root));
   const dir = join(root, '.github', 'workflows');
   for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)) : []) {
     problems.push(
