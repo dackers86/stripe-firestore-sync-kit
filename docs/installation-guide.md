@@ -72,6 +72,8 @@ Bind each secret to the functions that use it with the `secrets` option and call
 
 The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open the Webhooks tab in Workbench, choose **Create an event destination**, choose **Your account**, choose the **Snapshot** payload (the kit reads snapshot events, not thin events), select the event types below, choose **Webhook endpoint** as the destination type and enter the function's url. [^stripe-webhooks] The signing secret is shown on the endpoint's page.
 
+**Why the kit uses snapshot events.** Stripe recommends thin events for event destinations, and says snapshot events are still the right choice when an integration "needs a point-in-time view of the object or needs to see which fields changed without making another API call". [^stripe-upgrades-page] The kit needs that point-in-time view: it reads the object as it was when the event happened, to keep the newer state and to skip an older event. A thin event carries its id, its type and a link to the object, not the object or the fields that changed, and fetching the object returns its latest state, not its state at the event time. [^stripe-thin-migration] So the kit stays on snapshot events. Stripe has published no retirement date for snapshot events. A thin-event entry point is not planned; it would be a separate change, made only if Stripe publishes such a date.
+
 **The API version.** Stripe sends an endpoint's events in the API version set on that endpoint. Set it to the kit's pinned version when the endpoint is created, with the Dashboard or with the `api_version` parameter of `POST /v1/webhook_endpoints`. [^stripe-webhook-create] The version of an existing endpoint is not a parameter of the update call: create a new endpoint with the pinned version and the same events, send traffic to it, then disable the old one. [^stripe-versioning] An event with a different `api_version` is still processed and logged as `api_version_mismatch`.
 
 **Events to enable.** Enable exactly the types of the parts you use. The webhook records any other type as skipped.
@@ -740,3 +742,7 @@ It prints the type, the time received, `expiresAt` and the outcome `skipped`, an
 [^firebase-task-functions]: Enqueue functions with Cloud Tasks (Cloud Functions for Firebase documentation, read 20 Nov 2026).
 
 [^cloud-tasks-quotas]: Cloud Tasks quotas and limits (Google Cloud documentation, read 20 Nov 2026); the 100KB figure is on the Cloud Tasks REST reference for creating a task.
+
+[^stripe-upgrades-page]: Stripe API upgrades (Stripe documentation, read 13 Dec 2026).
+
+[^stripe-thin-migration]: Migrate from snapshot events to thin events (Stripe documentation, read 13 Dec 2026).
