@@ -10,6 +10,7 @@ Notable changes to this repository, newest first.
 
 ### Changed
 
+- `npm run audit` now also fails on an advisory of any severity in a package that the published `npm-shrinkwrap.json` installs (#585). A finding in a development tool below high severity still passes.
 - The published `package.json` no longer lists this repository's development scripts, which ran files that the package does not ship (#562). Nothing changes for an installed project, and the repository keeps every script.
 - A handler that finds its record changed since its fetch now waits a random, growing time (up to 200 ms) before it fetches again, up to the same five tries, so that many events for one record do not all write it again at the same moment. After the fifth conflict the delivery still fails and Stripe sends it again.
 - Entitlements are ordered by revision instead of the clock of each function instance (#484): a list is written only when the record still has the revision read before the list was fetched, else the handler fetches again. A custom entitlement store must now provide `revision(uid)`, and its `apply(uid, state, expected)` takes that revision and answers `conflict` when the record changed meanwhile. Stored documents need no migration; deploy all functions that write entitlements together.

@@ -94,7 +94,7 @@
     "kit:shrinkwrap": "node scripts/kit-shrinkwrap.mjs --prepare",
     "kit:shrinkwrap-check": "node scripts/kit-shrinkwrap.mjs --check",
     "kit:install-check": "node scripts/kit-bundle.mjs --check",
-    "audit": "node scripts/audit.mjs --audit-level=high",
+    "audit": "node scripts/audit.mjs --audit-level=high --shipped",
     "licence:check": "node scripts/check-licences.mjs",
     "scan:secrets": "node scripts/scan-secrets.mjs",
     "scan:history": "node scripts/scan-secrets.mjs --history",
