@@ -41,6 +41,32 @@ For the function kit, `npm run kit:bundle -- PROJECT/function-kits/stripe/source
 - Mutation testing (development only, Node 22 or later): `npm run test:mutation` mutates the source files you changed and lists the survivors; see `docs/mutation-testing.md`. It does not run in CI.
 - The guide in `okf/` carries a `stale_after` date. When it passes, `npm run okf:check` only warns, and `npm run okf:check:stale` (the scheduled mode) fails until a human has reviewed the pages and renewed the date.
 
+## Batch reads and retries
+
+A change that reads records in batches, or retries a job, needs two tests in the same pull request:
+
+- **Batch reads.** A reader that takes one page at a time must read past its limit. Its test stores limit + 1 records, then checks that the reader answers exactly the limit, the oldest first, and that the record left out is still there for the next run.
+- **Retries.** Every retry states its give-up path, such as a number of failures after which the record leaves the queue. Its test shows that the record leaves after that number of failures, and that a failure waiting can fix (an outage, a setting error) is not counted towards it.
+
+Template for a batch read test:
+
+```ts
+it('answers exactly the limit when the store holds limit + 1 records', async () => {
+  // store limit + 1 records, call the reader with the limit, then check the count, the order and the record left out
+});
+```
+
+Template for a retry give-up test:
+
+```ts
+it('gives a record up after the stated number of failures, and not before', async () => {
+  // fail the call the stated number minus one times, check the record is still queued,
+  // fail it once more, check it has left the queue and that an outage or setting error did not count
+});
+```
+
+The batch read example is the `findQueued` test in `test/queued-ledger.test.ts`, and the give-up example is the replay test in `test/queued-replay.test.ts` that gives a record up on its fifth failure.
+
 ## Merging
 
 Merges are squash-only. The squash commit takes the pull request title as its subject and the pull request body as its message, so both must follow the commit and pull request rules in AGENTS.md. A co-author trailer on any commit stops a merge.
