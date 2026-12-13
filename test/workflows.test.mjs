@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { withoutGitEnv } from '../scripts/git-env.mjs';
 
 const dir = new URL('../.github/workflows/', import.meta.url);
 const names = readdirSync(dir)
@@ -17,8 +19,14 @@ const runText = (n) =>
     .join('\n');
 
 describe('every workflow', () => {
-  it('is one of the four that exist, so a new one is looked at here too', () => {
-    expect(names).toEqual(['ci.yml', 'integration-tests.yml', 'release.yml', 'upstream-watch.yml']);
+  it('is one of the five that exist, so a new one is looked at here too', () => {
+    expect(names).toEqual([
+      'ci.yml',
+      'integration-tests.yml',
+      'mutation.yml',
+      'release.yml',
+      'upstream-watch.yml',
+    ]);
   });
 
   it('gives the token read access to the contents and nothing else at the top, and a time limit to every job', () => {
@@ -183,5 +191,39 @@ describe('ci.yml', () => {
       'HEAD_SHA',
       'PR_BODY',
     ]);
+  });
+});
+
+describe('mutation.yml', () => {
+  const n = 'mutation.yml';
+
+  it('runs only on a pull request that changes the source or the tests', () => {
+    expect(triggers(n)).toEqual(['pull_request']);
+    expect(wf[n].on.pull_request.paths).toEqual(['src/**', 'test/**']);
+  });
+
+  it('only reports: the run of the tool cannot fail the job, and stops within its time limit', () => {
+    const job = wf[n].jobs.report;
+    expect(job['timeout-minutes']).toBeLessThanOrEqual(10);
+    const run = job.steps.find((s) => s.id === 'mutation');
+    expect(run['continue-on-error']).toBe(true);
+    expect(run['timeout-minutes']).toBeLessThan(job['timeout-minutes']);
+    expect(run.run).toMatch(/^npm run test:mutation -- --base "\$BASE_SHA" /);
+    expect(job.steps.some((s) => String(s.uses).startsWith('actions/upload-artifact'))).toBe(true);
+  });
+
+  it('leaves every folder that holds a tracked link out of the copy the tool works in, which it cannot copy', () => {
+    const root = new URL('..', import.meta.url);
+    const links = execFileSync('git', ['ls-files', '-s'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: withoutGitEnv(),
+    })
+      .split('\n')
+      .filter((line) => line.startsWith('120000'))
+      .map((line) => line.split('\t')[1].split('/')[0]);
+    const config = JSON.parse(readFileSync(new URL('stryker.config.json', root), 'utf8'));
+    expect(links.length).toBeGreaterThan(0);
+    for (const folder of links) expect(config.ignorePatterns).toContain(folder);
   });
 });

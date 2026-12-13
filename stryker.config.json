@@ -3,6 +3,7 @@
   "testRunner": "vitest",
   "vitest": { "configFile": "vitest.config.ts" },
   "mutate": ["src/**/*.ts", "!src/**/*.d.ts", "!src/index.ts"],
+  "ignorePatterns": [".claude"],
   "coverageAnalysis": "perTest",
   "incremental": true,
   "incrementalFile": "reports/stryker-incremental.json",

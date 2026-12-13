@@ -34,6 +34,8 @@ const RUNS = new Set([
   'npm run test:merge-helper',
   'npm run eval:standards',
   'npm run test:emulator',
+  'npm run test:mutation -- --base "$BASE_SHA" --markdown "$GITHUB_STEP_SUMMARY"',
+  'echo "The mutation run did not finish (tool failure or time limit), so there is no report for this change." >> "$GITHUB_STEP_SUMMARY"',
   'node scripts/pr-checks.mjs --base "$BASE_SHA" --head "$HEAD_SHA"',
 ]);
 
