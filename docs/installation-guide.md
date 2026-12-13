@@ -18,7 +18,13 @@ Use a separate Firebase project for test and for live, each with its own Stripe 
 | Firebase                  | A Firebase project with Firestore and Cloud Functions for Firebase, and the Firebase CLI.                                                                                                                                                                                                                                                                                                                                                          |
 | Pinned Stripe API version | `2026-11-18.endive` (`STRIPE_API_VERSION`). A test fails when a package upgrade moves it.                                                                                                                                                                                                                                                                                                                                                          |
 
-To install the kit by name as a function kit with the Firebase CLI, see [the function kit setup page](function-kit-setup.md), including its non-interactive flags. The table above is the requirement for both.
+To install the kit by name as a function kit with the Firebase CLI, see [the function kit setup page](function-kit-setup.md). The table above is the requirement for both. In a script or a CI job, where nobody can answer a prompt, use the non-interactive form:
+
+```sh
+firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next --force --no-configure
+```
+
+`--force` accepts the confirmation prompts and `--no-configure` skips the parameter prompts. Set `FUNCTION_DEFAULT_REGION` before you deploy, as the setup page explains.
 
 Node.js 26 is in Preview for Cloud Functions deploys. The [Firebase CLI release notes](https://firebase.google.com/support/release-notes/cli) say, under version 15.37.0 (18 Nov 2026): "Added support for the Node.js 26 runtime (Preview) for Cloud Functions". The kit's checks run on Node 22 only; the kit does not test Node 26.
 
