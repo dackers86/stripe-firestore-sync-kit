@@ -70,6 +70,18 @@ describe('every workflow', () => {
   });
 });
 
+describe('the weekly secret scan of the history', () => {
+  const job = wf['ci.yml'].jobs['history-scan'];
+
+  it('runs on the weekly schedule only, with the whole history and no installed dependency', () => {
+    expect(triggers('ci.yml')).toContain('schedule');
+    expect(job.if).toBe("${{ github.event_name == 'schedule' }}");
+    const checkout = job.steps.find((s) => String(s.uses).startsWith('actions/checkout'));
+    expect(checkout.with['fetch-depth']).toBe(0);
+    expect(job.steps.flatMap((s) => s.run ?? [])).toEqual(['npm run scan:history']);
+  });
+});
+
 describe('the upstream watch', () => {
   it('runs on main only', () => {
     const watch = text['upstream-watch.yml'];
