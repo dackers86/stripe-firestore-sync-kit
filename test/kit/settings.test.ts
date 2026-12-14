@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { KitSettingError, parseSettings, type RawSettings } from '../../src/kit/settings.js';
+import {
+  KitSettingError,
+  parseCallableSettings,
+  parseWebhookSettings,
+  type RawSettings,
+} from '../../src/kit/settings.js';
 
 // Made-up key-shaped strings, built at run time: no key is written in the repository.
 const key = ['sk', 'test', 'x'.repeat(24)].join('_');
@@ -19,9 +24,14 @@ const good: RawSettings = {
   EVENT_RETENTION_DAYS: 30,
 };
 
-function refused(change: Partial<Record<keyof RawSettings, unknown>>): KitSettingError {
+type Parse = (raw: RawSettings) => unknown;
+
+function refused(
+  change: Partial<Record<keyof RawSettings, unknown>>,
+  parse: Parse = parseCallableSettings,
+): KitSettingError {
   try {
-    parseSettings({ ...good, ...change } as RawSettings);
+    parse({ ...good, ...change } as RawSettings);
   } catch (error) {
     expect(error).toBeInstanceOf(KitSettingError);
     return error as KitSettingError;
@@ -29,12 +39,26 @@ function refused(change: Partial<Record<keyof RawSettings, unknown>>): KitSettin
   throw new Error('the settings were accepted');
 }
 
+function expectRefusal(error: KitSettingError, name: keyof RawSettings): void {
+  expect(error.setting).toBe(name);
+  expect(error.message).toBe(`the setting ${name} is missing or not valid`);
+  expect(JSON.stringify(error) + String(error.stack)).not.toContain(MARK);
+  expect(error.cause).toBeUndefined();
+}
+
 describe('function kit settings', () => {
-  it('turns good settings into what the library functions take', () => {
-    expect(parseSettings(good)).toEqual({
+  it('turns good settings into what the webhook takes, and nothing else', () => {
+    expect(parseWebhookSettings(good)).toEqual({
       apiKey: key,
       webhookSecret: signing,
       erasedMarkKey: 'made-up-erasure-key-for-tests',
+      eventRetentionDays: 30,
+    });
+  });
+
+  it('turns good settings into what the callable functions take', () => {
+    expect(parseCallableSettings(good)).toEqual({
+      apiKey: key,
       prices: {
         price_monthly: 'subscription',
         price_yearly: 'subscription',
@@ -48,20 +72,23 @@ describe('function kit settings', () => {
   });
 
   it('keeps a portal configuration id when one is given', () => {
-    expect(parseSettings({ ...good, PORTAL_CONFIGURATION_ID: 'bpc_abc123' })).toMatchObject({
-      portalConfiguration: 'bpc_abc123',
-    });
+    expect(parseCallableSettings({ ...good, PORTAL_CONFIGURATION_ID: 'bpc_abc123' })).toMatchObject(
+      {
+        portalConfiguration: 'bpc_abc123',
+      },
+    );
   });
 
   it('accepts values separated by any white space and needs only one of the price settings', () => {
-    const parsed = parseSettings({
+    const parsed = parseCallableSettings({
       ...good,
       SUBSCRIPTION_PRICE_IDS: '  \n price_a\t price_a ',
       PAYMENT_PRICE_IDS: '',
     });
     expect(parsed.prices).toEqual({ price_a: 'subscription' });
     expect(
-      parseSettings({ ...good, SUBSCRIPTION_PRICE_IDS: '', PAYMENT_PRICE_IDS: 'price_b' }).prices,
+      parseCallableSettings({ ...good, SUBSCRIPTION_PRICE_IDS: '', PAYMENT_PRICE_IDS: 'price_b' })
+        .prices,
     ).toEqual({ price_b: 'payment' });
   });
 
@@ -87,11 +114,6 @@ describe('function kit settings', () => {
     ['STRIPE_API_KEY', undefined],
     ['STRIPE_API_KEY', ['pk', 'test', 'z'.repeat(24)].join('_')],
     ['STRIPE_API_KEY', MARK],
-    ['STRIPE_WEBHOOK_SECRET', ''],
-    ['STRIPE_WEBHOOK_SECRET', MARK],
-    ['ERASED_MARK_KEY', ''],
-    ['ERASED_MARK_KEY', MARK],
-    ['ERASED_MARK_KEY', undefined],
     ['SUBSCRIPTION_PRICE_IDS', `price_ok ${MARK}`],
     ['SUBSCRIPTION_PRICE_IDS', 'price_a,price_b'],
     ['PAYMENT_PRICE_IDS', 7],
@@ -106,11 +128,21 @@ describe('function kit settings', () => {
     ['EVENT_RETENTION_DAYS', Number.NaN],
     ['EVENT_RETENTION_DAYS', undefined],
   ] as const)('refuses a wrong %s and never repeats its value', (name, value) => {
-    const error = refused({ [name]: value });
-    expect(error.setting).toBe(name);
-    expect(error.message).toBe(`the setting ${name} is missing or not valid`);
-    expect(JSON.stringify(error) + String(error.stack)).not.toContain(MARK);
-    expect(error.cause).toBeUndefined();
+    expectRefusal(refused({ [name]: value }), name);
+  });
+
+  it.each([
+    ['STRIPE_API_KEY', MARK],
+    ['STRIPE_WEBHOOK_SECRET', ''],
+    ['STRIPE_WEBHOOK_SECRET', MARK],
+    ['ERASED_MARK_KEY', ''],
+    ['ERASED_MARK_KEY', MARK],
+    ['ERASED_MARK_KEY', undefined],
+    ['EVENT_RETENTION_DAYS', 0],
+    ['EVENT_RETENTION_DAYS', 366],
+    ['EVENT_RETENTION_DAYS', undefined],
+  ] as const)('refuses a wrong %s for the webhook the same way', (name, value) => {
+    expectRefusal(refused({ [name]: value }, parseWebhookSettings), name);
   });
 
   it('refuses a price id that is in both price settings', () => {

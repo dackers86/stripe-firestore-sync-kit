@@ -28,11 +28,9 @@ export interface RawSettings {
 /** The last two decide who a callable function lets in and how far it scales; the webhook reads neither. */
 export type SettingName = keyof RawSettings | 'ENFORCE_APP_CHECK' | 'CALLABLE_MAX_INSTANCES';
 
-export interface KitSettings {
+/** What the callable functions use. They bind neither the signing secret nor the erasure key, so neither is read nor checked for them. */
+export interface CallableSettings {
   readonly apiKey: string;
-  readonly webhookSecret: string;
-  /** The secret that names the marks of erased users; the app's erasure must use the same one. */
-  readonly erasedMarkKey: string;
   readonly prices: Readonly<Record<string, 'payment' | 'subscription'>>;
   readonly successUrls: readonly string[];
   readonly cancelUrls: readonly string[];
@@ -41,8 +39,14 @@ export interface KitSettings {
   readonly eventRetentionDays: number;
 }
 
-/** What the callable functions use. They bind neither the signing secret nor the erasure key, so neither is read nor checked for them. */
-export type CallableSettings = Omit<KitSettings, 'webhookSecret' | 'erasedMarkKey'>;
+/** What the webhook uses. It opens no checkout or portal session, so no price, page or portal setting is read or checked for it. */
+export interface WebhookSettings {
+  readonly apiKey: string;
+  readonly webhookSecret: string;
+  /** The secret that names the marks of erased users; the app's erasure must use the same one. */
+  readonly erasedMarkKey: string;
+  readonly eventRetentionDays: number;
+}
 
 export class KitSettingError extends Error {
   override readonly name = 'KitSettingError';
@@ -84,7 +88,7 @@ function text(raw: Partial<RawSettings>, setting: keyof RawSettings): string {
 
 const words = (value: string): string[] => value.split(/\s+/).filter((word) => word !== '');
 
-function checkoutAccepts(prices: KitSettings['prices'], successUrls: readonly string[]): void {
+function checkoutAccepts(prices: CallableSettings['prices'], successUrls: readonly string[]): void {
   defineCheckoutConfig({ stripe, store, prices, successUrls, cancelUrls: [PAGE] });
 }
 
@@ -105,7 +109,7 @@ function pages(raw: Partial<RawSettings>, setting: keyof RawSettings): string[] 
 
 type CallableRaw = Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY'>;
 
-function apiKeyOf(raw: CallableRaw): string {
+function apiKeyOf(raw: Partial<RawSettings>): string {
   const apiKey = text(raw, 'STRIPE_API_KEY');
   check('STRIPE_API_KEY', () => {
     assertStripeApiKey(apiKey);
@@ -113,17 +117,30 @@ function apiKeyOf(raw: CallableRaw): string {
   return apiKey;
 }
 
-/** Everything the webhook needs: the signing secret and the erasure key as well as what the callable functions need. */
-export function parseSettings(raw: RawSettings): KitSettings {
-  apiKeyOf(raw);
+function retentionDaysOf(raw: Partial<RawSettings>): number {
+  const days: unknown = raw.EVENT_RETENTION_DAYS;
+  if (typeof days !== 'number') throw new KitSettingError('EVENT_RETENTION_DAYS');
+  check('EVENT_RETENTION_DAYS', () =>
+    defineWebhookConfig({ endpointSecret: STAND_IN_SECRET, store, ttlDays: days }),
+  );
+  return days;
+}
+
+type WebhookRaw = Pick<
+  RawSettings,
+  'STRIPE_API_KEY' | 'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY' | 'EVENT_RETENTION_DAYS'
+>;
+
+export function parseWebhookSettings(raw: WebhookRaw): WebhookSettings {
+  const apiKey = apiKeyOf(raw);
   const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');
   check('STRIPE_WEBHOOK_SECRET', () =>
     defineWebhookConfig({ endpointSecret: webhookSecret, store }),
   );
-  const callable = parseCallableSettings(raw);
+  const eventRetentionDays = retentionDaysOf(raw);
   const erasedMarkKey = text(raw, 'ERASED_MARK_KEY');
   check('ERASED_MARK_KEY', () => createFirestoreErasedStore(database, { key: erasedMarkKey }));
-  return { ...callable, webhookSecret, erasedMarkKey };
+  return { apiKey, webhookSecret, erasedMarkKey, eventRetentionDays };
 }
 
 const INSTANCES = /^[1-9][0-9]{0,2}$/;
@@ -162,11 +179,7 @@ export function parseCallableSettings(raw: CallableRaw): CallableSettings {
     );
   }
 
-  const eventRetentionDays: unknown = raw.EVENT_RETENTION_DAYS;
-  if (typeof eventRetentionDays !== 'number') throw new KitSettingError('EVENT_RETENTION_DAYS');
-  check('EVENT_RETENTION_DAYS', () =>
-    defineWebhookConfig({ endpointSecret: STAND_IN_SECRET, store, ttlDays: eventRetentionDays }),
-  );
+  const eventRetentionDays = retentionDaysOf(raw);
 
   return {
     apiKey,
