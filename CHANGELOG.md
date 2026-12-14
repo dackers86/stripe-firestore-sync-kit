@@ -4,12 +4,17 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+### Fixed
+
+- The function kit pages now name the secrets as the Firebase CLI stores them for an instance, `kit-<instance>-` and then the name in the code (#563). Before, they told you to set and destroy the plain names, which an instance does not read and which other code in the project may use. They also show how to give an instance names of your own. No code changed, and a deployed instance needs nothing.
+
 ### Added
 
 - `createQueuedEventReplay` puts back on the queue the events whose record stayed `queued` after the task queue used up its retries (#501). It fetches each event from Stripe again by id, so `createStripeEventsApi` gains `events.retrieve`, and the key needs Events read. Run it on a schedule; the installation guide has a sample.
 
 ### Changed
 
+- The function kit webhook makes its Stripe clients once per function instance and reuses them for later requests, instead of making five new ones on every request (#601). A changed API key makes a new set. Nothing changes in what the webhook answers or writes.
 - `npm run audit` now also fails on an advisory of any severity in a package that the published `npm-shrinkwrap.json` installs (#585). A finding in a development tool below high severity still passes.
 - The published `package.json` no longer lists this repository's development scripts, which ran files that the package does not ship (#562). Nothing changes for an installed project, and the repository keeps every script.
 - A handler that finds its record changed since its fetch now waits a random, growing time (up to 200 ms) before it fetches again, up to the same five tries, so that many events for one record do not all write it again at the same moment. After the fifth conflict the delivery still fails and Stripe sends it again.
@@ -21,6 +26,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The kit's webhook no longer answers 500 `misconfigured` to every delivery because of a setting that only checkout or the portal uses, such as a wrong return page (#597). It now reads and checks only the API key, the signing secret, the erasure key and the retention days.
 - The queued-event replay no longer lets records it cannot replay hold back newer ones (#567). The Firestore ledger now lists queued records oldest first across all of them, not only the first 1000 in document id order, and a record whose event Stripe no longer has, or returns with another id or type, on 5 replays is left out of the listing and stays `queued`; a failed fetch or enqueue is never counted. Such a record keeps `replayFailures` and `replayLastError` (an error class or a fixed code); both fields are optional and old records need no migration. A custom ledger can provide `recordReplayFailure(id, lastError)` for the same behaviour; without it a record is never given up. The operations guide says how to find and clear records at the limit.
 
 ## [0.0.2]
