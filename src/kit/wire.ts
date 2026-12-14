@@ -26,7 +26,7 @@ import {
   type EventHandler,
   type WebhookFunctionOptions,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
-import type { KitSettings } from './settings.js';
+import type { WebhookSettings } from './settings.js';
 
 /** The Stripe clients of the webhook, each made from the API key. */
 export interface KitClients {
@@ -87,7 +87,7 @@ export function webhookHandlers(
 }
 
 export function webhookFunction(
-  settings: KitSettings,
+  settings: WebhookSettings,
   db: KitDatabase,
   clients: KitClients = libraryClients,
   log?: WebhookFunctionOptions['log'],

@@ -21,6 +21,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The kit's webhook no longer answers 500 `misconfigured` to every delivery because of a setting that only checkout or the portal uses, such as a wrong return page (#597). It now reads and checks only the API key, the signing secret, the erasure key and the retention days.
 - The queued-event replay no longer lets records it cannot replay hold back newer ones (#567). The Firestore ledger now lists queued records oldest first across all of them, not only the first 1000 in document id order, and a record whose event Stripe no longer has, or returns with another id or type, on 5 replays is left out of the listing and stays `queued`; a failed fetch or enqueue is never counted. Such a record keeps `replayFailures` and `replayLastError` (an error class or a fixed code); both fields are optional and old records need no migration. A custom ledger can provide `recordReplayFailure(id, lastError)` for the same behaviour; without it a record is never given up. The operations guide says how to find and clear records at the limit.
 
 ## [0.0.2]

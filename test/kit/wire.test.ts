@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFirestoreErasedStore } from '../../src/erasure/erased-firestore-store.js';
-import { parseSettings } from '../../src/kit/settings.js';
+import { parseWebhookSettings } from '../../src/kit/settings.js';
 import { webhookFunction, webhookHandlers } from '../../src/kit/wire.js';
 import { eventBody, FAKE_SECRET, header } from '../support/sign.js';
 import { fakeRequest, fakeResponse } from '../support/fake-function.js';
@@ -10,16 +10,10 @@ import { createFakeClients } from './support/fake-clients.js';
 // Made-up key-shaped strings, built at run time.
 const key = ['sk', 'test', 'x'.repeat(24)].join('_');
 
-const settings = parseSettings({
+const settings = parseWebhookSettings({
   STRIPE_API_KEY: key,
   STRIPE_WEBHOOK_SECRET: FAKE_SECRET,
   ERASED_MARK_KEY: 'made-up-erasure-key-for-tests',
-  SUBSCRIPTION_PRICE_IDS: 'price_monthly',
-  PAYMENT_PRICE_IDS: '',
-  CHECKOUT_SUCCESS_URLS: 'https://app.example/done',
-  CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
-  PORTAL_RETURN_URLS: 'https://app.example/account',
-  PORTAL_CONFIGURATION_ID: '',
   EVENT_RETENTION_DAYS: 30,
 });
 

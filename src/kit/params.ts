@@ -9,9 +9,9 @@ import {
   checkInstanceCap,
   KitSettingError,
   parseCallableSettings,
-  parseSettings,
+  parseWebhookSettings,
   type CallableSettings,
-  type KitSettings,
+  type WebhookSettings,
   type SettingName,
 } from './settings.js';
 
@@ -58,16 +58,16 @@ function callableValues() {
   };
 }
 
-/** The checked settings of the webhook. Throws a `KitSettingError` that names the first setting that is missing or wrong, never its value. */
-export function readSettings(): KitSettings {
-  const STRIPE_API_KEY = read('STRIPE_API_KEY', stripeApiKey);
-  const STRIPE_WEBHOOK_SECRET = read('STRIPE_WEBHOOK_SECRET', stripeWebhookSecret);
-  const ERASED_MARK_KEY = read('ERASED_MARK_KEY', erasedMarkKey);
-  return parseSettings({
-    ...callableValues(),
-    STRIPE_API_KEY,
-    STRIPE_WEBHOOK_SECRET,
-    ERASED_MARK_KEY,
+/**
+ * The checked settings of the webhook, which reads only what it uses: the callable settings are not read. Throws a `KitSettingError`
+ * that names the first setting that is missing or wrong, never its value.
+ */
+export function readWebhookSettings(): WebhookSettings {
+  return parseWebhookSettings({
+    STRIPE_API_KEY: read('STRIPE_API_KEY', stripeApiKey),
+    STRIPE_WEBHOOK_SECRET: read('STRIPE_WEBHOOK_SECRET', stripeWebhookSecret),
+    ERASED_MARK_KEY: read('ERASED_MARK_KEY', erasedMarkKey),
+    EVENT_RETENTION_DAYS: read('EVENT_RETENTION_DAYS', eventRetentionDays),
   });
 }
 
