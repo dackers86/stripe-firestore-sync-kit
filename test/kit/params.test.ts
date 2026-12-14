@@ -56,23 +56,23 @@ describe('function kit parameters', () => {
 
   it('answers the fixed error, never a crash, when nothing is set', async () => {
     for (const name of NAMES) vi.stubEnv(name, undefined);
-    const { readSettings } = await import('../../src/kit/params.js');
+    const { readWebhookSettings, readCallableSettings } = await import('../../src/kit/params.js');
     const { KitSettingError } = await import('../../src/kit/settings.js');
-    expect(() => readSettings()).toThrow(KitSettingError);
-    expect(() => readSettings()).toThrow('the setting STRIPE_API_KEY is missing or not valid');
+    for (const read of [readWebhookSettings, readCallableSettings]) {
+      expect(() => read()).toThrow(KitSettingError);
+      expect(() => read()).toThrow('the setting STRIPE_API_KEY is missing or not valid');
+    }
   });
 
   it('answers the fixed error that names a setting with several values when it is unset', async () => {
     for (const name of NAMES) vi.stubEnv(name, undefined);
     vi.stubEnv('STRIPE_API_KEY', ['sk', 'test', 'x'.repeat(24)].join('_'));
-    vi.stubEnv('STRIPE_WEBHOOK_SECRET', ['whsec', 'y'.repeat(32)].join('_'));
-    vi.stubEnv('ERASED_MARK_KEY', 'made-up-erasure-key-for-tests');
-    const { readSettings } = await import('../../src/kit/params.js');
-    expect(() => readSettings()).toThrow(
+    const { readCallableSettings } = await import('../../src/kit/params.js');
+    expect(() => readCallableSettings()).toThrow(
       'the setting SUBSCRIPTION_PRICE_IDS is missing or not valid',
     );
     vi.stubEnv('PAYMENT_PRICE_IDS', 'price_once');
-    expect(() => readSettings()).toThrow(
+    expect(() => readCallableSettings()).toThrow(
       'the setting CHECKOUT_SUCCESS_URLS is missing or not valid',
     );
   });
@@ -88,9 +88,32 @@ describe('function kit parameters', () => {
       });
       return { defineSecret: define, defineString: define, defineInt: define };
     });
-    const { readSettings } = await import('../../src/kit/params.js');
-    expect(() => readSettings()).toThrow(
+    const { readCallableSettings } = await import('../../src/kit/params.js');
+    expect(() => readCallableSettings()).toThrow(
       'the setting CHECKOUT_CANCEL_URLS is missing or not valid',
     );
+  });
+
+  it('reads only its own four parameters for the webhook', async () => {
+    const read: string[] = [];
+    const values: Record<string, string | number> = {
+      STRIPE_API_KEY: ['sk', 'test', 'x'.repeat(24)].join('_'),
+      STRIPE_WEBHOOK_SECRET: ['whsec', 'y'.repeat(32)].join('_'),
+      ERASED_MARK_KEY: 'made-up-erasure-key-for-tests',
+      EVENT_RETENTION_DAYS: 30,
+    };
+    vi.resetModules();
+    vi.doMock('firebase-functions/params', () => {
+      const define = (name: string) => ({
+        value: () => {
+          read.push(name);
+          return values[name];
+        },
+      });
+      return { defineSecret: define, defineString: define, defineInt: define };
+    });
+    const { readWebhookSettings } = await import('../../src/kit/params.js');
+    expect(readWebhookSettings().eventRetentionDays).toBe(30);
+    expect(read.sort()).toEqual(Object.keys(values).sort());
   });
 });
