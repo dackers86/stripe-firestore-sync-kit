@@ -4,6 +4,10 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+### Fixed
+
+- The function kit pages now name the secrets as the Firebase CLI stores them for an instance, `kit-<instance>-` and then the name in the code (#563). Before, they told you to set and destroy the plain names, which an instance does not read and which other code in the project may use. They also show how to give an instance names of your own. No code changed, and a deployed instance needs nothing.
+
 ### Added
 
 - `createQueuedEventReplay` puts back on the queue the events whose record stayed `queued` after the task queue used up its retries (#501). It fetches each event from Stripe again by id, so `createStripeEventsApi` gains `events.retrieve`, and the key needs Events read. Run it on a schedule; the installation guide has a sample.
