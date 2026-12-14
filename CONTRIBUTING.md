@@ -81,3 +81,14 @@ The merge helper gives GitHub that subject and body itself, because the message 
 - A pull request from a fork is read, never run on a maintainer's machine: no person and no coding agent checks it out, installs it, tests it or builds it there.
 - A change of money or erasure paths is checked against the commits its reviewer wrote, with `scripts/review-overlap.mjs`.
 - The release pull request is opened by the release workflow with the repository's built-in token, so GitHub holds its workflow runs until someone with write access selects **Approve workflows to run** on that pull request. Approve them before you merge it, then check that the `gates` check reports. The release workflow runs only when the repository variable `RELEASE_ENABLED` is `true`.
+
+## Publishing a version
+
+A version is published only once every row below is recorded for the exact package file, in this order. The step that publishes comes last, and the workflow refuses it when the deployed-run row is missing.
+
+1. The release pull request is merged and the version tag is on `main`.
+2. The checks and the emulator tests passed on that commit (the `test` job of the release workflow, or the `tag-build` job when it is started by hand).
+3. A deployed run passed for this exact tarball. The row names the sha256 of the uncompressed tar of the package, which is the same on every machine (`gzip -dc dacks_developer-stripe-firestore-sync-kit-<version>.tgz | sha256sum`), not the hash of the `.tgz` file, whose bytes differ between machines.
+4. Publish. Started by hand, pass that hash as the `deployed_run_sha256` input together with `publish`; on a release, set the repository variable `DEPLOYED_RUN_SHA256` to it first. The publish job compares the hash with the package built in the run and stops before npm runs when it is missing or differs.
+
+Building without publishing needs no hash.

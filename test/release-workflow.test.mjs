@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,12 @@ import { RELEASE_TEXT } from '../scripts/release-workflow.mjs';
 const file = '.github/workflows/release.yml';
 const pinned = RELEASE_TEXT.replace(/@PIN$/gm, `@${'a'.repeat(40)} # v1.2.3`);
 const flow = parse(pinned);
+const DEPLOYED_GATE = [
+  '[[ "$DEPLOYED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no deployed run is recorded as passed for this package: give the sha256 of its uncompressed tar"; exit 1; }',
+  'actual="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum | cut -d \' \' -f 1)"',
+  'test "$actual" = "$DEPLOYED" || { echo "::error::the uncompressed tar of this package has sha256 $actual, not $DEPLOYED, the one a deployed run passed for"; exit 1; }',
+  '',
+].join('\n');
 const refused = (text, name = file) => evaluateWorkflow(name, text).length > 0;
 const change = (from, to) => {
   expect(pinned).toContain(from);
@@ -118,6 +125,7 @@ describe('the one workflow that may publish', () => {
     expect(withToken).toEqual(['publish', 'tag-publish']);
     const steps = flow.jobs.publish.steps;
     expect(steps.map((step) => step.run).filter(Boolean)).toEqual([
+      DEPLOYED_GATE,
       'npm install --global --ignore-scripts npm@11.21.3',
       'npm publish ./dacks_developer-stripe-firestore-sync-kit-*.tgz --access public --provenance --tag latest',
       'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next',
@@ -315,6 +323,7 @@ describe('the release of an existing tag, started by hand', () => {
     expect(publish.steps.some((s) => String(s.uses).startsWith('actions/checkout@'))).toBe(false);
     expect(publish.steps.map((s) => s.run).filter(Boolean)).toEqual([
       GATE,
+      DEPLOYED_GATE,
       'npm install --global --ignore-scripts npm@11.21.3',
       `npm publish "./${tarball}$VERSION.tgz" --access public --provenance --tag "$DIST_TAG" \${VERBOSE:+--loglevel verbose}`,
       'npm dist-tag add "@dacks_developer/stripe-firestore-sync-kit@$VERSION" next ${VERBOSE:+--loglevel verbose}',
@@ -417,5 +426,95 @@ describe('the release of an existing tag, started by hand', () => {
       expect(run).toMatch(
         /^npm (pack --ignore-scripts|publish "?\.\/dacks_developer-stripe-firestore-sync-kit-)/,
       );
+  });
+});
+
+describe('a publish needs a deployed run that passed for the exact package', () => {
+  const tarball = 'dacks_developer-stripe-firestore-sync-kit-0.0.2.tgz';
+  const gateOf = (job) => job.steps.find((s) => s.run === DEPLOYED_GATE);
+  const tagPublish = flow.jobs['tag-publish'];
+  const run = (dir, DEPLOYED) => {
+    try {
+      execFileSync('bash', ['-e', '-c', DEPLOYED_GATE], {
+        cwd: dir,
+        env: { PATH: process.env.PATH, VERSION: '0.0.2', DEPLOYED },
+        stdio: 'pipe',
+      });
+      return { status: 0, message: '' };
+    } catch (error) {
+      return { status: error.status, message: String(error.stdout) };
+    }
+  };
+  const withPackage = (body) => {
+    const dir = mkdtempSync(join(tmpdir(), 'release-deployed-'));
+    try {
+      const tar = Buffer.from('package contents');
+      writeFileSync(join(dir, tarball), gzipSync(tar));
+      return body(dir, createHash('sha256').update(tar).digest('hex'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('is a step of both publish jobs, before npm is installed or run, with the hash taken from an input or a variable', () => {
+    for (const [job, source] of [
+      [flow.jobs.publish, '${{ vars.DEPLOYED_RUN_SHA256 }}'],
+      [tagPublish, '${{ inputs.deployed_run_sha256 }}'],
+    ]) {
+      const step = gateOf(job);
+      expect(step.env).toHaveProperty('DEPLOYED', source);
+      const at = job.steps.indexOf(step);
+      expect(at).toBeGreaterThan(-1);
+      expect(at).toBeLessThan(job.steps.findIndex((s) => /^npm /.test(s.run ?? '')));
+      expect(step.run).not.toContain('${{');
+    }
+    expect(flow.on.workflow_dispatch.inputs.deployed_run_sha256).toMatchObject({
+      type: 'string',
+      required: false,
+    });
+  });
+
+  it('passes when the hash is that of the uncompressed tar of the package', () =>
+    withPackage((dir, hash) => {
+      expect(run(dir, hash).status).toBe(0);
+    }));
+
+  it('refuses, with a message, when the hash is missing, malformed or another package', () =>
+    withPackage((dir, hash) => {
+      for (const bad of ['', hash.toUpperCase(), hash.slice(1), `${hash}0`, '0'.repeat(64)]) {
+        const result = run(dir, bad);
+        expect(result.status, JSON.stringify(bad)).not.toBe(0);
+      }
+      expect(run(dir, '').message).toContain('no deployed run is recorded as passed');
+      expect(run(dir, '0'.repeat(64)).message).toContain('the one a deployed run passed for');
+    }));
+
+  it('refuses the hash of the gzip file, which differs between machines, and a package with one changed byte', () =>
+    withPackage((dir, hash) => {
+      const file = join(dir, tarball);
+      const gzipHash = createHash('sha256').update(readFileSync(file)).digest('hex');
+      expect(run(dir, gzipHash).status).not.toBe(0);
+      writeFileSync(file, gzipSync(Buffer.from('package contentt')));
+      expect(run(dir, hash).status).not.toBe(0);
+    }));
+
+  it.each([
+    [
+      'a by-hand publish that skips the deployed-run check',
+      '          DEPLOYED: ${{ inputs.deployed_run_sha256 }}\n          VERSION: ${{ needs.tag-build.outputs.version }}\n        run: |\n          [[',
+      '          DEPLOYED: ${{ inputs.deployed_run_sha256 }}\n          VERSION: ${{ needs.tag-build.outputs.version }}\n        run: |\n          [[ -z "$DEPLOYED" ]] ||',
+    ],
+    [
+      'a release publish that skips the deployed-run check',
+      '          DEPLOYED: ${{ vars.DEPLOYED_RUN_SHA256 }}',
+      '          DEPLOYED: ${{ vars.DEPLOYED_RUN_SHA256 || inputs.deployed_run_sha256 }}',
+    ],
+    [
+      'a deployed-run check that compares the gzip file',
+      'gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum',
+      'sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz"',
+    ],
+  ])('is refused with %s', (_name, from, to) => {
+    expect(refused(change(from, to))).toBe(true);
   });
 });

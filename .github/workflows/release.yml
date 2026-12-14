@@ -13,6 +13,11 @@ on:
         description: sha256 the packed tarball must have
         required: true
         type: string
+      deployed_run_sha256:
+        description: sha256 of the uncompressed tar of the package that a deployed run passed for; needed to publish
+        required: false
+        type: string
+        default: ''
       publish:
         description: Publish the tarball once it is built and checked
         required: false
@@ -100,6 +105,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package
+      - env:
+          DEPLOYED: ${{ vars.DEPLOYED_RUN_SHA256 }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          [[ "$DEPLOYED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no deployed run is recorded as passed for this package: give the sha256 of its uncompressed tar"; exit 1; }
+          actual="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum | cut -d ' ' -f 1)"
+          test "$actual" = "$DEPLOYED" || { echo "::error::the uncompressed tar of this package has sha256 $actual, not $DEPLOYED, the one a deployed run passed for"; exit 1; }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -190,6 +202,13 @@ jobs:
           sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
           actual="${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
+      - env:
+          DEPLOYED: ${{ inputs.deployed_run_sha256 }}
+          VERSION: ${{ needs.tag-build.outputs.version }}
+        run: |
+          [[ "$DEPLOYED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no deployed run is recorded as passed for this package: give the sha256 of its uncompressed tar"; exit 1; }
+          actual="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum | cut -d ' ' -f 1)"
+          test "$actual" = "$DEPLOYED" || { echo "::error::the uncompressed tar of this package has sha256 $actual, not $DEPLOYED, the one a deployed run passed for"; exit 1; }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
