@@ -78,7 +78,7 @@ const expectNoName = (requests) => {
 describe('npm run audit', () => {
   it.each([
     ['answers', 200, 0],
-    ['fails, so npm sends its second request', 500, 1],
+    ['fails, whatever npm then sends', 500, 1],
   ])(
     'sends neither private name when the registry %s',
     async (_name, status, code) => {
@@ -88,7 +88,13 @@ describe('npm run audit', () => {
         expect(result.code, result.out).toBe(code);
         const urls = registry.requests.map((request) => request.url);
         expect(urls).toContain('/-/npm/v1/security/advisories/bulk');
-        if (status === 500) expect(urls).toContain('/-/npm/v1/security/audits/quick');
+        if (status === 500) {
+          // npm 10 (Node 22) falls back to a second request after a failure; npm 11 (Node 24) does not.
+          const version = await npm(['--version'], root, registry.url);
+          expect(urls.includes('/-/npm/v1/security/audits/quick')).toBe(
+            parseInt(version.out, 10) < 11,
+          );
+        }
         expectNoName(registry.requests);
       } finally {
         registry.close();

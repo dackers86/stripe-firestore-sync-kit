@@ -159,10 +159,16 @@ describe('ci.yml', () => {
     });
   });
 
-  it('runs the gates on Node 22 only, and writes the health summary and the artifact on every run', () => {
-    expect(wf[n].jobs.gates.strategy).toBeUndefined();
+  it('runs the gates on Node 22 and Node 24, both to the end, and writes the health summary and the artifact on every run', () => {
+    expect(wf[n].jobs.gates.strategy).toEqual({ 'fail-fast': false, matrix: { node: [22, 24] } });
     const setup = steps(n, 'gates').find((s) => String(s.uses).startsWith('actions/setup-node@'));
-    expect(setup.with['node-version']).toBe(22);
+    expect(setup.with['node-version']).toBe('${{ matrix.node }}');
+    // the branch rule of main requires a check named `gates`: the Node 22 run keeps that name
+    expect(wf[n].jobs.gates.name).toBe(
+      "${{ matrix.node == 22 && 'gates' || format('gates (Node {0})', matrix.node) }}",
+    );
+    const upload = steps(n, 'gates').find((s) => s.name === 'Coverage report');
+    expect(upload.with.name).toBe('coverage-node-${{ matrix.node }}');
     for (const name of ['Health summary', 'Coverage report']) {
       const step = steps(n, 'gates').find((s) => s.name === name);
       expect(step.if, name).toBe('${{ !cancelled() }}');
