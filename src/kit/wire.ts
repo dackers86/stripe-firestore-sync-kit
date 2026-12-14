@@ -45,6 +45,26 @@ export const libraryClients: KitClients = {
   entitlements: createEntitlementsStripeClient,
 };
 
+type MadeClients = { readonly [Group in keyof KitClients]: ReturnType<KitClients[Group]> };
+
+// Per instance. The API key is the only setting a client is made from, so only the set of the latest key is kept.
+const madeClients = new WeakMap<KitClients, { apiKey: string; set: MadeClients }>();
+
+/** The clients for this key: the ones already made, or a new set when the key is another one. */
+function clientsFor(apiKey: string, clients: KitClients): MadeClients {
+  const last = madeClients.get(clients);
+  if (last?.apiKey === apiKey) return last.set;
+  const set: MadeClients = {
+    subscriptions: clients.subscriptions(apiKey),
+    invoices: clients.invoices(apiKey),
+    payments: clients.payments(apiKey),
+    flags: clients.flags(apiKey),
+    entitlements: clients.entitlements(apiKey),
+  };
+  madeClients.set(clients, { apiKey, set });
+  return set;
+}
+
 /** A Firestore database: what every store of the webhook asks for. The invoice, flag and entitlement stores ask for the same as the payment store. */
 export type KitDatabase = Parameters<typeof createFirestoreSubscriptionStore>[0] &
   Parameters<typeof createFirestorePaymentStore>[0];
@@ -56,30 +76,31 @@ export function webhookHandlers(
   erased: ErasedUserStore | false,
   clients: KitClients = libraryClients,
 ): Record<string, EventHandler> {
+  const made = clientsFor(apiKey, clients);
   return composeHandlers(
     createSubscriptionHandlers({
-      source: clients.subscriptions(apiKey),
+      source: made.subscriptions,
       erased,
       store: createFirestoreSubscriptionStore(db),
     }),
     createInvoiceHandlers({
-      stripe: clients.invoices(apiKey),
+      stripe: made.invoices,
       erased,
       invoices: createFirestoreInvoiceStore(db),
     }),
     createPaymentHandlers({
-      stripe: clients.payments(apiKey),
+      stripe: made.payments,
       erased,
       payments: createFirestorePaymentStore(db),
     }),
     createFlagHandlers({
-      stripe: clients.flags(apiKey),
+      stripe: made.flags,
       erased,
       flags: createFirestorePaymentFlagStore(db),
       invoiceFlags: createFirestorePaymentFlagStore(db, { collection: 'stripeInvoices' }),
     }),
     createEntitlementHandlers({
-      stripe: clients.entitlements(apiKey),
+      stripe: made.entitlements,
       erased,
       entitlements: createFirestoreEntitlementStore(db),
     }),
