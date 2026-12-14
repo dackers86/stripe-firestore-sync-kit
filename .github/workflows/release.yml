@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       expected_sha256:
-        description: sha256 the packed tarball must have
+        description: sha256 of the uncompressed tar of the packed package (gzip -dc <file>.tgz | sha256sum)
         required: true
         type: string
       deployed_run_sha256:
@@ -167,7 +167,7 @@ jobs:
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
           file="dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz"
-          echo "$file: sha256 $(sha256sum "$file" | cut -d ' ' -f 1), $(tar -tzf "$file" | wc -l) files"
+          echo "$file: sha256 of the uncompressed tar $(gzip -dc "$file" | sha256sum | cut -d ' ' -f 1), $(tar -tzf "$file" | wc -l) files"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tag-package
@@ -178,7 +178,7 @@ jobs:
           EXPECTED: ${{ inputs.expected_sha256 }}
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          sum="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum)"
           actual="${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
 
@@ -199,7 +199,7 @@ jobs:
           EXPECTED: ${{ inputs.expected_sha256 }}
           VERSION: ${{ needs.tag-build.outputs.version }}
         run: |
-          sum="$(sha256sum "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz")"
+          sum="$(gzip -dc "dacks_developer-stripe-firestore-sync-kit-$VERSION.tgz" | sha256sum)"
           actual="${sum%% *}"
           test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }
       - env:

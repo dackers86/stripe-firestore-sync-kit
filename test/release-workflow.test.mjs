@@ -191,7 +191,7 @@ describe('the release of an existing tag, started by hand', () => {
   const inputs = flow.on.workflow_dispatch.inputs;
   const tarball = 'dacks_developer-stripe-firestore-sync-kit-';
   const GATE = [
-    `sum="$(sha256sum "${tarball}$VERSION.tgz")"`,
+    `sum="$(gzip -dc "${tarball}$VERSION.tgz" | sha256sum)"`,
     'actual="${sum%% *}"',
     'test "$actual" = "$EXPECTED" || { echo "::error::sha256 is $actual, expected $EXPECTED"; exit 1; }',
     '',
@@ -298,18 +298,33 @@ describe('the release of an existing tag, started by hand', () => {
     expect(setup(build)).toEqual(setup(flow.jobs.test));
   });
 
-  it('fails the build, and the publish, unless the tarball has the expected sha256', () => {
+  it('fails the build, and the publish, unless the uncompressed tar has the expected sha256', () => {
     const gates = [build.steps.at(-1), publish.steps[1]];
     for (const gate of gates) expect(gate.run).toBe(GATE);
+    const hash = (data) => createHash('sha256').update(data).digest('hex');
     withDir((dir) => {
-      writeFileSync(join(dir, `${tarball}0.0.2.tgz`), 'packed');
-      const good = createHash('sha256').update('packed').digest('hex');
-      const run = (EXPECTED) => runStep(gates[0].run, { EXPECTED, VERSION: '0.0.2' }, dir);
-      expect(run(good)).toBe(0);
+      const file = join(dir, `${tarball}0.0.2.tgz`);
+      const tar = Buffer.from('package contents');
+      writeFileSync(file, gzipSync(tar));
+      const run = (EXPECTED, VERSION = '0.0.2') =>
+        runStep(gates[0].run, { EXPECTED, VERSION }, dir);
+      expect(run(hash(tar))).toBe(0);
+      expect(run(hash(readFileSync(file)))).not.toBe(0);
       expect(run('0'.repeat(64))).not.toBe(0);
-      expect(runStep(gates[0].run, { EXPECTED: good, VERSION: '0.0.3' }, dir)).not.toBe(0);
-      expect(runStep(gates[0].run, { EXPECTED: '', VERSION: '0.0.3' }, dir)).not.toBe(0);
+      expect(run(hash(tar), '0.0.3')).not.toBe(0);
+      expect(run('', '0.0.3')).not.toBe(0);
+      // the same tar compressed another way is the same package
+      writeFileSync(file, gzipSync(tar, { level: 1 }));
+      expect(run(hash(tar))).toBe(0);
+      // one changed byte is another package
+      writeFileSync(file, gzipSync(Buffer.from('package contentt')));
+      expect(run(hash(tar))).not.toBe(0);
     });
+  });
+
+  it('prints the sha256 of the uncompressed tar, the value to pass as expected', () => {
+    const printed = build.steps.find((s) => s.run?.includes('files"'));
+    expect(printed.run).toContain(`gzip -dc "$file" | sha256sum`);
   });
 
   it('publishes only when asked, after the checked build, in the protected environment', () => {
