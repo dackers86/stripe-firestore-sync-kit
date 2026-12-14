@@ -34,6 +34,9 @@ The kit writes its collections from the server. The server client libraries bypa
 | `stripeCustomerRecords` | read a document whose `firebaseUid` is its own user id | `firebaseUid` |
 | `stripeEvents` | nothing | none |
 | `stripeCustomers` | nothing: the mapping from a user to a Stripe customer is for the server only | none |
+| `stripeTrials` | nothing | none |
+| `stripeUnlinkedSubscriptions` | nothing | none |
+| `stripeErasedUsers` | nothing | none |
 | any other collection | nothing | none |
 
 Every client write, create, update and delete, is refused in every collection. The rules use the default collection names; a kit configured with other names needs the rules edited to match.
@@ -46,7 +49,7 @@ The file ships in the package. Reference it from `firebase.json` with `"firestor
 
 ## What was checked
 
-On the Firestore emulator (`npm run test:emulator`): the owner reads each of the three collections; another user, a signed-out client and every client write, create and delete are refused; a list query succeeds only when it filters on the owner field and returns only the owner's documents; the event records, the customer mapping and an unlisted collection are closed to a signed-in client (the owner of a mapping cannot read, list or change it); the Admin SDK still reads and writes everything. The client calls go over the emulator's REST interface with an unsigned ID token that names the user. Changing a rule to allow a write, or to ignore the owner, makes these tests fail.
+On the Firestore emulator (`npm run test:emulator`): the owner reads a document in each of the four readable collections; another user, a signed-out client and every client write, create and delete are refused; a list query succeeds only when it filters on the owner field and returns only the owner's documents; the event records, the customer mapping and an unlisted collection are closed to a signed-in client (the owner of a mapping cannot read, list or change it); the trial records, the unlinked subscriptions and the erased-user marks are closed to signed-in and anonymous clients; the Admin SDK still reads and writes everything. The client calls go over the emulator's REST interface with an unsigned ID token that names the user. Changing a rule to allow a write, or to ignore the owner, makes these tests fail.
 
 Not verified: a real Firestore project, the rules deployed there, or a client written with the Firebase client SDK (the documented test helpers were not used; the REST calls above stand in for them).
 
