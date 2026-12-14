@@ -113,10 +113,10 @@ describe('integration-tests.yml', () => {
   it('refuses a key of the wrong shape before any Stripe call, without printing it, and then runs the suite', () => {
     const last = steps(n, 'integration').at(-1).run;
     expect(last).toMatch(/case "\$STRIPE_TEST_SECRET_KEY" in/);
-    expect(last).toMatch(/sk_test_\?\*/);
+    expect(last).toMatch(/^\s*sk_test_\?\* \| rk_test_\?\*\) ;;$/m);
     expect(last).not.toMatch(/echo[^\n]*\$STRIPE_TEST_SECRET_KEY|echo[^\n]*\$\{STRIPE/);
     expect(last.indexOf('exit 1')).toBeLessThan(last.indexOf('npm run test:integration'));
-    expect(last).not.toMatch(/\brk_/); // only the secret test key shape; the restricted shape is a separate, optional change
+    expect(last).not.toMatch(/_live_/); // the two test-mode shapes only
   });
 
   it('installs the Stripe CLI at a pinned version and refuses it if its checksum differs', () => {

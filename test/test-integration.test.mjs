@@ -26,8 +26,16 @@ describe('checkPrerequisites', () => {
     expect(out.messages.join('\n')).toMatch(/Java/);
   });
 
-  it('refuses a live key, a restricted key and anything else, with exit code 2 and without the value', () => {
-    for (const value of ['sk_live_' + 'b'.repeat(24), 'rk_test_' + 'c'.repeat(24), 'nonsense']) {
+  it('takes a restricted test-mode key', () => {
+    const out = checkPrerequisites({
+      ...ok,
+      env: { STRIPE_TEST_SECRET_KEY: 'rk_test_' + 'c'.repeat(24) },
+    });
+    expect(out.run).toBe(true);
+  });
+
+  it('refuses a live key, a live restricted key and anything else, with exit code 2 and without the value', () => {
+    for (const value of ['sk_live_' + 'b'.repeat(24), 'rk_live_' + 'c'.repeat(24), 'nonsense']) {
       const out = checkPrerequisites({ ...ok, env: { STRIPE_TEST_SECRET_KEY: value } });
       expect(out.run).toBe(false);
       expect(out.exitCode).toBe(2);

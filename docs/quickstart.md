@@ -63,14 +63,14 @@ A trigger command can cause events of other types too, so the counts may be high
 
 ## Optional: the integration run
 
-`npm run test:integration` runs the kit against the Stripe test-mode API and the Firestore emulator. It needs a test-mode secret key in the environment variable `STRIPE_TEST_SECRET_KEY`, the Stripe CLI on the path and Java 21 or later. Set the key in your shell without writing it to a file:
+`npm run test:integration` runs the kit against the Stripe test-mode API and the Firestore emulator. It needs a test-mode secret or restricted key in the environment variable `STRIPE_TEST_SECRET_KEY`, the Stripe CLI on the path and Java 21 or later. Set the key in your shell without writing it to a file:
 
 ```sh
-export STRIPE_TEST_SECRET_KEY=<your test-mode secret key, starting with sk_test_>
+export STRIPE_TEST_SECRET_KEY=<your test-mode key, starting with sk_test_ or rk_test_>
 npm run test:integration
 ```
 
-With a missing item the command prints one line for each and exits without running a test. A live or restricted key is refused before any request. See [integration-tests.md](integration-tests.md).
+With a missing item the command prints one line for each and exits without running a test. A live key is refused before any request. A restricted key needs [these permissions](integration-tests.md#a-restricted-key). See [integration-tests.md](integration-tests.md).
 
 ## Optional: the checkout smoke run
 
