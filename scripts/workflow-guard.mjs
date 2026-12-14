@@ -25,6 +25,7 @@ const RUNS = new Set([
   'npm run audit',
   'npm run licence:check',
   'npm run scan:secrets',
+  'npm run scan:history',
   'npm run check:empty-files',
   'npm run check:changelog',
   'npm run test:changelog',
