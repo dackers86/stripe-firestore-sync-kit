@@ -35,7 +35,7 @@ describe('the package of the function kit', () => {
       'npm update <package> --save',
       'firebase functions:kits:uninstall --instance <instance>',
       'firebase functions:kits:uninstall --kit <kit>',
-      'firebase functions:secrets:destroy STRIPE_API_KEY',
+      'firebase functions:secrets:destroy kit-<instance>-STRIPE_API_KEY',
       'operations.md#uninstall-and-clean-up',
     ])
       expect(readme, text).toContain(text);

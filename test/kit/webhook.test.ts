@@ -78,8 +78,7 @@ describe('the webhook function of the kit', () => {
     ['STRIPE_API_KEY', undefined],
     ['STRIPE_WEBHOOK_SECRET', 'MARKER9f2c'],
     ['ERASED_MARK_KEY', 'MARKER9f2c'],
-    ['SUBSCRIPTION_PRICE_IDS', undefined],
-    ['PORTAL_RETURN_URLS', ''],
+    ['EVENT_RETENTION_DAYS', '0'],
   ])(
     'answers the fixed error without naming %s, logs its name, and touches nothing',
     async (name, value) => {
@@ -96,10 +95,28 @@ describe('the webhook function of the kit', () => {
     },
   );
 
+  // These belong to the callable functions. A wrong one must not stop Stripe's deliveries (#597).
+  it.each([
+    ['PORTAL_RETURN_URLS', 'not-a-url'],
+    ['CHECKOUT_SUCCESS_URLS', ''],
+    ['CHECKOUT_CANCEL_URLS', 'not-a-url'],
+    ['SUBSCRIPTION_PRICE_IDS', undefined],
+    ['PAYMENT_PRICE_IDS', 'price_a,price_b'],
+    ['PORTAL_CONFIGURATION_ID', 'wrong'],
+  ])('still handles a signed event when %s is wrong', async (name, value) => {
+    stub({ [name]: value });
+    const { db, use, logs } = deps();
+    const response = fakeResponse();
+    await answerWebhook(signed(), response, use);
+    expect(response.body).toMatchObject({ outcome: 'applied' });
+    expect(db.docs.has('stripePayments/pi_test_0001')).toBe(true);
+    expect(JSON.stringify(logs)).not.toContain('misconfigured');
+  });
+
   it('does not call an unexpected failure a wrong setting', async () => {
     vi.resetModules();
     vi.doMock('../../src/kit/params.js', () => ({
-      readSettings: () => {
+      readWebhookSettings: () => {
         throw new RangeError('unexpected');
       },
     }));

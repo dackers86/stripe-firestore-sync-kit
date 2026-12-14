@@ -47,6 +47,7 @@ const review = (over = {}) => ({
 const PR = (over = {}) => ({
   changedFiles: (over.files ?? [{ path: 'src/a.ts' }]).length,
   number: 7,
+  title: 'feat: x',
   state: 'OPEN',
   isDraft: false,
   isCrossRepository: false,
@@ -384,6 +385,20 @@ test('a clean pull request merges exactly once, matched to its head', async () =
   const merge = r.gh.merges()[0];
   assert.deepEqual(merge.slice(0, 4), ['pr', 'merge', '7', '--squash']);
   assert.ok(merge.includes('--match-head-commit') && merge.includes(SHA));
+});
+
+test('the merge gives GitHub the whole commit message, so that it writes none of its own', async () => {
+  const r = await attempt({ pr: PR({ body: BODY.replaceAll('\n', '\r\n') }) });
+  const merge = r.gh.merges()[0];
+  assert.equal(merge[merge.indexOf('--subject') + 1], 'feat: x (#7)');
+  assert.equal(merge[merge.indexOf('--body') + 1], BODY);
+});
+
+test('a co-author trailer in the body, which becomes the commit message, refuses', async () => {
+  // hygiene-allow: H4 the test feeds the co-author trailer to the helper, so the word is needed
+  const r = await attempt({ pr: PR({ body: `${BODY}\nCo-authored-by: Someone <a@b.c>\n` }) });
+  assert.equal(r.merged, false);
+  assert.equal(r.gh.merges().length, 0);
 });
 
 test('a co-author trailer in a commit of the pull request refuses before the merge', async () => {
