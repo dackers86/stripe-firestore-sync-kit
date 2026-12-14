@@ -152,7 +152,16 @@ The settings of the instance stay in its config folder.
 What stays, and what to remove by hand if you want it gone:
 
 - the Firestore collections the kit wrote and the rules entries you merged;
-- the function secrets (`firebase functions:secrets:destroy STRIPE_API_KEY`, and the same for `STRIPE_WEBHOOK_SECRET` and `ERASED_MARK_KEY`, once no deployed function uses them);
+- the secrets of the instance. Remove only its own, after the uninstall:
+
+  ```sh
+  firebase functions:secrets:destroy kit-<instance>-STRIPE_API_KEY
+  firebase functions:secrets:destroy kit-<instance>-STRIPE_WEBHOOK_SECRET
+  firebase functions:secrets:destroy kit-<instance>-ERASED_MARK_KEY
+  ```
+
+  Each command destroys the latest version of the secret. When that leaves no enabled version and the Firebase CLI manages the secret, it deletes the secret too. Look in Secret Manager afterwards, and delete there a secret that is still listed, with all its versions. A secret without the `kit-<instance>-` prefix, such as a `STRIPE_WEBHOOK_SECRET` of your own, is not the instance's unless you [bound it](function-kit-setup.md#choose-the-names-or-deploy-without-prompts): destroy a name you bound only if nothing else uses it;
+
 - the time-to-live policy on `stripeEvents`, and the webhook endpoint in the Stripe Dashboard;
 - the customers, sessions and subscriptions in Stripe.
 
