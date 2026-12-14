@@ -18,7 +18,7 @@ import { isMain } from './is-main.mjs';
 export const GUIDANCE_CONFIG = 'evals/gate/config.json';
 export const CHECK_NAME = 'evals-gate';
 // hygiene-allow: H4 the helper detects the co-author trailer that a commit can carry, so the word is needed
-const TRAILER = /^co-authored-by:/im;
+export const TRAILER = /^co-authored-by:/im;
 const GREEN = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 export const FORK_WORKFLOW = 'ci';
 export const FORK_JOBS = ['gates', 'emulator'];
@@ -513,7 +513,7 @@ export async function mergeIfCleared({
         '--repo',
         repo,
         '--json',
-        'number,state,isDraft,isCrossRepository,author,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits,labels',
+        'number,title,state,isDraft,isCrossRepository,author,baseRefName,headRefOid,baseRefOid,body,changedFiles,statusCheckRollup,commits,labels',
       ]),
     );
   } catch (error) {
@@ -561,6 +561,10 @@ export async function mergeIfCleared({
     )
   )
     hard.push('a commit of this pull request carries a co-author trailer');
+  if (TRAILER.test(`${pr.title}\n${pr.body}`))
+    hard.push(
+      'the title or body of this pull request, which become the commit, carry a co-author trailer',
+    );
 
   // origin/main is fetched before every read of it. A failed fetch refuses the merge: a stale list could hide a guidance pull request.
   let fetched = true;
@@ -624,6 +628,11 @@ export async function mergeIfCleared({
       '--squash',
       '--match-head-commit',
       pr.headRefOid,
+      // the message is given in full: in its own default message GitHub can add a co-author line
+      '--subject',
+      `${pr.title} (#${String(number)})`,
+      '--body',
+      String(pr.body).replace(/\r\n?/g, '\n'),
       '--repo',
       repo,
     ]);

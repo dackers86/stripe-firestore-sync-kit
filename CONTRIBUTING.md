@@ -71,6 +71,8 @@ The batch read example is the `findQueued` test in `test/queued-ledger.test.ts`,
 
 Merges are squash-only. The squash commit takes the pull request title as its subject and the pull request body as its message, so both must follow the commit and pull request rules in AGENTS.md. A co-author trailer on any commit stops a merge.
 
+The merge helper gives GitHub that subject and body itself, because the message GitHub writes by itself can gain a co-author line. `npm run ci` then fails on `main` when the newest commit has such a line. It looks at that one commit, so a shallow checkout is enough. It is skipped on pull request runs and on every other branch.
+
 ## For maintainers
 
 - Merges are made with `node scripts/merge-helper.mjs` from a clean checkout of `main`, never from the branch of the pull request.
