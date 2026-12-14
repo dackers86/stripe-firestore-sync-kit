@@ -1,0 +1,47 @@
+name: mutation
+
+# Report only: surviving mutants of the files a pull request changes. It never fails a pull request and needs no key.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'test/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base of the pull request is needed to tell which files changed
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Mutate the changed source files
+        id: mutation
+        continue-on-error: true # report only
+        timeout-minutes: 7
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: npm run test:mutation -- --base "$BASE_SHA" --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Say when there is no report
+        if: ${{ steps.mutation.outcome == 'failure' }}
+        run: echo "The mutation run did not finish (tool failure or time limit), so there is no report for this change." >> "$GITHUB_STEP_SUMMARY"
+      - name: Mutation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: reports/mutation/mutation.json
+          if-no-files-found: ignore
+          retention-days: 14
