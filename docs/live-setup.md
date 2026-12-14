@@ -38,7 +38,7 @@ When a permission is missing, Stripe answers with an error that says which one t
 An API key ([Stripe API keys](https://docs.stripe.com/keys)):
 
 1. Rotate the key in the Dashboard and choose when the old one expires. Both keys work during that time, for up to 7 days; choosing now deletes the old key at once.
-2. Set the new value: `firebase functions:secrets:set <name>`.
+2. Set the new value: `firebase functions:secrets:set <name>`. For a function kit, see [change a value](function-kit-setup.md#change-a-value).
 3. Deploy again every function that lists the secret; a function picks the new value up only then ([configure your environment](https://firebase.google.com/docs/functions/config-env)).
 4. Check that events are processed and a function call works, then let the old key expire and destroy the old secret version (`firebase functions:secrets:destroy <name>@<version>`). A function that uses a destroyed value fails without a message.
 

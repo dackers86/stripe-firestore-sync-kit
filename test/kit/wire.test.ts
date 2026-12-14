@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFirestoreErasedStore } from '../../src/erasure/erased-firestore-store.js';
-import { parseSettings } from '../../src/kit/settings.js';
-import { webhookFunction, webhookHandlers } from '../../src/kit/wire.js';
+import { parseWebhookSettings } from '../../src/kit/settings.js';
+import { webhookFunction, webhookHandlers, type KitClients } from '../../src/kit/wire.js';
 import { eventBody, FAKE_SECRET, header } from '../support/sign.js';
 import { fakeRequest, fakeResponse } from '../support/fake-function.js';
 import { createFakeDb } from './support/fake-db.js';
@@ -10,16 +10,10 @@ import { createFakeClients } from './support/fake-clients.js';
 // Made-up key-shaped strings, built at run time.
 const key = ['sk', 'test', 'x'.repeat(24)].join('_');
 
-const settings = parseSettings({
+const settings = parseWebhookSettings({
   STRIPE_API_KEY: key,
   STRIPE_WEBHOOK_SECRET: FAKE_SECRET,
   ERASED_MARK_KEY: 'made-up-erasure-key-for-tests',
-  SUBSCRIPTION_PRICE_IDS: 'price_monthly',
-  PAYMENT_PRICE_IDS: '',
-  CHECKOUT_SUCCESS_URLS: 'https://app.example/done',
-  CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
-  PORTAL_RETURN_URLS: 'https://app.example/account',
-  PORTAL_CONFIGURATION_ID: '',
   EVENT_RETENTION_DAYS: 30,
 });
 
@@ -175,5 +169,63 @@ describe('function kit webhook wiring', () => {
     const answer = await object.send('payment_intent.succeeded', { id: 'pi_test_0001' });
     expect(answer.body).toMatchObject({ outcome: 'skipped' });
     expect(object.records()).toEqual([]);
+  });
+});
+
+describe('function kit webhook clients', () => {
+  const otherKey = ['sk', 'test', 'y'.repeat(24)].join('_');
+  const GROUPS = ['subscriptions', 'invoices', 'payments', 'flags', 'entitlements'] as const;
+
+  /** The fake clients, with a note of each client made: its group and its key. */
+  function counted() {
+    const { clients } = createFakeClients();
+    const made: string[] = [];
+    const note = <Client>(group: string, make: (apiKey: unknown) => Client) => {
+      return (apiKey: unknown): Client => {
+        made.push(`${group} ${String(apiKey)}`);
+        return make(apiKey);
+      };
+    };
+    const factories: KitClients = {
+      subscriptions: note('subscriptions', clients.subscriptions),
+      invoices: note('invoices', clients.invoices),
+      payments: note('payments', clients.payments),
+      flags: note('flags', clients.flags),
+      entitlements: note('entitlements', clients.entitlements),
+    };
+    return { factories, made };
+  }
+  const oneSet = (apiKey: string) => GROUPS.map((group) => `${group} ${apiKey}`);
+
+  it('makes one set of clients for two requests with the same settings', () => {
+    const { factories, made } = counted();
+    webhookFunction(settings, createFakeDb(), factories);
+    webhookFunction({ ...settings }, createFakeDb(), factories);
+    expect(made).toEqual(oneSet(key));
+  });
+
+  it('makes a new set when the API key changes, and keeps only the latest', () => {
+    const { factories, made } = counted();
+    for (const apiKey of [key, otherKey, otherKey, key]) {
+      webhookFunction({ ...settings, apiKey }, createFakeDb(), factories);
+    }
+    expect(made).toEqual([...oneSet(key), ...oneSet(otherKey), ...oneSet(key)]);
+  });
+
+  it('keeps no half-made set when a client cannot be made', () => {
+    const { factories, made } = counted();
+    let broken = true;
+    const flaky: KitClients = {
+      ...factories,
+      flags: (apiKey) => {
+        if (broken) throw new Error('made-up failure');
+        return factories.flags(apiKey);
+      },
+    };
+    expect(() => webhookFunction(settings, createFakeDb(), flaky)).toThrow('made-up failure');
+    broken = false;
+    made.length = 0;
+    webhookFunction(settings, createFakeDb(), flaky);
+    expect(made).toEqual(oneSet(key));
   });
 });
