@@ -6,8 +6,8 @@ import type {
   createWebhookFunction,
   LogEntry,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
-import { readSettings } from './params.js';
-import { KitSettingError, type KitSettings, type SettingName } from './settings.js';
+import { readWebhookSettings } from './params.js';
+import { KitSettingError, type WebhookSettings, type SettingName } from './settings.js';
 import { webhookFunction, type KitClients, type KitDatabase } from './wire.js';
 
 export interface WebhookDeps {
@@ -24,9 +24,9 @@ export async function answerWebhook(
   response: Parameters<Wrapped>[1],
   deps: WebhookDeps,
 ): Promise<void> {
-  let settings: KitSettings;
+  let settings: WebhookSettings;
   try {
-    settings = readSettings();
+    settings = readWebhookSettings();
   } catch (error) {
     if (!(error instanceof KitSettingError)) throw error;
     deps.log({ code: 'misconfigured', setting: error.setting });

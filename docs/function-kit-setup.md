@@ -113,17 +113,41 @@ Any other value of either setting makes both callable functions answer `misconfi
 
 ## Secrets of a deployed instance
 
-The kit reads three secrets by these names, which its code fixes: `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` and `ERASED_MARK_KEY`. An instance cannot rename them. Before you set one, check whether the project already has a secret of that name: `firebase functions:secrets:get <name>` shows its versions if it exists. Setting a name that exists adds a new version, and every function that reads that name takes the new value, including a function of other code in the same project.
+Each instance has secrets of its own. The code declares `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` and `ERASED_MARK_KEY`, and the Firebase CLI stores them for a kit as:
+
+- `kit-<instance>-STRIPE_API_KEY`
+- `kit-<instance>-STRIPE_WEBHOOK_SECRET`
+- `kit-<instance>-ERASED_MARK_KEY`
+
+So installing the kit leaves a `STRIPE_WEBHOOK_SECRET` that your project already has as it is, and two instances do not share a secret. An instance that is already deployed keeps the secrets it reads: there is nothing to move.
+
+When the CLI asks you for a secret, during the install or a deploy, it stores your answer under these names. Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint (`whsec_`).
+
+### Choose the names, or deploy without prompts
+
+`firebase functions:secrets:set` cannot write the names above: it turns `kit-stripe-STRIPE_API_KEY` into `KIT_STRIPE_STRIPE_API_KEY`, which is another secret, even where an error message of the CLI suggests that command. In a script or a CI job, point the instance at names of your own instead. Add these lines to the `.env` file in the instance's config folder:
+
+```text
+FIREBASE_SECRET_REF_STRIPE_API_KEY=SHOP_STRIPE_API_KEY
+FIREBASE_SECRET_REF_STRIPE_WEBHOOK_SECRET=SHOP_STRIPE_WEBHOOK_SECRET
+FIREBASE_SECRET_REF_ERASED_MARK_KEY=SHOP_ERASED_MARK_KEY
+```
+
+Check that each name is free with `firebase functions:secrets:get <name>`: setting a name that exists adds a new version, and every function that reads that name takes the new value. Then set them and deploy:
 
 ```sh
-firebase functions:secrets:set STRIPE_API_KEY
-firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
-firebase functions:secrets:set ERASED_MARK_KEY
+firebase functions:secrets:set SHOP_STRIPE_API_KEY
+firebase functions:secrets:set SHOP_STRIPE_WEBHOOK_SECRET
+firebase functions:secrets:set SHOP_ERASED_MARK_KEY
 firebase deploy --only functions:<instance>
 ```
 
-Use a test-mode key (`sk_test_`) and the signing secret of a test endpoint. `firebase functions:secrets:prune` destroys the versions of secrets managed by the Firebase CLI that no deployed function uses, so check which functions use a secret before you run it.
+### Change a value
+
+For a name of your own, run `firebase functions:secrets:set` again. For a `kit-<instance>-` name, add a new version of the secret in [Secret Manager](https://console.cloud.google.com/security/secret-manager), without a trailing line break. Either way, deploy the instance again: its functions take the new value then.
+
+`firebase functions:secrets:prune` destroys the versions of secrets managed by the Firebase CLI that no deployed function uses, so check which functions use a secret before you run it.
 
 ## Function names, updating and uninstalling
 
-A kit instance deploys its functions with the prefix `kit-<instance>-`: for an instance named `stripe`, `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession`. Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and call the two callable functions by their prefixed names. The [kit page](function-kit.md#function-names) lists the commands to deploy, update and uninstall an instance, and what stays after an uninstall. The uninstall commands remove the instance's functions and its config folder; the three secrets stay until you destroy them by name with `firebase functions:secrets:destroy <name>`, once no other function uses them.
+A kit instance deploys its functions with the prefix `kit-<instance>-`: for an instance named `stripe`, `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession`. Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and call the two callable functions by their prefixed names. The [kit page](function-kit.md#function-names) lists the commands to deploy, update and uninstall an instance, and what stays after an uninstall. The uninstall commands remove the instance's functions and its config folder; the secrets stay until you destroy them; the kit page lists the commands for the instance's own secrets.
