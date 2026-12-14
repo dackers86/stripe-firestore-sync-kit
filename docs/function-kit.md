@@ -160,7 +160,7 @@ What stays, and what to remove by hand if you want it gone:
   firebase functions:secrets:destroy kit-<instance>-ERASED_MARK_KEY
   ```
 
-  Each command destroys the latest version only. To remove a secret with all its versions, delete it in Secret Manager. A secret without the `kit-<instance>-` prefix, such as a `STRIPE_WEBHOOK_SECRET` of your own, is not the instance's unless you [bound it](function-kit-setup.md#choose-the-names-or-deploy-without-prompts): destroy a name you bound only if nothing else uses it;
+  Each command destroys the latest version of the secret. When that leaves no enabled version and the Firebase CLI manages the secret, it deletes the secret too. Look in Secret Manager afterwards, and delete there a secret that is still listed, with all its versions. A secret without the `kit-<instance>-` prefix, such as a `STRIPE_WEBHOOK_SECRET` of your own, is not the instance's unless you [bound it](function-kit-setup.md#choose-the-names-or-deploy-without-prompts): destroy a name you bound only if nothing else uses it;
 
 - the time-to-live policy on `stripeEvents`, and the webhook endpoint in the Stripe Dashboard;
 - the customers, sessions and subscriptions in Stripe.

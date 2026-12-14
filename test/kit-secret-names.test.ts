@@ -98,4 +98,11 @@ describe('the pages about the secrets of a kit instance', () => {
       expect(kit).toContain(`firebase functions:secrets:destroy kit-<instance>-${name}`);
     expect(cleanup).toContain('kit-<instance>-');
   });
+
+  it('says when destroying a version also deletes the secret', () => {
+    for (const page of [kit, cleanup]) {
+      expect(page).toMatch(/no enabled version[^.]*deletes the secret/);
+      expect(page).not.toMatch(/latest version only|destroys only the version/);
+    }
+  });
 });
