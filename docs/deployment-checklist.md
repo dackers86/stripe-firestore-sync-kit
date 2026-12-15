@@ -36,7 +36,7 @@ Not checked: any scope of a restricted key.
 - A policy covers one collection group. The ledger of the queued endpoint has another name and needs its own policy, made with `--collection <name>`.
 - A new policy took about seven minutes to become active in the deployed run. Deleting an expired record can lag behind `expiresAt`.
 
-Checked on a real project: the policy on `stripeEvents` was created and reported active, and the recorded output of the real check is read by `test/ttl-policy.test.mjs`. Not checked: that an expired record is then deleted, and the policy on a second collection.
+Checked on a real project: the policy on `stripeEvents` was created and reported active, and the recorded output of the real check is read by `test/ttl-policy.test.mjs`; policies on two other collections were created, became active and were disabled. Not checked: that an expired record is then deleted.
 
 ## 5. Repeated and missed events
 
@@ -45,7 +45,7 @@ Checked on a real project: the policy on `stripeEvents` was created and reported
 - Stripe retries a failed delivery for a limited time. An event that never arrived stays missed unless `createBackfill` fetches it, and it can list events from the last 30 days only. See "Recover missed events" in [operations.md](operations.md).
 - A job that the queue loses after the endpoint answered `200` is not redelivered by Stripe. Schedule `createQueuedEventReplay` to put records that stay `queued` back on the queue.
 
-Checked on a real project: a resent event added no second record. Not checked: a delivery retried after a handler failed, and the backfill against a real account.
+Checked on a real project: a resent event added no second record. With a handler made to fail on purpose, the plain endpoint recorded nothing until the event was resent after the fix, and the queued event stayed `queued` until a queue retry applied it. Not checked: Stripe's own automatic retry of the failed delivery, and the backfill against a real account.
 
 ## 6. Monitoring
 
@@ -75,7 +75,7 @@ Checked: on the Firestore emulator (`test/emulator/security-rules.test.ts`). Che
 - To remove everything: the endpoint, the functions, the function secrets, the time-to-live policy, the collections and the `subscription` claim, in the order given in `okf/playbooks/uninstall-and-clean-up.md`. The same list is in "Uninstall and clean up" in [operations.md](operations.md).
 - On a shared Stripe account, delete or archive only objects you tagged yourself. An untagged object cannot be told from someone else's. See [integration-tests.md](integration-tests.md).
 
-Checked on a real project: the notes were followed up to teardown, and they were corrected where they were incomplete. The removal steps were not run there. Not checked: deleting the functions, the secrets, the endpoints and the project, and what happens to the queue and to a deleted function's trigger.
+Checked on a real project: the endpoints, the functions, the secrets, two time-to-live policies, the collections and the claim of a test deployment were removed; the task queue stays after `firebase functions:delete` and is deleted by hand. Not checked: the rules step, deleting the project, and what happens to a deleted function's event trigger.
 
 ## What is verified, and what is not
 
