@@ -600,7 +600,7 @@ Stripe lists events from the last 30 days, so a backfill reaches no further back
 
 ## 8. Run it on the local emulators
 
-This runs the webhook function of section 5 on your machine with the installed package, signs a test event and reads the record. Nothing is deployed. The steps up to "What needs a real test-mode key" need no Stripe account and send nothing to Stripe. You need Node.js 22, the Firebase CLI, and Java 21 or later for the Firestore emulator.
+This runs the webhook function of section 5 on your machine with the installed package, signs a test event and reads the record. Nothing is deployed. The steps up to "What needs a real test-mode key" need no Stripe account and send nothing to Stripe. You need Node.js 22, the Firebase CLI, and Java 25 or later for the Firestore emulator.
 
 **1. The project.** In an empty folder:
 
