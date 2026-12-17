@@ -28,7 +28,7 @@ The keys come from three Firebase secrets, and no value belongs in this folder: 
 
 First install the packages with `npm ci` in the repository folder. Then:
 
-`npm run examples:run` runs the sample runs of both examples against the Firestore emulator, with a fake Stripe client, the emulator's Auth stand-in and no Stripe account or key. It needs a Java 21 runtime, as the emulator tests do. The run is part of `npm run test:emulator` too.
+`npm run examples:run` runs the sample runs of both examples against the Firestore emulator, with a fake Stripe client, the emulator's Auth stand-in and no Stripe account or key. It needs a Java 25 or later runtime, as the emulator tests do. The run is part of `npm run test:emulator` too.
 
 ## Run it in test mode
 

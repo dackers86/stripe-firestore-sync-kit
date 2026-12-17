@@ -6,7 +6,7 @@ This takes you from a clone of the repository to a webhook handler that answers 
 
 - Node.js 22 or later and npm.
 - The [Stripe CLI](https://docs.stripe.com/stripe-cli), with a Stripe account in test mode.
-- For the optional integration run only: Java 25 or later, for the Firestore emulator. The script uses the runtime that `JAVA_HOME` points to, or else the Homebrew `openjdk@21` folder if it exists. That folder holds Java 21, which firebase-tools 15.39 and later report as deprecated, so point `JAVA_HOME` at a Java 25 or later installation.
+- For the optional integration run only: Java 25 or later, for the Firestore emulator. The script uses the runtime that `JAVA_HOME` points to, or else the Homebrew `openjdk@25` folder if it exists.
 
 Log the CLI in once. This opens a browser to approve the test account:
 
