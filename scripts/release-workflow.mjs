@@ -105,7 +105,7 @@ jobs:
       - uses: actions/setup-java@PIN
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - run: npm ci
       - run: npm run ci
       - run: npm run test:emulator
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/setup-java@PIN
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - env:
           TAG: \${{ inputs.tag }}
           VERSION: \${{ steps.tag.outputs.version }}
