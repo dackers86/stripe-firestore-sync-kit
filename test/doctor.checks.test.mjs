@@ -77,7 +77,7 @@ describe('checkJava', () => {
     expect(checkJava({}, everything).ok).toBe(true);
     const r = checkJava({}, nothing);
     expect(r.ok).toBe(false);
-    expect(r.step).toMatch(/Set JAVA_HOME to a JDK 21 folder/);
+    expect(r.step).toMatch(/Set JAVA_HOME to a JDK 25 folder/);
   });
 });
 

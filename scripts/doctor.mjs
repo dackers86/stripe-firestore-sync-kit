@@ -59,7 +59,7 @@ export function checkJava(env, exists = existsSync) {
   return javaEnv(env, exists) === null
     ? fail(
         'no Java runtime was found for the Firestore emulator',
-        'Set JAVA_HOME to a JDK 21 folder (for example the Homebrew openjdk@21 folder)',
+        'Set JAVA_HOME to a JDK 25 folder (for example the Homebrew openjdk@25 folder)',
       )
     : pass('a Java runtime was found for the Firestore emulator');
 }

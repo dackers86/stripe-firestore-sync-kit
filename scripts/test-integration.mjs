@@ -83,7 +83,7 @@ export function checkPrerequisites({ env, stripeCli, java }) {
     );
   if (!java)
     messages.push(
-      'Java is not available: set JAVA_HOME to a JDK 21 folder (the Firestore emulator needs it).',
+      'Java is not available: set JAVA_HOME to a JDK 25 folder (the Firestore emulator needs it).',
     );
   return messages.length === 0 ? { run: true } : { run: false, exitCode: 0, messages };
 }

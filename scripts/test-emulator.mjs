@@ -1,5 +1,5 @@
 // Runs the emulator tests (test/emulator) against the Firestore and Auth emulators that firebase-tools starts for the length of one command.
-// It needs a Java runtime. The runtime is found for this one command only: JAVA_HOME if it is set, else the Homebrew openjdk@21 folder if it exists.
+// It needs a Java runtime. The runtime is found for this one command only: JAVA_HOME if it is set, else the Homebrew openjdk@25 folder if it exists.
 // Nothing is written to a shell file, no link is made and the PATH of the calling shell is not changed. The project id starts with "demo-",
 // so the emulator uses a demo configuration and cannot reach a real Firebase project. Not part of `npm run ci`.
 // The run takes the repository's emulator lock and free ports (see scripts/emulator-lock.mjs), so two runs started together do not collide.
@@ -11,7 +11,7 @@ import { acquireLock, freePorts, writePortedConfig } from './emulator-lock.mjs';
 import { isMain } from './is-main.mjs';
 
 export const PROJECT = 'demo-stripe-kit';
-export const FALLBACK_JAVA_HOME = '/opt/homebrew/opt/openjdk@21';
+export const FALLBACK_JAVA_HOME = '/opt/homebrew/opt/openjdk@25';
 
 /** -> a message when the emulator's tools are not installed in this folder, or null. Run `npm ci` first. */
 export function prerequisiteProblem(root, exists = existsSync) {
@@ -56,7 +56,7 @@ async function main(argv = []) {
   const env = javaEnv(process.env);
   if (!env) {
     console.error(
-      'test:emulator needs a Java runtime: set JAVA_HOME to a JDK 21 folder (for example the Homebrew openjdk@21 folder).',
+      'test:emulator needs a Java runtime: set JAVA_HOME to a JDK 25 folder (for example the Homebrew openjdk@25 folder).',
     );
     return 2;
   }
