@@ -4,7 +4,7 @@ A small Firebase app that wires the features of the kit, organised by feature, a
 
 ## Needs
 
-Node.js 22, npm 10, Java 21 or later (Firestore emulator), and a copy of the repository to build the package. Features that call Stripe also need a restricted test-mode key. Never use a live key.
+Node.js 22, npm 10, Java 25 or later (Firestore emulator), and a copy of the repository to build the package. Features that call Stripe also need a restricted test-mode key. Never use a live key.
 
 ## Set up
 

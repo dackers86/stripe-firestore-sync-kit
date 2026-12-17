@@ -10,7 +10,8 @@ describe('javaEnv', () => {
     expect(env.PATH).toBe('/usr/bin');
   });
 
-  it('falls back to the Homebrew openjdk@21 folder when it has a java binary', () => {
+  it('falls back to the Homebrew openjdk@25 folder when it has a java binary', () => {
+    expect(FALLBACK_JAVA_HOME).toBe('/opt/homebrew/opt/openjdk@25');
     const out = javaEnv({ PATH: '/usr/bin' }, (p) => p === `${FALLBACK_JAVA_HOME}/bin/java`);
     expect(out?.['JAVA_HOME']).toBe(FALLBACK_JAVA_HOME);
   });
