@@ -52,7 +52,7 @@ The kit is a package of functions that your own Firebase functions call, and it 
 
 3. **Secrets.** The Stripe test key and the endpoint signing secret you stored as function secrets: `firebase functions:secrets:destroy SECRET_NAME`, only after no deployed function references them, because functions that use a deleted secret fail silently.[^firebase-config-env] The command destroys one version, the latest unless you name another. When that leaves no enabled version and the Firebase CLI manages the secret, it deletes the secret too. In test runs with firebase-tools 15.37.0 and 15.39.0, however, version 1 of each secret was destroyed and the empty secrets stayed. So look in Secret Manager afterwards, and delete a secret that is still listed in the Google Cloud console or with `gcloud secrets delete SECRET_NAME`. A function-kit instance stores its secrets as `kit-<instance>-` followed by the name the code declares, unless its `.env` file binds another; destroy only those, and leave a secret of the same plain name that other code reads. Roll or expire the Stripe key in the Dashboard too; the Dashboard has no separate delete for a key.
 4. **The time-to-live policy.** `gcloud firestore fields ttls update expiresAt --collection-group=stripeEvents --disable-ttl --database='(default)' --project=<project id>`, or delete it in the console's time-to-live table.[^firestore-ttl] The kit writes `expiresAt` as a timestamp only on `stripeEvents`; the `expiresAt` number on a Checkout session document is not a timestamp and no policy applies to it. Disabling a policy took about six minutes in a test run. The pages do not say what happens to expired documents while it is off.
-5. **The Firestore rules.** If you copied the kit's `firestore.rules` entries (`stripePayments`, `stripeInvoices`, `stripeSubscriptions`, `stripeCustomerRecords`, `stripeEvents`, `stripeCustomers`, `stripeTrials`, `stripeUnlinkedSubscriptions`, `stripeErasedUsers`), remove them from your rules file and deploy it. The kit's catch-all deny stays correct for any collection you keep.
+5. **The Firestore rules.** If you copied the kit's `firestore.rules` entries (`stripePayments`, `stripeInvoices`, `stripeSubscriptions`, `stripeCustomerRecords`, `stripeEvents`, `stripeCustomers`, `stripeTrials`, `stripeUnlinkedSubscriptions`, `stripeErasedUsers`), remove them from your rules file and deploy it. A rules deploy replaces the whole file that is live, so save the live rules first, and make your change to that copy. The kit's catch-all deny stays correct for any collection you keep.
 6. **Custom claims.** If you used `createSubscriptionClaims`, every user who has the claim keeps it until it is cleared. The claim is named `subscription` unless you set `claimName`; its value is `true` or a plan name. Clear it by calling `setCustomUserClaims(uid, null)` (or the same call with the other claims you want to keep and without the kit's) for each user.[^firebase-custom-claims] A token that was already issued carries the old claim until it is refreshed.
 
 ## 3. Data: kept and deleted
@@ -100,7 +100,7 @@ A deployment on a test project created more than steps 1 to 6 name:
 - A **second time-to-live policy** when a ledger collection with another name is used (the queued flow): `gcloud firestore fields ttls update expiresAt --collection-group=<collection> --disable-ttl --database='(default)' --project=<project id>`. This step was tried on a second policy and removed it (the listing no longer shows the field); the policy on `stripeEvents` was left in place.
 - A user-deleted function removes only the mapping (checked): the Stripe customer that the user-created function made stays and is yours to delete.
 
-Not verified: deleting the project, the Firestore rules step, firebase-tools versions other than the ones named on this page, and what happens to the event trigger of a deleted second-generation function. The test runs deployed no event-triggered function, and no Eventarc trigger was listed before or after.
+Not verified: deleting the project, firebase-tools versions other than the ones named on this page, and what happens to the event trigger of a deleted second-generation function. The test runs deployed no event-triggered function, and no Eventarc trigger was listed before or after.
 
 ## What was checked
 
@@ -111,7 +111,14 @@ On 14 Dec 2026 both paths were run on the same test project with the published v
 - **Package path:** six functions wired from `./lib` with their own collection names (two webhook endpoints, a worker, checkout, payment sheet and catalogue refresh). Checked there: deleting the two test endpoints through the API, `firebase functions:delete`, the task queue, the secret destroy, disabling two time-to-live policies on collections with other names, removing the claim while another claim stayed, the stored data, the data in Stripe and what was left behind. The queue was deleted with the command in step 2a.
 - **Function-kit path:** an instance installed with a placeholder key, so Stripe was not called. Checked there: a signed test event, the function-kit uninstall, the secret destroy, the stored event record and what was left behind.
 
-Not run: the Firestore rules step (deploying rules replaces the rules already on the project) and deleting the project.
+Not run on that day: the Firestore rules step and deleting the project.
+
+On 17 Dec 2026 two further steps were tried on the same test project, with firebase-tools 15.37.0.
+
+- **Firestore rules:** run. The live rules, which held the kit's entries, were saved, replaced by a deny-all file without those entries (read back to confirm it was live) and then restored byte for byte from the saved copy. Nothing remained.
+- **Event trigger of a deleted second-generation function:** cannot be verified yet. Deploying a throwaway Firestore-triggered function stopped because it needs new IAM grants to Google service agents, which were not made. The functions, triggers, task queues, scheduler jobs, secrets and time-to-live policies were the same before and after.
+
+Still not run: deleting the project.
 
 [^stripe-webhooks]: Receive Stripe events in your webhook endpoint (Stripe documentation, automatic retries, read 20 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 20 Nov 2026).
