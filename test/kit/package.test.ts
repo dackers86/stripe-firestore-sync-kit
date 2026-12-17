@@ -18,7 +18,8 @@ describe('the package of the function kit', () => {
 
   it('depends on the Firebase SDKs and stripe as a function kit does, with firebase-functions also its peer', () => {
     expect(pkg['dependencies']).toEqual({
-      'firebase-admin': '^14.2.0',
+      // a 14.x range from 14.2.0 up: a dependency update may raise the floor, never lower it or change the major
+      'firebase-admin': expect.stringMatching(/^\^14\.([2-9]|[1-9]\d+)\.\d+$/) as string,
       'firebase-functions': '^7.4.0',
       stripe: '>=23.2.0 <24',
     });
