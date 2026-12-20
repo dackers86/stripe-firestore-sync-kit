@@ -128,7 +128,7 @@
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
-    "firebase-tools": "15.39.0",
+    "firebase-tools": "16.0.1",
     "prettier": "3.10.2",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
@@ -137,7 +137,6 @@
     "yaml": "2.9.1"
   },
   "overrides": {
-    "tar": "8.0.5",
     "typed-rest-client": {
       "qs": "6.16.2"
     }

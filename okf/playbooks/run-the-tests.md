@@ -39,16 +39,14 @@ None of the packages with an advisory is in the runtime tree of the published pa
 
 Four advisories in `qs` (below 6.16.1) were fixed by an override: `typed-rest-client` pins an older `qs`, and `package.json` makes it use 6.16.2, which other packages here already use. Remove the override when `typed-rest-client` no longer pins it.
 
-Four advisories stay (the audit shows them as 15 moderate entries, counting the packages that depend on them). The tools that bring them in were at their latest version, and each fix would force a major version on a package that did not ask for it:
+Two advisories stay. Each fix would force a major version on a package that did not ask for it:
 
-* `minimatch` 10.2.6 (mutation tool) and 9.0.9 (`firebase-tools`), development only: GHSA-g3hv-75wg-m249, fixed in 11.
-* `glob` 10.5.0 (`firebase-tools`), development only: GHSA-3g3m-2fjr-6pw4, fixed after 14.0.1.
-* `uuid` 9.0.1 (`firebase-tools`), development only: GHSA-w5hq-g745-h8pq, fixed in 11.1.1.
-* `@opentelemetry/core` 1.30.1 (`firebase-tools`), development only: GHSA-8988-4f7v-96qf, fixed in 2.8.0.
+* `minimatch` 10.2.6 (mutation tool) and 9.0.9 (`firebase-tools`), development only: GHSA-g3hv-75wg-m249 (fixed in 11.0.1) and GHSA-c859-jr93-m5j4 (fixed in 11.0.8).
+* `glob` 10.5.0 (`firebase-tools`, through `exegesis` and `archiver`), development only: GHSA-3g3m-2fjr-6pw4 (fixed in 13.0.7) and GHSA-c6wh-w8c3-cv3g (fixed in 14.0.6).
 
-The automatic fix of the audit changes nothing here, and its forced form would move `firebase-tools` back to an old major version: run neither. Re-check the four at the next releases of `firebase-tools` and `@stryker-mutator/core`, and when the audit output changes; a `uuid` override or a forced major version is not used for these, because the tools that bring them in do not yet declare a fixed range.
+The automatic fix of the audit is not used here: its forced form changes major versions. Re-check the two at the next releases of `firebase-tools` and `@stryker-mutator/core`, and when the audit output changes; an override or a forced major version is not used for these, because the tools that bring them in do not yet declare a fixed range.
 
-`npm ci` also warns that four packages are deprecated. `json-ptr`, `uuid` and `glob` come only from `firebase-tools`. `node-domexception` also comes with the package's dependencies (through `firebase-admin`), so a project that installs the kit can see that one warning.
+`npm ci` also warns that some packages are deprecated. `json-ptr` and `glob` come only from `firebase-tools`. `node-domexception` also comes with the package's dependencies (through `firebase-admin`), so a project that installs the kit can see that one warning.
 
 [^firebase-emulator]: Install, configure and integrate Local Emulator Suite (Firebase documentation, read 19 Nov 2026).
 [^firebase-emulator-firestore]: Connect your app to the Cloud Firestore Emulator (Firebase documentation, read 19 Nov 2026).

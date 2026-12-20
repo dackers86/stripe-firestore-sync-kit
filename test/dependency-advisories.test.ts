@@ -16,25 +16,40 @@ const locked = (
 const record = read('okf/playbooks/run-the-tests.md');
 
 describe('the advisories of the development tools', () => {
-  it('overrides only the qs that one tool pins and the tar that two tools ask for in a version without a patch', () => {
-    expect(pkg.overrides).toEqual({ tar: '8.0.5', 'typed-rest-client': { qs: '6.16.2' } });
+  it('overrides only the qs that one tool pins', () => {
+    expect(pkg.overrides).toEqual({ 'typed-rest-client': { qs: '6.16.2' } });
     const lockedVersions = (name: string) =>
       new Set(
         Object.entries(locked)
           .filter(([path]) => path.endsWith(`node_modules/${name}`))
           .map(([, entry]) => entry.version),
       );
-    // qs: a version already used elsewhere. tar: the 7 line has no patched release, so every copy is the one version.
+    // qs: a version already used elsewhere.
     expect(lockedVersions('qs')).toEqual(new Set(['6.16.2']));
-    expect(lockedVersions('tar')).toEqual(new Set(['8.0.5']));
+  });
+
+  it('locks no copy of tar, uuid or @opentelemetry/core below the version that fixes its advisories', () => {
+    for (const [name, major, minor] of [
+      ['tar', 8, 1],
+      ['uuid', 11, 1],
+      ['@opentelemetry/core', 2, 8],
+    ] as const) {
+      for (const [path, entry] of Object.entries(locked)) {
+        if (!path.endsWith(`node_modules/${name}`)) continue;
+        const [a = 0, b = 0] = (entry.version ?? '').split('.').map(Number);
+        expect(a > major || (a === major && b >= minor), `${path} ${entry.version ?? ''}`).toBe(
+          true,
+        );
+      }
+    }
   });
 
   it('records each advisory that stays, with the package that carries it', () => {
     for (const [id, name] of [
       ['GHSA-g3hv-75wg-m249', 'minimatch'],
+      ['GHSA-c859-jr93-m5j4', 'minimatch'],
       ['GHSA-3g3m-2fjr-6pw4', 'glob'],
-      ['GHSA-w5hq-g745-h8pq', 'uuid'],
-      ['GHSA-8988-4f7v-96qf', '@opentelemetry/core'],
+      ['GHSA-c6wh-w8c3-cv3g', 'glob'],
     ]) {
       const line = record.split('\n').find((text) => text.includes(id ?? ''));
       expect(line, id).toContain(`\`${name ?? ''}\``);
@@ -47,7 +62,7 @@ describe('the advisories of the development tools', () => {
       shrinkwrapFor(JSON.parse(read('package-lock.json')), JSON.parse(read('package.json')))
         .packages,
     );
-    for (const name of ['minimatch', 'glob', 'uuid', '@opentelemetry/core']) {
+    for (const name of ['minimatch', 'glob']) {
       expect(
         shipped.filter((path) => path.endsWith(`node_modules/${name}`)),
         name,
