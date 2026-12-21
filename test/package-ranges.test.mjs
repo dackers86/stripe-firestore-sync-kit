@@ -7,10 +7,10 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 const guide = readFileSync(new URL('../docs/installation-guide.md', import.meta.url), 'utf8');
 
 describe('the version ranges', () => {
-  it('require firebase-functions 7.4.0 or later, where the identity triggers exist', () => {
-    expect(pkg.dependencies['firebase-functions']).toBe('^7.4.0');
-    expect(pkg.peerDependencies['firebase-functions']).toBe('^7.4.0');
-    expect(guide).toContain('`firebase-functions` 7.4.0 or later');
+  it('require firebase-functions 7.4.1 or later, where the identity triggers exist', () => {
+    expect(pkg.dependencies['firebase-functions']).toBe('^7.4.1');
+    expect(pkg.peerDependencies['firebase-functions']).toBe('^7.4.1');
+    expect(guide).toContain('`firebase-functions` 7.4.1 or later');
   });
 
   it('require Node 22 or later, which firebase-admin 14 requires', () => {
@@ -28,9 +28,9 @@ describe('the version ranges', () => {
 // The README is the first page a reader sees: its ranges must match package.json, and Node 26 may only be described as Preview.
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 describe('the README and the guide', () => {
-  it('state Node 22 and the firebase-functions 7.4 range, as package.json does', () => {
+  it('state Node 22 and the firebase-functions 7.4.1 range, as package.json does', () => {
     expect(readme).toContain('Node.js 22 or later');
-    expect(readme).toContain('`firebase-functions` 7.4 or later');
+    expect(readme).toContain('`firebase-functions` 7.4.1 or later');
     expect(readme).not.toMatch(/Node\.js 20/);
   });
 

@@ -14,6 +14,8 @@ Notable changes to this repository, newest first.
 
 ### Changed
 
+- The package now requires `firebase-functions` 7.4.1 or later, as a dependency and as a peer. A codebase on 7.4.0 needs to update it.
+
 - The function kit webhook makes its Stripe clients once per function instance and reuses them for later requests, instead of making five new ones on every request (#601). A changed API key makes a new set. Nothing changes in what the webhook answers or writes.
 - `npm run audit` now also fails on an advisory of any severity in a package that the published `npm-shrinkwrap.json` installs (#585). A finding in a development tool below high severity still passes.
 - The published `package.json` no longer lists this repository's development scripts, which ran files that the package does not ship (#562). Nothing changes for an installed project, and the repository keeps every script.

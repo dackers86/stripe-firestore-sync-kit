@@ -15,13 +15,13 @@ Not affiliated with or endorsed by Stripe or Google.
 
 ## What it supports
 
-| Supported                                                                             | Not supported                                      |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Stripe test and live keys, secret and restricted, with the mode read from each key    | Events and objects in a mode other than the key's  |
-| Firestore as the store, with a memory store for tests                                 | Other databases                                    |
-| Cloud Functions for Firebase (`firebase-functions` 7.4 or later), Node.js 22 or later | Other hosting platforms                            |
-| Stripe API version `2026-11-18.endive` (`STRIPE_API_VERSION`)                         | Events in another API version (logged, not fixed)  |
-| Webhooks, hosted Checkout, billing portal, subscriptions, invoices, entitlements      | Card data of any kind: it must never reach the kit |
+| Supported                                                                               | Not supported                                      |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Stripe test and live keys, secret and restricted, with the mode read from each key      | Events and objects in a mode other than the key's  |
+| Firestore as the store, with a memory store for tests                                   | Other databases                                    |
+| Cloud Functions for Firebase (`firebase-functions` 7.4.1 or later), Node.js 22 or later | Other hosting platforms                            |
+| Stripe API version `2026-11-18.endive` (`STRIPE_API_VERSION`)                           | Events in another API version (logged, not fixed)  |
+| Webhooks, hosted Checkout, billing portal, subscriptions, invoices, entitlements        | Card data of any kind: it must never reach the kit |
 
 **Refunds and disputes do not change access.** The kit writes the refund and dispute fields on the payment or invoice record (`refunded`, `amountRefunded`, `fullyRefunded`, `disputed` and the dispute status). It changes no access: payment status, subscription records and entitlements follow only what Stripe reports. Your app must remove access itself, using these fields, when a refund or dispute should end a purchase. Stripe's [refunds](https://docs.stripe.com/refunds) reference describes the refund and dispute events; it does not say how an app should treat access.
 

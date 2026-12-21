@@ -20,10 +20,10 @@ describe('the package of the function kit', () => {
     expect(pkg['dependencies']).toEqual({
       // a 14.x range from 14.2.0 up: a dependency update may raise the floor, never lower it or change the major
       'firebase-admin': expect.stringMatching(/^\^14\.([2-9]|[1-9]\d+)\.\d+$/) as string,
-      'firebase-functions': '^7.4.0',
+      'firebase-functions': '^7.4.1',
       stripe: '>=23.2.0 <24',
     });
-    expect(pkg['peerDependencies']).toEqual({ 'firebase-functions': '^7.4.0' });
+    expect(pkg['peerDependencies']).toEqual({ 'firebase-functions': '^7.4.1' });
     expect(pkg['peerDependenciesMeta']).toBeUndefined();
   });
 
