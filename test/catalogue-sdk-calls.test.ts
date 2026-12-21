@@ -109,7 +109,7 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
       livemode: false,
       created: 1_800_000_000,
     });
-    expect(retrieve).toHaveBeenCalledWith('price_fake1', { expand: ['tiers'] });
+    expect(retrieve).toHaveBeenCalledWith('price_fake1', { expand: ['tiers', 'currency_options'] });
     const second = await client.prices.retrieve('price_fake2');
     expect(second).toMatchObject({ product: 'prod_fake7', recurring: null, type: 'one_time' });
   });
@@ -133,7 +133,11 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
       limit: 100,
       active: true,
     });
-    expect(list).toHaveBeenCalledWith({ limit: 100, active: true, expand: ['data.tiers'] });
+    expect(list).toHaveBeenCalledWith({
+      limit: 100,
+      active: true,
+      expand: ['data.tiers', 'data.currency_options'],
+    });
     expect(page.data.map((p) => p.id)).toEqual(['price_fake1', 'price_fake2']);
     expect(page.has_more).toBe(false);
   });
@@ -150,7 +154,7 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
       product: 'prod_fake1',
       limit: 100,
       active: true,
-      expand: ['data.tiers'],
+      expand: ['data.tiers', 'data.currency_options'],
     });
   });
 });

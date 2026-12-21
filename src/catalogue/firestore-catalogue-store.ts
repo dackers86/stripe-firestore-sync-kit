@@ -62,6 +62,10 @@ export function createFirestoreCatalogueStore(
       const stored = storedOf((await transaction.get(ref)).data());
       const result = decideRevision(stored, state.deleted, expected);
       if (result !== 'written') return result === 'final' ? ('stale' as const) : result;
+      // a merge keeps the entries of a map that the new state no longer has: the currency options are cleared first
+      if ('currencyOptions' in state) {
+        transaction.set(ref, { currencyOptions: null }, { merge: true });
+      }
       transaction.set(ref, { ...state, revision: randomUUID() }, { merge: true });
       return result;
     });

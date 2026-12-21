@@ -36,6 +36,7 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- The catalogue keeps the amounts of a price's currency options (#654) as `currencyOptions` in `stripePrices`. Run a sync to fill it in for prices synced before.
 - Checkout can make an invoice for a one-off payment (#651): set `options[priceId].invoiceCreation`.
 
 - A server-chosen discount per price for Checkout (#650): set `options[priceId].discount` to a coupon or a promotion code id. It is never taken from the request.

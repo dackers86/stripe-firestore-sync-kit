@@ -143,6 +143,30 @@ describe('priceState', () => {
     });
   });
 
+  it('keeps the amount of each currency option, and only well-formed currency codes', () => {
+    const state = priceState(
+      price({
+        currency_options: {
+          gbp: { unit_amount: 1200 },
+          usd: { unit_amount: 1500 },
+          eur: { unit_amount: null },
+          'not a code': { unit_amount: 1 },
+        },
+      }),
+      5,
+    );
+    expect(state.currencyOptions).toEqual({
+      gbp: { unitAmount: 1200 },
+      usd: { unitAmount: 1500 },
+      eur: { unitAmount: null },
+    });
+  });
+
+  it('has null currency options for a price that has none', () => {
+    expect(priceState(price(), 5).currencyOptions).toBeNull();
+    expect(priceState(price({ currency_options: {} }), 5).currencyOptions).toBeNull();
+  });
+
   it('answers null for a price with no amount or no recurring interval', () => {
     const state = priceState(price({ unit_amount: null, recurring: null, type: 'one_time' }), 5);
     expect([state.unitAmount, state.interval, state.intervalCount]).toEqual([null, null, null]);

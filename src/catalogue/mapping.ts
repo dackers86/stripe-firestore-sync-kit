@@ -48,6 +48,23 @@ export function productState(product: ProductObject, observedAt: number): Produc
   };
 }
 
+const CURRENCY = /^[a-z]{3}$/;
+
+/** The amount of each currency a price can be paid in; null when Stripe sent none. */
+function currencyOptions(
+  value: PriceObject['currency_options'],
+): Exclude<PriceState['currencyOptions'], undefined> {
+  const entries = Object.entries(value ?? {})
+    .filter(([code]) => CURRENCY.test(code))
+    .map(([code, option]) => [
+      code,
+      { unitAmount: typeof option.unit_amount === 'number' ? option.unit_amount : null },
+    ]);
+  return entries.length === 0
+    ? null
+    : (Object.fromEntries(entries) as Record<string, { unitAmount: number | null }>);
+}
+
 /** The part of a fetched price the kit keeps. */
 export function priceState(price: PriceObject, observedAt: number): PriceState {
   return {
@@ -55,6 +72,7 @@ export function priceState(price: PriceObject, observedAt: number): PriceState {
     active: price.active,
     currency: price.currency,
     unitAmount: typeof price.unit_amount === 'number' ? price.unit_amount : null,
+    currencyOptions: currencyOptions(price.currency_options),
     type: price.type,
     interval: price.recurring?.interval ?? null,
     intervalCount: price.recurring?.interval_count ?? null,
