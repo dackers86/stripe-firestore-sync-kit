@@ -571,14 +571,10 @@ export function createCheckoutSession(
   );
   return async (request) => {
     const { successUrl, cancelUrl } = request;
-    const result = await sell(request, () => {
-      if (
-        (successUrl !== undefined && typeof successUrl !== 'string') ||
-        (cancelUrl !== undefined && typeof cancelUrl !== 'string')
-      )
-        return 'invalid_request';
-      const success = successUrl ?? config.successUrls[0];
-      const cancel = cancelUrl ?? config.cancelUrls[0];
+    const result = await sell(request, [successUrl, cancelUrl], () => {
+      // `sell` has refused a url that is not text before this runs
+      const success = (successUrl as string | undefined) ?? config.successUrls[0];
+      const cancel = (cancelUrl as string | undefined) ?? config.cancelUrls[0];
       if (success === undefined || cancel === undefined) return 'invalid_request';
       if (!successUrls.has(success) || !cancelUrls.has(cancel)) return 'url_not_allowed';
       return { success_url: success, cancel_url: cancel };
@@ -602,9 +598,8 @@ export function createEmbeddedCheckoutSession(
   const sell = sessionSeller(config, (session) => session.client_secret || undefined);
   return async (request) => {
     const { returnUrl } = request;
-    const result = await sell(request, () => {
-      if (returnUrl !== undefined && typeof returnUrl !== 'string') return 'invalid_request';
-      const back = returnUrl ?? config.returnUrls[0];
+    const result = await sell(request, [returnUrl], () => {
+      const back = (returnUrl as string | undefined) ?? config.returnUrls[0];
       if (back === undefined) return 'invalid_request';
       if (!returnUrls.has(back)) return 'url_not_allowed';
       return { ui_mode: 'embedded_page', return_url: back };
@@ -645,6 +640,8 @@ function sessionSeller(
 
   return async (
     request: { readonly uid: string | undefined; readonly priceId: unknown },
+    /** The urls the request names: each must be text or absent, checked before the price. */
+    urls: readonly unknown[],
     addressesOf: () => Addresses | CheckoutErrorCode,
   ) => {
     const uid: unknown = request.uid;
@@ -654,6 +651,7 @@ function sessionSeller(
     if (
       typeof priceId !== 'string' ||
       priceId === '' ||
+      urls.some((url) => url !== undefined && typeof url !== 'string') ||
       TAX_RATE_FIELDS.some((field) => Object.hasOwn(request, field))
     ) {
       return refuse('invalid_request');

@@ -62,6 +62,13 @@ describe('embedded Checkout', () => {
     expect(() => setup({ returnUrls: [] })).toThrow(TypeError);
   });
 
+  it('refuses a url that is not text before it looks at the price', async () => {
+    const t = setup();
+    await expect(
+      t.checkout({ uid: 'user_1', priceId: 'price_fakeUnknown1', returnUrl: 1 }),
+    ).resolves.toEqual({ ok: false, code: 'invalid_request' });
+  });
+
   it('answers upstream_error when Stripe gives no client secret', async () => {
     const t = setup({}, { session: { url: null, livemode: false } });
     await expect(t.checkout({ uid: 'user_1', priceId: PAY })).resolves.toEqual({
