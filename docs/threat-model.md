@@ -73,7 +73,7 @@ Limits: those on that page. Also, the user-created handler clears the mark of th
 
 Controls: the package's runtime dependencies are `firebase-admin`, `firebase-functions` and `stripe`; a lock file fixes the versions, and the shrinkwrap made from it at pack time pins the tree that an install resolves; the checks audit at the high level, check licences, scan tracked files for secret patterns, and install the packed file; no command of this repository sends the package names to a registry, and a test holds that.
 
-Limits: advisories below the high level in development tools are recorded, not fixed. The secret scan of a pull request reads the tracked files; the history is scanned once a week (`npm run scan:history`), which reports a secret after it is in a commit and does not remove it. The workflows pin actions by major version, and the one that may open issues can be started by hand from any branch by a person with write access.
+Limits: advisories below the high level in development tools are recorded, not fixed. The secret scan of a pull request reads the tracked files; the history is scanned once a week (`npm run scan:history`), which reports a secret after it is in a commit and does not remove it. The workflows pin actions by commit, and the one that may open issues can be started by hand from any branch by a person with write access.
 
 ## What this does not cover
 

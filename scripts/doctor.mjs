@@ -14,7 +14,7 @@ import { isMain } from './is-main.mjs';
 import { startSmokeServer } from './smoke-server.mjs';
 import { javaEnv } from './test-emulator.mjs';
 
-export const NODE_MIN = 20;
+export const NODE_MIN = 22;
 const KEY_NAME = 'STRIPE_TEST_SECRET_KEY';
 const SECRET_NAMES = ['STRIPE_WEBHOOK_SECRET', 'SMOKE_WEBHOOK_SECRET'];
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;

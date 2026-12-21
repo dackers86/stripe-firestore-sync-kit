@@ -60,7 +60,7 @@ describe('runDoctor', () => {
   });
 
   const broken = [
-    ['node', { version: 'v18.0.0' }, /Install Node\.js 20 or later/],
+    ['node', { version: 'v20.19.0' }, /Install Node\.js 22 or later/],
     ['tools', { exists: (p) => !p.includes('.bin') }, /Run: npm ci/],
     ['build', { exists: (p) => !p.includes('dist') }, /Run: npm run build/],
     ['config', { readFile: () => '{oops' }, /valid JSON/],
