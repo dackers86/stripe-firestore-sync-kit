@@ -1,4 +1,4 @@
-import { checkedUrls } from '../checkout/create-session.js';
+import { checkedUrls, isMissingCustomer } from '../checkout/create-session.js';
 import type { PortalCustomerStore, PortalStripeClient } from './types.js';
 import { answerRefusal, clientMode } from '../mode.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
@@ -143,8 +143,15 @@ export function createPortalSession(
       if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: 'session_created' });
       return { ok: true, url: session.url };
-    } catch {
-      return refuse('upstream_error');
+    } catch (error) {
+      // A customer that Stripe confirms as deleted is no customer. A read that fails confirms nothing.
+      const gone =
+        isMissingCustomer(error) &&
+        (await config.stripe.customers?.retrieve(customer).then(
+          (found) => found.deleted,
+          () => false,
+        ));
+      return refuse(gone ? 'no_customer' : 'upstream_error');
     }
   };
 }

@@ -49,6 +49,8 @@ export interface SubscriptionSheetStripeClient {
       params: { readonly metadata: Readonly<Record<string, string>> },
       options: { readonly idempotencyKey: string },
     ): Promise<{ readonly id: string }>;
+    /** Optional. Says whether Stripe reports the customer as deleted; without it a deleted customer is not replaced. */
+    retrieve?(id: string): Promise<{ readonly deleted: boolean }>;
   };
   readonly prices: {
     /** Resolves null when Stripe has no such price. */

@@ -64,7 +64,7 @@ const unused = (): never => {
   throw new Error('a settings check made a call');
 };
 const stripe = {
-  customers: { create: unused },
+  customers: { create: unused, retrieve: unused },
   checkout: { sessions: { create: unused, list: unused, expire: unused, update: unused } },
   subscriptions: { list: unused },
   billingPortal: { sessions: { create: unused } },

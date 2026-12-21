@@ -15,6 +15,11 @@ export function createPortalStripeClient(
   assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
   return withKeyMode(secretKey, {
+    customers: {
+      retrieve: async (id: string) => ({
+        deleted: (await stripe.customers.retrieve(id)).deleted === true,
+      }),
+    },
     billingPortal: {
       sessions: {
         async create(params) {

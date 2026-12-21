@@ -13,6 +13,10 @@ export interface PortalSessionParams {
  * tests both fit it, so no test needs a key or a network.
  */
 export interface PortalStripeClient {
+  /** Optional. Says whether Stripe reports the customer as deleted; without it the portal answers `upstream_error` for one. */
+  readonly customers?: {
+    retrieve(id: string): Promise<{ readonly deleted: boolean }>;
+  };
   readonly billingPortal: {
     readonly sessions: {
       create(

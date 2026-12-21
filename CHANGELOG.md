@@ -20,6 +20,8 @@ Notable changes to this repository, newest first.
 
 - The payment sheet refuses a price with `transform_quantity`, such as a price per pack, with `price_not_supported` (#641). It multiplied the unit amount by the quantity, which could charge more than the price says. Sell such a price with Checkout. If you pass your own Stripe client to the payment sheet, include `transform_quantity` in the price it returns, or the check cannot run.
 
+- The payment sheet and subscription sheet functions replace a stored customer that Stripe reports as deleted, and the portal function answers `no_customer` for one (#658). Before, all three answered `upstream_error`. A restricted key for the portal now also needs to read customers.
+
 ### Added
 
 - A checkout price option, `keepCustomerAddress`, for a price with `automaticTax`: the stored address of the customer is not replaced, and tax is calculated from it. A customer without a valid address cannot start a checkout for such a price (#647).

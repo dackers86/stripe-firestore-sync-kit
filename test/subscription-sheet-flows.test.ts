@@ -135,7 +135,10 @@ describe('createSubscriptionSheet: the same user and price twice', () => {
     expect(a).not.toContain(UID);
     const { fake, sheet } = setup();
     await sheet({ uid: UID, priceId: PRICE });
-    expect(fake.createCalls[0]?.idempotencyKey).toBe(a);
+    // the sheet's key also names the customer, so a replaced customer never reuses it
+    const own = subscriptionIdempotencyKey(UID, PRICE, NOW, [], false, 'cus_fake1');
+    expect(own).not.toBe(a);
+    expect(fake.createCalls[0]?.idempotencyKey).toBe(own);
   });
 
   it('makes a new request, not a replay of the old one, for a subscription after the first was canceled in the same window', async () => {

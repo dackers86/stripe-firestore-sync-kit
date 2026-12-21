@@ -1,4 +1,9 @@
-import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js';
+import {
+  checkedQuantities,
+  ensureCustomer,
+  isMissingCustomer,
+  replaceDeletedCustomer,
+} from '../checkout/create-session.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore } from '../checkout/types.js';
 import { paymentIntentIdempotencyKey } from './payment-key.js';
@@ -195,11 +200,22 @@ export function createPaymentSheet(
       const amount = amountOf(price, quantity);
       if (price === null || amount === undefined) return refuse('price_not_supported');
 
-      const { customerId } = await ensureCustomer(config, uid);
-      const key = await config.stripe.ephemeralKeys.create(
-        { customer: customerId },
-        { apiVersion: STRIPE_API_VERSION },
-      );
+      let { customerId } = await ensureCustomer(config, uid);
+      const newKey = () =>
+        config.stripe.ephemeralKeys.create(
+          { customer: customerId },
+          { apiVersion: STRIPE_API_VERSION },
+        );
+      let key;
+      try {
+        key = await newKey();
+      } catch (error) {
+        if (!isMissingCustomer(error)) throw error;
+        const replacement = await replaceDeletedCustomer(config, uid, customerId);
+        if (replacement === undefined) throw error;
+        customerId = replacement.customerId;
+        key = await newKey(); // once: a second failure is answered as it is
+      }
       const keyLive: unknown = key.livemode;
       const keyRefused = answerRefusal(keyLive, stripeMode);
       if (keyRefused !== undefined) return refuse(keyRefused);

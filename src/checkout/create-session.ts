@@ -418,7 +418,7 @@ export async function ensureCustomer(
 type Customer = Awaited<ReturnType<typeof ensureCustomer>>;
 
 /** True for the error Stripe gives when a request names a customer it cannot use, such as a deleted one. */
-function isMissingCustomer(error: unknown): boolean {
+export function isMissingCustomer(error: unknown): boolean {
   const fields = error as { code?: unknown; param?: unknown } | null | undefined;
   return fields?.code === 'resource_missing' && fields.param === 'customer';
 }
@@ -428,7 +428,7 @@ function isMissingCustomer(error: unknown): boolean {
  * does not confirm the deletion (an id of the other mode is also "missing"), or the client or store cannot do it. The old id is
  * part of the idempotency key, so Stripe does not replay the creation of the deleted customer.
  */
-async function replaceDeletedCustomer(
+export async function replaceDeletedCustomer(
   deps: CustomerDeps,
   uid: string,
   oldId: string,
