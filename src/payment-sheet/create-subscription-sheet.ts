@@ -335,7 +335,13 @@ export function createSubscriptionSheet(
             payment_behavior: 'default_incomplete',
             payment_settings: { save_default_payment_method: 'on_subscription' },
             metadata: { firebaseUid: uid },
-            ...(claimed && trialDays !== undefined ? { trial_period_days: trialDays } : {}),
+            // The trial starts now, before any card: if none is added, Stripe cancels at its end and does not bill.
+            ...(claimed && trialDays !== undefined
+              ? {
+                  trial_period_days: trialDays,
+                  trial_settings: { end_behavior: { missing_payment_method: 'cancel' as const } },
+                }
+              : {}),
           },
           {
             idempotencyKey: subscriptionIdempotencyKey(

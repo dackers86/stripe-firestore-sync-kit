@@ -108,6 +108,9 @@ export function createSubscriptionSheetStripeClient(
             ...(params.trial_period_days === undefined
               ? {}
               : { trial_period_days: params.trial_period_days }),
+            ...(params.trial_settings === undefined
+              ? {}
+              : { trial_settings: params.trial_settings }),
             expand: EXPAND,
           },
           { idempotencyKey: options.idempotencyKey },

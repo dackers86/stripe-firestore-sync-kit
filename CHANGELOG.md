@@ -22,6 +22,8 @@ Notable changes to this repository, newest first.
 
 - The payment sheet and subscription sheet functions replace a stored customer that Stripe reports as deleted, and the portal function answers `no_customer` for one (#658). Before, all three answered `upstream_error`. A restricted key for the portal now also needs to read customers.
 
+- A trial started by the subscription sheet is now canceled by Stripe when it ends with no payment method (#642). Before, a user who closed the sheet was invoiced at the end of the trial and the subscription became `past_due`. The trial still starts when the sheet opens. Subscriptions created earlier are not changed. If you pass your own Stripe client, pass `trial_settings` on.
+
 ### Added
 
 - A checkout price option, `keepCustomerAddress`, for a price with `automaticTax`: the stored address of the customer is not replaced, and tax is calculated from it. A customer without a valid address cannot start a checkout for such a price (#647).

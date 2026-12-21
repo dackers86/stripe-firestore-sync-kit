@@ -181,6 +181,17 @@ describe('createSubscriptionSheet: trials', () => {
     expect(logs).toEqual([{ code: 'subscription_sheet_created' }]);
   });
 
+  it('tells Stripe to cancel a trial that ends with no payment method, and sends that only with a trial', async () => {
+    const { fake, sheet } = withTrial();
+    await sheet({ uid: UID, priceId: PRICE });
+    expect(fake.createCalls[0]?.params.trial_settings).toEqual({
+      end_behavior: { missing_payment_method: 'cancel' },
+    });
+    const plain = setup();
+    await plain.sheet({ uid: UID, priceId: PRICE });
+    expect(plain.fake.createCalls[0]?.params).not.toHaveProperty('trial_settings');
+  });
+
   it('gives a user the trial of a price once: after the first subscription is gone, the next has no trial and asks for the first payment', async () => {
     const { fake, sheet, clock } = withTrial();
     await sheet({ uid: UID, priceId: PRICE });
