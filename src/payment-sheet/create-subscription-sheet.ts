@@ -279,6 +279,7 @@ export function createSubscriptionSheet(
         if (replacement === undefined) throw error;
         customerId = replacement.customerId;
         existing = await listed();
+        if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
         before = await closeBefore(); // once: a second failure is answered as it is
       }
       if (before.paid) return refuse('already_subscribed');
@@ -343,6 +344,7 @@ export function createSubscriptionSheet(
               now(),
               existing.map((s) => s.id),
               claimed,
+              customerId,
             ),
           },
         );

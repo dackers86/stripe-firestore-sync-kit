@@ -87,4 +87,69 @@ describe('a stored customer that was deleted in Stripe', () => {
     expect(await sheet({ uid: UID, priceId: PRICE })).toMatchObject(answer);
     expect(await store.get(UID)).toBe(stored);
   });
+
+  it('gets a new subscription when it is deleted right after a subscription sheet call', async () => {
+    const store = await storeWithOld();
+    const { client } = createFakeSubscriptionSheetStripe();
+    let deleted = false;
+    const sheet = createSubscriptionSheet({
+      erased: false,
+      store,
+      prices: { [PRICE]: 'subscription' },
+      now: () => 0, // both calls in one idempotency window
+      stripe: {
+        ...client,
+        customers: { ...client.customers, retrieve: retrieve(true) },
+        subscriptions: {
+          ...client.subscriptions,
+          list: (params) =>
+            deleted && params.customer === OLD
+              ? Promise.resolve([])
+              : client.subscriptions.list(params),
+        },
+        checkout: {
+          sessions: {
+            ...client.checkout.sessions,
+            list: (params) =>
+              deleted
+                ? gone(params.customer, () => client.checkout.sessions.list(params))
+                : client.checkout.sessions.list(params),
+          },
+        },
+      },
+    });
+    expect(await sheet({ uid: UID, priceId: PRICE })).toMatchObject({ ok: true, customerId: OLD });
+    deleted = true;
+    expect(await sheet({ uid: UID, priceId: PRICE })).toMatchObject({
+      ok: true,
+      customerId: 'cus_fake1',
+    });
+  });
+
+  it('makes no subscription when the replacement already holds one', async () => {
+    const store = await storeWithOld();
+    const fake = createFakeSubscriptionSheetStripe();
+    fake.seed('cus_fake1', PRICE, 'active'); // a call running beside this one replaced the customer and subscribed
+    const sheet = createSubscriptionSheet({
+      erased: false,
+      store,
+      prices: { [PRICE]: 'subscription' },
+      stripe: {
+        ...fake.client,
+        customers: { ...fake.client.customers, retrieve: retrieve(true) },
+        checkout: {
+          sessions: {
+            ...fake.client.checkout.sessions,
+            list: (params) =>
+              gone(params.customer, () => fake.client.checkout.sessions.list(params)),
+          },
+        },
+      },
+    });
+    expect(await sheet({ uid: UID, priceId: PRICE })).toEqual({
+      ok: false,
+      code: 'already_subscribed',
+    });
+    expect(fake.createCalls).toHaveLength(0);
+  });
 });

@@ -113,7 +113,9 @@ describe('createSubscriptionSheet: a double tap on a trial price', () => {
     const { fake, sheet, trials } = withTrial();
     await trials.claim(UID, PRICE, 'claim_test');
     await sheet({ uid: UID, priceId: PRICE });
-    expect(fake.createCalls[0]?.idempotencyKey).toBe(without);
+    expect(fake.createCalls[0]?.idempotencyKey).toBe(
+      subscriptionIdempotencyKey(UID, PRICE, NOW, [], false, 'cus_fake1'),
+    );
   });
 
   it('releases the trial when the winner fails to create, so the next call still has it', async () => {

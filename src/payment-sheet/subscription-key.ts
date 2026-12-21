@@ -6,7 +6,8 @@ const WINDOW_MS = 10 * 60 * 1000;
 /**
  * The key that makes two calls in one window for the same user and price create one subscription. It also depends on the ids of the subscriptions the
  * customer already has for the price, so a new subscription after a cancel is a new request and never replays the old one, and on whether the trial
- * was granted, so a request without the trial never reuses the key of one with it (Stripe refuses a key sent with different parameters).
+ * was granted, so a request without the trial never reuses the key of one with it (Stripe refuses a key sent with different parameters), and on the
+ * customer, so a customer that replaced a deleted one never reuses the old one's key.
  */
 export function subscriptionIdempotencyKey(
   uid: string,
@@ -14,9 +15,12 @@ export function subscriptionIdempotencyKey(
   nowMs: number,
   existingIds: readonly string[] = [],
   trialGranted = false,
+  customerId = '',
 ): string {
   const window = Math.floor(nowMs / WINDOW_MS);
   return `kit-sub-${createHash('sha256')
-    .update(JSON.stringify([uid, priceId, window, [...existingIds].sort(), trialGranted]))
+    .update(
+      JSON.stringify([uid, priceId, window, [...existingIds].sort(), trialGranted, customerId]),
+    )
     .digest('hex')}`;
 }
