@@ -48,6 +48,27 @@ describe('createPaymentStripeClient: the call made through the SDK', () => {
     expect(result).not.toHaveProperty('description');
   });
 
+  it('retrieves a session for an order with nothing to pay, with ids for expanded objects', async () => {
+    const retrieve = vi.fn().mockResolvedValue({
+      id: 'cs_fake1',
+      status: 'complete',
+      payment_status: 'no_payment_required',
+      payment_intent: null,
+      amount_total: 0,
+      currency: 'gbp',
+      livemode: false,
+      created: 1_800_000_000,
+      customer: { id: 'cus_fake2' },
+      metadata: { firebaseUid: 'uid-1' },
+      customer_details: 'must not travel further',
+    });
+    sdk.resources['checkout'] = { sessions: { retrieve } };
+    const result = await createPaymentStripeClient(TEST_KEY).noCostSessions?.retrieve('cs_fake1');
+    expect(retrieve).toHaveBeenCalledWith('cs_fake1');
+    expect(result).toMatchObject({ customer: 'cus_fake2', payment_intent: null, amount_total: 0 });
+    expect(result).not.toHaveProperty('customer_details');
+  });
+
   it('reads the customer id from an expanded customer, and null when there is none', async () => {
     const retrieve = vi
       .fn()
