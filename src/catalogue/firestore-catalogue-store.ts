@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PaymentDatabase } from '../payments/firestore-payment-store.js';
 import { NO_RECORD, decideRevision, revisionOf } from '../revision.js';
+import { PRODUCT_ID } from './ids.js';
 import type { CatalogueStore, PriceState, ProductState, Tombstone } from './types.js';
 
 export interface FirestoreCatalogueStoreOptions {
@@ -11,7 +12,6 @@ export interface FirestoreCatalogueStoreOptions {
 }
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
-const DOC_ID = /^[A-Za-z0-9_]{1,200}$/;
 
 /**
  * A catalogue store on Firestore: one document per product and one per price. A product is written in one transaction that checks the document
@@ -33,7 +33,7 @@ export function createFirestoreCatalogueStore(
     if (!COLLECTION.test(name)) throw new TypeError('collection is not a valid collection name');
   }
   const checked = (id: string): string => {
-    if (!DOC_ID.test(id)) throw new TypeError('not a product or price id');
+    if (!PRODUCT_ID.test(id)) throw new TypeError('not a product or price id');
     return id;
   };
   /** What the write rule needs of a stored document. */

@@ -334,8 +334,10 @@ describe('both kinds of event', () => {
       const bad = setup();
       await bad.send('evt_test_l3', type, {});
       expect(bad.logs.at(-1)).toMatchObject({ reason: 'no_object_id' });
-      await bad.send('evt_test_l4', type, { id: 'cus_test_1' });
-      expect(bad.logs.at(-1)).toMatchObject({ reason: 'no_object_id' });
+      await bad.send('evt_test_l4', type, { id: 'cus/test' });
+      expect(bad.logs.at(-1)).toMatchObject({
+        reason: type.startsWith('price.') ? 'unsupported_id' : 'no_object_id',
+      });
       expect(bad.calls).toEqual([]);
       for (const t of [live, other, bad]) expect(t.db.docs.size).toBe(0);
     },

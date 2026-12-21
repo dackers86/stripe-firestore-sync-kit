@@ -1,4 +1,5 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
+import { PRICE_ID, PRODUCT_ID } from './ids.js';
 import type { DisplayCatalogue } from './display.js';
 import type { CatalogueStore, CatalogueStripeClient } from './types.js';
 import { writePrice, writeProduct } from './write.js';
@@ -12,9 +13,6 @@ export interface CatalogueHandlersInput {
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
 }
-
-const PRODUCT_ID = /^prod_[A-Za-z0-9_]{1,200}$/;
-const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
 
 function objectId(event: WebhookEvent): unknown {
   const data = event.data;
@@ -72,7 +70,8 @@ export function createCatalogueHandlers(
 
   const onPrice: EventHandler = async (event) => {
     const id = objectId(event);
-    if (typeof id !== 'string' || !PRICE_ID.test(id)) return { skipped: 'no_object_id' };
+    if (typeof id !== 'string') return { skipped: 'no_object_id' };
+    if (!PRICE_ID.test(id)) return { skipped: 'unsupported_id' };
     const skipped = await writePrice(deps, id);
     if (skipped !== undefined) return skipped;
     if (input.display !== undefined) {

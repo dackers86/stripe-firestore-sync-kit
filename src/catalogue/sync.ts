@@ -1,4 +1,5 @@
 import type { DisplayCatalogue } from './display.js';
+import { PRICE_ID, PRODUCT_ID } from './ids.js';
 import type { CatalogueListApi, CatalogueStore, CatalogueStripeClient } from './types.js';
 import { writePrice, writeProduct } from './write.js';
 import { clientMode, isModeObject } from '../mode.js';
@@ -25,7 +26,7 @@ export interface CatalogueSyncResult {
   readonly products: number;
   /** Active prices read and handled. */
   readonly prices: number;
-  /** Items left out because they are not in the mode of the client. */
+  /** Items left out: not in the mode of the client, or an id the catalogue does not keep (see `ids.ts`). */
   readonly refused: number;
   /** `complete` when every active product and price was read, `max_items` when `maxItems` left at least one item unread. */
   readonly stopped: 'complete' | 'max_items';
@@ -88,6 +89,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       limit: number;
       starting_after?: string;
     }) => Promise<{ data: readonly T[]; has_more: boolean }>,
+    idRule: RegExp,
     write: (item: T) => Promise<{ readonly skipped: string } | undefined>,
   ): Promise<number> {
     let handled = 0;
@@ -105,7 +107,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
           return handled;
         }
         seen += 1;
-        if (!isModeObject(item.livemode, mode)) {
+        if (!isModeObject(item.livemode, mode) || !idRule.test(item.id)) {
           refused += 1;
           continue;
         }
@@ -127,6 +129,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
 
   const products = await walk(
     (params) => options.stripe.products.list(params),
+    PRODUCT_ID,
     async (item) => {
       const skipped = await writeProduct(deps, item.id);
       if (skipped === undefined) touched.add(item.id);
@@ -135,12 +138,14 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
   );
   const prices = await walk(
     (params) => options.stripe.prices.list(params),
+    PRICE_ID,
     async (item) => {
       const skipped = await writePrice(deps, item.id);
       if (skipped === undefined) touched.add(item.product);
       return skipped;
     },
   );
-  for (const productId of touched) await options.display?.refresh(productId);
+  for (const productId of touched)
+    if (PRODUCT_ID.test(productId)) await options.display?.refresh(productId);
   return { products, prices, refused, stopped };
 }

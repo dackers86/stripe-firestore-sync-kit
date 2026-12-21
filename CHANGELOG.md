@@ -24,6 +24,8 @@ Notable changes to this repository, newest first.
 
 - A trial started by the subscription sheet is now canceled by Stripe when it ends with no payment method (#642). Before, a user who closed the sheet was invoiced at the end of the trial and the subscription became `past_due`. The trial still starts when the sheet opens. Subscriptions created earlier are not changed. If you pass your own Stripe client, pass `trial_settings` on.
 
+- A product id of your own, such as one with a hyphen, now works in the catalogue (#643). Before, its events were skipped and `syncCatalogue` threw. A price without a `price_` id, such as an old plan, is skipped: its events with `unsupported_id`, and `syncCatalogue` counts it in `refused`. An old plan an earlier sync wrote is not removed.
+
 ### Added
 
 - A checkout price option, `keepCustomerAddress`, for a price with `automaticTax`: the stored address of the customer is not replaced, and tax is calculated from it. A customer without a valid address cannot start a checkout for such a price (#647).
