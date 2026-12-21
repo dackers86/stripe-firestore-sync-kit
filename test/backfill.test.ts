@@ -159,14 +159,25 @@ describe('createBackfill', () => {
   it('stops at the most events asked for, and a later run continues with the rest', async () => {
     const all = Array.from({ length: 5 }, (_, i) => ev(i + 1));
     const { run, seen } = setup(all, undefined, { maxEvents: 3 });
-    expect(await run()).toMatchObject({ listed: 3, applied: 3, stopped: 'max_events' });
+    expect(await run()).toMatchObject({ listed: 5, applied: 3, stopped: 'max_events' });
+    expect(seen).toEqual(['evt_test_005', 'evt_test_004', 'evt_test_003']);
     expect(await run()).toMatchObject({
-      listed: 3,
-      applied: 0,
+      listed: 5,
+      applied: 2,
       duplicates: 3,
-      stopped: 'max_events',
+      stopped: 'complete',
     });
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(5);
+  });
+
+  it('does not let failed events use up the most events of a run', async () => {
+    const all = [ev(1), ev(2), ev(3)];
+    const { run } = setup(
+      all,
+      (e) => (e.id === 'evt_test_003' ? Promise.reject(new Error('boom')) : Promise.resolve()),
+      { maxEvents: 2 },
+    );
+    expect(await run()).toMatchObject({ applied: 2, failed: 1, stopped: 'complete' });
   });
 
   it('splits more than 20 event types into several requests', async () => {

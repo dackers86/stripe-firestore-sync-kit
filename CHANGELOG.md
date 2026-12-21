@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A backfill backlog larger than `maxEvents` no longer stops at the same newest batch on every run (#629). A run now lists the whole 30 day backlog and records up to `maxEvents` events, oldest first; `listed` can therefore be larger than `maxEvents`.
+
 - The function kit pages now name the secrets as the Firebase CLI stores them for an instance, `kit-<instance>-` and then the name in the code (#563). Before, they told you to set and destroy the plain names, which an instance does not read and which other code in the project may use. They also show how to give an instance names of your own. No code changed, and a deployed instance needs nothing.
 
 ### Added

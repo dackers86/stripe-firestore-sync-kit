@@ -60,24 +60,30 @@ describe.skipIf(key === undefined)(
       const first = await pay(1100);
       const second = await pay(2200);
       const store = createMemoryEventStore();
+      const processEvent = createEventProcessor({
+        endpointSecret: FAKE_SECRET,
+        store,
+        handlers: createPaymentHandlers({
+          erased: false,
+          stripe: createPaymentStripeClient(key),
+          payments: createFirestorePaymentStore(emulatorDb(), { collection }),
+        }),
+      });
       const run = createBackfill({
         events: createStripeEventsApi(key),
-        process: createEventProcessor({
-          endpointSecret: FAKE_SECRET,
-          store,
-          handlers: createPaymentHandlers({
-            erased: false,
-            stripe: createPaymentStripeClient(key),
-            payments: createFirestorePaymentStore(emulatorDb(), { collection }),
-          }),
-        }),
+        // The account is shared: only this test's two events are processed, and the rest are answered as recorded before.
+        process: (event) =>
+          [first.id, second.id].includes(
+            String((event.data as { object?: { id?: unknown } }).object?.id),
+          )
+            ? processEvent(event)
+            : Promise.resolve({ status: 'duplicate' }),
         types: TYPES,
         undeliveredOnly: false,
-        maxEvents: 60,
-        pageSize: 50,
+        pageSize: 100,
       });
-      // The Events API lists the newest events first, so the two new ones are inside the 60 it collects; the run is repeated until both are there
-      // in case the listing is a moment behind, which is safe because a recorded event is never handled twice.
+      // The run is repeated until both are there in case the listing is a moment behind, which is safe because a recorded event is never
+      // handled twice.
       let applied = 0;
       await waitFor(
         async () => {
