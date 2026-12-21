@@ -16,6 +16,8 @@ Notable changes to this repository, newest first.
 
 - A backfill backlog larger than `maxEvents` no longer stops at the same newest batch on every run (#629). A run now lists the whole 30 day backlog and records up to `maxEvents` events, oldest first; `listed` can therefore be larger than `maxEvents`.
 
+- A backfill now stops after 100 failures in a row, with `stopped: 'max_failures'` (#649). Before, a run during an outage sent the whole backlog through the processor. Set the new `maxFailures` option to change the limit. If your code checks every value of `stopped`, add the new one.
+
 - A user whose customer was deleted in the Stripe Dashboard can buy again (#640). The checkout function confirms the deletion with `customers.retrieve`, makes a new customer and records it in place of the old one. A custom store needs the new optional `replace` method for this. The payment sheet, subscription sheet and portal functions do not replace a deleted customer yet.
 
 - The payment sheet refuses a price with `transform_quantity`, such as a price per pack, with `price_not_supported` (#641). It multiplied the unit amount by the quantity, which could charge more than the price says. Sell such a price with Checkout. If you pass your own Stripe client to the payment sheet, include `transform_quantity` in the price it returns, or the check cannot run.
