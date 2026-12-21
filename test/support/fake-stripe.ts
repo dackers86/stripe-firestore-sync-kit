@@ -17,7 +17,11 @@ export interface FakeStripeOptions {
   /** Make `subscriptions.list` reject with this error. */
   readonly failSubscriptions?: Error;
   /** What the fake session answers (defaults to a test-mode hosted page). */
-  readonly session?: { readonly url: string | null; readonly livemode: boolean };
+  readonly session?: {
+    readonly url: string | null;
+    readonly livemode: boolean;
+    readonly client_secret?: string | null;
+  };
 }
 
 export interface CustomerCall {
@@ -30,6 +34,7 @@ export interface FakeSession {
   readonly id: string;
   status: 'open' | 'complete' | 'expired';
   readonly url: string | null;
+  readonly client_secret?: string | null;
   readonly livemode: boolean;
   readonly created: number;
   readonly customer: string;

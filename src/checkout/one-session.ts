@@ -45,7 +45,10 @@ export interface OneSessionInput {
 }
 
 export type OneSessionOutcome =
-  | { readonly session: Pick<CheckoutSessionSummary, 'url' | 'livemode'>; readonly reused: boolean }
+  | {
+      readonly session: Pick<CheckoutSessionSummary, 'url' | 'client_secret' | 'livemode'>;
+      readonly reused: boolean;
+    }
   | { readonly refused: Refusal };
 
 type Refusal = 'already_subscribed' | 'payment_pending' | 'session_conflict';
