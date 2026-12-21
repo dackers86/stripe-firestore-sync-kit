@@ -26,8 +26,8 @@ const UPDATES = 20;
 /** The attempts a queue makes for one job by default. */
 const ATTEMPTS = 3;
 /**
- * The jobs run at once where every job writes the same record of a live customer. With all of them at once the emulator's transactions on that
- * one document sometimes wait out its lock deadline, again and again, past the time limit of the test.
+ * The jobs run at once where many jobs write the same record of a live customer: the customer is never deleted, or only midway. With all of them
+ * at once the emulator's transactions on that one document sometimes wait out its lock deadline, again and again, past the time limit of the test.
  */
 const LIVE_WIDTH = 4;
 const TYPES = [
@@ -242,16 +242,17 @@ async function burst(
 }
 
 describe('a customer created, updated and deleted within moments, through the queued flow', () => {
+  const all = TYPES.length;
   it.each([
-    ['before any job runs', { beforeRead: 1 }],
-    ['while the first jobs run', { beforeRead: 3 }],
-    ['midway', { beforeRead: 15 }],
-    ['between the read of the customer and the tax ID list', 'before the first list'],
+    ['before any job runs', { beforeRead: 1 }, all],
+    ['while the first jobs run', { beforeRead: 3 }, all],
+    ['midway', { beforeRead: 15 }, LIVE_WIDTH],
+    ['between the read of the customer and the tax ID list', 'before the first list', all],
   ] as const)(
     'leaves no record queued when the customer is deleted %s',
-    async (_when, deletion) => {
+    async (_when, deletion, width) => {
       for (const seed of [1, 2, 3]) {
-        const w = await burst(deletion, seed);
+        const w = await burst(deletion, seed, { width });
         expect(w.state.gone).toBeGreaterThan(0);
         // whatever was written, no record stays that of a live customer
         const record = await w.record();
