@@ -1,6 +1,7 @@
 import { displayProduct, type DisplayStore } from './display.js';
 import { priceState, productState } from './mapping.js';
 import type { ListPage, PriceObject, ProductObject } from './types.js';
+import { PRODUCT_ID } from './ids.js';
 
 /** The two Stripe calls a display refresh makes for each product it checks. */
 export interface DisplayRefreshStripe {
@@ -37,7 +38,6 @@ export interface RefreshDisplayCatalogueResult {
   readonly nextCursor: string | undefined;
 }
 
-const PRODUCT_ID = /^prod_[A-Za-z0-9_]{1,200}$/;
 const MAX_PRICES = 100;
 
 /**

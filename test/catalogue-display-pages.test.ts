@@ -81,7 +81,7 @@ describe('listIds', () => {
     const display = createFirestoreDisplayCatalogue(createFakePaymentDb());
     for (const limit of [0, -1, 1.5, 501, Number.NaN])
       await expect(display.listIds(undefined, limit), String(limit)).rejects.toThrow('limit');
-    for (const after of ['nope', 'prod_a/../b', ''])
+    for (const after of ['no.pe', 'prod_a/../b', ''])
       await expect(display.listIds(after, 5), after).rejects.toThrow('product id');
   });
 });
@@ -129,6 +129,6 @@ describe('replace', () => {
     await display.replace('prod_b', null);
     expect([...w.touched]).toEqual([DISPLAY]);
     expect(w.db.docs.get('stripeProducts/prod_a')).toEqual({ name: 'private', active: true });
-    await expect(display.replace('nope', doc('x'))).rejects.toThrow('product id');
+    await expect(display.replace('no.pe', doc('x'))).rejects.toThrow('product id');
   });
 });
