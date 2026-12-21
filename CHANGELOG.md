@@ -36,6 +36,8 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- A server-chosen discount per price for Checkout (#650): set `options[priceId].discount` to a coupon or a promotion code id. It is never taken from the request.
+
 - A checkout price option, `keepCustomerAddress`, for a price with `automaticTax`: the stored address of the customer is not replaced, and tax is calculated from it. A customer without a valid address cannot start a checkout for such a price (#647).
 
 - `createQueuedEventReplay` puts back on the queue the events whose record stayed `queued` after the task queue used up its retries (#501). It fetches each event from Stripe again by id, so `createStripeEventsApi` gains `events.retrieve`, and the key needs Events read. Run it on a schedule; the installation guide has a sample.

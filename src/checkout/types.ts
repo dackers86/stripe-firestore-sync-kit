@@ -32,6 +32,10 @@ export interface CheckoutSessionParams {
   readonly automatic_tax?: { readonly enabled: true };
   /** Per price option: lets customers redeem promotion codes. */
   readonly allow_promotion_codes?: true;
+  /** Per price option: the one discount the server chose for the price. */
+  readonly discounts?: readonly (
+    { readonly coupon: string } | { readonly promotion_code: string }
+  )[];
   /** Per price option: whether Checkout always collects the billing address. */
   readonly billing_address_collection?: 'auto' | 'required';
   /**
