@@ -544,7 +544,8 @@ describe('the installation guide matches the code', () => {
           data: { object: {} },
         };
       }),
-      has_more: true,
+      // eleven pages of 100: more than the default run records
+      has_more: next < 1100,
     });
     const result = await kit.createBackfill({
       events: {
@@ -558,11 +559,11 @@ describe('the installation guide matches the code', () => {
           return Promise.resolve(page(params.limit));
         },
       },
-      process: () => Promise.resolve({ status: 'duplicate' }),
+      process: () => Promise.resolve({ status: 'recorded', outcome: 'applied' }),
       types: ['customer.subscription.updated'],
     })();
     expect(calls[0]).toEqual({ limit: 100, delivery_success: false });
-    expect(result.listed).toBe(1000);
+    expect(result.applied).toBe(1000);
     expect(result.stopped).toBe('max_events');
     expect(row('`undeliveredOnly` (backfill)')?.at(-1)).toBe('`true`');
     expect(row('`maxEvents` (backfill)')?.at(-1)).toBe('1000');

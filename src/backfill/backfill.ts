@@ -35,7 +35,10 @@ export interface BackfillOptions {
   readonly types: readonly string[];
   /** Only events whose delivery failed (default true). False lists every event of those types in the last 30 days. */
   readonly undeliveredOnly?: boolean;
-  /** The most events one run collects (default 1000). Later runs continue because recorded events are skipped. */
+  /**
+   * The most events one run records (default 1000). Events recorded before, refused or failed do not count, so later runs reach the rest of
+   * a backlog. Every run still lists the whole backlog.
+   */
   readonly maxEvents?: number;
   /** Events per request, 1 to 100 (default 100). */
   readonly pageSize?: number;
@@ -43,7 +46,7 @@ export interface BackfillOptions {
 }
 
 export interface BackfillResult {
-  /** Events collected from the Events API. */
+  /** Events listed from the Events API. */
   readonly listed: number;
   /** Events handled and recorded now. */
   readonly applied: number;
@@ -86,7 +89,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
     const cutoff = Math.floor(now() / 1000) - EVENTS_RETENTION_DAYS * 86_400 + MARGIN_SECONDS;
     const found = new Map<string, Record<string, unknown>>();
     let stopped: BackfillResult['stopped'] = 'complete';
-    outer: for (const types of chunks(options.types, MAX_TYPES_PER_REQUEST)) {
+    for (const types of chunks(options.types, MAX_TYPES_PER_REQUEST)) {
       let after: string | undefined;
       for (;;) {
         let page: EventsPage;
@@ -109,13 +112,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
             break;
           }
           const id = raw['id'];
-          if (typeof id === 'string' && !found.has(id)) {
-            if (found.size >= maxEvents) {
-              stopped = 'max_events';
-              break outer;
-            }
-            found.set(id, raw);
-          }
+          if (typeof id === 'string') found.set(id, raw);
         }
         const last = page.data[page.data.length - 1];
         const lastId = last?.['id'];
@@ -135,6 +132,11 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
     });
     const tally = { applied: 0, skipped: 0, duplicates: 0, refused: 0, failed: 0 };
     for (const raw of ordered) {
+      // Only events recorded now count: ones recorded before stay listed at Stripe, and counting them would hide the rest for good.
+      if (tally.applied + tally.skipped >= maxEvents) {
+        stopped = 'max_events';
+        break;
+      }
       const parsed = parseEventFields(raw, mode);
       if (parsed.kind !== 'event') {
         tally.refused += 1;

@@ -593,7 +593,7 @@ Every Stripe client factory takes a secret or restricted key of test or live mod
 | `process` (backfill)         | Processor        | Runs one event through the handlers and records it once, for example from `createEventProcessor`. | not checked when created                                                             | none    |
 | `types` (backfill)           | Event types      | The types to recover, normally the keys of the handlers.                                          | at least one (`RangeError`); sent to Stripe in groups of 20                          | none    |
 | `undeliveredOnly` (backfill) | Undelivered only | Only events whose delivery failed.                                                                | boolean                                                                              | `true`  |
-| `maxEvents` (backfill)       | Event limit      | Most events one run collects.                                                                     | whole number of at least 1                                                           | 1000    |
+| `maxEvents` (backfill)       | Event limit      | Most events one run records. Recorded, refused and failed events do not count.                    | whole number of at least 1                                                           | 1000    |
 | `pageSize` (backfill)        | Page size        | Events per request.                                                                               | whole number from 1 to 100                                                           | 100     |
 
 Stripe lists events from the last 30 days, so a backfill reaches no further back. [^stripe-events-list]

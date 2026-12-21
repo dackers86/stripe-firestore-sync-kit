@@ -26,8 +26,8 @@ A missed event stays missed unless something fetches it. Stripe retries an undel
 `createBackfill({ events, process, types })` returns a function to run on demand or on a schedule.
 
 1. It asks the Events API for events of the given types, created in the last 30 days (less one hour, so the request does not sit on the edge of what Stripe holds), by default only undelivered ones, a page at a time, up to 100 per page. More than 20 types are split into several requests, because one request takes at most 20.
-2. It stops listing at the 30 day limit, or at `maxEvents` (default 1000); a later run continues because recorded events are skipped.
-3. It puts the events in order from the oldest and runs each through the same processor the webhook uses (`createEventProcessor`): the handler does its work and the event is recorded once. An event that was recorded before is a duplicate and is left alone.
+2. It lists the whole backlog, up to the 30 day limit, because the API answers newest first and replaying an event does not change its delivery status.
+3. It puts the events in order from the oldest and runs each through the same processor the webhook uses (`createEventProcessor`): the handler does its work and the event is recorded once. An event that was recorded before is a duplicate and is left alone. A run stops after recording `maxEvents` events (default 1000); duplicates, refused events and failures do not count, so a later run reaches the rest.
 4. It returns counts only: listed, applied, skipped, duplicates, refused, failed, and why listing stopped.
 
 An event that is not in the mode of the events client, or an object that is not a usable event, is refused. A handler or store failure counts as failed, records nothing for that event, and the run goes on; the next run tries it again. A failure of the Events API itself rejects with the fixed message `events_list_failed`, never Stripe's text.
