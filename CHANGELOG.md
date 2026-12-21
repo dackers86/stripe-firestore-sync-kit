@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The payment sheet no longer answers with a payment that is already paid or canceled (#639). A second call for the same user, price and amount inside ten minutes got the first response back from Stripe. The function now reads the intent again and makes a new one when the old one is finished.
+
 - A one-off order with nothing to pay, such as one with a 100% promotion code, is now recorded (#638). Stripe makes no PaymentIntent for it, so the event was skipped. `createPaymentHandlers` now fetches the Checkout Session and writes a `succeeded` record with amount 0 to `stripePayments` under the session id (`cs_...`). If you use a restricted key, add Read for Checkout Sessions to the payments client. Orders completed before this change are not filled in.
 
 - Checkout with `taxIdCollection` or `automaticTax` no longer fails for a customer without an address, such as one the kit created (#627, #628). The session now sends `customer_update` with `address` set to `auto`, and with `name` set to `auto` for tax ID collection, so Checkout may change these on the customer in Stripe.
