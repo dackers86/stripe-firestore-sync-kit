@@ -145,4 +145,20 @@ describe('the client-readable catalogue on the emulator', () => {
     await expect(display.refresh(id)).resolves.toBe('removed');
     expect(await call('GET', `stripeCatalogueDisplay/${id}`, 'user_a')).toBe(404);
   });
+
+  it('shows the active price of a product with more than 100 archived prices', async () => {
+    const db = emulatorDb();
+    const id = `prod_many_${String(Date.now())}`;
+    const price = { productId: id, unitAmount: 5, currency: 'gbp', type: 'one_time' };
+    await db.collection('stripeProducts').doc(id).set({ name: 'N', active: true, deleted: false });
+    const batch = db.batch();
+    for (let n = 0; n < 101; n += 1)
+      batch.set(db.collection('stripePrices').doc(`price_a_${id}_${String(n)}`), {
+        ...price,
+        active: false,
+      });
+    batch.set(db.collection('stripePrices').doc(`price_z_${id}`), { ...price, active: true });
+    await batch.commit();
+    await expect(createFirestoreDisplayCatalogue(db).refresh(id)).resolves.toBe('written');
+  });
 });

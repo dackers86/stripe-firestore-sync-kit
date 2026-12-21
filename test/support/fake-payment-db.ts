@@ -25,7 +25,7 @@ export function createFakePaymentDb(): FakePaymentDb {
     transactions: 0,
     reads: 0,
     collection(path: string) {
-      const rows = (field?: string, value?: string) =>
+      const rows = (field?: string, value?: unknown) =>
         [...docs.entries()]
           .filter(
             ([key, data]) =>
@@ -43,11 +43,16 @@ export function createFakePaymentDb(): FakePaymentDb {
               return Promise.resolve({ exists: data !== undefined, data: () => data });
             },
           }) as PaymentDocumentRef,
-        where: (field: string, _op: '==', value: string) => ({
-          limit: (count: number) => ({
-            get: () => Promise.resolve({ docs: rows(field, value).slice(0, count) }),
-          }),
-        }),
+        where: (field: string, _op: '==', value: string) => {
+          const query = (found: ReturnType<typeof rows>) => ({
+            where: (next: string, _nextOp: '==', equal: unknown) =>
+              query(found.filter((row) => row.data()[next] === equal)),
+            limit: (count: number) => ({
+              get: () => Promise.resolve({ docs: found.slice(0, count) }),
+            }),
+          });
+          return query(rows(field, value));
+        },
         limit: (count: number) => ({
           get: () => Promise.resolve({ docs: rows().slice(0, count) }),
         }),

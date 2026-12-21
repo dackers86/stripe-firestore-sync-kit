@@ -3,8 +3,20 @@ import { PRICE_ID, PRODUCT_ID } from './ids.js';
 
 /** A Firestore database that can also list one collection in document id order, as `orderBy('__name__')` does. */
 export interface DisplayDatabase extends UnlinkedDatabase {
-  collection(path: string): ReturnType<UnlinkedDatabase['collection']> & {
+  collection(path: string): Omit<ReturnType<UnlinkedDatabase['collection']>, 'where'> & {
+    where(field: string, op: '==', value: string): DisplayQuery;
     orderBy(field: '__name__'): DisplayOrdered;
+  };
+}
+interface DisplayQuery {
+  where(field: string, op: '==', value: boolean): DisplayQuery;
+  limit(count: number): {
+    get(): Promise<{
+      readonly docs: readonly {
+        readonly id: string;
+        data(): Readonly<Record<string, unknown>>;
+      }[];
+    }>;
   };
 }
 interface DisplayOrdered {
@@ -145,7 +157,7 @@ export interface FirestoreDisplayCatalogueOptions {
 }
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
-/** A product with more prices than this shows the first ones in the sort order of its query; a catalogue page does not need more. */
+/** A product with more active prices than this shows the first ones in the sort order of its query; a catalogue page does not need more. */
 const MAX_PRICES = 100;
 
 /**
@@ -178,6 +190,7 @@ export function createFirestoreDisplayCatalogue(
       const snapshot = await db
         .collection(prices)
         .where('productId', '==', productId)
+        .where('active', '==', true)
         .limit(MAX_PRICES)
         .get();
       const document = displayProduct(
