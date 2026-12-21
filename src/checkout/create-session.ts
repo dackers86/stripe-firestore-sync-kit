@@ -52,6 +52,8 @@ export interface CheckoutLogEntry {
  * address, and refuses the session for a customer without a valid one.
  * `discount` takes one coupon id or one promotion code id (`promo_...`, not the code a customer types) and sends it as `discounts`. Stripe refuses
  * `discounts` together with `allow_promotion_codes`, so a price cannot have both `discount` and `allowPromotionCodes`.
+ * `invoiceCreation` (payment mode only) sends `invoice_creation` enabled, so Checkout makes an invoice for the one-off payment, with the user id in the invoice
+ * metadata. The kit's invoice handlers record subscription invoices only and skip this one. Stripe may charge a fee for it.
  * `trialDays` (subscription mode only) is a whole number of days from 1 to 730 that goes to Checkout as `subscription_data.trial_period_days`. It needs a
  * `trials` store in the config, and each user gets the trial of a price once: a later session for the same user and price has no trial.
  */
@@ -62,6 +64,7 @@ export interface CheckoutPriceOptions {
   readonly saveAddressToCustomer?: boolean;
   readonly keepCustomerAddress?: boolean;
   readonly trialDays?: number;
+  readonly invoiceCreation?: boolean;
   readonly discount?: { readonly coupon: string } | { readonly promotionCode: string };
 }
 
@@ -224,6 +227,7 @@ const OPTION_NAMES = new Set([
   'keepCustomerAddress',
   'trialDays',
   'discount',
+  'invoiceCreation',
 ]);
 const MAX_TRIAL_DAYS = 730;
 const COUPON_ID = /^[A-Za-z0-9_-]{1,200}$/;
@@ -283,6 +287,12 @@ function checkedOptions(
           copy.discount = discount;
           break;
         }
+        case 'invoiceCreation':
+          if (typeof option !== 'boolean') return fail();
+          if (option && Object.hasOwn(prices, priceId) && prices[priceId] === 'subscription')
+            return fail();
+          copy.invoiceCreation = option;
+          break;
         case 'saveAddressToCustomer':
           if (typeof option !== 'boolean') return fail();
           copy.saveAddressToCustomer = option;
@@ -576,6 +586,8 @@ export function createCheckoutSession(
         : undefined;
     if (mode === 'payment' && priceOptions?.trialDays !== undefined)
       return refuse('invalid_price_options'); // trial days are for subscription mode only; a catalogue price's mode is known only here
+    if (mode === 'subscription' && priceOptions?.invoiceCreation === true)
+      return refuse('invalid_price_options'); // a subscription has its own invoices; Stripe refuses invoice_creation there
     const success = successUrl ?? config.successUrls[0];
     const cancel = cancelUrl ?? config.cancelUrls[0];
     if (success === undefined || cancel === undefined) return refuse('invalid_request');
@@ -603,6 +615,9 @@ export function createCheckoutSession(
           success_url: success,
           cancel_url: cancel,
           metadata,
+          ...(mode === 'payment' && priceOptions?.invoiceCreation === true
+            ? { invoice_creation: { enabled: true as const, invoice_data: { metadata } } }
+            : {}),
           ...(mode === 'payment'
             ? { payment_intent_data: { metadata } }
             : { subscription_data: { metadata } }),
