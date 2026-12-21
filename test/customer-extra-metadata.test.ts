@@ -7,7 +7,12 @@ import {
   replaceDeletedCustomer,
 } from '../src/checkout/create-session.js';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
+import { createPaymentSheet } from '../src/payment-sheet/create-payment-sheet.js';
+import { createSubscriptionSheet } from '../src/payment-sheet/create-subscription-sheet.js';
+import { createFakePaymentSheetStripe } from './support/fake-payment-sheet-stripe.js';
 import { createFakeStripe } from './support/fake-stripe.js';
+import { createFakeSubscriptionSheetStripe } from './support/fake-subscription-sheet-stripe.js';
+import { PRICE, UID } from './support/subscription-sheet-setup.js';
 
 const userEvent = { id: 'evt-auth-1', data: { uid: 'user_1' } };
 
@@ -28,6 +33,29 @@ describe('customerMetadata', () => {
     expect(fake.customerCalls[0]?.idempotencyKey).toMatch(
       new RegExp(`^${customerIdempotencyKey('user_1')}-m-[0-9a-f]{16}$`),
     );
+  });
+
+  it('is sent by both payment sheets when they create the customer', async () => {
+    const customerMetadata = { app: 'web' };
+    const oneOff = createFakePaymentSheetStripe();
+    await createPaymentSheet({
+      erased: false,
+      store: createMemoryCustomerStore(),
+      prices: { price_oneoff1: 'payment' },
+      stripe: oneOff.client,
+      customerMetadata,
+    })({ uid: UID, priceId: 'price_oneoff1' });
+    const recurring = createFakeSubscriptionSheetStripe();
+    await createSubscriptionSheet({
+      erased: false,
+      store: createMemoryCustomerStore(),
+      prices: { [PRICE]: 'subscription' },
+      stripe: recurring.client,
+      customerMetadata,
+    })({ uid: UID, priceId: PRICE });
+    for (const calls of [oneOff.customerCalls, recurring.customerCalls]) {
+      expect(calls[0]?.params).toEqual({ metadata: { app: 'web', firebaseUid: UID } });
+    }
   });
 
   it('gives the same key for the same entries in any order, and another for other entries', async () => {
