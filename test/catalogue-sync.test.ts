@@ -229,6 +229,27 @@ describe('syncCatalogue', () => {
     }
   });
 
+  it('does not get further on a second run with the same maxItems, and reads everything with a larger one', async () => {
+    const db = createFakePaymentDb();
+    const { api } = fakeApi(
+      Array.from({ length: 30 }, (_, i) => product(i + 1)),
+      [],
+    );
+    const run = (maxItems: number) =>
+      syncCatalogue({
+        stripe: api,
+        catalogue: createFirestoreCatalogueStore(db),
+        pageSize: 10,
+        maxItems,
+        now: () => NOW_MS,
+      });
+    await run(15);
+    await expect(run(15)).resolves.toMatchObject({ products: 15, stopped: 'max_items' });
+    expect(db.docs.size).toBe(15);
+    await expect(run(30)).resolves.toMatchObject({ products: 30, stopped: 'complete' });
+    expect(db.docs.size).toBe(30);
+  });
+
   it('cuts at one item and refuses a maxItems below one', async () => {
     const db = createFakePaymentDb();
     const { api } = fakeApi([product(1), product(2)], [price(1), price(2)]);

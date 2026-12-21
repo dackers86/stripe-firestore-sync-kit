@@ -12,7 +12,8 @@ export interface CatalogueSyncOptions {
   readonly pageSize?: number;
   /**
    * The most products, and the most prices, one run reads (default 1000), counting an item of another mode that it reads but does not write. The run
-   * stops at exactly that many, in the middle of a page if need be, and requests no further page. A later run starts again from the first page and writes the same documents.
+   * stops at exactly that many, in the middle of a page if need be, and requests no further page. There is no cursor between runs: a later run starts again from the first page
+   * and does not get past the limit. To sync a larger catalogue, set this above the number of active products and above the number of active prices.
    */
   readonly maxItems?: number;
   /** Optional: after the sync, refreshes the display document of every product it wrote, or that a price it wrote belongs to. */
@@ -38,7 +39,7 @@ export interface CatalogueSyncResult {
  * by its id exactly as an event handler does it, checked against the revision of the stored record, so a state that an event wrote in the
  * meantime is never replaced by an older one, and running the sync again writes the same documents. It lists only active
  * items: an item that was archived or deleted while no event reached the kit is not changed here; recover those with the backfill of missed
- * events. An item that is not in the mode of the client is never written; it is counted as refused. A failure in a list or a write throws; what was already written stays, and a later run finishes.
+ * events. An item that is not in the mode of the client is never written; it is counted as refused. A failure in a list or a write throws; what was already written stays, and a later run writes the rest, up to `maxItems`.
  */
 export async function syncCatalogue(options: CatalogueSyncOptions): Promise<CatalogueSyncResult> {
   const stripe = options.stripe as
@@ -103,7 +104,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       });
       for (const item of page.data) {
         if (seen >= maxItems) {
-          stopped = 'max_items'; // an item exists beyond the cap: it is left for a later run
+          stopped = 'max_items'; // an item exists beyond the cap: it is left unread
           return handled;
         }
         seen += 1;
