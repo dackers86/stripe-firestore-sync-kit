@@ -51,6 +51,9 @@ export function createPaymentSheetStripeClient(
         );
         return { id: intent.id, client_secret: intent.client_secret, livemode: intent.livemode };
       },
+      async retrieve(id) {
+        return { status: (await stripe.paymentIntents.retrieve(id)).status };
+      },
     },
   });
 }

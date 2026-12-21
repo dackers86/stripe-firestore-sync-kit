@@ -52,5 +52,7 @@ export interface PaymentSheetStripeClient {
       readonly client_secret: string | null;
       readonly livemode: boolean;
     }>;
+    /** Optional. The status the intent has now: a repeated idempotency key answers with the first response, not with this. */
+    retrieve?(id: string): Promise<{ readonly status: string }>;
   };
 }

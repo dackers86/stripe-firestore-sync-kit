@@ -15,6 +15,8 @@ export function paymentIntentIdempotencyKey(input: {
   readonly amount: number;
   readonly currency: string;
   readonly nowMs: number;
+  /** The intent of the same window that is already paid or canceled, so that a new one is asked for. */
+  readonly after?: string;
 }): string {
   const window = Math.floor(input.nowMs / WINDOW_MS);
   return `kit-pay-${createHash('sha256')
@@ -26,6 +28,7 @@ export function paymentIntentIdempotencyKey(input: {
         input.amount,
         input.currency,
         window,
+        ...(input.after === undefined ? [] : [input.after]),
       ]),
     )
     .digest('hex')}`;

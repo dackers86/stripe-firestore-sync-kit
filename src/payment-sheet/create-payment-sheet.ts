@@ -2,7 +2,11 @@ import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore } from '../checkout/types.js';
 import { paymentIntentIdempotencyKey } from './payment-key.js';
-import type { PaymentSheetPrice, PaymentSheetStripeClient } from './types.js';
+import type {
+  PaymentSheetPrice,
+  PaymentSheetStripeClient,
+  PaymentSheetIntentParams,
+} from './types.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
@@ -116,6 +120,31 @@ function amountOf(price: PaymentSheetPrice | null, quantity: number): number | u
   return total <= MAX_AMOUNT ? total : undefined;
 }
 
+/** How many used intents of one window are stepped over before the call gives up. */
+const MAX_INTENTS = 10;
+
+/**
+ * The payment intent of this request. A repeated idempotency key answers with the first response, so the intent is read again:
+ * one that is paid or canceled cannot be paid, and a new one is asked for under a key that names it. Undefined after `MAX_INTENTS`.
+ */
+async function openIntent(
+  stripe: PaymentSheetStripeClient,
+  params: PaymentSheetIntentParams,
+  key: Parameters<typeof paymentIntentIdempotencyKey>[0],
+) {
+  let after: string | undefined;
+  for (let attempt = 0; attempt < MAX_INTENTS; attempt += 1) {
+    const intent = await stripe.paymentIntents.create(params, {
+      idempotencyKey: paymentIntentIdempotencyKey(after === undefined ? key : { ...key, after }),
+    });
+    if (stripe.paymentIntents.retrieve === undefined) return intent;
+    const { status } = await stripe.paymentIntents.retrieve(intent.id);
+    if (status !== 'succeeded' && status !== 'canceled') return intent;
+    after = intent.id;
+  }
+  return undefined;
+}
+
 /**
  * Builds the payment sheet function for a mobile app: for a signed-in user it creates (or reuses) the Stripe customer mapped to that user, creates a payment
  * intent for an allowlisted one-off price, creates an ephemeral key for that customer, and returns the payment intent client secret, the ephemeral key
@@ -176,7 +205,8 @@ export function createPaymentSheet(
       const keySecret: unknown = key.secret;
       if (typeof keySecret !== 'string' || keySecret === '') return refuse('upstream_error');
 
-      const intent = await config.stripe.paymentIntents.create(
+      const intent = await openIntent(
+        config.stripe,
         {
           amount,
           currency: price.currency,
@@ -184,17 +214,9 @@ export function createPaymentSheet(
           automatic_payment_methods: { enabled: true },
           metadata: { firebaseUid: uid },
         },
-        {
-          idempotencyKey: paymentIntentIdempotencyKey({
-            uid,
-            priceId,
-            customerId,
-            amount,
-            currency: price.currency,
-            nowMs: now(),
-          }),
-        },
+        { uid, priceId, customerId, amount, currency: price.currency, nowMs: now() },
       );
+      if (intent === undefined) return refuse('upstream_error');
       const intentLive: unknown = intent.livemode;
       const intentRefused = answerRefusal(intentLive, stripeMode);
       if (intentRefused !== undefined) return refuse(intentRefused);

@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The payment sheet no longer answers with a payment that is already paid or canceled (#639). A second call for the same user, price and amount inside ten minutes got the first response back from Stripe. The function now reads the intent again and makes a new one when the old one is finished.
+
 - Checkout with `taxIdCollection` or `automaticTax` no longer fails for a customer without an address, such as one the kit created (#627, #628). The session now sends `customer_update` with `address` set to `auto`, and with `name` set to `auto` for tax ID collection, so Checkout may change these on the customer in Stripe.
 
 - The function kit pages now name the secrets as the Firebase CLI stores them for an instance, `kit-<instance>-` and then the name in the code (#563). Before, they told you to set and destroy the plain names, which an instance does not read and which other code in the project may use. They also show how to give an instance names of your own. No code changed, and a deployed instance needs nothing.
