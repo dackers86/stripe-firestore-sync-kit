@@ -27,6 +27,7 @@ export function createPaymentSheetStripeClient(
             currency: price.currency,
             unit_amount: price.unit_amount,
             recurring: price.recurring,
+            transform_quantity: price.transform_quantity,
           };
         } catch (error) {
           if (isMissing(error)) return null;

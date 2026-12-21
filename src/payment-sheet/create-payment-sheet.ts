@@ -113,6 +113,7 @@ function amountOf(price: PaymentSheetPrice | null, quantity: number): number | u
   if (price === null || price.recurring !== null) return undefined;
   const active: unknown = price.active;
   if (active !== true) return undefined;
+  if ((price.transform_quantity ?? null) !== null) return undefined; // the amount is not unit_amount times quantity
   const unit: unknown = price.unit_amount;
   if (typeof unit !== 'number' || !Number.isInteger(unit) || unit < 1) return undefined;
   if (typeof price.currency !== 'string' || !/^[a-z]{3}$/.test(price.currency)) return undefined;
