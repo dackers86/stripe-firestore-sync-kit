@@ -172,6 +172,7 @@ const PAYMENT_EVENTS = [
     intent('succeeded'),
     { status: 'succeeded', failureCode: null, customerId: 'cus_test_0001' },
   ],
+  ['payment_intent.processing', intent('processing'), { status: 'processing', failureCode: null }],
   [
     'payment_intent.payment_failed',
     intent('requires_payment_method', 'card_declined'),

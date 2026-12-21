@@ -38,6 +38,7 @@ const INVOICE = [
 ].map((name) => `invoice.${name}`);
 const PAYMENT = [
   'payment_intent.succeeded',
+  'payment_intent.processing',
   'payment_intent.payment_failed',
   'payment_intent.canceled',
   'checkout.session.completed',

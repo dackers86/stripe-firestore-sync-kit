@@ -234,6 +234,7 @@ describe('createSessionHandlers', () => {
       'checkout.session.expired',
       'payment_intent.canceled',
       'payment_intent.payment_failed',
+      'payment_intent.processing',
       'payment_intent.succeeded',
     ]);
   });
