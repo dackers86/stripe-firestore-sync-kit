@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A one-off order with nothing to pay, such as one with a 100% promotion code, is now recorded (#638). Stripe makes no PaymentIntent for it, so the event was skipped. `createPaymentHandlers` now fetches the Checkout Session and writes a `succeeded` record with amount 0 to `stripePayments` under the session id (`cs_...`). If you use a restricted key, add Read for Checkout Sessions to the payments client. Orders completed before this change are not filled in.
+
 - Checkout with `taxIdCollection` or `automaticTax` no longer fails for a customer without an address, such as one the kit created (#627, #628). The session now sends `customer_update` with `address` set to `auto`, and with `name` set to `auto` for tax ID collection, so Checkout may change these on the customer in Stripe.
 
 - The function kit pages now name the secrets as the Firebase CLI stores them for an instance, `kit-<instance>-` and then the name in the code (#563). Before, they told you to set and destroy the plain names, which an instance does not read and which other code in the project may use. They also show how to give an instance names of your own. No code changed, and a deployed instance needs nothing.

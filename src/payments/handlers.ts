@@ -19,6 +19,7 @@ export interface PaymentHandlersInput {
 }
 
 const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
+const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
 const ERROR_CODE = /^[a-z0-9_]{1,60}$/;
 
 function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
@@ -42,6 +43,10 @@ function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
  * The three Checkout events are shared with subscription sessions: this handler skips those with the code `not_a_payment`, so a
  * caller that also handles subscriptions should call both handlers for that event type. A delayed payment method settles after the
  * session completes: the completion writes `processing`, and the asynchronous event brings the fetched result.
+ *
+ * A session with nothing to pay, such as one with a 100% promotion code, has no PaymentIntent. When the client has `noCostSessions`,
+ * the session is fetched again, and if Stripe says it is complete with `no_payment_required` a `succeeded` record with amount 0 is written under
+ * the session id.
  */
 export function createPaymentHandlers(input: PaymentHandlersInput): Record<string, EventHandler> {
   if (
@@ -89,10 +94,57 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     return written === 'conflict' ? written : undefined;
   }
 
+  /** One attempt for an order with nothing to pay: the same order of reads as for a payment, keyed by the session id. */
+  async function syncNoCost(
+    id: string,
+    sessions: NonNullable<PaymentStripeClient['noCostSessions']>,
+  ) {
+    const revision = await input.payments.revision(id); // read before the fetch
+    const observedAt = now();
+    const session = await sessions.retrieve(id);
+    const refused = modeRefusal(session.livemode, mode);
+    if (refused !== undefined) return { skipped: refused };
+    if (session.id !== id) return { skipped: 'object_mismatch' };
+    const { amount_total: amount, currency } = session;
+    if (
+      session.status !== 'complete' ||
+      session.payment_status !== 'no_payment_required' ||
+      amount !== 0 ||
+      currency === null
+    ) {
+      return { skipped: 'no_payment_id' };
+    }
+    const uid = session.metadata?.['firebaseUid'];
+    if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
+    const state: PaymentState = {
+      status: 'succeeded',
+      amount,
+      currency,
+      firebaseUid: uid,
+      ...(typeof session.customer === 'string' ? { customerId: session.customer } : {}),
+      created: session.created,
+      observedAt,
+      failureCode: null,
+    };
+    const written = await input.payments.apply(id, state, revision);
+    return written === 'conflict' ? written : undefined;
+  }
+
   const onPaymentIntent: EventHandler = (event) => syncPayment(objectOf(event)?.['id']);
   const onCheckoutSession: EventHandler = (event) => {
     const session = objectOf(event);
     if (session?.['mode'] !== 'payment') return Promise.resolve({ skipped: 'not_a_payment' });
+    const id = session['id'];
+    const sessions = input.stripe.noCostSessions;
+    if (
+      (session['payment_intent'] ?? null) === null &&
+      sessions !== undefined &&
+      typeof id === 'string' &&
+      SESSION_ID.test(id)
+    ) {
+      return retryOnConflict(() => syncNoCost(id, sessions));
+    }
     return syncPayment(session['payment_intent']);
   };
   return withModeOnHandlers(mode, {
