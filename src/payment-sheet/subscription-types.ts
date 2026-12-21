@@ -37,6 +37,10 @@ export interface SubscriptionSheetCreateParams {
   readonly metadata: Readonly<Record<string, string>>;
   /** Only for a price with a trial that this user has not had. */
   readonly trial_period_days?: number;
+  /** Sent with a trial: Stripe cancels the subscription if the trial ends with no payment method. */
+  readonly trial_settings?: {
+    readonly end_behavior: { readonly missing_payment_method: 'cancel' };
+  };
 }
 
 /**

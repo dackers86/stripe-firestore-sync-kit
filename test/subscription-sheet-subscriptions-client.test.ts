@@ -178,6 +178,7 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
     );
     const sent = create.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(sent).not.toHaveProperty('trial_period_days');
+    expect(sent).not.toHaveProperty('trial_settings');
   });
 
   it('sends the trial length only when one is given, and rejects with the failure of Stripe', async () => {
@@ -194,11 +195,15 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
       payment_settings: { save_default_payment_method: 'on_subscription' as const },
       metadata: { firebaseUid: 'uid-1' },
       trial_period_days: 14,
+      trial_settings: { end_behavior: { missing_payment_method: 'cancel' as const } },
     };
     await client.subscriptions.create(params, { idempotencyKey: 'k' });
     expect((create.mock.calls[0]?.[0] as { trial_period_days?: number }).trial_period_days).toBe(
       14,
     );
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      trial_settings: { end_behavior: { missing_payment_method: 'cancel' } },
+    });
     await expect(client.subscriptions.create(params, { idempotencyKey: 'k' })).rejects.toThrow(
       'declined',
     );
