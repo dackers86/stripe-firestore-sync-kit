@@ -1,3 +1,4 @@
+import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 import { ensureCustomer } from '../checkout/create-session.js';
 import type { CustomerStore, StripeClient } from '../checkout/types.js';
 import { isUserId } from '../user-id.js';
@@ -14,6 +15,8 @@ export interface AuthCustomerOptions {
   readonly stripe: Pick<StripeClient, 'customers'>;
   /** The user-to-customer mapping the checkout function uses, so both read and write the same one. */
   readonly store: CustomerStore;
+  /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
+  readonly customerMetadata?: CustomerMetadata;
   /**
    * Optional. The erased-user store (see `createUserErasure`). A user created with the id of an erased user is a new person: the mark of that id is cleared
    * before the customer is made, so their events are not skipped as `user_erased`. A failure rejects, so the event can be delivered again.
@@ -32,7 +35,8 @@ export interface UserCreatedEvent {
  * The handler for a Firebase Auth user-created trigger: it makes sure the new user has a Stripe customer and a stored mapping, so the first
  * checkout finds them. It shares `ensureCustomer` with the checkout function, so both ask Stripe for the same customer under the same
  * idempotency key (a hash of the user id) and record the same mapping, the first writer winning. A repeat delivery, or another event for the
- * same user, finds the mapping and calls Stripe not at all. Only the user id reaches Stripe, in the customer's metadata: no email and no name.
+ * same user, finds the mapping and calls Stripe not at all. From the event only the user id reaches Stripe, in the customer's metadata (beside
+ * `customerMetadata`, if set): no email and no name.
  *
  * The trigger is in Preview and is delivered at least once; an event is not sent when a user first signs in with a custom token, and by default an
  * invocation that fails is not retried. None of that matters for correctness: the checkout function still creates the customer on first use.
@@ -58,6 +62,7 @@ export function createCustomerOnUserCreated(
   ) {
     throw new TypeError('erased must provide clear');
   }
+  const customerMetadata = checkedCustomerMetadata(options.customerMetadata);
   const say = (entry: AuthCustomerLogEntry): void => {
     try {
       options.log?.(entry);
@@ -74,7 +79,11 @@ export function createCustomerOnUserCreated(
     await marks?.clear?.(uid);
     try {
       const { created } = await ensureCustomer(
-        { stripe: options.stripe, store: options.store },
+        {
+          stripe: options.stripe,
+          store: options.store,
+          ...(customerMetadata === undefined ? {} : { customerMetadata }),
+        },
         uid,
       );
       say({ code: created ? 'customer_created' : 'customer_exists' });

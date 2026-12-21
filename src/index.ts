@@ -330,6 +330,7 @@ export type { FirestoreTrialStoreOptions } from './checkout/firestore-trial-stor
 export { createMemoryTrialStore } from './checkout/memory-trial-store.js';
 export type { TrialStore } from './checkout/types.js';
 export type { FirestoreCustomerStoreOptions } from './checkout/firestore-customer-store.js';
+export type { CustomerMetadata } from './customers/extra-metadata.js';
 export { createCustomerOnUserCreated } from './auth/customer-on-user-created.js';
 export type {
   AuthCustomerLogEntry,

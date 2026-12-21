@@ -31,7 +31,7 @@ tags: [checkout, auth]
 
 1. It reads the user id from the event. A missing, empty, over-long or malformed id is skipped with the log code `invalid_user`; nothing is written and Stripe is not called.
 2. It calls the same `ensureCustomer` that the checkout function uses: look the user up in the store; if there is no customer, create one under the idempotency key `customerIdempotencyKey(uid)` and record the mapping, the first writer winning.
-3. It logs `customer_created` or `customer_exists`. Only the user id goes to Stripe, in the customer's metadata. The email and name in the event are never sent and never logged.
+3. It logs `customer_created` or `customer_exists`. From the event only the user id goes to Stripe, in the customer's metadata; a `customerMetadata` setting adds the server's own entries, and then the idempotency key also holds a hash of them. The email and name in the event are never sent and never logged.
 
 A repeat delivery, another event for the same user, or a checkout that ran first finds the mapping and creates nothing. Two deliveries at the same time use one key, so Stripe answers one customer.[^stripe-idempotency] A failure logs `upstream_error` and throws a new error whose message is only `customer creation failed`, with no cause: the platform logs what a trigger throws, and a Stripe error carries a message with details of the failed request,[^stripe-errors] which does not belong in those logs. Nothing is recorded, so a retry runs the whole step again.
 

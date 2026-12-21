@@ -1,3 +1,4 @@
+import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 import { randomUUID } from 'node:crypto';
 import {
   checkedQuantities,
@@ -71,6 +72,8 @@ export interface SubscriptionSheetConfigInput {
   readonly trialDays?: Readonly<Record<string, number>>;
   /** Required when `trialDays` is set. */
   readonly trials?: TrialStore;
+  /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
+  readonly customerMetadata?: CustomerMetadata;
   /**
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
@@ -138,6 +141,7 @@ export function defineSubscriptionSheetConfig(
     prices[id] = mode;
   }
   assertErasedStore(input.erased);
+  const customerMetadata = checkedCustomerMetadata(input.customerMetadata);
   const quantities = checkedQuantities(input.quantities);
   let trialDays: Record<string, number> | undefined;
   if (input.trialDays !== undefined) {
@@ -173,6 +177,7 @@ export function defineSubscriptionSheetConfig(
   }
   return {
     ...input,
+    ...(customerMetadata === undefined ? {} : { customerMetadata }),
     ...(quantities === undefined ? {} : { quantities }),
     ...(trialDays === undefined ? {} : { trialDays }),
     prices,
