@@ -1,5 +1,5 @@
 import type { UnlinkedDatabase } from '../subscriptions/unlinked-firestore-store.js';
-import { PRODUCT_ID } from './ids.js';
+import { PRICE_ID, PRODUCT_ID } from './ids.js';
 
 /** A Firestore database that can also list one collection in document id order, as `orderBy('__name__')` does. */
 export interface DisplayDatabase extends UnlinkedDatabase {
@@ -100,6 +100,7 @@ export function displayProduct(
     const currency = data['currency'];
     const type = data['type'];
     if (data['active'] !== true || data['deleted'] === true) continue;
+    if (!PRICE_ID.test(id)) continue; // an old plan an earlier sync wrote cannot be sold
     if (data['billingScheme'] === 'tiered' || data['usageType'] === 'metered') continue;
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0) continue;
     if (typeof currency !== 'string' || typeof type !== 'string') continue;

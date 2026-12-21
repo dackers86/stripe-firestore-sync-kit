@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFirestoreDisplayCatalogue } from '../src/catalogue/display.js';
+import { createFirestoreDisplayCatalogue, displayProduct } from '../src/catalogue/display.js';
 import { createFirestoreCatalogueStore } from '../src/catalogue/firestore-catalogue-store.js';
 import { createCatalogueHandlers } from '../src/catalogue/handlers.js';
 import { syncCatalogue } from '../src/catalogue/sync.js';
@@ -96,5 +96,19 @@ describe('catalogue ids of the integrator’s own', () => {
     const display = createFirestoreDisplayCatalogue(createFakePaymentDb());
     await expect(display.listIds(CUSTOM, 5)).resolves.toEqual([]);
     await expect(display.replace(CUSTOM, null)).resolves.toBe('unchanged');
+  });
+});
+
+describe('an old plan an earlier sync wrote', () => {
+  it('is left out of the display document', () => {
+    const data = { active: true, unitAmount: 100, currency: 'eur', type: 'one_time' };
+    const shown = displayProduct({ active: true, name: 'Gold' }, [
+      { id: 'gold-monthly', data },
+      { id: 'price_test_1', data },
+    ]);
+    expect(shown?.prices.map((p) => p.id)).toEqual(['price_test_1']);
+    expect(
+      displayProduct({ active: true, name: 'Gold' }, [{ id: 'gold-monthly', data }]),
+    ).toBeNull();
   });
 });
