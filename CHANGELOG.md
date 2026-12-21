@@ -14,6 +14,8 @@ Notable changes to this repository, newest first.
 
 - A backfill backlog larger than `maxEvents` no longer stops at the same newest batch on every run (#629). A run now lists the whole 30 day backlog and records up to `maxEvents` events, oldest first; `listed` can therefore be larger than `maxEvents`.
 
+- A user whose customer was deleted in the Stripe Dashboard can buy again (#640). The checkout function confirms the deletion with `customers.retrieve`, makes a new customer and records it in place of the old one. A custom store needs the new optional `replace` method for this. The payment sheet, subscription sheet and portal functions do not replace a deleted customer yet.
+
 ### Added
 
 - `createQueuedEventReplay` puts back on the queue the events whose record stayed `queued` after the task queue used up its retries (#501). It fetches each event from Stripe again by id, so `createStripeEventsApi` gains `events.retrieve`, and the key needs Events read. Run it on a schedule; the installation guide has a sample.

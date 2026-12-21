@@ -73,6 +73,8 @@ export interface StripeClient {
       params: { readonly metadata: Readonly<Record<string, string>> },
       options: { readonly idempotencyKey: string },
     ): Promise<{ readonly id: string }>;
+    /** Optional. Used to confirm that a stored customer was deleted before it is replaced. */
+    retrieve?(id: string): Promise<{ readonly deleted: boolean }>;
   };
   readonly checkout: {
     readonly sessions: {
@@ -104,6 +106,11 @@ export interface CustomerStore {
    * afterwards (the existing one when another call was first). The first writer wins.
    */
   putIfAbsent(uid: string, customerId: string): Promise<string>;
+  /**
+   * Optional. Records `newId` for `uid` only while `oldId` is still recorded, and resolves the id recorded afterwards, or
+   * undefined when there is none. Without it a customer that was deleted in Stripe is not replaced.
+   */
+  replace?(uid: string, oldId: string, newId: string): Promise<string | undefined>;
 }
 
 /** A customer store that can also forget a user's mapping. Both stores in the kit are. */
