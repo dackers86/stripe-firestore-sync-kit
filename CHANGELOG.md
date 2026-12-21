@@ -26,6 +26,8 @@ Notable changes to this repository, newest first.
 
 - A product id of your own, such as one with a hyphen, now works in the catalogue (#643). Before, its events were skipped and `syncCatalogue` threw. A price without a `price_` id, such as an old plan, is skipped: its events with `unsupported_id`, and `syncCatalogue` counts it in `refused`. An old plan an earlier sync wrote is not removed from the private collection, but is left out of the display catalogue.
 
+- Archived prices no longer push current ones out of the client-readable catalogue (#644). The price query read 100 prices of any state, so a product with many archived prices could lose active prices or its whole display document. It now reads active prices only.
+
 ### Added
 
 - A checkout price option, `keepCustomerAddress`, for a price with `automaticTax`: the stored address of the customer is not replaced, and tax is calculated from it. A customer without a valid address cannot start a checkout for such a price (#647).

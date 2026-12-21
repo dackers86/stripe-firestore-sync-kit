@@ -188,6 +188,26 @@ describe('createFirestoreDisplayCatalogue', () => {
     await expect(display.refresh('prod_test_2')).resolves.toBe('removed'); // nothing to remove is fine
   });
 
+  it('shows the active price of a product with more than 100 archived prices', async () => {
+    const db = createFakePaymentDb();
+    const price = {
+      productId: 'prod_test_1',
+      unitAmount: 5,
+      currency: 'gbp',
+      type: 'one_time',
+    };
+    db.docs.set('stripeProducts/prod_test_1', { name: 'N', active: true, deleted: false });
+    for (let n = 0; n < 101; n += 1)
+      db.docs.set(`stripePrices/price_old_${String(n)}`, { ...price, active: false });
+    db.docs.set('stripePrices/price_now', { ...price, active: true });
+    await expect(createFirestoreDisplayCatalogue(db).refresh('prod_test_1')).resolves.toBe(
+      'written',
+    );
+    expect(db.docs.get('stripeCatalogueDisplay/prod_test_1')?.['prices']).toMatchObject([
+      { id: 'price_now' },
+    ]);
+  });
+
   it('uses the collection names it is given, and refuses bad or equal ones and a bad product id', async () => {
     const db = createFakePaymentDb();
     const custom = createFirestoreDisplayCatalogue(db, {
