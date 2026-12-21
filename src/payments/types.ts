@@ -13,10 +13,34 @@ export interface PaymentIntentObject {
   readonly last_payment_error?: { readonly code?: string | null } | null;
 }
 
-/** The one Stripe call the payment handlers make. The event body is never trusted for state: the object is fetched again. */
+/** The Checkout Session fields read for an order with nothing to pay, which has no PaymentIntent. */
+export interface NoCostSessionObject {
+  readonly id: string;
+  /** `open`, `complete` or `expired`. */
+  readonly status: string | null;
+  /** `paid` or `no_payment_required` when there was nothing to pay. */
+  readonly payment_status: string;
+  readonly payment_intent: string | null;
+  readonly amount_total: number | null;
+  readonly currency: string | null;
+  readonly livemode: boolean;
+  /** Seconds since the epoch, set by Stripe. */
+  readonly created: number;
+  readonly customer: string | null;
+  readonly metadata: Readonly<Record<string, string>> | null;
+}
+
+/** The Stripe calls the payment handlers make. The event body is never trusted for state: the object is fetched again. */
 export interface PaymentStripeClient {
   readonly paymentIntents: {
     retrieve(id: string): Promise<PaymentIntentObject>;
+  };
+  /**
+   * Optional: `checkout.sessions.retrieve` under its own name, so one object can also serve the session handlers. Without it an order with nothing
+   * to pay, such as one with a 100% promotion code, is skipped as `no_payment_id`.
+   */
+  readonly noCostSessions?: {
+    retrieve(id: string): Promise<NoCostSessionObject>;
   };
 }
 

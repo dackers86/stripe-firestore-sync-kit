@@ -37,7 +37,7 @@ tags: [webhook, payments, firestore]
 ---
 # Payment events
 
-`createPaymentHandlers({ stripe, payments })` returns handlers to pass as `handlers` to the [Webhook handler](/concepts/webhook-handler.md). They keep one document per payment, in the `stripePayments` collection, with the PaymentIntent id as the document id.
+`createPaymentHandlers({ stripe, payments })` returns handlers to pass as `handlers` to the [Webhook handler](/concepts/webhook-handler.md). They keep one document per payment, in the `stripePayments` collection, with the PaymentIntent id as the document id. An order with nothing to pay has no PaymentIntent and is kept under its Checkout Session id (`cs_...`).
 
 ## What is handled and what is written
 

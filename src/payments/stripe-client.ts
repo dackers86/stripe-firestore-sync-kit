@@ -6,7 +6,7 @@ import type { PaymentStripeClient } from './types.js';
 /**
  * The Stripe client for the payment handlers. A secret or restricted key of test or live mode is accepted and sets the client's
  * `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here: the
- * client only talks to Stripe when `paymentIntents.retrieve` is called.
+ * client only talks to Stripe when one of its `retrieve` calls is made.
  */
 export function createPaymentStripeClient(
   secretKey: unknown,
@@ -31,6 +31,24 @@ export function createPaymentStripeClient(
           last_payment_error: intent.last_payment_error
             ? { code: intent.last_payment_error.code ?? null }
             : null,
+        };
+      },
+    },
+    noCostSessions: {
+      async retrieve(id) {
+        const session = await stripe.checkout.sessions.retrieve(id);
+        const { payment_intent: intent, customer } = session;
+        return {
+          id: session.id,
+          status: session.status,
+          payment_status: session.payment_status,
+          payment_intent: typeof intent === 'string' ? intent : (intent?.id ?? null),
+          amount_total: session.amount_total,
+          currency: session.currency,
+          livemode: session.livemode,
+          created: session.created,
+          customer: typeof customer === 'string' ? customer : (customer?.id ?? null),
+          metadata: session.metadata,
         };
       },
     },
