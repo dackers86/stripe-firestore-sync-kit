@@ -20,6 +20,8 @@ Notable changes to this repository, newest first.
 
 - The payment sheet refuses a price with `transform_quantity`, such as a price per pack, with `price_not_supported` (#641). It multiplied the unit amount by the quantity, which could charge more than the price says. Sell such a price with Checkout. If you pass your own Stripe client to the payment sheet, include `transform_quantity` in the price it returns, or the check cannot run.
 
+- The payment sheet and subscription sheet functions replace a stored customer that Stripe reports as deleted, (#658). Before, both answered `upstream_error`.
+
 ### Added
 
 - `createQueuedEventReplay` puts back on the queue the events whose record stayed `queued` after the task queue used up its retries (#501). It fetches each event from Stripe again by id, so `createStripeEventsApi` gains `events.retrieve`, and the key needs Events read. Run it on a schedule; the installation guide has a sample.

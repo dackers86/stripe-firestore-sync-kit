@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { checkedQuantities, ensureCustomer } from '../checkout/create-session.js';
+import {
+  checkedQuantities,
+  ensureCustomer,
+  isMissingCustomer,
+  replaceDeletedCustomer,
+} from '../checkout/create-session.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { CheckoutMode, CustomerStore, TrialStore } from '../checkout/types.js';
 import { subscriptionIdempotencyKey } from './subscription-key.js';
@@ -245,7 +250,7 @@ export function createSubscriptionSheet(
         return refuse('price_not_supported'); // a one-off price has no subscription, and a metered price takes no quantity
       }
 
-      const { customerId } = await ensureCustomer(config, uid);
+      let { customerId } = await ensureCustomer(config, uid);
       const isOwn = (s: SubscriptionSheetSubscription): boolean =>
         s.customerId === customerId && s.priceIds.includes(priceId) && s.firebaseUid === uid;
       const listed = () =>
@@ -254,12 +259,28 @@ export function createSubscriptionSheet(
       if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
 
       // No Checkout Session of the price may stay payable beside the subscription of this sheet.
-      const forPrice = { stripe: config.stripe, customer: customerId, priceId };
-      const makesNew = !existing.some((s) => s.status === 'incomplete' || s.status === 'trialing');
-      const before = await closeCheckout({
-        ...forPrice,
-        takeTrial: makesNew && trialDays !== undefined && config.trials !== undefined,
-      });
+      const forPrice = () => ({ stripe: config.stripe, customer: customerId, priceId });
+      const closeBefore = () => {
+        const makesNew = !existing.some(
+          (s) => s.status === 'incomplete' || s.status === 'trialing',
+        );
+        return closeCheckout({
+          ...forPrice(),
+          takeTrial: makesNew && trialDays !== undefined && config.trials !== undefined,
+        });
+      };
+      let before;
+      try {
+        before = await closeBefore();
+      } catch (error) {
+        // The list of a deleted customer's subscriptions is empty without an error: this is the first call that says so.
+        if (!isMissingCustomer(error)) throw error;
+        const replacement = await replaceDeletedCustomer(config, uid, customerId);
+        if (replacement === undefined) throw error;
+        customerId = replacement.customerId;
+        existing = await listed();
+        before = await closeBefore(); // once: a second failure is answered as it is
+      }
       if (before.paid) return refuse('already_subscribed');
       claimed = before.trialTaken; // the claim of the expired session is now this call's
       claimId = before.trialClaimId;
@@ -334,7 +355,7 @@ export function createSubscriptionSheet(
       const found = secretOf(subscription);
       if (found === undefined) return refuse('upstream_error');
       // Look again: a Checkout Session may have been made, or paid, while this subscription was.
-      const after = await closeCheckout({ ...forPrice, takeTrial: false });
+      const after = await closeCheckout({ ...forPrice(), takeTrial: false });
       const another = (s: { readonly id: string; readonly status: string }) =>
         s.id !== subscription.id && HELD.has(s.status);
       if (after.paid || after.subscriptions.some(another)) return refuse('already_subscribed');

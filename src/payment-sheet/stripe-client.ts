@@ -15,7 +15,10 @@ export function createPaymentSheetStripeClient(
   assertStripeApiKey(secretKey);
   const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
   return withKeyMode(secretKey, {
-    customers: { create: (params, options) => stripe.customers.create(params, options) },
+    customers: {
+      create: (params, options) => stripe.customers.create(params, options),
+      retrieve: async (id) => ({ deleted: (await stripe.customers.retrieve(id)).deleted === true }),
+    },
     prices: {
       async retrieve(id) {
         try {
