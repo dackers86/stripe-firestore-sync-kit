@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCatalogueLookup } from '../../src/catalogue/lookup.js';
 import { createFirestoreCatalogueStore } from '../../src/catalogue/firestore-catalogue-store.js';
+import { priceState } from '../../src/catalogue/mapping.js';
 import { syncCatalogue } from '../../src/catalogue/sync.js';
 import type {
   CatalogueListApi,
@@ -148,6 +149,29 @@ describe('the catalogue on the emulator', () => {
     expect(
       (await db.collection(options.pricesCollection).doc('price_test_1').get()).data(),
     ).toMatchObject({ note: 'kept', unitAmount: 1, active: false, deleted: true });
+  });
+
+  it('drops a currency the price no longer has, and keeps fields other code added', async () => {
+    const db = emulatorDb();
+    const options = names();
+    const store = createFirestoreCatalogueStore(db, options);
+    const ref = db.collection(options.pricesCollection).doc('price_test_1');
+    const state = priceState(
+      price(1, { currency_options: { eur: { unit_amount: 100 }, usd: { unit_amount: 120 } } }),
+      1_000,
+    );
+    await store.applyPrice('price_test_1', state, 'absent');
+    await ref.set({ note: 'kept' }, { merge: true });
+    for (const currency_options of [{ usd: { unit_amount: 130 } }, undefined]) {
+      const next = priceState(
+        price(1, currency_options === undefined ? {} : { currency_options }),
+        2_000,
+      );
+      await store.applyPrice('price_test_1', next, await store.priceRevision('price_test_1'));
+      const stored = (await ref.get()).data();
+      expect(stored?.['currencyOptions']).toEqual(next.currencyOptions);
+      expect(stored?.['note']).toBe('kept');
+    }
   });
 
   it('lets exactly one of many simultaneous writes to one product win a round', async () => {
