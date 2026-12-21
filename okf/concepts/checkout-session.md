@@ -28,7 +28,7 @@ tags: [checkout, security]
 ---
 # Checkout session
 
-`createCheckoutSession` is a plain function: it takes the signed-in user's id and a price choice and returns a result. It does not depend on Firebase and is not a Cloud Function itself: an app wraps it in its own callable function. The Stripe client and the customer store are passed in as small interfaces, so the tests use fakes and need no key or network.
+`createCheckoutSession` is a plain function: it takes the signed-in user's id and a price choice and returns a result. It does not depend on Firebase and is not a Cloud Function itself: an app wraps it in its own callable function. The Stripe client and the customer store are passed in as small interfaces, so the tests use fakes and need no key or network. `createEmbeddedCheckoutSession` is the same function for Checkout's embedded form: it sends `ui_mode` `embedded_page` with a `return_url` from `returnUrls` in place of the success and cancel urls, and answers the session's client secret.
 
 ## What one call does
 

@@ -56,6 +56,7 @@ export { assertStripeApiKey, stripeKeyMode } from './api-key.js';
 export type { KeyedStripeClient, StripeKeyMode } from './api-key.js';
 export {
   createCheckoutSession,
+  createEmbeddedCheckoutSession,
   customerIdempotencyKey,
   defineCheckoutConfig,
   ensureCustomer,
@@ -64,6 +65,9 @@ export type {
   CheckoutConfig,
   CustomerDeps,
   CheckoutConfigInput,
+  EmbeddedCheckoutConfigInput,
+  EmbeddedCheckoutRequest,
+  EmbeddedCheckoutResult,
   CheckoutPriceOptions,
   CheckoutErrorCode,
   CheckoutLogEntry,

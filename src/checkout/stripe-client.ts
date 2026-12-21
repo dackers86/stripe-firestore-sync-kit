@@ -30,6 +30,7 @@ export function checkoutSessionCalls(
         id: s.id,
         status: s.status,
         url: s.url,
+        client_secret: s.client_secret,
         livemode: s.livemode,
         created: s.created,
         metadata: s.metadata,

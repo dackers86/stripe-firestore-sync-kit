@@ -119,6 +119,25 @@ export interface CheckoutConfigInput {
 
 export type CheckoutConfig = CheckoutConfigInput;
 
+/** The config of the embedded form: the same as the hosted page's, with return urls in place of success and cancel urls. */
+export interface EmbeddedCheckoutConfigInput extends Omit<
+  CheckoutConfigInput,
+  'successUrls' | 'cancelUrls'
+> {
+  /** Where Stripe returns a customer after the embedded form. The first entry is the default. Exact matches only; `{CHECKOUT_SESSION_ID}` may be part of one. */
+  readonly returnUrls: readonly string[];
+}
+
+export interface EmbeddedCheckoutRequest {
+  readonly uid: string | undefined;
+  readonly priceId: unknown;
+  readonly returnUrl?: unknown;
+}
+
+export type EmbeddedCheckoutResult =
+  | { readonly ok: true; readonly clientSecret: string }
+  | { readonly ok: false; readonly code: CheckoutErrorCode };
+
 /**
  * What the caller supplies. `uid` is the id of the signed-in user as the platform verified it (for a callable function,
  * the auth context): it is never read from the request data. Price and urls are choices from the allowlists.
@@ -318,7 +337,10 @@ function checkedOptions(
 }
 
 /** Checks the config and copies the allowlists, so editing the objects passed in later cannot widen them. */
-export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig {
+/** Every check of a config but the urls, which differ between the hosted page and the embedded form. */
+function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'cancelUrls'>>(
+  input: T,
+) {
   const stripe = input.stripe as Partial<StripeClient> | undefined;
   if (
     typeof stripe?.customers?.create !== 'function' ||
@@ -393,6 +415,12 @@ export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig
     ...(quantities === undefined ? {} : { quantities }),
     ...(taxRates === undefined ? {} : { taxRates }),
     prices,
+  };
+}
+
+export function defineCheckoutConfig(input: CheckoutConfigInput): CheckoutConfig {
+  return {
+    ...checkedConfig(input),
     successUrls: checkedUrls(input.successUrls, 'successUrls'),
     cancelUrls: checkedUrls(input.cancelUrls, 'cancelUrls'),
   };
@@ -509,7 +537,7 @@ function optionParams(
  * The `customer_update` of a session. The kit always sends an existing customer, and Stripe refuses automatic tax and tax ID
  * collection for one without an address unless Checkout may save it; tax ID collection also needs the name.
  */
-function customerUpdate(config: CheckoutConfig, priceId: string): Partial<CheckoutSessionParams> {
+function customerUpdate(config: SellingConfig, priceId: string): Partial<CheckoutSessionParams> {
   const own =
     config.options !== undefined && Object.hasOwn(config.options, priceId)
       ? config.options[priceId]
@@ -536,9 +564,70 @@ export function createCheckoutSession(
   input: CheckoutConfigInput,
 ): (request: CheckoutRequest) => Promise<CheckoutResult> {
   const config = defineCheckoutConfig(input);
-  const stripeMode = clientMode(config.stripe);
   const successUrls = new Set(config.successUrls);
   const cancelUrls = new Set(config.cancelUrls);
+  const sell = sessionSeller(config, (session) =>
+    isHostedPage(session.url) ? session.url : undefined,
+  );
+  return async (request) => {
+    const { successUrl, cancelUrl } = request;
+    const result = await sell(request, () => {
+      if (
+        (successUrl !== undefined && typeof successUrl !== 'string') ||
+        (cancelUrl !== undefined && typeof cancelUrl !== 'string')
+      )
+        return 'invalid_request';
+      const success = successUrl ?? config.successUrls[0];
+      const cancel = cancelUrl ?? config.cancelUrls[0];
+      if (success === undefined || cancel === undefined) return 'invalid_request';
+      if (!successUrls.has(success) || !cancelUrls.has(cancel)) return 'url_not_allowed';
+      return { success_url: success, cancel_url: cancel };
+    });
+    return result.ok ? { ok: true, url: result.value } : result;
+  };
+}
+
+/**
+ * The same as `createCheckoutSession`, for Checkout's embedded form: the session has a return url instead of success and cancel urls, and the
+ * answer is its client secret, which the signed-in user's page gives to Stripe.js. Do not log or store the client secret.
+ */
+export function createEmbeddedCheckoutSession(
+  input: EmbeddedCheckoutConfigInput,
+): (request: EmbeddedCheckoutRequest) => Promise<EmbeddedCheckoutResult> {
+  const config = {
+    ...checkedConfig(input),
+    returnUrls: checkedUrls(input.returnUrls, 'returnUrls'),
+  };
+  const returnUrls = new Set(config.returnUrls);
+  const sell = sessionSeller(config, (session) => session.client_secret || undefined);
+  return async (request) => {
+    const { returnUrl } = request;
+    const result = await sell(request, () => {
+      if (returnUrl !== undefined && typeof returnUrl !== 'string') return 'invalid_request';
+      const back = returnUrl ?? config.returnUrls[0];
+      if (back === undefined) return 'invalid_request';
+      if (!returnUrls.has(back)) return 'url_not_allowed';
+      return { ui_mode: 'embedded_page', return_url: back };
+    });
+    return result.ok ? { ok: true, clientSecret: result.value } : result;
+  };
+}
+
+type SellingConfig = Omit<CheckoutConfig, 'successUrls' | 'cancelUrls'>;
+type Addresses = Pick<
+  CheckoutSessionParams,
+  'success_url' | 'cancel_url' | 'ui_mode' | 'return_url'
+>;
+
+/** What both forms of Checkout share: every check and every Stripe call. They differ in the addresses sent and in what is handed out. */
+function sessionSeller(
+  config: SellingConfig,
+  handOut: (session: {
+    readonly url: string | null;
+    readonly client_secret?: string | null;
+  }) => string | undefined,
+) {
+  const stripeMode = clientMode(config.stripe);
 
   const say = (entry: CheckoutLogEntry): void => {
     try {
@@ -547,21 +636,24 @@ export function createCheckoutSession(
       /* a failing logger never changes an answer */
     }
   };
-  const refuse = (code: CheckoutErrorCode): CheckoutResult => {
+  const refuse = (
+    code: CheckoutErrorCode,
+  ): { readonly ok: false; readonly code: CheckoutErrorCode } => {
     say({ code });
     return { ok: false, code };
   };
 
-  return async (request) => {
+  return async (
+    request: { readonly uid: string | undefined; readonly priceId: unknown },
+    addressesOf: () => Addresses | CheckoutErrorCode,
+  ) => {
     const uid: unknown = request.uid;
     if (!isUserId(uid)) return refuse('unauthenticated');
 
-    const { priceId, successUrl, cancelUrl } = request;
+    const { priceId } = request;
     if (
       typeof priceId !== 'string' ||
       priceId === '' ||
-      (successUrl !== undefined && typeof successUrl !== 'string') ||
-      (cancelUrl !== undefined && typeof cancelUrl !== 'string') ||
       TAX_RATE_FIELDS.some((field) => Object.hasOwn(request, field))
     ) {
       return refuse('invalid_request');
@@ -588,10 +680,8 @@ export function createCheckoutSession(
       return refuse('invalid_price_options'); // trial days are for subscription mode only; a catalogue price's mode is known only here
     if (mode === 'subscription' && priceOptions?.invoiceCreation === true)
       return refuse('invalid_price_options'); // a subscription has its own invoices; Stripe refuses invoice_creation there
-    const success = successUrl ?? config.successUrls[0];
-    const cancel = cancelUrl ?? config.cancelUrls[0];
-    if (success === undefined || cancel === undefined) return refuse('invalid_request');
-    if (!successUrls.has(success) || !cancelUrls.has(cancel)) return refuse('url_not_allowed');
+    const addresses = addressesOf();
+    if (typeof addresses === 'string') return refuse(addresses);
 
     try {
       if (await isErased(config.erased, uid)) return refuse('user_erased');
@@ -612,8 +702,7 @@ export function createCheckoutSession(
                 : {}),
             },
           ],
-          success_url: success,
-          cancel_url: cancel,
+          ...addresses,
           metadata,
           ...(mode === 'payment' && priceOptions?.invoiceCreation === true
             ? { invoice_creation: { enabled: true as const, invoice_data: { metadata } } }
@@ -674,10 +763,11 @@ export function createCheckoutSession(
       const { session, reused } = sold;
       const refused = answerRefusal(session.livemode, stripeMode);
       if (refused !== undefined) return refuse(refused); // fail closed: only the exact mode of the key
-      if (!isHostedPage(session.url)) return refuse('upstream_error');
+      const value = handOut(session);
+      if (value === undefined) return refuse('upstream_error');
       if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: reused ? 'session_reused' : 'session_created', mode });
-      return { ok: true, url: session.url };
+      return { ok: true as const, value };
     } catch {
       return refuse('upstream_error');
     }

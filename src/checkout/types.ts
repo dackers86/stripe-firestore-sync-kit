@@ -12,8 +12,12 @@ export interface CheckoutSessionParams {
     /** Tax rate ids from the kit's own configuration; absent when the price has none. */
     readonly tax_rates?: readonly string[];
   }[];
-  readonly success_url: string;
-  readonly cancel_url: string;
+  /** The hosted page only. */
+  readonly success_url?: string;
+  readonly cancel_url?: string;
+  /** Embedded Checkout only. */
+  readonly ui_mode?: 'embedded_page';
+  readonly return_url?: string;
   /** Carries the user id, written by the server only. */
   readonly metadata: Readonly<Record<string, string>>;
   /** Payment mode: the same metadata on the payment, so later events carry the user id. */
@@ -57,6 +61,8 @@ export interface CheckoutSessionSummary {
   readonly status: string | null;
   /** The page of an open session. */
   readonly url: string | null;
+  /** The client secret of an open embedded session. */
+  readonly client_secret?: string | null;
   readonly livemode: boolean;
   /** Seconds since the epoch. */
   readonly created: number;
@@ -90,7 +96,12 @@ export interface StripeClient {
       create(
         params: CheckoutSessionParams,
         options?: { readonly idempotencyKey: string },
-      ): Promise<{ readonly id: string; readonly url: string | null; readonly livemode: boolean }>;
+      ): Promise<{
+        readonly id: string;
+        readonly url: string | null;
+        readonly client_secret?: string | null;
+        readonly livemode: boolean;
+      }>;
       /** All sessions of a customer, in any status, every page. Needed to sell a subscription. */
       list(params: { readonly customer: string }): Promise<readonly CheckoutSessionSummary[]>;
       /** Expires an open session; rejects for any other. Needed to sell a subscription. */
