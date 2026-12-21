@@ -11,6 +11,12 @@ export interface CheckoutSessionParams {
     readonly quantity: number;
     /** Tax rate ids from the kit's own configuration; absent when the price has none. */
     readonly tax_rates?: readonly string[];
+    /** Per price option: the buyer may change the quantity between these limits. */
+    readonly adjustable_quantity?: {
+      readonly enabled: true;
+      readonly minimum?: number;
+      readonly maximum?: number;
+    };
   }[];
   /** The hosted page only. */
   readonly success_url?: string;

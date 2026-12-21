@@ -54,6 +54,8 @@ export interface CheckoutLogEntry {
  * `discounts` together with `allow_promotion_codes`, so a price cannot have both `discount` and `allowPromotionCodes`.
  * `invoiceCreation` (payment mode only) sends `invoice_creation` enabled, so Checkout makes an invoice for the one-off payment, with the user id in the invoice
  * metadata. The kit's invoice handlers record subscription invoices only and skip this one. Stripe may charge a fee for it.
+ * `adjustableQuantity` lets the buyer change the quantity in Checkout between `minimum` (default 1) and `maximum` (default 99, at most 999999). The
+ * configured quantity, or one, is where it starts and must be inside the limits.
  * `trialDays` (subscription mode only) is a whole number of days from 1 to 730 that goes to Checkout as `subscription_data.trial_period_days`. It needs a
  * `trials` store in the config, and each user gets the trial of a price once: a later session for the same user and price has no trial.
  */
@@ -65,6 +67,7 @@ export interface CheckoutPriceOptions {
   readonly keepCustomerAddress?: boolean;
   readonly trialDays?: number;
   readonly invoiceCreation?: boolean;
+  readonly adjustableQuantity?: { readonly minimum?: number; readonly maximum?: number };
   readonly discount?: { readonly coupon: string } | { readonly promotionCode: string };
 }
 
@@ -247,12 +250,26 @@ const OPTION_NAMES = new Set([
   'trialDays',
   'discount',
   'invoiceCreation',
+  'adjustableQuantity',
 ]);
 const MAX_TRIAL_DAYS = 730;
+const MAX_ADJUSTABLE = 999_999;
 const COUPON_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const PROMOTION_CODE_ID = /^promo_[A-Za-z0-9]{1,200}$/;
 
 /** A copy of a discount that names exactly one coupon or one promotion code, or undefined for anything else. */
+function checkedAdjustableQuantity(
+  value: unknown,
+): { readonly minimum: number; readonly maximum: number } | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  if (Object.keys(value).some((key) => key !== 'minimum' && key !== 'maximum')) return undefined;
+  const { minimum = 1, maximum = 99 } = value as { minimum?: unknown; maximum?: unknown };
+  if (typeof minimum !== 'number' || typeof maximum !== 'number') return undefined;
+  if (!Number.isInteger(minimum) || !Number.isInteger(maximum)) return undefined;
+  if (minimum < 1 || maximum <= minimum || maximum > MAX_ADJUSTABLE) return undefined;
+  return { minimum, maximum };
+}
+
 function checkedDiscount(value: unknown): CheckoutPriceOptions['discount'] {
   if (typeof value !== 'object' || value === null) return undefined;
   const entries = Object.entries(value);
@@ -304,6 +321,12 @@ function checkedOptions(
           const discount = checkedDiscount(option);
           if (discount === undefined) return fail();
           copy.discount = discount;
+          break;
+        }
+        case 'adjustableQuantity': {
+          const limits = checkedAdjustableQuantity(option);
+          if (limits === undefined) return fail();
+          copy.adjustableQuantity = limits;
           break;
         }
         case 'invoiceCreation':
@@ -409,6 +432,13 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
   assertErasedStore(input.erased);
   const quantities = checkedQuantities(input.quantities);
   const taxRates = checkedTaxRates(input.taxRates, options);
+  for (const [priceId, { adjustableQuantity: limits }] of Object.entries(options ?? {})) {
+    if (limits === undefined) continue;
+    const start =
+      quantities !== undefined && Object.hasOwn(quantities, priceId) ? quantities[priceId] : 1;
+    if (start === undefined || start < (limits.minimum ?? 1) || start > (limits.maximum ?? 99))
+      throw new TypeError('the quantity of a price must be inside its adjustableQuantity limits');
+  }
   return {
     ...input,
     ...(options === undefined ? {} : { options }),
@@ -691,6 +721,14 @@ function sessionSeller(
           line_items: [
             {
               price: priceId,
+              ...(priceOptions?.adjustableQuantity === undefined
+                ? {}
+                : {
+                    adjustable_quantity: {
+                      enabled: true as const,
+                      ...priceOptions.adjustableQuantity,
+                    },
+                  }),
               quantity:
                 config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
                   ? (config.quantities[priceId] ?? 1)
