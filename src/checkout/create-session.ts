@@ -58,6 +58,8 @@ export interface CheckoutLogEntry {
  * configured quantity, or one, is where it starts and must be inside the limits.
  * `trialDays` (subscription mode only) is a whole number of days from 1 to 730 that goes to Checkout as `subscription_data.trial_period_days`. It needs a
  * `trials` store in the config, and each user gets the trial of a price once: a later session for the same user and price has no trial.
+ * `trialWithoutCard` (with `trialDays` only) starts that trial with no payment method (`payment_method_collection` `if_required`) and says what
+ * happens when it ends with still none: `cancel` the subscription, or `pause` it.
  */
 export interface CheckoutPriceOptions {
   readonly automaticTax?: boolean;
@@ -66,6 +68,7 @@ export interface CheckoutPriceOptions {
   readonly saveAddressToCustomer?: boolean;
   readonly keepCustomerAddress?: boolean;
   readonly trialDays?: number;
+  readonly trialWithoutCard?: 'cancel' | 'pause';
   readonly invoiceCreation?: boolean;
   readonly adjustableQuantity?: { readonly minimum?: number; readonly maximum?: number };
   readonly discount?: { readonly coupon: string } | { readonly promotionCode: string };
@@ -248,6 +251,7 @@ const OPTION_NAMES = new Set([
   'saveAddressToCustomer',
   'keepCustomerAddress',
   'trialDays',
+  'trialWithoutCard',
   'discount',
   'invoiceCreation',
   'adjustableQuantity',
@@ -305,6 +309,10 @@ function checkedOptions(
         case 'automaticTax':
           if (typeof option !== 'boolean') return fail();
           copy.automaticTax = option;
+          break;
+        case 'trialWithoutCard':
+          if (option !== 'cancel' && option !== 'pause') return fail();
+          copy.trialWithoutCard = option;
           break;
         case 'trialDays':
           if (
@@ -421,6 +429,13 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
     (typeof trials.claim !== 'function' || typeof trials.releaseClaim !== 'function')
   ) {
     throw new TypeError('trials must provide claim and releaseClaim');
+  }
+  if (
+    Object.values(options ?? {}).some(
+      (entry) => entry.trialWithoutCard !== undefined && entry.trialDays === undefined,
+    )
+  ) {
+    throw new TypeError('trialWithoutCard needs trialDays');
   }
   if (
     trials === undefined &&
@@ -775,6 +790,7 @@ function sessionSeller(
                 ? undefined
                 : {
                     days,
+                    withoutCard: priceOptions?.trialWithoutCard,
                     claim: (claimId) => trials.claim(uid, priceId, claimId),
                     release: (claimId) => trials.releaseClaim(uid, priceId, claimId),
                   },
