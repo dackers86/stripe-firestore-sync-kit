@@ -32,6 +32,11 @@ export interface CheckoutSessionParams {
   readonly automatic_tax?: { readonly enabled: true };
   /** Per price option: lets customers redeem promotion codes. */
   readonly allow_promotion_codes?: true;
+  /** Payment mode, per price option: Checkout makes an invoice for the payment. */
+  readonly invoice_creation?: {
+    readonly enabled: true;
+    readonly invoice_data: { readonly metadata: Readonly<Record<string, string>> };
+  };
   /** Per price option: the one discount the server chose for the price. */
   readonly discounts?: readonly (
     { readonly coupon: string } | { readonly promotion_code: string }

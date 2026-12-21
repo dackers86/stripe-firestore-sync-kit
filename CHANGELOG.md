@@ -36,6 +36,8 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- Checkout can make an invoice for a one-off payment (#651): set `options[priceId].invoiceCreation`.
+
 - A server-chosen discount per price for Checkout (#650): set `options[priceId].discount` to a coupon or a promotion code id. It is never taken from the request.
 
 - A checkout price option, `keepCustomerAddress`, for a price with `automaticTax`: the stored address of the customer is not replaced, and tax is calculated from it. A customer without a valid address cannot start a checkout for such a price (#647).
