@@ -1,3 +1,4 @@
+import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 import {
   checkedQuantities,
   ensureCustomer,
@@ -57,6 +58,8 @@ export interface PaymentSheetConfigInput {
   readonly prices: Readonly<Record<string, CheckoutMode>>;
   /** Optional. The quantity of each price, chosen by the server: a whole number from 1 to 10000. A price without an entry is sold with a quantity of one. The request cannot set it. */
   readonly quantities?: Readonly<Record<string, number>>;
+  /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
+  readonly customerMetadata?: CustomerMetadata;
   /**
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
@@ -109,8 +112,14 @@ export function definePaymentSheetConfig(input: PaymentSheetConfigInput): Paymen
     prices[id] = mode;
   }
   assertErasedStore(input.erased);
+  const customerMetadata = checkedCustomerMetadata(input.customerMetadata);
   const quantities = checkedQuantities(input.quantities);
-  return { ...input, ...(quantities === undefined ? {} : { quantities }), prices };
+  return {
+    ...input,
+    ...(customerMetadata === undefined ? {} : { customerMetadata }),
+    ...(quantities === undefined ? {} : { quantities }),
+    prices,
+  };
 }
 
 /** The amount in the smallest currency unit for this price and quantity, or undefined when the price cannot be paid for with a payment intent. */

@@ -1,3 +1,8 @@
+import {
+  checkedCustomerMetadata,
+  customerMetadataKeyPart,
+  type CustomerMetadata,
+} from '../customers/extra-metadata.js';
 import { createHash } from 'node:crypto';
 import type {
   CheckoutMode,
@@ -115,6 +120,8 @@ export interface CheckoutConfigInput {
   /** The clock in milliseconds, and the pause between two reads of Stripe. Tests replace them. */
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
+  readonly customerMetadata?: CustomerMetadata;
   /**
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
@@ -445,6 +452,7 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
     throw new TypeError('a price with trialDays needs a trials store');
   }
   assertErasedStore(input.erased);
+  const customerMetadata = checkedCustomerMetadata(input.customerMetadata);
   const quantities = checkedQuantities(input.quantities);
   const taxRates = checkedTaxRates(input.taxRates, options);
   for (const [priceId, { adjustableQuantity: limits }] of Object.entries(options ?? {})) {
@@ -456,6 +464,7 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
   }
   return {
     ...input,
+    ...(customerMetadata === undefined ? {} : { customerMetadata }),
     ...(options === undefined ? {} : { options }),
     ...(quantities === undefined ? {} : { quantities }),
     ...(taxRates === undefined ? {} : { taxRates }),
@@ -492,6 +501,15 @@ function isHostedPage(url: unknown): url is string {
 export interface CustomerDeps {
   readonly stripe: Pick<StripeClient, 'customers'>;
   readonly store: CustomerStore;
+  readonly customerMetadata?: CustomerMetadata;
+}
+
+function customerParams(deps: CustomerDeps, uid: string) {
+  return { metadata: { ...deps.customerMetadata, firebaseUid: uid } };
+}
+
+function newCustomerKey(deps: CustomerDeps, uid: string): string {
+  return customerIdempotencyKey(uid) + customerMetadataKeyPart(deps.customerMetadata);
 }
 
 /**
@@ -509,10 +527,9 @@ export async function ensureCustomer(
   const known = await deps.store.get(uid);
   if (known !== undefined) return { customerId: known, created: false };
   try {
-    const created = await deps.stripe.customers.create(
-      { metadata: { firebaseUid: uid } },
-      { idempotencyKey: customerIdempotencyKey(uid) },
-    );
+    const created = await deps.stripe.customers.create(customerParams(deps, uid), {
+      idempotencyKey: newCustomerKey(deps, uid),
+    });
     const recorded = await deps.store.putIfAbsent(uid, created.id);
     return { customerId: recorded, created: recorded === created.id };
   } catch (error) {
@@ -543,10 +560,9 @@ export async function replaceDeletedCustomer(
   const { customers } = deps.stripe;
   if (customers.retrieve === undefined || deps.store.replace === undefined) return undefined;
   if (!(await customers.retrieve(oldId)).deleted) return undefined;
-  const created = await customers.create(
-    { metadata: { firebaseUid: uid } },
-    { idempotencyKey: `${customerIdempotencyKey(uid)}-after-${oldId}` },
-  );
+  const created = await customers.create(customerParams(deps, uid), {
+    idempotencyKey: `${newCustomerKey(deps, uid)}-after-${oldId}`,
+  });
   const recorded = await deps.store.replace(uid, oldId, created.id);
   if (recorded === undefined) return undefined; // the mapping was removed meanwhile: leave it removed
   return { customerId: recorded, created: recorded === created.id };

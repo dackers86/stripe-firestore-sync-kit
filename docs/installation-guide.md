@@ -547,6 +547,8 @@ The request carries `uid` (from the verified auth context, with the same rule as
 | `stripe` | Stripe client  | Only `customers.create` is used.             | must provide `customers.create`      |
 | `store`  | Customer store | The same mapping the checkout function uses. | must provide `get` and `putIfAbsent` |
 
+`customerMetadata` (optional) adds your own [metadata](https://docs.stripe.com/metadata) to each customer the kit creates, beside `firebaseUid`. The Checkout, payment sheet and subscription sheet configs take it too: give all of them the same value, so that two first calls for one user ask for the same customer. It takes at most 49 entries, with keys of 1 to 40 characters without square brackets (not `firebaseUid`) and text values of 1 to 500 characters. Customers that already exist are not changed. The value is set by the server and is the same for every user; a request cannot set it.
+
 ### Customer on user deletion (`createCustomerOnUserDeleted`)
 
 **It cancels the user's subscriptions, and this cannot be undone.** The handler expires the open Checkout Sessions of the mapped customer, cancels its subscription schedules and subscriptions at once (no final invoice, no proration, no refund) and then removes the mapping. If something can still bill, it rejects and keeps the mapping; turn retries on for the trigger so that it runs again. With `cancelSubscriptions: false` the subscriptions keep billing and the billing portal can no longer find the customer. What is ended, and what is not, is in [erasing a user](user-erasure.md#what-is-ended-at-stripe).

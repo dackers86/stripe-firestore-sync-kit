@@ -37,6 +37,7 @@ Notable changes to this repository, newest first.
 ### Added
 
 - The catalogue keeps the amounts of a price's currency options (#654) as `currencyOptions` in `stripePrices`. Run a sync to fill it in for prices synced before.
+- A `customerMetadata` option adds server-set metadata to the customers the kit creates.
 - Checkout can make an invoice for a one-off payment (#651): set `options[priceId].invoiceCreation`.
 
 - A Checkout trial can start without a card (#655): set `options[priceId].trialWithoutCard` to `cancel` or `pause` for what happens at its end.
