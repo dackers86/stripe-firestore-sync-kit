@@ -38,7 +38,7 @@ export interface CheckoutSessionParams {
    * What Checkout may update on the existing customer with details from the session: the address for `saveAddressToCustomer`,
    * `automaticTax` and tax ID collection, and the name for tax ID collection.
    */
-  readonly customer_update?: { readonly address: 'auto'; readonly name?: 'auto' };
+  readonly customer_update?: { readonly address?: 'auto'; readonly name?: 'auto' };
 }
 
 /** What the kit reads of a Checkout Session of a customer. */

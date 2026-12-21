@@ -46,7 +46,10 @@ export interface CheckoutLogEntry {
  * Options for the sessions of one price. Each is off unless it is set, and none can come from the request.
  * `automaticTax`, `allowPromotionCodes` and `billingAddressCollection` map to the Checkout Session parameters of the same names. There is no
  * `customerCreation`: the kit always sends the customer, and Stripe refuses `customer_creation` together with `customer`. `saveAddressToCustomer` sends `customer_update` with `address` set to `auto`: Checkout then decides whether to update
- * the customer with details from the session. `automaticTax` alone never changes the customer.
+ * the customer with details from the session.
+ * `automaticTax` sends the same `customer_update`, so the address entered in Checkout can replace the one stored on the customer.
+ * `keepCustomerAddress` (only with `automaticTax`, not with `saveAddressToCustomer`) leaves it out: Stripe then calculates tax from the stored
+ * address, and refuses the session for a customer without a valid one.
  * `trialDays` (subscription mode only) is a whole number of days from 1 to 730 that goes to Checkout as `subscription_data.trial_period_days`. It needs a
  * `trials` store in the config, and each user gets the trial of a price once: a later session for the same user and price has no trial.
  */
@@ -55,6 +58,7 @@ export interface CheckoutPriceOptions {
   readonly allowPromotionCodes?: boolean;
   readonly billingAddressCollection?: 'auto' | 'required';
   readonly saveAddressToCustomer?: boolean;
+  readonly keepCustomerAddress?: boolean;
   readonly trialDays?: number;
 }
 
@@ -214,6 +218,7 @@ const OPTION_NAMES = new Set([
   'allowPromotionCodes',
   'billingAddressCollection',
   'saveAddressToCustomer',
+  'keepCustomerAddress',
   'trialDays',
 ]);
 const MAX_TRIAL_DAYS = 730;
@@ -259,11 +264,20 @@ function checkedOptions(
           if (typeof option !== 'boolean') return fail();
           copy.saveAddressToCustomer = option;
           break;
+        case 'keepCustomerAddress':
+          if (typeof option !== 'boolean') return fail();
+          copy.keepCustomerAddress = option;
+          break;
         default:
           if (typeof option !== 'boolean') return fail();
           copy.allowPromotionCodes = option;
       }
     }
+    if (
+      copy.keepCustomerAddress === true &&
+      (copy.automaticTax !== true || copy.saveAddressToCustomer === true)
+    )
+      return fail();
     out[priceId] = copy;
   }
   return out;
@@ -458,6 +472,8 @@ function customerUpdate(config: CheckoutConfig, priceId: string): Partial<Checko
       ? config.options[priceId]
       : undefined;
   const taxId = config.taxIdCollection !== undefined;
+  if (own?.keepCustomerAddress === true)
+    return taxId ? { customer_update: { name: 'auto' as const } } : {};
   if (!taxId && own?.automaticTax !== true && own?.saveAddressToCustomer !== true) return {};
   return {
     customer_update: {
