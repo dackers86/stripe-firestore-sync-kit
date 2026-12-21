@@ -401,6 +401,36 @@ export async function ensureCustomer(
   }
 }
 
+type Customer = Awaited<ReturnType<typeof ensureCustomer>>;
+
+/** True for the error Stripe gives when a request names a customer it cannot use, such as a deleted one. */
+function isMissingCustomer(error: unknown): boolean {
+  const fields = error as { code?: unknown; param?: unknown } | null | undefined;
+  return fields?.code === 'resource_missing' && fields.param === 'customer';
+}
+
+/**
+ * A new customer in place of a stored one that Stripe says was deleted, or undefined when there is nothing to replace: Stripe
+ * does not confirm the deletion (an id of the other mode is also "missing"), or the client or store cannot do it. The old id is
+ * part of the idempotency key, so Stripe does not replay the creation of the deleted customer.
+ */
+async function replaceDeletedCustomer(
+  deps: CustomerDeps,
+  uid: string,
+  oldId: string,
+): Promise<{ readonly customerId: string; readonly created: boolean } | undefined> {
+  const { customers } = deps.stripe;
+  if (customers.retrieve === undefined || deps.store.replace === undefined) return undefined;
+  if (!(await customers.retrieve(oldId)).deleted) return undefined;
+  const created = await customers.create(
+    { metadata: { firebaseUid: uid } },
+    { idempotencyKey: `${customerIdempotencyKey(uid)}-after-${oldId}` },
+  );
+  const recorded = await deps.store.replace(uid, oldId, created.id);
+  if (recorded === undefined) return undefined; // the mapping was removed meanwhile: leave it removed
+  return { customerId: recorded, created: recorded === created.id };
+}
+
 /** The session parameters that a price's options add; nothing when it has none. */
 function optionParams(
   options: CheckoutConfig['options'],
@@ -504,71 +534,80 @@ export function createCheckoutSession(
 
     try {
       if (await isErased(config.erased, uid)) return refuse('user_erased');
-      const { customerId: customer, created } = await ensureCustomer(config, uid);
-      const metadata = { firebaseUid: uid };
-      const params: CheckoutSessionParams = {
-        mode,
-        customer,
-        line_items: [
-          {
-            price: priceId,
-            quantity:
-              config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
-                ? (config.quantities[priceId] ?? 1)
-                : 1,
-            ...(config.taxRates !== undefined && Object.hasOwn(config.taxRates, priceId)
-              ? { tax_rates: config.taxRates[priceId] ?? [] }
-              : {}),
-          },
-        ],
-        success_url: success,
-        cancel_url: cancel,
-        metadata,
-        ...(mode === 'payment'
-          ? { payment_intent_data: { metadata } }
-          : { subscription_data: { metadata } }),
-        ...(config.taxIdCollection === undefined
-          ? {}
-          : {
-              tax_id_collection: {
-                enabled: true as const,
-                required:
-                  config.taxIdCollection === 'if_supported'
-                    ? ('if_supported' as const)
-                    : ('never' as const),
-              },
-            }),
-        ...optionParams(config.options, priceId),
-        ...customerUpdate(config, priceId),
-      };
-      let session: { readonly url: string | null; readonly livemode?: unknown };
-      let reused = false;
-      if (mode === 'subscription') {
-        const { trials } = config;
-        const days = priceOptions?.trialDays;
-        const outcome = await oneSession({
-          stripe: config.stripe,
+      const sell = async ({ customerId: customer, created }: Customer) => {
+        const metadata = { firebaseUid: uid };
+        const params: CheckoutSessionParams = {
+          mode,
           customer,
-          newCustomer: created,
-          uid,
-          priceId,
-          params,
-          trial:
-            days === undefined || trials === undefined
-              ? undefined
-              : {
-                  days,
-                  claim: (claimId) => trials.claim(uid, priceId, claimId),
-                  release: (claimId) => trials.releaseClaim(uid, priceId, claimId),
+          line_items: [
+            {
+              price: priceId,
+              quantity:
+                config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
+                  ? (config.quantities[priceId] ?? 1)
+                  : 1,
+              ...(config.taxRates !== undefined && Object.hasOwn(config.taxRates, priceId)
+                ? { tax_rates: config.taxRates[priceId] ?? [] }
+                : {}),
+            },
+          ],
+          success_url: success,
+          cancel_url: cancel,
+          metadata,
+          ...(mode === 'payment'
+            ? { payment_intent_data: { metadata } }
+            : { subscription_data: { metadata } }),
+          ...(config.taxIdCollection === undefined
+            ? {}
+            : {
+                tax_id_collection: {
+                  enabled: true as const,
+                  required:
+                    config.taxIdCollection === 'if_supported'
+                      ? ('if_supported' as const)
+                      : ('never' as const),
                 },
-          now: config.now ?? Date.now,
-          sleep: config.sleep ?? pause,
-        });
-        if ('refused' in outcome) return refuse(outcome.refused);
-        ({ session, reused } = outcome);
-      } else {
-        session = await config.stripe.checkout.sessions.create(params);
+              }),
+          ...optionParams(config.options, priceId),
+          ...customerUpdate(config, priceId),
+        };
+        if (mode === 'subscription') {
+          const { trials } = config;
+          const days = priceOptions?.trialDays;
+          const outcome = await oneSession({
+            stripe: config.stripe,
+            customer,
+            newCustomer: created,
+            uid,
+            priceId,
+            params,
+            trial:
+              days === undefined || trials === undefined
+                ? undefined
+                : {
+                    days,
+                    claim: (claimId) => trials.claim(uid, priceId, claimId),
+                    release: (claimId) => trials.releaseClaim(uid, priceId, claimId),
+                  },
+            now: config.now ?? Date.now,
+            sleep: config.sleep ?? pause,
+          });
+          return outcome;
+        }
+        return { session: await config.stripe.checkout.sessions.create(params), reused: false };
+      };
+      const known = await ensureCustomer(config, uid);
+      let sold;
+      try {
+        sold = await sell(known);
+      } catch (error) {
+        if (!isMissingCustomer(error)) throw error;
+        const replacement = await replaceDeletedCustomer(config, uid, known.customerId);
+        if (replacement === undefined) throw error;
+        sold = await sell(replacement); // once: a second failure is answered as it is
       }
+      if ('refused' in sold) return refuse(sold.refused);
+      const { session, reused } = sold;
       const refused = answerRefusal(session.livemode, stripeMode);
       if (refused !== undefined) return refuse(refused); // fail closed: only the exact mode of the key
       if (!isHostedPage(session.url)) return refuse('upstream_error');

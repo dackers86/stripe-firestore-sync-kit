@@ -55,6 +55,16 @@ export function createFirestoreCustomerStore(
         return customerId;
       });
     },
+    async replace(uid, oldId, newId) {
+      const ref = refOf(uid);
+      if (!CUSTOMER_ID.test(newId)) throw new TypeError('not a customer id');
+      return db.runTransaction(async (transaction) => {
+        const existing = (await transaction.get(ref)).data()?.['customerId'];
+        if (existing !== oldId) return typeof existing === 'string' ? existing : undefined;
+        transaction.set(ref, { uid, customerId: newId, recordedAt: now() });
+        return newId;
+      });
+    },
     async remove(uid) {
       const ref = refOf(uid);
       return db.runTransaction(async (transaction) => {
