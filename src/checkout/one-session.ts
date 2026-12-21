@@ -36,6 +36,8 @@ export interface OneSessionInput {
   readonly trial?:
     | {
         readonly days: number;
+        /** Set when the trial starts without a payment method: what happens at its end if there is still none. */
+        readonly withoutCard?: 'cancel' | 'pause' | undefined;
         claim(claimId: string): Promise<boolean>;
         release(claimId: string): Promise<void>;
       }
@@ -90,7 +92,9 @@ function pending({ sessions, subscriptions }: Snapshot): boolean {
 /** Rejects when Stripe cannot be read or a session cannot be expired: the caller then hands out nothing. */
 export async function oneSession(input: OneSessionInput): Promise<OneSessionOutcome> {
   const { stripe, customer, priceId, trial } = input;
-  const request = hash(input.params);
+  const withoutCard = trial?.withoutCard;
+  // a trial without a card is another request than the same trial with one: its open session is not handed out again
+  const request = hash(withoutCard === undefined ? input.params : [input.params, withoutCard]);
   const refused = (code: Refusal): OneSessionOutcome => ({
     refused: code,
   });
@@ -178,7 +182,13 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       subscription_data: {
         metadata: input.params.subscription_data?.metadata ?? {},
         ...(days === undefined ? {} : { trial_period_days: days }),
+        ...(days === undefined || withoutCard === undefined
+          ? {}
+          : { trial_settings: { end_behavior: { missing_payment_method: withoutCard } } }),
       },
+      ...(days === undefined || withoutCard === undefined
+        ? {}
+        : { payment_method_collection: 'if_required' as const }),
     };
     const idempotencyKey = `kit-cs-${hash([
       input.uid,

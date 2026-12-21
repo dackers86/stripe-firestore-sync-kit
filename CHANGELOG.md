@@ -38,6 +38,7 @@ Notable changes to this repository, newest first.
 
 - Checkout can make an invoice for a one-off payment (#651): set `options[priceId].invoiceCreation`.
 
+- A Checkout trial can start without a card (#655): set `options[priceId].trialWithoutCard` to `cancel` or `pause` for what happens at its end.
 - A server-chosen discount per price for Checkout (#650): set `options[priceId].discount` to a coupon or a promotion code id. It is never taken from the request.
 - Embedded Checkout (#652): `createEmbeddedCheckoutSession` answers the client secret for Checkout's embedded form.
 

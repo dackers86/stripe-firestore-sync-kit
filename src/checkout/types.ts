@@ -32,7 +32,12 @@ export interface CheckoutSessionParams {
   readonly subscription_data?: {
     readonly metadata: Readonly<Record<string, string>>;
     readonly trial_period_days?: number;
+    readonly trial_settings?: {
+      readonly end_behavior: { readonly missing_payment_method: 'cancel' | 'pause' };
+    };
   };
+  /** A trial without a card: Checkout asks for a payment method only if something is due now. */
+  readonly payment_method_collection?: 'if_required';
   /** Tax ID collection at Checkout, set from the kit's own configuration only. */
   readonly tax_id_collection?: {
     readonly enabled: true;
