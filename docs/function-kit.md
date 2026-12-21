@@ -37,7 +37,7 @@ npm run build
 
 Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a tool runs, would otherwise send an audit request.
 
-4. In your Firebase project, write `firebase.json` with the kit entry (the shape is from Firebase CLI 15.37.0):
+4. In your Firebase project, write `firebase.json` with the kit entry (the shape is from Firebase CLI 15.37.0; this repository now pins 16.0.1):
 
 ```json
 {
