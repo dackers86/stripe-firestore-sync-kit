@@ -411,13 +411,29 @@ function optionParams(
   if (own === undefined) return {};
   return {
     ...(own.automaticTax === true ? { automatic_tax: { enabled: true as const } } : {}),
-    ...(own.saveAddressToCustomer === true
-      ? { customer_update: { address: 'auto' as const } }
-      : {}),
     ...(own.allowPromotionCodes === true ? { allow_promotion_codes: true as const } : {}),
     ...(own.billingAddressCollection !== undefined
       ? { billing_address_collection: own.billingAddressCollection }
       : {}),
+  };
+}
+
+/**
+ * The `customer_update` of a session. The kit always sends an existing customer, and Stripe refuses automatic tax and tax ID
+ * collection for one without an address unless Checkout may save it; tax ID collection also needs the name.
+ */
+function customerUpdate(config: CheckoutConfig, priceId: string): Partial<CheckoutSessionParams> {
+  const own =
+    config.options !== undefined && Object.hasOwn(config.options, priceId)
+      ? config.options[priceId]
+      : undefined;
+  const taxId = config.taxIdCollection !== undefined;
+  if (!taxId && own?.automaticTax !== true && own?.saveAddressToCustomer !== true) return {};
+  return {
+    customer_update: {
+      address: 'auto' as const,
+      ...(taxId ? { name: 'auto' as const } : {}),
+    },
   };
 }
 
@@ -523,6 +539,7 @@ export function createCheckoutSession(
               },
             }),
         ...optionParams(config.options, priceId),
+        ...customerUpdate(config, priceId),
       };
       let session: { readonly url: string | null; readonly livemode?: unknown };
       let reused = false;

@@ -45,13 +45,16 @@ describe('Checkout options per price', () => {
     expect(t.sessionCalls.map(sent)).toEqual([{}, {}, {}]);
   });
 
-  it('sends automatic_tax alone, with no customer_update, when the price turns it on', async () => {
+  it('lets Checkout save the address with automatic_tax, which an existing customer without one needs', async () => {
     const t = setup({ options: { [SUB]: { automaticTax: true } } });
     await t.checkout({ uid: 'user_1', priceId: SUB });
-    expect(sent(t.sessionCalls[0])).toEqual({ automatic_tax: { enabled: true } });
+    expect(sent(t.sessionCalls[0])).toEqual({
+      automatic_tax: { enabled: true },
+      customer_update: { address: 'auto' },
+    });
   });
 
-  it('sends customer_update with address auto only for saveAddressToCustomer, alone or with automaticTax', async () => {
+  it('sends customer_update with address auto for saveAddressToCustomer, alone or with automaticTax', async () => {
     const alone = setup({ options: { [PAY]: { saveAddressToCustomer: true } } });
     await alone.checkout({ uid: 'user_1', priceId: PAY });
     expect(sent(alone.sessionCalls[0])).toEqual({ customer_update: { address: 'auto' } });
