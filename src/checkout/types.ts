@@ -34,8 +34,11 @@ export interface CheckoutSessionParams {
   readonly allow_promotion_codes?: true;
   /** Per price option: whether Checkout always collects the billing address. */
   readonly billing_address_collection?: 'auto' | 'required';
-  /** Per price option `saveAddressToCustomer`: Checkout decides whether to update the customer's address with details from the session. */
-  readonly customer_update?: { readonly address: 'auto' };
+  /**
+   * What Checkout may update on the existing customer with details from the session: the address for `saveAddressToCustomer`,
+   * `automaticTax` and tax ID collection, and the name for tax ID collection.
+   */
+  readonly customer_update?: { readonly address: 'auto'; readonly name?: 'auto' };
 }
 
 /** What the kit reads of a Checkout Session of a customer. */

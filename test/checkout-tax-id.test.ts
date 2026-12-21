@@ -65,6 +65,19 @@ describe('the Checkout tax ID collection setting', () => {
     expect(on.sessionCalls[0]?.tax_id_collection).toEqual({ enabled: true, required: 'never' });
   });
 
+  it('lets Checkout save the name and address, merged with the price options', async () => {
+    const t = setup({
+      taxIdCollection: 'optional',
+      options: { [SUB]: { automaticTax: true, saveAddressToCustomer: true } },
+    });
+    await t.checkout({ uid: 'user_1', priceId: PAY });
+    await t.checkout({ uid: 'user_1', priceId: SUB });
+    expect(t.sessionCalls.map((c) => c.customer_update)).toEqual([
+      { address: 'auto', name: 'auto' },
+      { address: 'auto', name: 'auto' },
+    ]);
+  });
+
   it('leaves the other session parameters as they were', async () => {
     const plain = setup();
     const tax = setup({ taxIdCollection: 'optional' });
@@ -74,6 +87,7 @@ describe('the Checkout tax ID collection setting', () => {
     const without = (call: (typeof tax.sessionCalls)[number] | undefined) => {
       const rest: Record<string, unknown> = { ...call };
       delete rest['tax_id_collection'];
+      delete rest['customer_update'];
       return { ...rest, metadata: { ...call?.metadata, kitRequest: '' } };
     };
     expect(without(tax.sessionCalls[0])).toEqual(without(plain.sessionCalls[0]));
