@@ -286,7 +286,7 @@ describe('checkout.session.completed in payment mode', () => {
 });
 
 describe('createPaymentHandlers', () => {
-  it('registers exactly the six event types it handles', () => {
+  it('registers exactly the seven event types it handles', () => {
     const handlers = createPaymentHandlers({
       erased: false,
       stripe: fakeStripe({}).client,
@@ -298,6 +298,7 @@ describe('createPaymentHandlers', () => {
       'checkout.session.completed',
       'payment_intent.canceled',
       'payment_intent.payment_failed',
+      'payment_intent.processing',
       'payment_intent.succeeded',
     ]);
   });

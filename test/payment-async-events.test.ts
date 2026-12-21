@@ -212,7 +212,7 @@ describe('both asynchronous events', () => {
     },
   );
 
-  it('are handled by the payment handlers together with the two payment intent events and the session completion', () => {
+  it('are handled by the payment handlers together with the payment intent events and the session completion', () => {
     const handlers = createPaymentHandlers({
       erased: false,
       stripe: { paymentIntents: { retrieve: () => Promise.reject(new Error('x')) } },
@@ -224,6 +224,7 @@ describe('both asynchronous events', () => {
       'checkout.session.completed',
       'payment_intent.canceled',
       'payment_intent.payment_failed',
+      'payment_intent.processing',
       'payment_intent.succeeded',
     ]);
   });

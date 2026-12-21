@@ -181,3 +181,12 @@ describe('payment_intent.canceled', () => {
     expect(Object.keys(handlers)).toContain('payment_intent.canceled');
   });
 });
+
+describe('payment_intent.processing', () => {
+  it('records a payment that is still processing, from a fresh fetch', async () => {
+    const { db, calls, send } = setup(intent({ status: 'processing' }));
+    await send('evt_processing', 'payment_intent.processing');
+    expect(calls).toEqual(['pi_test_0001']);
+    expect(db.docs.get(DOC)).toMatchObject({ status: 'processing', failureCode: null });
+  });
+});
