@@ -32,10 +32,10 @@ describe('checkNode', () => {
     }
   });
   it('fails below the minimum, with one next step', () => {
-    for (const v of ['v19.9.9', 'v18.0.0', 'v8.0.0']) {
+    for (const v of ['v21.9.9', 'v20.19.0', 'v8.0.0']) {
       const r = checkNode(v);
       expect(r.ok, v).toBe(false);
-      expect(r.step).toMatch(/Install Node\.js 20 or later/);
+      expect(r.step).toMatch(/Install Node\.js 22 or later/);
     }
   });
   it('fails on a version it cannot read', () => {

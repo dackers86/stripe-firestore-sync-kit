@@ -12,7 +12,7 @@ Each line starts with `ok`, `FAIL` or `skip`. A `FAIL` line ends with `Next:` an
 
 | Check            | Passes when                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `node`           | Node.js 20 or later is running.                                                                                                                                                      |
+| `node`           | Node.js 22 or later is running.                                                                                                                                                      |
 | `tools`          | The dependencies are installed (`npm ci`).                                                                                                                                           |
 | `build`          | The package is built (`npm run build`): the smoke server and the quickstart load `dist/`.                                                                                            |
 | `config`         | `firebase.json` and `package.json` are valid JSON and `firebase.json` names a Firestore emulator port.                                                                               |

@@ -1,5 +1,5 @@
 // Runs the mutation testing tool (Stryker) on the source files a change touches and prints a plain summary. It is a development tool and needs
-// Node 22 or later; the package itself keeps supporting Node 20 or later. It only reports: surviving mutants do not fail the command.
+// Node 22 or later; the package itself needs Node 22 or later too. It only reports: surviving mutants do not fail the command.
 //
 // Usage: node scripts/mutation-report.mjs [--base <ref>] [--files a.ts,b.ts] [--from-report <file>]
 //   --base <ref>         changed files are those that differ from this ref (default origin/main), plus uncommitted changes

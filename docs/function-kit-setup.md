@@ -34,7 +34,7 @@ To try a change that is not released, write the installable folder from a clone 
 
    The folder carries an `.npmrc` that keeps a later plain `npm install` from sending an audit request.
 
-3. Write `firebase.json` with the kit entry. The shape comes from the Firebase CLI version this repository pins (15.37.0):
+3. Write `firebase.json` with the kit entry. The shape is from Firebase CLI 15.37.0; this repository now pins 16.0.1:
 
 ```json
 {
