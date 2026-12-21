@@ -18,7 +18,7 @@ export interface NoCostSessionObject {
   readonly id: string;
   /** `open`, `complete` or `expired`. */
   readonly status: string | null;
-  /** `no_payment_required` when the total is zero. */
+  /** `paid` or `no_payment_required` when there was nothing to pay. */
   readonly payment_status: string;
   readonly payment_intent: string | null;
   readonly amount_total: number | null;

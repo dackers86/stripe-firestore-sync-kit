@@ -45,8 +45,8 @@ function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
  * session completes: the completion writes `processing`, and the asynchronous event brings the fetched result.
  *
  * A session with nothing to pay, such as one with a 100% promotion code, has no PaymentIntent. When the client has `noCostSessions`,
- * the session is fetched again, and if Stripe says it is complete with `no_payment_required` a `succeeded` record with amount 0 is written under
- * the session id.
+ * the session is fetched again. If Stripe says it is complete and `paid` or `no_payment_required`, with a total of 0 and no PaymentIntent, a
+ * `succeeded` record with amount 0 is written under the session id.
  */
 export function createPaymentHandlers(input: PaymentHandlersInput): Record<string, EventHandler> {
   if (
@@ -108,7 +108,8 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     const { amount_total: amount, currency } = session;
     if (
       session.status !== 'complete' ||
-      session.payment_status !== 'no_payment_required' ||
+      (session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required') ||
+      session.payment_intent !== null ||
       amount !== 0 ||
       currency === null
     ) {

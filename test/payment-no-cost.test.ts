@@ -15,7 +15,8 @@ function session(overrides: Partial<NoCostSessionObject> = {}): NoCostSessionObj
   return {
     id: 'cs_test_0001',
     status: 'complete',
-    payment_status: 'no_payment_required',
+    // What Stripe test mode answered on 21 Dec 2026 for a completed session with a 100% coupon.
+    payment_status: 'paid',
     payment_intent: null,
     amount_total: 0,
     currency: 'gbp',
@@ -80,10 +81,17 @@ describe('a Checkout order with nothing to pay', () => {
     });
   });
 
+  it('records one that Stripe calls no_payment_required too', async () => {
+    const { db, completed } = setup(session({ payment_status: 'no_payment_required' }));
+    await completed();
+    expect(db.docs.get(DOC)).toMatchObject({ status: 'succeeded', amount: 0 });
+  });
+
   it.each([
     ['a session Stripe says is unpaid', { payment_status: 'unpaid' }],
     ['a session that is not complete', { status: 'open' }],
     ['a total above zero', { amount_total: 500 }],
+    ['a session that has a PaymentIntent', { payment_intent: 'pi_test_0001' }],
     ['a session with no user id', { metadata: {} }],
     ['a live session with a test client', { livemode: true }],
     ['another session', { id: 'cs_test_0002' }],
