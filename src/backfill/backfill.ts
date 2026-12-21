@@ -40,6 +40,11 @@ export interface BackfillOptions {
    * a backlog. Every run still lists the whole backlog.
    */
   readonly maxEvents?: number;
+  /**
+   * The most events in a row that may fail before the run stops (default 100), so an outage does not send the whole backlog through the
+   * processor. An event that is recorded, or was recorded before, starts the count again.
+   */
+  readonly maxFailures?: number;
   /** Events per request, 1 to 100 (default 100). */
   readonly pageSize?: number;
   readonly now?: () => number;
@@ -58,8 +63,8 @@ export interface BackfillResult {
   readonly refused: number;
   /** Events whose handler or store failed; nothing was recorded for them. */
   readonly failed: number;
-  /** Why listing stopped. */
-  readonly stopped: 'complete' | 'retention_limit' | 'max_events';
+  /** Why the run stopped. */
+  readonly stopped: 'complete' | 'retention_limit' | 'max_events' | 'max_failures';
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -76,9 +81,12 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 export function createBackfill(options: BackfillOptions): () => Promise<BackfillResult> {
   const now = options.now ?? Date.now;
   const maxEvents = options.maxEvents ?? 1000;
+  const maxFailures = options.maxFailures ?? 100;
   const limit = options.pageSize ?? 100;
   if (!Number.isInteger(maxEvents) || maxEvents < 1)
     throw new RangeError('maxEvents must be a whole number of at least 1');
+  if (!Number.isInteger(maxFailures) || maxFailures < 1)
+    throw new RangeError('maxFailures must be a whole number of at least 1');
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new RangeError('pageSize must be a whole number from 1 to 100');
   if (options.types.length === 0) throw new RangeError('types must list at least one event type');
@@ -131,6 +139,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
       return ca - cb || String(a['id']).localeCompare(String(b['id']));
     });
     const tally = { applied: 0, skipped: 0, duplicates: 0, refused: 0, failed: 0 };
+    let failedInARow = 0;
     for (const raw of ordered) {
       // Only events recorded now count: ones recorded before stay listed at Stripe, and counting them would hide the rest for good.
       if (tally.applied + tally.skipped >= maxEvents) {
@@ -144,11 +153,17 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
       }
       try {
         const result = await options.process(parsed.event);
+        failedInARow = 0;
         if (result.status === 'duplicate') tally.duplicates += 1;
         else if (result.outcome === 'applied') tally.applied += 1;
         else tally.skipped += 1;
       } catch {
         tally.failed += 1;
+        failedInARow += 1;
+        if (failedInARow >= maxFailures) {
+          stopped = 'max_failures';
+          break;
+        }
       }
     }
     return { listed: found.size, ...tally, stopped };

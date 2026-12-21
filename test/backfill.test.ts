@@ -247,3 +247,33 @@ describe('createBackfill', () => {
     expect(() => createBackfill({ ...base, types: ['a.b'], maxEvents: 0 })).toThrow(RangeError);
   });
 });
+
+describe('createBackfill when events keep failing', () => {
+  const failing = () => Promise.reject(new Error('down'));
+
+  it('stops after 100 failures in a row by default', async () => {
+    const all = Array.from({ length: 150 }, (_, i) => ev(i + 1));
+    const { run, seen } = setup(all, failing);
+    await expect(run()).resolves.toMatchObject({
+      listed: 150,
+      failed: 100,
+      stopped: 'max_failures',
+    });
+    expect(seen).toHaveLength(100);
+  });
+
+  it('counts only failures in a row, so scattered failures do not stop a run', async () => {
+    const all = Array.from({ length: 10 }, (_, i) => ev(i + 1));
+    let calls = 0;
+    const { run } = setup(all, () => (++calls % 3 === 0 ? Promise.resolve() : failing()), {
+      maxFailures: 3,
+    });
+    await expect(run()).resolves.toMatchObject({ applied: 3, failed: 7, stopped: 'complete' });
+  });
+
+  it('refuses a maxFailures that is not a whole number of at least 1', () => {
+    for (const maxFailures of [0, 1.5, Number.NaN]) {
+      expect(() => setup([], undefined, { maxFailures })).toThrow(RangeError);
+    }
+  });
+});

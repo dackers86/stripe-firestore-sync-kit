@@ -595,9 +595,12 @@ Every Stripe client factory takes a secret or restricted key of test or live mod
 | `types` (backfill)           | Event types      | The types to recover, normally the keys of the handlers.                                            | at least one (`RangeError`); sent to Stripe in groups of 20                          | none    |
 | `undeliveredOnly` (backfill) | Undelivered only | Only events whose delivery failed.                                                                  | boolean                                                                              | `true`  |
 | `maxEvents` (backfill)       | Event limit      | Most events one run records. Events recorded before, refused events and failed events do not count. | whole number of at least 1                                                           | 1000    |
+| `maxFailures` (backfill)     | Failure limit    | Failures in a row after which a run stops. A recorded or duplicate event starts the count again.    | whole number of at least 1                                                           | 100     |
 | `pageSize` (backfill)        | Page size        | Events per request.                                                                                 | whole number from 1 to 100                                                           | 100     |
 
 Stripe lists events from the last 30 days, so a backfill reaches no further back. [^stripe-events-list]
+
+A backfill holds every listed event in memory before it replays them, and lists the whole backlog on each run. Give the function that runs it enough memory and time for your largest backlog ([Firebase quotas and limits](https://firebase.google.com/docs/functions/quotas)). If the oldest events always fail, a run stops at `maxFailures` each time and does not reach the newer ones: fix the cause, or raise the limit.
 
 ## 8. Run it on the local emulators
 
