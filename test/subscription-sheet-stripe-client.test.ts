@@ -91,12 +91,12 @@ describe('createSubscriptionSheetStripeClient: customers, prices and keys', () =
     expect(
       await client.ephemeralKeys.create(
         { customer: 'cus_fake1' },
-        { apiVersion: '2026-11-18.endive' },
+        { apiVersion: '2026-12-16.endive' },
       ),
     ).toEqual({ secret: 'ek_test_fake1', livemode: false });
     expect(create).toHaveBeenCalledWith(
       { customer: 'cus_fake1' },
-      { apiVersion: '2026-11-18.endive' },
+      { apiVersion: '2026-12-16.endive' },
     );
   });
 });

@@ -1,7 +1,7 @@
 {
   "id": "evt_test_golden_charge_refunded",
   "object": "event",
-  "api_version": "2026-11-18.endive",
+  "api_version": "2026-12-16.endive",
   "created": 1798790108,
   "livemode": false,
   "pending_webhooks": 1,

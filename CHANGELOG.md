@@ -18,6 +18,8 @@ Notable changes to this repository, newest first.
 
 ### Changed
 
+- The pinned Stripe API version is now `2026-12-16.endive`, and the package requires `stripe` 23.4.0 or later below 24. A webhook endpoint created for `2026-11-18.endive` keeps working: its events are still processed and the version difference is logged. To stop the log line, create an endpoint for the new version.
+
 - The package now requires `firebase-functions` 7.4.1 or later, as a dependency and as a peer. A codebase on 7.4.0 needs to update it.
 
 - The function kit webhook makes its Stripe clients once per function instance and reuses them for later requests, instead of making five new ones on every request (#601). A changed API key makes a new set. Nothing changes in what the webhook answers or writes.

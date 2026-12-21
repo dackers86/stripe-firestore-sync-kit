@@ -20,7 +20,7 @@ Not affiliated with or endorsed by Stripe or Google.
 | Stripe test and live keys, secret and restricted, with the mode read from each key      | Events and objects in a mode other than the key's  |
 | Firestore as the store, with a memory store for tests                                   | Other databases                                    |
 | Cloud Functions for Firebase (`firebase-functions` 7.4.1 or later), Node.js 22 or later | Other hosting platforms                            |
-| Stripe API version `2026-11-18.endive` (`STRIPE_API_VERSION`)                           | Events in another API version (logged, not fixed)  |
+| Stripe API version `2026-12-16.endive` (`STRIPE_API_VERSION`)                           | Events in another API version (logged, not fixed)  |
 | Webhooks, hosted Checkout, billing portal, subscriptions, invoices, entitlements        | Card data of any kind: it must never reach the kit |
 
 **Refunds and disputes do not change access.** The kit writes the refund and dispute fields on the payment or invoice record (`refunded`, `amountRefunded`, `fullyRefunded`, `disputed` and the dispute status). It changes no access: payment status, subscription records and entitlements follow only what Stripe reports. Your app must remove access itself, using these fields, when a refund or dispute should end a purchase. Stripe's [refunds](https://docs.stripe.com/refunds) reference describes the refund and dispute events; it does not say how an app should treat access.
@@ -45,7 +45,7 @@ To use the library in functions of your own instead, install the package in your
 npm install @dacks_developer/stripe-firestore-sync-kit@next
 ```
 
-It brings `firebase-admin`, `firebase-functions` and `stripe` 23.2.0 or later below 24 as dependencies. The full setup is in the [installation guide](docs/installation-guide.md). To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
+It brings `firebase-admin`, `firebase-functions` and `stripe` 23.4.0 or later below 24 as dependencies. The full setup is in the [installation guide](docs/installation-guide.md). To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
 
 ## Usage
 
