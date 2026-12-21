@@ -64,8 +64,10 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
     checkout: {
       sessions: {
         create: (params, options) => {
+          const { discounts, ...rest } = params;
           const sent = {
-            ...params,
+            ...rest,
+            ...(discounts === undefined ? {} : { discounts: [...discounts] }),
             line_items: params.line_items.map(({ tax_rates, ...item }) => ({
               ...item,
               ...(tax_rates === undefined ? {} : { tax_rates: [...tax_rates] }),

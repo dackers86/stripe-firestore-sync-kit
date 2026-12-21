@@ -50,6 +50,8 @@ export interface CheckoutLogEntry {
  * `automaticTax` sends the same `customer_update`, so the address entered in Checkout can replace the one stored on the customer.
  * `keepCustomerAddress` (only with `automaticTax`, not with `saveAddressToCustomer`) leaves it out: Stripe then calculates tax from the stored
  * address, and refuses the session for a customer without a valid one.
+ * `discount` takes one coupon id or one promotion code id (`promo_...`, not the code a customer types) and sends it as `discounts`. Stripe refuses
+ * `discounts` together with `allow_promotion_codes`, so a price cannot have both `discount` and `allowPromotionCodes`.
  * `trialDays` (subscription mode only) is a whole number of days from 1 to 730 that goes to Checkout as `subscription_data.trial_period_days`. It needs a
  * `trials` store in the config, and each user gets the trial of a price once: a later session for the same user and price has no trial.
  */
@@ -60,6 +62,7 @@ export interface CheckoutPriceOptions {
   readonly saveAddressToCustomer?: boolean;
   readonly keepCustomerAddress?: boolean;
   readonly trialDays?: number;
+  readonly discount?: { readonly coupon: string } | { readonly promotionCode: string };
 }
 
 export interface CheckoutConfigInput {
@@ -220,8 +223,22 @@ const OPTION_NAMES = new Set([
   'saveAddressToCustomer',
   'keepCustomerAddress',
   'trialDays',
+  'discount',
 ]);
 const MAX_TRIAL_DAYS = 730;
+const COUPON_ID = /^[A-Za-z0-9_-]{1,200}$/;
+const PROMOTION_CODE_ID = /^promo_[A-Za-z0-9]{1,200}$/;
+
+/** A copy of a discount that names exactly one coupon or one promotion code, or undefined for anything else. */
+function checkedDiscount(value: unknown): CheckoutPriceOptions['discount'] {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const entries = Object.entries(value);
+  const [name, id] = entries[0] ?? [];
+  if (entries.length !== 1 || typeof id !== 'string') return undefined;
+  if (name === 'coupon' && COUPON_ID.test(id)) return { coupon: id };
+  if (name === 'promotionCode' && PROMOTION_CODE_ID.test(id)) return { promotionCode: id };
+  return undefined;
+}
 
 function checkedOptions(
   value: unknown,
@@ -260,6 +277,12 @@ function checkedOptions(
           if (Object.hasOwn(prices, priceId) && prices[priceId] === 'payment') return fail();
           copy.trialDays = option;
           break;
+        case 'discount': {
+          const discount = checkedDiscount(option);
+          if (discount === undefined) return fail();
+          copy.discount = discount;
+          break;
+        }
         case 'saveAddressToCustomer':
           if (typeof option !== 'boolean') return fail();
           copy.saveAddressToCustomer = option;
@@ -273,6 +296,7 @@ function checkedOptions(
           copy.allowPromotionCodes = option;
       }
     }
+    if (copy.discount !== undefined && copy.allowPromotionCodes === true) return fail();
     if (
       copy.keepCustomerAddress === true &&
       (copy.automaticTax !== true || copy.saveAddressToCustomer === true)
@@ -456,6 +480,15 @@ function optionParams(
   return {
     ...(own.automaticTax === true ? { automatic_tax: { enabled: true as const } } : {}),
     ...(own.allowPromotionCodes === true ? { allow_promotion_codes: true as const } : {}),
+    ...(own.discount === undefined
+      ? {}
+      : {
+          discounts: [
+            'coupon' in own.discount
+              ? { coupon: own.discount.coupon }
+              : { promotion_code: own.discount.promotionCode },
+          ],
+        }),
     ...(own.billingAddressCollection !== undefined
       ? { billing_address_collection: own.billingAddressCollection }
       : {}),
