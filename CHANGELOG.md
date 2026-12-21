@@ -18,6 +18,8 @@ Notable changes to this repository, newest first.
 
 - A user whose customer was deleted in the Stripe Dashboard can buy again (#640). The checkout function confirms the deletion with `customers.retrieve`, makes a new customer and records it in place of the old one. A custom store needs the new optional `replace` method for this. The payment sheet, subscription sheet and portal functions do not replace a deleted customer yet.
 
+- The payment sheet refuses a price with `transform_quantity`, such as a price per pack, with `price_not_supported` (#641). It multiplied the unit amount by the quantity, which could charge more than the price says. Sell such a price with Checkout. If you pass your own Stripe client to the payment sheet, include `transform_quantity` in the price it returns, or the check cannot run.
+
 ### Added
 
 - `createQueuedEventReplay` puts back on the queue the events whose record stayed `queued` after the task queue used up its retries (#501). It fetches each event from Stripe again by id, so `createStripeEventsApi` gains `events.retrieve`, and the key needs Events read. Run it on a schedule; the installation guide has a sample.

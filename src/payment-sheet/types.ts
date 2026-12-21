@@ -9,6 +9,8 @@ export interface PaymentSheetPrice {
   readonly unit_amount: number | null;
   /** Null for a one-off price. */
   readonly recurring: object | null;
+  /** Set when the price divides the quantity before multiplying, such as a price per pack. The payment sheet refuses it. */
+  readonly transform_quantity?: { readonly divide_by: number; readonly round: string } | null;
 }
 
 /** The parameters sent to Stripe to create the payment intent. Every value is built by the kit from its own config, its own store and the Stripe price. */
