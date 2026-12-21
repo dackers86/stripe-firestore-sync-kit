@@ -40,7 +40,7 @@ const job = (type: string, object: Record<string, unknown>): QueuedEvent =>
       id: 'evt_test_gone1',
       type,
       livemode: false,
-      api_version: '2026-11-18.endive',
+      api_version: '2026-12-16.endive',
       created: 1_798_765_000,
       data: { object },
     },

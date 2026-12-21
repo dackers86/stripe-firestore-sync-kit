@@ -6,7 +6,7 @@ import type { StripeClient } from './types.js';
  * The Stripe API version the kit sends with every request. It is the version that the locked `stripe` package
  * pins as its own default; a test fails when an upgrade moves that pin, so the change is made on purpose.
  */
-export const STRIPE_API_VERSION = '2026-11-18.endive';
+export const STRIPE_API_VERSION = '2026-12-16.endive';
 
 /** The most objects one list reads. A customer with more is refused rather than read in part. */
 const LIST_LIMIT = 10_000;

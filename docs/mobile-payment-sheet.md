@@ -72,7 +72,7 @@ let sheet = PaymentSheet(paymentIntentClientSecret: clientSecret, configuration:
 
 ## The Stripe API version of the ephemeral key
 
-The function creates the ephemeral key with the Stripe API version the kit pins for all its requests (`STRIPE_API_VERSION`, `2026-11-18.endive`). This is the version Stripe's own example for creating an ephemeral key shows in its `Stripe-Version` header.
+The function creates the ephemeral key with the Stripe API version the kit pins for all its requests (`STRIPE_API_VERSION`, `2026-12-16.endive`). This is the version Stripe's own example for creating an ephemeral key shows in its `Stripe-Version` header.
 
 What is not known: the Stripe pages this was written from do not say how the version of an ephemeral key has to relate to the version the mobile SDK uses. If your mobile SDK refuses the key, check the SDK's reference for the API version it expects, and open an issue.
 

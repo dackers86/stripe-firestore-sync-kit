@@ -1,7 +1,7 @@
 {
   "id": "evt_test_golden_pending_update_expired",
   "object": "event",
-  "api_version": "2026-11-18.endive",
+  "api_version": "2026-12-16.endive",
   "created": 1799200001,
   "livemode": false,
   "pending_webhooks": 1,
