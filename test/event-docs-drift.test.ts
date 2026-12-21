@@ -170,7 +170,11 @@ const EXPECTED = [
 ];
 
 /** Quoted strings in `src` that look like an event type but are not one: a field path of an API answer and an expand path. */
-const NOT_EVENT_TYPES = new Set(['data.tiers', 'latest_invoice.confirmation_secret']);
+const NOT_EVENT_TYPES = new Set([
+  'data.tiers',
+  'data.currency_options',
+  'latest_invoice.confirmation_secret',
+]);
 
 /** Every quoted string of the shape `word.word` (more dots allowed) in the source files, so a type that a builder registers behind an optional gate cannot be missed. */
 function quotedTypesInSource(dir: string): string[] {

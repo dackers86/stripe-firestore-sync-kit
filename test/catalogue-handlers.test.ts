@@ -240,6 +240,7 @@ describe('price events', () => {
       intervalCount: 1,
       billingScheme: null,
       usageType: null,
+      currencyOptions: null,
       tiersMode: null,
       tiers: null,
       lookupKey: null,

@@ -36,6 +36,8 @@ export interface PriceObject {
   readonly tiers_mode?: string | null;
   /** The tiers of a tiered price; Stripe sends them only when asked to expand them. */
   readonly tiers?: readonly PriceTierObject[];
+  /** The amounts in the currencies of a price with currency options; Stripe sends them only when asked to expand them. */
+  readonly currency_options?: Readonly<Record<string, { readonly unit_amount: number | null }>>;
   readonly lookup_key: string | null;
   readonly livemode: boolean;
   readonly created: number;
@@ -76,6 +78,10 @@ export interface PriceState {
   readonly active: boolean;
   readonly currency: string;
   readonly unitAmount: number | null;
+  /** The amount in each currency the price can be paid in, keyed by currency code; null when Stripe sent none. A tiered amount is null. */
+  readonly currencyOptions?: Readonly<
+    Record<string, { readonly unitAmount: number | null }>
+  > | null;
   readonly type: string;
   readonly interval: string | null;
   readonly intervalCount: number | null;

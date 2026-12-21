@@ -57,6 +57,16 @@ export function toPriceObject(price: Stripe.Price): PriceObject {
             flat_amount: tier.flat_amount,
           })),
         }),
+    ...(price.currency_options === undefined
+      ? {}
+      : {
+          currency_options: Object.fromEntries(
+            Object.entries(price.currency_options).map(([code, option]) => [
+              code,
+              { unit_amount: option.unit_amount },
+            ]),
+          ),
+        }),
     lookup_key: price.lookup_key,
     livemode: price.livemode,
     created: price.created,
@@ -104,14 +114,19 @@ export function createCatalogueStripeClient(
     prices: {
       async retrieve(id) {
         try {
-          return toPriceObject(await stripe.prices.retrieve(id, { expand: ['tiers'] }));
+          return toPriceObject(
+            await stripe.prices.retrieve(id, { expand: ['tiers', 'currency_options'] }),
+          );
         } catch (error) {
           if (isMissing(error)) return null;
           throw error;
         }
       },
       async list(params) {
-        const page = await stripe.prices.list({ ...params, expand: ['data.tiers'] });
+        const page = await stripe.prices.list({
+          ...params,
+          expand: ['data.tiers', 'data.currency_options'],
+        });
         return { data: page.data.map(toPriceObject), has_more: page.has_more };
       },
     },
