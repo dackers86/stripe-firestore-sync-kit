@@ -1,4 +1,5 @@
 import type { UnlinkedDatabase } from '../subscriptions/unlinked-firestore-store.js';
+import { PRODUCT_ID } from './ids.js';
 
 /** A Firestore database that can also list one collection in document id order, as `orderBy('__name__')` does. */
 export interface DisplayDatabase extends UnlinkedDatabase {
@@ -143,7 +144,6 @@ export interface FirestoreDisplayCatalogueOptions {
 }
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
-const PRODUCT_ID = /^prod_[A-Za-z0-9_]{1,200}$/;
 /** A product with more prices than this shows the first ones in the sort order of its query; a catalogue page does not need more. */
 const MAX_PRICES = 100;
 

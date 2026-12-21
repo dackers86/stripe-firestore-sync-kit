@@ -205,7 +205,7 @@ describe('createFirestoreDisplayCatalogue', () => {
     });
     await expect(custom.refresh('prod_test_1')).resolves.toBe('written');
     expect(db.docs.has('shop/prod_test_1')).toBe(true);
-    await expect(custom.refresh('nope')).rejects.toThrow(TypeError);
+    await expect(custom.refresh('no.pe')).rejects.toThrow(TypeError);
     await expect(custom.refresh('prod_a/../b')).rejects.toThrow(TypeError);
     expect(() => createFirestoreDisplayCatalogue(db, { collection: 'a/b' })).toThrow(TypeError);
     expect(() => createFirestoreDisplayCatalogue(db, { collection: 'stripeProducts' })).toThrow(

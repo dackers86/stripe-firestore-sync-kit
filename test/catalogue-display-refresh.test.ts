@@ -188,7 +188,7 @@ describe('refreshDisplayCatalogue', () => {
         String(maxProducts),
       ).rejects.toThrow('maxProducts');
     await expect(
-      refreshDisplayCatalogue({ stripe: s.stripe, display: s.display, after: 'bad' }),
+      refreshDisplayCatalogue({ stripe: s.stripe, display: s.display, after: 'no.pe' }),
     ).rejects.toThrow('product id');
     await expect(
       refreshDisplayCatalogue({ stripe: undefined as never, display: s.display }),
