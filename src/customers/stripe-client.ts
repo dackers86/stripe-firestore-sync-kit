@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { CustomerRecordsStripeClient } from './types.js';
 
@@ -75,7 +76,11 @@ export function createCustomerRecordsStripeClient(
   secretKey: unknown,
 ): CustomerRecordsStripeClient & KeyedStripeClient {
   assertStripeApiKey(secretKey);
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const stripe = new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 2,
+    timeout: HANDLER_STRIPE_TIMEOUT_MS,
+  });
   return withKeyMode(
     secretKey,
     createCustomerRecordsClient({

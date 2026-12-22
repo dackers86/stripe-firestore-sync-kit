@@ -29,8 +29,14 @@ function database() {
   return getFirestore();
 }
 
+/** The time limit of the webhook function, in seconds. Each Stripe call in a handler is limited to 10 seconds a try, so one call and its retries end inside it. */
+const WEBHOOK_TIMEOUT_SECONDS = 60;
+
 export const stripeWebhook = onRequest(
-  { secrets: [stripeApiKey, stripeWebhookSecret, erasedMarkKey] },
+  {
+    secrets: [stripeApiKey, stripeWebhookSecret, erasedMarkKey],
+    timeoutSeconds: WEBHOOK_TIMEOUT_SECONDS,
+  },
   (request, response) =>
     answerWebhook(request, response, {
       database,

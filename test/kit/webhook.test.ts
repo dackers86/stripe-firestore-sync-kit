@@ -62,6 +62,8 @@ describe('the webhook function of the kit', () => {
     ]);
     // no region of its own: the region comes from the global options that the installer's wrapper sets
     expect(endpoint['region']).toBeUndefined();
+    // the time limit is set and not left to the platform, so that the guide can state it
+    expect(endpoint['timeoutSeconds']).toBe(60);
     expect(getApps()).toEqual([]);
   });
 
