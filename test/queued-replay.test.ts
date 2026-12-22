@@ -326,6 +326,82 @@ describe('replaying events whose record stays queued', () => {
     expect(ledger.get('evt_stuck')).toMatchObject({ outcome: 'queued', replayFailures: 5 });
   });
 
+  it('stops replaying a record whose handler always fails after five replays, logs it once, and then replays the newer record', async () => {
+    const ledger = createMemoryEventLedger();
+    await ledger.reserve(record('evt_always_fails', START_MS));
+    await ledger.reserve(record('evt_newer', START_MS + 1000));
+    const queue = createMemoryEventQueue();
+    const logs: LogEntry[] = [];
+    const worker = createEventWorker({
+      ledger,
+      handlers: {
+        'customer.subscription.updated': (event) =>
+          event.id === 'evt_always_fails' ? Promise.reject(new Error('down')) : Promise.resolve(),
+      },
+    });
+    const replay = createQueuedEventReplay({
+      ledger,
+      queue,
+      events: eventsSource([
+        { ...EVENT, id: 'evt_always_fails' },
+        { ...EVENT, id: 'evt_newer' },
+      ]),
+      maxEvents: 1,
+      now: () => START_MS + 2 * HOUR_MS,
+      log: (entry) => logs.push(entry),
+    });
+    const drain = async (): Promise<void> => {
+      for (let job = queue.take(); job !== undefined; job = queue.take()) {
+        await worker(job).catch(() => undefined);
+      }
+    };
+    for (let run = 1; run <= 5; run += 1) {
+      expect(await replay(), `run ${String(run)}`).toMatchObject({
+        found: 1,
+        enqueued: 1,
+        givenUp: 0,
+      });
+      expect(logs.filter((l) => l.eventId === 'evt_newer')).toEqual([]);
+      await drain();
+    }
+    expect(await replay()).toMatchObject({ found: 1, enqueued: 0, givenUp: 1 });
+    expect(logs.filter((l) => l.code === 'replay_given_up')).toEqual([
+      {
+        code: 'replay_given_up',
+        eventId: 'evt_always_fails',
+        type: 'customer.subscription.updated',
+      },
+    ]);
+    expect(await replay()).toMatchObject({ found: 1, enqueued: 1, givenUp: 0 });
+    await drain();
+    expect(ledger.get('evt_newer')?.outcome).toBe('applied');
+    expect(await replay()).toMatchObject({ found: 0, givenUp: 0 });
+    expect(logs.filter((l) => l.code === 'replay_given_up')).toHaveLength(1);
+    expect(ledger.get('evt_always_fails')).toMatchObject({ outcome: 'queued', replayAttempts: 6 });
+  });
+
+  it('gives a record up only after a replay of it was queued five times, not for one that was finished by then', async () => {
+    const ledger = createMemoryEventLedger();
+    await ledger.reserve(record('evt_test_0001', START_MS));
+    const queue = createMemoryEventQueue();
+    const worker = createEventWorker({
+      ledger,
+      handlers: { 'customer.subscription.updated': () => Promise.resolve() },
+    });
+    const replay = createQueuedEventReplay({
+      ledger,
+      queue,
+      events: eventsSource([EVENT]),
+      now: () => START_MS + 2 * HOUR_MS,
+    });
+    expect(await replay()).toMatchObject({ enqueued: 1, givenUp: 0 });
+    const job = queue.take();
+    if (job === undefined) throw new Error('no job');
+    await worker(job);
+    expect(await replay()).toMatchObject({ found: 0, enqueued: 0, givenUp: 0 });
+    expect(ledger.get('evt_test_0001')).toMatchObject({ outcome: 'applied', replayAttempts: 1 });
+  });
+
   it('still replays a newer record when more than a thousand older records cannot be replayed', async () => {
     const ledger = createMemoryEventLedger();
     const stuck = 1001;
@@ -368,5 +444,14 @@ describe('replaying events whose record stays queued', () => {
     });
     for (let run = 0; run < 7; run += 1)
       expect(await replay()).toMatchObject({ found: 1, unavailable: 1, givenUp: 0 });
+    const queue = createMemoryEventQueue();
+    const again = createQueuedEventReplay({
+      ledger: custom,
+      queue,
+      events: eventsSource([EVENT]),
+      now: () => START_MS + 2 * HOUR_MS,
+    });
+    for (let run = 0; run < 8; run += 1)
+      expect(await again()).toMatchObject({ found: 1, enqueued: 1, givenUp: 0 });
   });
 });
