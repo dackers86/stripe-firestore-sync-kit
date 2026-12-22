@@ -44,16 +44,25 @@ export interface QueuedLedgerRecord {
   readonly type: string;
   /** ISO 8601 time the delivery was received. */
   readonly receivedAt: string;
+  /** How many times the replay has put this event on the queue again (0 or absent when it never has). */
+  readonly replayAttempts?: number;
 }
 
 /** How many failed replays a `queued` record takes before the listing leaves it out, so it stops taking a place in each run. */
 export const REPLAY_FAILURE_LIMIT = 5;
 
+/**
+ * How many times the replay puts a record's event back on the queue. A record still `queued` after that many replays is one whose handler keeps failing: the
+ * next run gives it up (it stays `queued`, is logged once as `replay_given_up` and is no longer listed), so it cannot hold back newer records.
+ */
+export const REPLAY_ATTEMPT_LIMIT = 5;
+
 /** A ledger that can list the records still `queued`, for `createQueuedEventReplay`. Both ledgers of the kit can. */
 export interface QueuedRecordFinder {
   /**
    * Up to `limit` records still `queued` that were received before `before` (ISO 8601), oldest first. A record that has failed
-   * `REPLAY_FAILURE_LIMIT` replays is left out; it stays `queued`.
+   * `REPLAY_FAILURE_LIMIT` replays is left out, and so is a record given up after `REPLAY_ATTEMPT_LIMIT` queued replays; it stays `queued`. A record that has used all its
+   * attempts is still listed once, so the replay can give it up.
    */
   findQueued(before: string, limit: number): Promise<readonly QueuedLedgerRecord[]>;
 }
@@ -74,6 +83,18 @@ export interface ReplayFailureRecorder {
    * code, never message text, an id or a payload (anything else is kept as `unknown`). The record stays `queued`.
    */
   recordReplayFailure(id: string, lastError: string): Promise<ReplayFailureResult>;
+}
+
+/** What `recordReplayAttempt` did: counted the attempt, or found no queued record to count it on. */
+export type ReplayAttemptResult =
+  | { readonly status: 'recorded'; readonly attempts: number }
+  | { readonly status: 'already_done' }
+  | { readonly status: 'unknown' };
+
+/** A ledger that can count the replays queued for a record. Both ledgers of the kit can; `createQueuedEventReplay` never gives a record up for its attempts when the ledger cannot. */
+export interface ReplayAttemptRecorder {
+  /** Counts one more replay queued for a record still `queued` (`replayAttempts`). The record stays `queued`. */
+  recordReplayAttempt(id: string): Promise<ReplayAttemptResult>;
 }
 
 const LAST_ERROR = /^[A-Za-z][A-Za-z0-9_.-]{0,59}$/;

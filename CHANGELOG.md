@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 - A Firestore error raised inside a handler no longer reruns every handler (#680). The Firestore client runs a transaction function again when its error carries a retryable code such as 14 (unavailable), so the store now ends the transaction with an error that has no code and then rejects with the handler's own error. Each handler runs once per delivery, and Stripe still gets a 500 and sends the event again.
 
+- A queued event whose handler always fails is no longer put back on the queue by every replay run (#681). The replay now counts each event it queues again as `replayAttempts` on the record; one still `queued` after 5 replays is given up by the next run, which logs `replay_given_up` once and puts nothing on the queue, so it no longer holds back newer records. The record stays `queued`. Both ledgers have the new `recordReplayAttempt`, and `REPLAY_ATTEMPT_LIMIT` is exported. A custom ledger without it works as before and never gives a record up for its attempts.
+
 - The documentation of `syncCatalogue` now says that a later run does not get past `maxItems` (#646). To sync a catalogue with more than 1000 active products or prices, set `maxItems` above both numbers. Nothing in how it runs changed.
 
 - The payment sheet no longer answers with a payment that is already paid or canceled (#639). A second call for the same user, price and amount inside ten minutes got the first response back from Stripe. The function now reads the intent again and makes a new one when the old one is finished.

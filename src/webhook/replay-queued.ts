@@ -1,9 +1,11 @@
 import { parseEventFields, type LogEntry } from './handler.js';
 import { errorClassOf, errorCodeEntry, isObjectGone } from './gone.js';
 import {
+  REPLAY_ATTEMPT_LIMIT,
   REPLAY_FAILURE_LIMIT,
   type EventLedger,
   type QueuedRecordFinder,
+  type ReplayAttemptRecorder,
   type ReplayFailureRecorder,
 } from './ledger.js';
 import type { EventQueue } from './queue.js';
@@ -19,10 +21,13 @@ export interface EventRetrieveApi {
 
 export interface QueuedEventReplayOptions {
   /**
-   * The ledger of the queued endpoint. Both ledgers of the kit can list their queued records and count failed replays; a ledger that cannot count them
+   * The ledger of the queued endpoint. Both ledgers of the kit can list their queued records and count failed and queued replays; a ledger that cannot count them
    * never gives a record up.
    */
-  readonly ledger: EventLedger & QueuedRecordFinder & Partial<ReplayFailureRecorder>;
+  readonly ledger: EventLedger &
+    QueuedRecordFinder &
+    Partial<ReplayFailureRecorder> &
+    Partial<ReplayAttemptRecorder>;
   /** The queue the endpoint puts jobs on. */
   readonly queue: EventQueue;
   /** Fetches an event from Stripe by its id, with the key of the worker's handlers. */
@@ -49,7 +54,10 @@ export interface QueuedEventReplayResult {
   readonly refused: number;
   /** Records whose fetch or enqueue failed; the next run tries them again. */
   readonly failed: number;
-  /** Records whose failure in this run was their `REPLAY_FAILURE_LIMIT`th: they stay `queued` and later runs leave them out. */
+  /**
+   * Records given up in this run: their failure was their `REPLAY_FAILURE_LIMIT`th, or they were still `queued` after `REPLAY_ATTEMPT_LIMIT` replays put them on
+   * the queue (their handler keeps failing). They stay `queued` and later runs leave them out.
+   */
   readonly givenUp: number;
 }
 
@@ -76,7 +84,8 @@ function wholeNumber(value: number, min: number, max: number, name: string): num
  * endpoint enqueues, and the worker runs it and completes the record. A record that a worker finished meanwhile is left alone, and the worker
  * itself skips an event that is already finished, so a run that overlaps a retry, or two runs, record nothing twice. A replay that cannot succeed by waiting (Stripe no
  * longer has the event, or returns another id or type) is counted on
- * the record; a failed fetch or enqueue, or an event of another mode, is not, as a later run may well succeed. After `REPLAY_FAILURE_LIMIT` of them the ledger no longer lists the record, so it stops taking a place in each run. Run it on a schedule.
+ * the record; a failed fetch or enqueue, or an event of another mode, is not, as a later run may well succeed. After `REPLAY_FAILURE_LIMIT` of them the ledger no longer lists the record, so it stops taking a place in each run. Each event put on the queue is counted on the record too: one still `queued`
+ * after `REPLAY_ATTEMPT_LIMIT` replays is given up by the next run, which logs `replay_given_up` once and puts nothing on the queue. Run it on a schedule.
  */
 export function createQueuedEventReplay(
   options: QueuedEventReplayOptions,
@@ -114,6 +123,22 @@ export function createQueuedEventReplay(
           log({ code: 'duplicate', ...ids });
           continue;
         }
+        if (
+          (record.replayAttempts ?? 0) >= REPLAY_ATTEMPT_LIMIT &&
+          options.ledger.recordReplayAttempt
+        ) {
+          // Replays of this record were put on the queue and it is still queued: its handler keeps failing. Counting once more takes it out of the listing.
+          try {
+            const result = await options.ledger.recordReplayAttempt(record.id);
+            if (result.status === 'recorded' && result.attempts === REPLAY_ATTEMPT_LIMIT + 1) {
+              tally.givenUp += 1;
+              log({ code: 'replay_given_up', ...ids });
+            }
+          } catch {
+            // The next run tries again; a ledger that cannot write must not stop the rest of this run.
+          }
+          continue;
+        }
         let raw: Record<string, unknown>;
         try {
           raw = await options.events.retrieve(record.id);
@@ -142,6 +167,11 @@ export function createQueuedEventReplay(
         });
         tally.enqueued += 1;
         log({ code: 'replay_enqueued', ...ids });
+        try {
+          await options.ledger.recordReplayAttempt?.(record.id);
+        } catch {
+          // Not counted: the record is replayed once more than the limit at worst.
+        }
       } catch (error) {
         tally.failed += 1;
         log({

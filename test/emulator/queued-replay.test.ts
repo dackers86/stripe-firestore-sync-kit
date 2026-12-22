@@ -106,4 +106,62 @@ describe('replaying queued records of the Firestore ledger on the emulator', () 
     expect(await ledger.status('evt_stuck')).toBe('queued');
     expect(await ledger.complete('evt_stuck', 'applied')).toBe('completed');
   });
+
+  it('counts replays queued for a record, leaves it out after more than five, and keeps it queued', async () => {
+    const db = emulatorDb();
+    const ledger = createFirestoreEventLedger(db, { collection: uniqueCollection('events') });
+    await ledger.reserve(record('evt_stuck', START_MS));
+    await ledger.reserve(record('evt_plain', START_MS + 1000));
+    const before = new Date(START_MS + HOUR_MS).toISOString();
+    for (let attempts = 1; attempts <= 5; attempts += 1) {
+      expect(await ledger.recordReplayAttempt('evt_stuck')).toEqual({
+        status: 'recorded',
+        attempts,
+      });
+      expect((await ledger.findQueued(before, 10)).map((r) => r.id)).toEqual([
+        'evt_stuck',
+        'evt_plain',
+      ]);
+    }
+    expect(await ledger.recordReplayAttempt('evt_stuck')).toEqual({
+      status: 'recorded',
+      attempts: 6,
+    });
+    expect((await ledger.findQueued(before, 10)).map((r) => r.id)).toEqual(['evt_plain']);
+    expect(await ledger.status('evt_stuck')).toBe('queued');
+  });
+
+  it('gives up a record whose handler always fails and then replays the newer record', async () => {
+    const db = emulatorDb();
+    const ledger = createFirestoreEventLedger(db, { collection: uniqueCollection('events') });
+    await ledger.reserve(record('evt_always_fails', START_MS));
+    await ledger.reserve(record('evt_newer', START_MS + 1000));
+    const queue = createMemoryEventQueue();
+    const worker = createEventWorker({
+      ledger,
+      handlers: {
+        'customer.subscription.updated': (e) =>
+          e.id === 'evt_always_fails' ? Promise.reject(new Error('down')) : Promise.resolve(),
+      },
+    });
+    const logs: string[] = [];
+    const replay = createQueuedEventReplay({
+      ledger,
+      queue,
+      events: {
+        retrieve: (id: string) => Promise.resolve(event(id)),
+      },
+      maxEvents: 1,
+      now: () => START_MS + 2 * HOUR_MS,
+      log: (entry) => logs.push(entry.code),
+    });
+    for (let run = 1; run <= 7; run += 1) {
+      await replay();
+      for (let job = queue.take(); job !== undefined; job = queue.take())
+        await worker(job).catch(() => undefined);
+    }
+    expect(logs.filter((code) => code === 'replay_given_up')).toHaveLength(1);
+    expect(await ledger.status('evt_always_fails')).toBe('queued');
+    expect(await ledger.status('evt_newer')).toBe('applied');
+  });
 });

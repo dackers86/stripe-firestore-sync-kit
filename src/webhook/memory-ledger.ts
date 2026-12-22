@@ -4,19 +4,22 @@ import type {
   LedgerRecord,
   QueuedLedgerRecord,
   QueuedRecordFinder,
+  ReplayAttemptRecorder,
   ReplayFailureRecorder,
 } from './ledger.js';
-import { REPLAY_FAILURE_LIMIT, plainLastError } from './ledger.js';
+import { REPLAY_ATTEMPT_LIMIT, REPLAY_FAILURE_LIMIT, plainLastError } from './ledger.js';
 
 /** An in-memory ledger for tests and local runs. */
 type MemoryRecord = LedgerRecord & {
   outcome: LedgerOutcome;
   skipCode?: string;
   replayFailures?: number;
+  replayAttempts?: number;
   replayLastError?: string;
 };
 
-export interface MemoryEventLedger extends EventLedger, QueuedRecordFinder, ReplayFailureRecorder {
+export interface MemoryEventLedger
+  extends EventLedger, QueuedRecordFinder, ReplayFailureRecorder, ReplayAttemptRecorder {
   get(id: string): Readonly<MemoryRecord> | undefined;
   size(): number;
 }
@@ -53,11 +56,17 @@ export function createMemoryEventLedger(): MemoryEventLedger {
           (r) =>
             r.outcome === 'queued' &&
             r.receivedAt < before &&
-            (r.replayFailures ?? 0) < REPLAY_FAILURE_LIMIT,
+            (r.replayFailures ?? 0) < REPLAY_FAILURE_LIMIT &&
+            (r.replayAttempts ?? 0) <= REPLAY_ATTEMPT_LIMIT,
         )
         .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id))
         .slice(0, Math.max(0, limit))
-        .map((r) => ({ id: r.id, type: r.type, receivedAt: r.receivedAt }));
+        .map((r) => ({
+          id: r.id,
+          type: r.type,
+          receivedAt: r.receivedAt,
+          ...(r.replayAttempts === undefined ? {} : { replayAttempts: r.replayAttempts }),
+        }));
       return Promise.resolve(found);
     },
     recordReplayFailure(id, lastError) {
@@ -68,6 +77,14 @@ export function createMemoryEventLedger(): MemoryEventLedger {
       existing.replayFailures = (existing.replayFailures ?? 0) + 1;
       existing.replayLastError = plainLastError(lastError);
       return Promise.resolve({ status: 'recorded', failures: existing.replayFailures } as const);
+    },
+    recordReplayAttempt(id) {
+      const existing = records.get(id);
+      if (existing === undefined) return Promise.resolve({ status: 'unknown' } as const);
+      if (existing.outcome !== 'queued')
+        return Promise.resolve({ status: 'already_done' } as const);
+      existing.replayAttempts = (existing.replayAttempts ?? 0) + 1;
+      return Promise.resolve({ status: 'recorded', attempts: existing.replayAttempts } as const);
     },
     get: (id) => records.get(id),
     size: () => records.size,
