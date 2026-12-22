@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { PaymentStripeClient } from './types.js';
 
@@ -12,7 +13,11 @@ export function createPaymentStripeClient(
   secretKey: unknown,
 ): PaymentStripeClient & KeyedStripeClient {
   assertStripeApiKey(secretKey);
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const stripe = new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 2,
+    timeout: HANDLER_STRIPE_TIMEOUT_MS,
+  });
   return withKeyMode(secretKey, {
     paymentIntents: {
       // Only the fields the handlers read are copied out, so nothing else from the object travels further.

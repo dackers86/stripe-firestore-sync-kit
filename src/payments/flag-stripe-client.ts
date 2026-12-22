@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import { createPaymentStripeClient } from './stripe-client.js';
 import { createInvoiceStripeClient } from '../invoices/stripe-client.js';
@@ -16,7 +17,11 @@ const idOf = (value: string | { readonly id: string } | null): string | null =>
  */
 export function createFlagStripeClient(secretKey: unknown): FlagStripeClient & KeyedStripeClient {
   assertStripeApiKey(secretKey);
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const stripe = new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 2,
+    timeout: HANDLER_STRIPE_TIMEOUT_MS,
+  });
   const invoiceClient = createInvoiceStripeClient(secretKey);
   return withKeyMode(secretKey, {
     charges: {

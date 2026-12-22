@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { InvoiceObject, InvoiceStripeClient } from './types.js';
 
@@ -13,7 +14,11 @@ export function createInvoiceStripeClient(
   secretKey: unknown,
 ): InvoiceStripeClient & KeyedStripeClient {
   assertStripeApiKey(secretKey);
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const stripe = new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 2,
+    timeout: HANDLER_STRIPE_TIMEOUT_MS,
+  });
   const flatten = (invoice: Stripe.Invoice): InvoiceObject => {
     const details = invoice.parent?.subscription_details;
     const subscription = details?.subscription;
