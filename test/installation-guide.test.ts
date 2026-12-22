@@ -533,21 +533,26 @@ describe('the installation guide matches the code', () => {
 
   it('states the backfill defaults', async () => {
     const calls: { limit: number; delivery_success?: boolean }[] = [];
-    let next = 0;
-    const page = (limit: number) => ({
-      data: Array.from({ length: limit }, () => {
-        next += 1;
-        return {
-          id: `evt_${String(next)}`,
-          type: 'customer.subscription.updated',
-          livemode: false,
-          created: Math.floor(Date.now() / 1000),
-          data: { object: {} },
-        };
-      }),
-      // eleven pages of 100: more than the default run records
-      has_more: next < 1100,
-    });
+    // eleven pages of 100, newest first: more than the default run records
+    const all = Array.from({ length: 1100 }, (_, i) => ({
+      id: `evt_${String(i + 1)}`,
+      type: 'customer.subscription.updated',
+      livemode: false,
+      created: Math.floor(Date.now() / 1000),
+      data: { object: {} },
+    }));
+    const page = (params: { limit: number; starting_after?: string; ending_before?: string }) => {
+      if (params.ending_before !== undefined) {
+        const at = all.findIndex((e) => e.id === params.ending_before);
+        const from = Math.max(0, at - params.limit);
+        return { data: all.slice(from, at), has_more: from > 0 };
+      }
+      const from =
+        params.starting_after === undefined
+          ? 0
+          : all.findIndex((e) => e.id === params.starting_after) + 1;
+      return { data: all.slice(from, from + params.limit), has_more: from + params.limit < 1100 };
+    };
     const result = await kit.createBackfill({
       events: {
         list: (params) => {
@@ -557,7 +562,7 @@ describe('the installation guide matches the code', () => {
               ? {}
               : { delivery_success: params.delivery_success }),
           });
-          return Promise.resolve(page(params.limit));
+          return Promise.resolve(page(params));
         },
       },
       process: () => Promise.resolve({ status: 'recorded', outcome: 'applied' }),

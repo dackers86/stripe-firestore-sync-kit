@@ -12,6 +12,7 @@ export interface EventsListClient {
       created: { gte: number };
       delivery_success?: boolean;
       starting_after?: string;
+      ending_before?: string;
       limit: number;
     }): Promise<{ readonly data: readonly object[]; readonly has_more: boolean }>;
   };
@@ -28,6 +29,7 @@ export function createEventsApi(client: EventsListClient): EventsApi {
           ? {}
           : { delivery_success: params.delivery_success }),
         ...(params.starting_after === undefined ? {} : { starting_after: params.starting_after }),
+        ...(params.ending_before === undefined ? {} : { ending_before: params.ending_before }),
         limit: params.limit,
       });
       return { data: page.data as readonly Record<string, unknown>[], has_more: page.has_more };
