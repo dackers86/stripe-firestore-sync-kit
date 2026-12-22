@@ -50,6 +50,9 @@ function objectId(event: WebhookEvent): unknown {
     : undefined;
 }
 
+/** How long a refund or dispute event waits for the payment document before it is skipped (`payment_not_recorded`): seven days. */
+const PAYMENT_WAIT_MS = 7 * 24 * 3600 * 1000;
+
 /**
  * The handlers for refunds and disputes, to be passed as `handlers` to the webhook handler: `charge.refunded`, `charge.dispute.created`,
  * `charge.dispute.updated` and `charge.dispute.closed`, and, when the client can fetch a refund, `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`. A dispute event also records the dispute's status word (`disputeStatus`, with the time of the fetch). They set flags on the payment document that the payment handlers write and decide nothing about money.
@@ -59,7 +62,8 @@ function objectId(event: WebhookEvent): unknown {
  * Flags only go up, so late or repeated events cannot undo them.
  *
  * When the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment
- * handler has written it. The exception is a payment that has no user id, which never gets a document: that event is skipped, unless it paid a
+ * handler has written it. When the payment is seven days old or more and still has no document, the event is skipped (`payment_not_recorded`)
+ * so that Stripe stops delivering it. The exception is a payment that has no user id, which never gets a document: that event is skipped, unless it paid a
  * subscription invoice and `invoiceFlags` is given: then the flags go on the invoice document of the user named by the subscription metadata.
  */
 export function createFlagHandlers(input: FlagHandlersInput): Record<string, EventHandler> {
@@ -104,6 +108,9 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
     if (!isUserId(uid)) return flagInvoice(paymentId, read);
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
+    // a payment that is still not written after a week is not going to be: answer 200 instead of 500 for the rest of Stripe's retries
+    if (now() - intent.created * 1000 >= PAYMENT_WAIT_MS)
+      return { skipped: 'payment_not_recorded' };
     throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
   }
 

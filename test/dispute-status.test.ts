@@ -46,7 +46,7 @@ function setup(first: DisputeObject = dispute(), withDoc = true) {
     amount: 1900,
     currency: 'gbp',
     livemode: false,
-    created: 1,
+    created: Math.floor(NOW_MS / 1000) - 3600,
     customer: null,
     metadata: { firebaseUid: 'user_test_1' },
   };

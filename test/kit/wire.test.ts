@@ -152,7 +152,7 @@ describe('function kit webhook wiring', () => {
     expect(records()).toEqual([]);
   });
 
-  it.each([[{}], [{ paymentUid: undefined }]])(
+  it.each([[{ paymentCreated: Math.floor(Date.now() / 1000) - 60 }], [{ paymentUid: undefined }]])(
     'fails the delivery while the record to flag is missing, so it is sent again',
     async (options) => {
       const { db, send } = setup(options);
@@ -160,6 +160,14 @@ describe('function kit webhook wiring', () => {
       expect([...db.docs.keys()]).toEqual([]);
     },
   );
+
+  it('skips the event when the payment is old and its record is still missing', async () => {
+    const { db, send } = setup();
+    expect((await send('charge.refunded', { id: 'ch_test_0001' })).body).toMatchObject({
+      outcome: 'skipped',
+    });
+    expect(db.docs.has(PAYMENT_DOC)).toBe(false);
+  });
 
   it('writes nothing for a live event or a live object under a test key', async () => {
     const live = setup();

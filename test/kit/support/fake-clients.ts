@@ -8,6 +8,8 @@ export interface FakeObjects {
   readonly invoiceUid?: string | undefined;
   /** The mode of every object the fakes answer with. */
   readonly livemode?: boolean;
+  /** The `created` time, in seconds, of the payment. Default 1: long ago. */
+  readonly paymentCreated?: number;
 }
 
 /** Fake Stripe clients that answer fixed objects and record what was fetched. Nothing calls Stripe. */
@@ -40,7 +42,7 @@ export function createFakeClients(options: FakeObjects = {}) {
     amount: 1900,
     currency: 'gbp',
     livemode,
-    created: 1,
+    created: options.paymentCreated ?? 1,
     customer: 'cus_test_1',
     metadata: user(paymentUid),
   });
