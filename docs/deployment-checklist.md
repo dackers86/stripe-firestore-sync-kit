@@ -70,7 +70,7 @@ Checked: on the Firestore emulator (`test/emulator/security-rules.test.ts`). Che
 ## 8. Rolling back and uninstalling
 
 - The kit deploys nothing and has no uninstall hook; removing the package deletes nothing in Firebase or Stripe.
-- To stop events, delete or disable the webhook endpoint in the Stripe Dashboard. Events sent while it is off are missed; `createBackfill` can fetch the last 30 days after you turn it on again.
+- To stop events, delete or disable the webhook endpoint in the Stripe Dashboard. Events sent while it is off are missed. After you turn it on again, run `createBackfill` with `undeliveredOnly: false`, which fetches every event of the last 30 days that you ask for and records each once. The default list of undelivered events did not reliably hold events made while an endpoint was disabled, deleted or not subscribed to the type: see "Recover missed events" in [operations.md](operations.md) for what was checked.
 - To take a function back to an earlier version, deploy the earlier source with the Firebase CLI as usual. The records the later version wrote stay in Firestore.
 - To remove everything: the endpoint, the functions, the function secrets, the time-to-live policy, the collections and the `subscription` claim, in the order given in `okf/playbooks/uninstall-and-clean-up.md`. The same list is in "Uninstall and clean up" in [operations.md](operations.md).
 - On a shared Stripe account, delete or archive only objects you tagged yourself. An untagged object cannot be told from someone else's. See [integration-tests.md](integration-tests.md).
