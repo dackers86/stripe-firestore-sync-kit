@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFirestoreEventLedger, createMemoryEventLedger } from '../src/index.js';
 import { QUEUED_SCAN_LIMIT } from '../src/webhook/firestore-ledger.js';
-import { REPLAY_FAILURE_LIMIT } from '../src/webhook/ledger.js';
+import { REPLAY_ATTEMPT_LIMIT, REPLAY_FAILURE_LIMIT } from '../src/webhook/ledger.js';
 import { createFakeFirestore } from './support/fake-firestore.js';
 
 const START_MS = Date.parse('2026-11-20T12:00:00Z');
@@ -145,6 +145,43 @@ describe.each([
     expect(await ledger.complete('evt_old', 'applied')).toBe('completed');
     expect(await ledger.status('evt_old')).toBe('applied');
     expect(read('evt_old')).toMatchObject({ outcome: 'applied', replayFailures: 5 });
+  });
+
+  it('counts the replays queued for a record, lists it once more after the fifth, and leaves it out after that', async () => {
+    expect(REPLAY_ATTEMPT_LIMIT).toBe(5);
+    const { ledger, read } = make();
+    await ledger.reserve(record('evt_stuck', START_MS));
+    await ledger.reserve(record('evt_fine', START_MS + 1000));
+    for (let attempts = 1; attempts <= 5; attempts += 1) {
+      expect(await ledger.recordReplayAttempt('evt_stuck')).toEqual({
+        status: 'recorded',
+        attempts,
+      });
+      expect((await ledger.findQueued(BEFORE, 10)).map((r) => r.id)).toEqual([
+        'evt_stuck',
+        'evt_fine',
+      ]);
+    }
+    expect((await ledger.findQueued(BEFORE, 10))[0]).toMatchObject({ replayAttempts: 5 });
+    expect(await ledger.recordReplayAttempt('evt_stuck')).toEqual({
+      status: 'recorded',
+      attempts: 6,
+    });
+    expect((await ledger.findQueued(BEFORE, 10)).map((r) => r.id)).toEqual(['evt_fine']);
+    expect(await ledger.status('evt_stuck')).toBe('queued');
+    expect(read('evt_stuck')).toMatchObject({ outcome: 'queued', replayAttempts: 6 });
+    expect(read('evt_fine')).not.toHaveProperty('replayAttempts');
+    expect(await ledger.complete('evt_stuck', 'applied')).toBe('completed');
+  });
+
+  it('counts no replay attempt for a record that is finished or unknown', async () => {
+    const { ledger, read } = make();
+    await ledger.reserve(record('evt_done', START_MS));
+    await ledger.complete('evt_done', 'applied');
+    expect(await ledger.recordReplayAttempt('evt_done')).toEqual({ status: 'already_done' });
+    expect(await ledger.recordReplayAttempt('evt_none')).toEqual({ status: 'unknown' });
+    expect(read('evt_done')).not.toHaveProperty('replayAttempts');
+    expect(read('evt_none')).toBeUndefined();
   });
 
   it('records nothing for a record that is finished or unknown', async () => {
