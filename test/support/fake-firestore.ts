@@ -16,8 +16,10 @@ export interface FakeFirestore extends SubscriptionDatabase {
 
 /**
  * A small fake of the Firestore transaction behaviour the store relies on: transactions run one after another, `create` fails at
- * commit when the document already exists, and a failing function or commit leaves nothing written.
+ * commit when the document already exists, and a failing function or commit leaves nothing written. Like the Firestore client, it
+ * runs the function again (up to 5 tries) when the function throws an error that carries a retryable code such as 14 (unavailable).
  */
+const RETRYABLE_CODES = new Set<unknown>([1, 2, 4, 8, 10, 13, 14, 16]);
 export function createFakeFirestore(): FakeFirestore {
   const docs = new Map<string, Record<string, unknown>>();
   let queue: Promise<unknown> = Promise.resolve();
@@ -68,7 +70,18 @@ export function createFakeFirestore(): FakeFirestore {
             overwrites.push([pathOf(ref), data]);
           },
         };
-        const result = await update(transaction);
+        let result: T;
+        for (let attempt = 1; ; attempt += 1) {
+          try {
+            result = await update(transaction);
+            break;
+          } catch (error) {
+            const code = (error as { code?: unknown } | null)?.code;
+            if (attempt >= 5 || !RETRYABLE_CODES.has(code)) throw error;
+            staged.length = 0;
+            overwrites.length = 0;
+          }
+        }
         fake.beforeCommit?.(staged.map(([p]) => p));
         if (fake.failNextCommit !== undefined) {
           const error = fake.failNextCommit;

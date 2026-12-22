@@ -165,4 +165,29 @@ describe('createFirestoreEventStore', () => {
       createFirestoreEventStore(db).runOnce(RECORD, () => Promise.resolve()),
     ).rejects.toThrow('permission denied');
   });
+
+  it('runs the work once and rejects with the original error when the work fails with a code the Firestore client would retry', async () => {
+    for (const code of [14, 10, 'unavailable']) {
+      const db = createFakeFirestore();
+      const failure = Object.assign(new Error('handler failed'), { code });
+      let runs = 0;
+      await expect(
+        createFirestoreEventStore(db).runOnce(RECORD, () => {
+          runs += 1;
+          return Promise.reject(failure);
+        }),
+      ).rejects.toBe(failure);
+      expect(runs).toBe(1);
+      expect(db.docs.size).toBe(0);
+    }
+  });
+
+  it('does not take a handler error with the already-exists code for a duplicate delivery', async () => {
+    const db = createFakeFirestore();
+    const failure = Object.assign(new Error('handler failed'), { code: 6 });
+    await expect(
+      createFirestoreEventStore(db).runOnce(RECORD, () => Promise.reject(failure)),
+    ).rejects.toBe(failure);
+    expect(db.docs.size).toBe(0);
+  });
 });
