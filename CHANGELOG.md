@@ -8,6 +8,8 @@ Notable changes to this repository, newest first.
 
 - Function kit installs must also add `payment_intent.processing` to their Stripe webhook endpoint (#678). An install made before that event was listed does not receive processing payments until it is added. The events are listed under Events to enable in the installation guide.
 
+- A Firestore error raised inside a handler no longer reruns every handler (#680). The Firestore client runs a transaction function again when its error carries a retryable code such as 14 (unavailable), so the store now ends the transaction with an error that has no code and then rejects with the handler's own error. Each handler runs once per delivery, and Stripe still gets a 500 and sends the event again.
+
 - The documentation of `syncCatalogue` now says that a later run does not get past `maxItems` (#646). To sync a catalogue with more than 1000 active products or prices, set `maxItems` above both numbers. Nothing in how it runs changed.
 
 - The payment sheet no longer answers with a payment that is already paid or canceled (#639). A second call for the same user, price and amount inside ten minutes got the first response back from Stripe. The function now reads the intent again and makes a new one when the old one is finished.

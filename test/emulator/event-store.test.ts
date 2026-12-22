@@ -52,6 +52,22 @@ describe('Firestore event store on the emulator', () => {
     expect((await db.collection(collection).doc('evt_test_2').get()).exists).toBe(true);
   });
 
+  it('runs the work once when it fails with a code the Firestore client retries, and rejects with that error', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('events');
+    const store = createFirestoreEventStore(db, { collection });
+    const failure = Object.assign(new Error('handler failed'), { code: 14 });
+    let runs = 0;
+    await expect(
+      store.runOnce(record('evt_test_retry'), () => {
+        runs += 1;
+        return Promise.reject(failure);
+      }),
+    ).rejects.toBe(failure);
+    expect(runs).toBe(1);
+    expect((await db.collection(collection).doc('evt_test_retry').get()).exists).toBe(false);
+  });
+
   it('records the event once when two deliveries arrive at the same time (the work may be tried twice and so must be repeat-safe)', async () => {
     const db = emulatorDb();
     const collection = uniqueCollection('events');

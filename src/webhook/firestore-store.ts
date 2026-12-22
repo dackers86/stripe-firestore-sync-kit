@@ -32,6 +32,13 @@ const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const SKIP_CODE = /^[a-z_]{1,40}$/;
 const ALREADY_EXISTS = new Set<unknown>([6, 'already-exists', 'ALREADY_EXISTS']);
 
+/** Thrown out of the transaction function when the work failed. It has no `code`, so the Firestore client does not run the function again. */
+class WorkFailed extends Error {
+  constructor() {
+    super('the work failed');
+  }
+}
+
 function isAlreadyExists(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -49,7 +56,9 @@ function isAlreadyExists(error: unknown): boolean {
  * Firestore time-to-live policy on that field can use. It never holds the event body.
  *
  * Firestore may run the transaction function more than once when two writers collide, so the work must be safe to repeat
- * (writing the current state of an object is). A second delivery that collides ends in the document existing, and answers false.
+ * (writing the current state of an object is). An error the work throws never causes that rerun: the client reruns a function
+ * whose error carries one of its retryable codes (for example 14, unavailable), so the store ends the transaction with an error
+ * that has no code and then rejects with the original error. A second delivery that collides ends in the document existing, and answers false.
  */
 export function createFirestoreEventStore(
   db: FirestoreDatabase,
@@ -64,10 +73,16 @@ export function createFirestoreEventStore(
   return {
     async runOnce(record: EventRecord, work: () => Promise<void>): Promise<boolean> {
       const ref = db.collection(collection).doc(record.id);
+      let failure: { readonly error: unknown } | undefined;
       try {
         return await db.runTransaction(async (transaction) => {
           if ((await transaction.get(ref)).exists) return false;
-          await work();
+          try {
+            await work();
+          } catch (error) {
+            failure = { error };
+            throw new WorkFailed();
+          }
           transaction.create(ref, {
             type: record.type,
             receivedAt: record.receivedAt,
@@ -82,6 +97,7 @@ export function createFirestoreEventStore(
           return true;
         });
       } catch (error) {
+        if (failure !== undefined) throw failure.error; // the work's own error, once, whatever its code
         if (isAlreadyExists(error)) return false; // another delivery created the record first
         throw error;
       }
