@@ -610,6 +610,8 @@ Every Stripe client factory takes a secret or restricted key of test or live mod
 
 Stripe lists events from the last 30 days, so a backfill reaches no further back. [^stripe-events-list]
 
+The default list holds only events that Stripe counts as undelivered. In a Stripe test account on 22 Dec 2026, an event made while an endpoint was deleted or not subscribed to its type was not in it, and one made while an endpoint was disabled was in it only in some tries. After an endpoint was off, was replaced, or had event types added, set `undeliveredOnly` to `false`: the run then lists every event of the chosen types from the last 30 days and skips those recorded before.
+
 A backfill holds every listed event in memory before it replays them, and lists the whole backlog on each run. Give the function that runs it enough memory and time for your largest backlog ([Firebase quotas and limits](https://firebase.google.com/docs/functions/quotas)). If the oldest events always fail, a run stops at `maxFailures` each time and does not reach the newer ones: fix the cause, or raise the limit.
 
 ## 8. Run it on the local emulators

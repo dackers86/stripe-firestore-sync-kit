@@ -19,7 +19,7 @@ tags: [webhook, reliability]
 ---
 # Backfill
 
-A missed event stays missed unless something fetches it. Stripe retries an undelivered event for up to three days in live mode and three times over a few hours in a sandbox.[^stripe-webhooks] It keeps events for 30 days, and the Events API can list them, including only those that are still pending or failed every delivery attempt, with `delivery_success=false`.[^stripe-events-list] Stripe's own guidance is to list the backlog, process it, and guard against processing the same event twice.[^stripe-undelivered]
+A missed event stays missed unless something fetches it. Stripe retries an undelivered event for up to three days in live mode and three times over a few hours in a sandbox.[^stripe-webhooks] It keeps events for 30 days, and the Events API can list them, including only those that are still pending or failed every delivery attempt, with `delivery_success=false`.[^stripe-events-list] Stripe's own guidance is to list the backlog, process it, and guard against processing the same event twice.[^stripe-undelivered] That filter does not reliably hold an event made while an endpoint was disabled, deleted or not subscribed to its type: in a Stripe test account on 22 Dec 2026 such an event was not listed with a deleted or unsubscribed endpoint, and was listed in two of six tries with a disabled one. After an endpoint was off, was replaced, or had event types added, run with `undeliveredOnly: false` and let the record of processed events skip the rest.
 
 ## What the job does
 

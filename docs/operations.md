@@ -22,7 +22,7 @@ const run = createBackfill({
 const result = await run(); // counts: listed, applied, skipped, duplicates, refused, failed
 ```
 
-Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. It is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md` (in the repository, not in the package).
+Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. By default the run lists only events that Stripe still counts as undelivered, which does not reliably include an event made while an endpoint was disabled, deleted or not subscribed to its type. After an endpoint was off, was replaced, or had event types added, run it with `undeliveredOnly: false`: it lists every event of those types from the last 30 days, and an event recorded before is skipped. Checked on 22 Dec 2026 in a Stripe test account, with one new customer event per try: with the endpoint deleted, or not subscribed to the event type, the event was not listed (one try each); with the endpoint disabled it was listed in two of six tries; with an enabled endpoint that did not answer it was listed. Live mode was not checked. The listing itself is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md` (in the repository, not in the package).
 
 ## Order of stored state
 

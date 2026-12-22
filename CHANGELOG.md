@@ -14,6 +14,8 @@ Notable changes to this repository, newest first.
 
 - A refund or dispute event for a payment that is seven days old or more and still has no payment document is now skipped (`payment_not_recorded`) and answered 200, instead of answered 500 on every delivery for up to 30 days (#683). A newer payment still waits for its document, as before.
 
+- The documentation of `createBackfill` no longer says that the default list holds events sent while an endpoint was off (#682). In a Stripe test account an event made while the endpoint was deleted or not subscribed to its type was not listed, and one made while it was disabled was listed only in some tries. The pages now say to run with `undeliveredOnly: false` after an endpoint was off, replaced or given more event types, with the date of the check.
+
 - The documentation of `syncCatalogue` now says that a later run does not get past `maxItems` (#646). To sync a catalogue with more than 1000 active products or prices, set `maxItems` above both numbers. Nothing in how it runs changed.
 
 - The payment sheet no longer answers with a payment that is already paid or canceled (#639). A second call for the same user, price and amount inside ten minutes got the first response back from Stripe. The function now reads the intent again and makes a new one when the old one is finished.
