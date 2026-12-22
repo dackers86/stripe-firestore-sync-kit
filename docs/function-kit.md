@@ -132,7 +132,7 @@ The kit logs fixed codes and the Stripe event id and type, and the subscription 
 
 A kit instance deploys its functions with the prefix `kit-<instance>-`. For an instance named `stripe` they are `kit-stripe-stripeWebhook`, `kit-stripe-createCheckoutSession` and `kit-stripe-createPortalSession` ([deploying a kit](https://firebase.google.com/docs/extensions/migration-best-practices)). Use these names:
 
-- Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe. On the emulator it is `http://127.0.0.1:5001/<project id>/<region>/kit-<instance>-stripeWebhook`.
+- Register the address of `kit-<instance>-stripeWebhook` as the webhook endpoint in Stripe, and enable the event types listed under [Events to enable](installation-guide.md#3-the-webhook-endpoint) for the parts you use. On the emulator it is `http://127.0.0.1:5001/<project id>/<region>/kit-<instance>-stripeWebhook`.
 - A client calls the two callable functions by the same prefixed names, for example `httpsCallable(functions, 'kit-stripe-createCheckoutSession')`.
 - `firebase functions:list` lists them, and `firebase deploy --only functions:<instance>` deploys one instance.
 
