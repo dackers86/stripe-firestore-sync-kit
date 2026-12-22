@@ -39,7 +39,7 @@ const intent = (o: Partial<PaymentIntentObject> = {}): PaymentIntentObject => ({
   amount: 1900,
   currency: 'gbp',
   livemode: false,
-  created: 1,
+  created: NOW_S - 3600,
   customer: null,
   metadata: { firebaseUid: 'user_test_1' },
   ...o,
@@ -171,6 +171,34 @@ describe('charge.refunded', () => {
     db.docs.set(DOC, { ...PAYMENT });
     expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).status).toBe(200);
     expect(db.docs.get(DOC)).toMatchObject({ refunded: true });
+  });
+
+  it('skips a refund, without a retry, when the payment is old and still has no document', async () => {
+    const old = intent({ created: NOW_S - 8 * 24 * 3600 });
+    const { send, events, logs } = setup({ intents: { pi_test_0001: old } }, false);
+    expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).body).toEqual({
+      received: true,
+      outcome: 'skipped',
+    });
+    expect(events.get('evt_test_r1')?.outcome).toBe('skipped');
+    expect(logs.at(-1)).toMatchObject({ reason: 'payment_not_recorded' });
+  });
+
+  it('skips a dispute, without a retry, when the payment is old and still has no document', async () => {
+    const old = intent({ created: NOW_S - 8 * 24 * 3600 });
+    const { send, events, logs } = setup({ intents: { pi_test_0001: old } }, false);
+    expect(
+      (await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' })).status,
+    ).toBe(200);
+    expect(events.get('evt_test_d1')?.outcome).toBe('skipped');
+    expect(logs.at(-1)).toMatchObject({ reason: 'payment_not_recorded' });
+  });
+
+  it('still answers 500 when the payment is just under a week old and has no document', async () => {
+    const recent = intent({ created: NOW_S - 6 * 24 * 3600 });
+    const { send, events } = setup({ intents: { pi_test_0001: recent } }, false);
+    expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).status).toBe(500);
+    expect(events.size()).toBe(0);
   });
 
   it('skips, without a retry, when the payment has no document because it has no user id', async () => {

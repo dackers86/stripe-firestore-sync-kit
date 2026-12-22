@@ -43,7 +43,7 @@ function lateEvents(erased?: ErasedUserStore) {
     amount: 100,
     currency: 'gbp',
     livemode: false,
-    created: 1,
+    created: Math.floor(Date.now() / 1000),
     metadata: { firebaseUid: UID },
   };
   const paymentHandlers = createPaymentHandlers({
