@@ -22,12 +22,18 @@ const ev = (n: number, over: Record<string, unknown> = {}): Record<string, unkno
   ...over,
 });
 
-/** A fake Events API over a newest-first list: it pages with starting_after and records every request. */
+/** A fake Events API over a newest-first list: it pages with starting_after and ending_before and records every request. */
 function fakeApi(all: readonly Record<string, unknown>[]) {
   const calls: EventsListParams[] = [];
   const api: EventsApi = {
     list(params) {
       calls.push(params);
+      if (params.ending_before !== undefined) {
+        // the page of events just newer than the cursor, still newest first
+        const at = all.findIndex((e) => e['id'] === params.ending_before);
+        const from = Math.max(0, at - params.limit);
+        return Promise.resolve({ data: all.slice(from, at), has_more: from > 0 });
+      }
       let from = 0;
       if (params.starting_after !== undefined)
         from = all.findIndex((e) => e['id'] === params.starting_after) + 1;
@@ -82,14 +88,27 @@ describe('createBackfill', () => {
       failed: 0,
       stopped: 'complete',
     });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(5);
     expect(calls[0]).toMatchObject({
       delivery_success: false,
       limit: 2,
       types: ['customer.subscription.updated'],
     });
     expect(calls[0]?.created.gte).toBe(NOW_S - EVENTS_RETENTION_DAYS * DAY + 3600);
-    expect(calls.map((c) => c.starting_after)).toEqual([undefined, 'evt_test_002', 'evt_test_004']);
+    expect(calls.map((c) => c.starting_after)).toEqual([
+      undefined,
+      'evt_test_002',
+      'evt_test_004',
+      undefined,
+      undefined,
+    ]);
+    expect(calls.map((c) => c.ending_before)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      'evt_test_005',
+      'evt_test_003',
+    ]);
     expect(seen).toEqual([
       'evt_test_005',
       'evt_test_004',
@@ -98,6 +117,71 @@ describe('createBackfill', () => {
       'evt_test_001',
     ]);
     expect(store.size()).toBe(5);
+  });
+
+  it('handles a large backlog page by page, from the oldest, without fetching it all before the first event is handled', async () => {
+    const all = Array.from({ length: 250 }, (_, i) => ev(i + 1));
+    const { api, calls } = fakeApi(all);
+    const handled: string[] = [];
+    const handledAtCall: number[] = [];
+    const watched: EventsApi = {
+      list(params) {
+        handledAtCall.push(handled.length);
+        return api.list(params);
+      },
+    };
+    const run = createBackfill({
+      events: watched,
+      process: (event) => {
+        handled.push(event.id);
+        return Promise.resolve({ status: 'recorded', outcome: 'applied' });
+      },
+      types: ['customer.subscription.updated'],
+      now: () => NOW,
+    });
+    expect(await run()).toMatchObject({ listed: 250, applied: 250, stopped: 'complete' });
+    expect(handled).toEqual(all.map((e) => e['id'] as string).reverse());
+    // the last request is made after 100 events were handled: the second page of events was not held back for it
+    expect(handledAtCall[handledAtCall.length - 1]).toBeGreaterThan(0);
+    expect(
+      calls.every((c) => c.starting_after === undefined || c.ending_before === undefined),
+    ).toBe(true);
+  });
+
+  it('stops asking for pages once the most events of a run are recorded', async () => {
+    const all = Array.from({ length: 450 }, (_, i) => ev(i + 1));
+    const { run, calls, seen } = setup(all, undefined, { maxEvents: 100 });
+    expect(await run()).toMatchObject({ listed: 450, applied: 100, stopped: 'max_events' });
+    expect(seen).toHaveLength(100);
+    // five pages to find the oldest event, one page of 100 to record: no request for the newer ones
+    expect(calls.filter((c) => c.ending_before !== undefined)).toHaveLength(1);
+  });
+
+  it('keeps one order across several batches of event types', async () => {
+    const types = Array.from({ length: 21 }, (_, i) => `type.${String(i)}`);
+    const first = Array.from({ length: 5 }, (_, i) => ev(i * 2 + 2, { type: 'type.0' }));
+    const second = Array.from({ length: 5 }, (_, i) => ev(i * 2 + 1, { type: 'type.20' }));
+    const sources = [fakeApi(first), fakeApi(second)];
+    const events: EventsApi = {
+      list: (params) =>
+        sources[params.types.length === 20 ? 0 : 1]?.api.list(params) ??
+        Promise.reject(new Error('none')),
+    };
+    const handled: string[] = [];
+    const run = createBackfill({
+      events,
+      process: (event) => {
+        handled.push(event.id);
+        return Promise.resolve({ status: 'recorded', outcome: 'applied' });
+      },
+      types,
+      pageSize: 2,
+      now: () => NOW,
+    });
+    expect(await run()).toMatchObject({ listed: 10, applied: 10, stopped: 'complete' });
+    expect(handled).toEqual(
+      Array.from({ length: 10 }, (_, i) => `evt_test_${String(10 - i).padStart(3, '0')}`),
+    );
   });
 
   it('skips an event that was recorded before, so a second run does no work', async () => {

@@ -14,6 +14,8 @@ export interface EventsListParams {
   /** When false, only events that are still pending or failed every delivery attempt to a webhook endpoint. */
   readonly delivery_success?: boolean;
   readonly starting_after?: string;
+  /** Fetches the page of events just newer than this one (still newest first); not sent together with `starting_after`. */
+  readonly ending_before?: string;
   readonly limit: number;
 }
 
@@ -37,7 +39,7 @@ export interface BackfillOptions {
   readonly undeliveredOnly?: boolean;
   /**
    * The most events one run records (default 1000). Events recorded before, refused or failed do not count, so later runs reach the rest of
-   * a backlog. Every run still lists the whole backlog.
+   * a backlog. Every run still pages through the whole backlog once to find its oldest event, but holds only a page of events at a time.
    */
   readonly maxEvents?: number;
   /**
@@ -73,10 +75,24 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
+type RawEvent = Record<string, unknown>;
+
+const createdOf = (event: RawEvent): number =>
+  typeof event['created'] === 'number' ? event['created'] : 0;
+const idOf = (event: RawEvent | undefined): string | undefined => {
+  const id = event?.['id'];
+  return typeof id === 'string' ? id : undefined;
+};
+/** Oldest first; events of the same second by id. */
+const oldestFirst = (a: RawEvent, b: RawEvent): number =>
+  createdOf(a) - createdOf(b) || String(a['id']).localeCompare(String(b['id']));
+
 /**
  * Builds a job that recovers missed events. It lists events through the Events API (by default only undelivered ones, from the last 30 days, in
- * pages), puts them in order from the oldest, and runs each through the same processor the webhook uses, so an event that was recorded before is
- * skipped and running the job twice changes nothing the second time. An event that is not in the mode of the events client is refused.
+ * pages), runs them through the same processor the webhook uses from the oldest, and so an event that was recorded before is skipped and
+ * running the job twice changes nothing the second time. An event that is not in the mode of the events client is refused. Stripe lists newest
+ * first, so a run pages to the oldest event keeping only the last page, then pages back towards the newest with `ending_before` and handles
+ * each page as it arrives: it never holds more than a page for each batch of 20 event types.
  */
 export function createBackfill(options: BackfillOptions): () => Promise<BackfillResult> {
   const now = options.now ?? Date.now;
@@ -92,26 +108,39 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
   if (options.types.length === 0) throw new RangeError('types must list at least one event type');
 
   const mode = clientMode(options.events);
+  const types = [...new Set(options.types)];
 
   return async () => {
     const cutoff = Math.floor(now() / 1000) - EVENTS_RETENTION_DAYS * 86_400 + MARGIN_SECONDS;
-    const found = new Map<string, Record<string, unknown>>();
-    let stopped: BackfillResult['stopped'] = 'complete';
-    for (const types of chunks(options.types, MAX_TYPES_PER_REQUEST)) {
+    const progress = { listed: 0, reachedLimit: false };
+
+    const list = async (params: EventsListParams): Promise<EventsPage> => {
+      try {
+        return await options.events.list(params);
+      } catch {
+        throw new Error('events_list_failed');
+      }
+    };
+
+    /** The events of one batch of types, oldest first. */
+    async function* oneBatch(batch: readonly string[]): AsyncGenerator<RawEvent> {
+      const base = {
+        types: batch,
+        created: { gte: cutoff },
+        ...(options.undeliveredOnly === false ? {} : { delivery_success: false }),
+        limit,
+      };
+      // Newest to oldest: count the events and keep only the page that holds the oldest ones.
       let after: string | undefined;
-      for (;;) {
-        let page: EventsPage;
-        try {
-          page = await options.events.list({
-            types,
-            created: { gte: cutoff },
-            ...(options.undeliveredOnly === false ? {} : { delivery_success: false }),
-            ...(after === undefined ? {} : { starting_after: after }),
-            limit,
-          });
-        } catch {
-          throw new Error('events_list_failed');
-        }
+      let kept: RawEvent[] = [];
+      let keptNewest: string | undefined;
+      let keptIsFirstPage = true;
+      for (let pageNumber = 1; ; pageNumber += 1) {
+        const page = await list({
+          ...base,
+          ...(after === undefined ? {} : { starting_after: after }),
+        });
+        const inRange: RawEvent[] = [];
         let reachedLimit = false;
         for (const raw of page.data) {
           const created = raw['created'];
@@ -119,53 +148,87 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
             reachedLimit = true; // events come newest first: everything after this one is older still
             break;
           }
-          const id = raw['id'];
-          if (typeof id === 'string') found.set(id, raw);
+          if (idOf(raw) !== undefined) inRange.push(raw);
         }
-        const last = page.data[page.data.length - 1];
-        const lastId = last?.['id'];
+        progress.listed += inRange.length;
+        if (inRange.length > 0) {
+          kept = inRange;
+          keptNewest = idOf(page.data[0]);
+          keptIsFirstPage = pageNumber === 1;
+        }
         if (reachedLimit) {
-          stopped = 'retention_limit';
+          progress.reachedLimit = true;
           break;
         }
-        if (!page.has_more || typeof lastId !== 'string') break;
+        const lastId = idOf(page.data[page.data.length - 1]);
+        if (!page.has_more || lastId === undefined) break;
         after = lastId;
+      }
+      yield* [...kept].sort(oldestFirst);
+      // Oldest to newest: each page just newer than the one before, handled before the next is asked for.
+      let before = keptIsFirstPage ? undefined : keptNewest;
+      while (before !== undefined) {
+        const page = await list({ ...base, ending_before: before });
+        yield* page.data.filter((raw) => idOf(raw) !== undefined).sort(oldestFirst);
+        before = page.has_more ? idOf(page.data[0]) : undefined;
       }
     }
 
-    const ordered = [...found.values()].sort((a, b) => {
-      const ca = typeof a['created'] === 'number' ? a['created'] : 0;
-      const cb = typeof b['created'] === 'number' ? b['created'] : 0;
-      return ca - cb || String(a['id']).localeCompare(String(b['id']));
-    });
-    const tally = { applied: 0, skipped: 0, duplicates: 0, refused: 0, failed: 0 };
-    let failedInARow = 0;
-    for (const raw of ordered) {
-      // Only events recorded now count: ones recorded before stay listed at Stripe, and counting them would hide the rest for good.
-      if (tally.applied + tally.skipped >= maxEvents) {
-        stopped = 'max_events';
-        break;
-      }
-      const parsed = parseEventFields(raw, mode);
-      if (parsed.kind !== 'event') {
-        tally.refused += 1;
-        continue;
-      }
-      try {
-        const result = await options.process(parsed.event);
-        failedInARow = 0;
-        if (result.status === 'duplicate') tally.duplicates += 1;
-        else if (result.outcome === 'applied') tally.applied += 1;
-        else tally.skipped += 1;
-      } catch {
-        tally.failed += 1;
-        failedInARow += 1;
-        if (failedInARow >= maxFailures) {
-          stopped = 'max_failures';
+    const streams = chunks(types, MAX_TYPES_PER_REQUEST).map((batch) => oneBatch(batch));
+    const heads: IteratorResult<RawEvent, undefined>[] = [];
+    try {
+      for (const stream of streams) heads.push(await stream.next());
+      let stopped: BackfillResult['stopped'] = progress.reachedLimit
+        ? 'retention_limit'
+        : 'complete';
+      const tally = { applied: 0, skipped: 0, duplicates: 0, refused: 0, failed: 0 };
+      let failedInARow = 0;
+      let previousId: string | undefined;
+      for (;;) {
+        // the oldest event among the batches
+        let pick = -1;
+        heads.forEach((head, index) => {
+          if (head.done === true) return;
+          const best = heads[pick];
+          if (pick < 0 || (best?.done === false && oldestFirst(head.value, best.value) < 0))
+            pick = index;
+        });
+        const stream = streams[pick];
+        const head = heads[pick];
+        if (stream === undefined || head === undefined || head.done === true) break;
+        const raw = head.value;
+        heads[pick] = await stream.next();
+        const id = idOf(raw);
+        if (id === previousId) continue; // the same event listed for two batches
+        previousId = id;
+        // Only events recorded now count: ones recorded before stay listed at Stripe, and counting them would hide the rest for good.
+        if (tally.applied + tally.skipped >= maxEvents) {
+          stopped = 'max_events';
           break;
         }
+        const parsed = parseEventFields(raw, mode);
+        if (parsed.kind !== 'event') {
+          tally.refused += 1;
+          continue;
+        }
+        try {
+          const result = await options.process(parsed.event);
+          failedInARow = 0;
+          if (result.status === 'duplicate') tally.duplicates += 1;
+          else if (result.outcome === 'applied') tally.applied += 1;
+          else tally.skipped += 1;
+        } catch {
+          tally.failed += 1;
+          failedInARow += 1;
+          if (failedInARow >= maxFailures) {
+            stopped = 'max_failures';
+            break;
+          }
+        }
       }
+      return { listed: progress.listed, ...tally, stopped };
+    } finally {
+      await Promise.all(streams.map((stream) => stream.return(undefined)));
     }
-    return { listed: found.size, ...tally, stopped };
   };
 }
