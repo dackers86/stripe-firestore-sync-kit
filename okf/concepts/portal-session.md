@@ -19,7 +19,7 @@ tags: [portal, security]
 ---
 # Customer portal session
 
-`createPortalSession` is a plain function: it takes the signed-in user's id and an optional return url and returns a result. It does not depend on Firebase and is not wired into a callable Cloud Function. The Stripe client it needs is `createPortalStripeClient`, which takes a secret or restricted key of test or live mode and refuses anything else before a client exists.
+`createPortalSession` is a plain function: it takes the signed-in user's id and an optional return url and returns a result. It does not depend on Firebase. The function kit wraps it in a callable function, and the checkout example does too (`openPortal`). The Stripe client it needs is `createPortalStripeClient`, which takes a secret or restricted key of test or live mode and refuses anything else before a client exists.
 
 ## Set up the portal first
 
@@ -63,7 +63,7 @@ A refusal carries the code and nothing else. Log lines carry a fixed code, never
 
 The tests use a fake Stripe client and the in-memory customer store, and no request is made to Stripe's API: an authenticated call returns a url for the caller's own customer, an unauthenticated call is refused, a return url that is not on the allowlist is refused before anything else is touched, a user with no customer is refused and nothing is created, and answers of the other mode and non-https answers are refused. The key check is tested with run-time built keys.
 
-Not verified: a call against Stripe's test sandbox or the emulator, the Dashboard configuration step itself, and a callable function that wraps this one.
+A call against Stripe's test API is in the integration suite (`test/integration/portal.test.ts`), which runs only when its test key is set. Not verified: the Dashboard configuration step itself, and a deployed callable function that wraps this one.
 
 [^stripe-portal-sessions]: Create a portal session (Stripe API reference, read 26 Nov 2026).
 [^stripe-portal-integrate]: Integrate the customer portal with the API (Stripe documentation, read 26 Nov 2026).
