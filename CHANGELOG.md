@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A Checkout call that replaces a session carrying the trial no longer loses the trial when a Stripe call fails (#697). If the old session cannot be expired it gets its trial mark back, so it still gives the trial back when it expires; if the old session was expired and the new one cannot be made, the claim that it carried is released, so the user can still get the trial.
+
 - The deployment checklist says that a live key takes real money, as the other pages do (#695).
 
 - The uninstall section of the operations guide says what an installed function kit leaves behind: its secrets, its source archives and its data, and how to remove each (#711).
