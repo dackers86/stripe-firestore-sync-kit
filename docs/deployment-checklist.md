@@ -12,7 +12,7 @@ The kit reads the mode from each key and uses only events and sessions in that m
 - Run `npm run doctor`. Its `api_key` check says whether the variable is set and is a test-mode secret key, and it never prints the value. See [doctor.md](doctor.md).
 - A publishable or malformed key makes the kit throw before any request, with a message that does not contain the key.
 
-Checked on a real project: the key and the signing secrets were held as function secrets and were never printed. Not checked: the refusal of a live or restricted key on the deployed project, which is tested with fake clients only.
+Checked on a real project: the key and the signing secrets were held as function secrets and were never printed. Not checked: how a live or restricted key behaves on the deployed project. The kit takes either key and uses its mode, so a live key takes real money; this is tested with fake clients only.
 
 ## 2. The webhook signing secret
 
@@ -85,4 +85,4 @@ Verified locally against the Stripe test API: `npm run test:integration` with a 
 
 Verified on a real test project, in one run: a packed install, real function secrets, signed test deliveries to the plain and the queued endpoint, a resent event, the Auth user-created and user-deleted functions, the time-to-live policy on `stripeEvents`, and the uninstall notes up to teardown.
 
-Not verified on a real project: checkout, claims, the mobile payment sheets, the backfill and catalogue sync functions, the erasure function, a delivery retried after a failure, a rolled signing secret, the rules as a client meets them, a second run, and anything with a real card. A test-mode project is all the kit supports.
+Not verified on a real project: checkout, claims, the mobile payment sheets, the backfill and catalogue sync functions, the erasure function, a delivery retried after a failure, a rolled signing secret, the rules as a client meets them, a second run, and anything with a real card. The kit takes live keys too, so keep the test and live projects separate; this list is written for a test-mode project.

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-The messages, answers and log codes the kit and its scripts produce, what causes each one and what to do. A message never contains a key or a secret value, and none of the steps needs one to be pasted into a file. Everything runs in Stripe test mode: a live key, a restricted key or a live-mode event is refused.
+The messages, answers and log codes the kit and its scripts produce, what causes each one and what to do. A message never contains a key or a secret value, and none of the steps needs one to be pasted into a file. The kit reads the mode from each key, and a live key takes real money, so start with a test-mode key. A live-mode event is refused by the webhook.
 
 ## Errors at start-up
 
