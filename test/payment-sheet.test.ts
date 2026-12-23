@@ -343,7 +343,7 @@ describe('createPaymentSheet: logs and secrets', () => {
     const text = JSON.stringify([s.logs, result]);
     for (const leak of [UID, PRICE, 'cus_', 'sk_test', 'ek_test', '1099', 'eur'])
       expect(text).not.toContain(leak);
-    expect(s.logs).toEqual([{ code: 'upstream_error' }]);
+    expect(s.logs).toEqual([{ code: 'upstream_error', errorClass: 'Error' }]);
   });
 
   it('a logger that throws never changes the answer', async () => {
