@@ -8,6 +8,17 @@ Use one Firebase project for test and another for live, each with its own Stripe
 
 The kit does not enforce this. It refuses events and objects whose mode differs from the key it was given, and nothing more.
 
+## Moving a project from a test key to a live key
+
+The stored mapping from a user to a Stripe customer does not say which mode its customer was made in. A test customer id is not found by a live key, so after a key is swapped inside one project, Checkout, both sheets and the portal answer `upstream_error` for every user who already has a mapping. Use a new Firebase project for live ([Separate projects](#separate-projects)). If you must keep one project:
+
+1. Stop the checkout, sheet and portal functions, or take the app's purchase buttons away, so that nothing writes while you work.
+2. Export what you want to keep, then delete the test-mode records the kit wrote: every collection in the list under [Uninstall and clean up](operations.md#uninstall-and-clean-up), but keep `stripeErasedUsers`, so that an erased user stays erased. Users keep their Firebase accounts; each user gets a live customer at their first checkout.
+3. Replace the key and the webhook signing secrets with the live ones, and add the live webhook endpoint.
+4. Deploy, then try one purchase with a card you own.
+
+A user who paid in test mode has nothing to carry over: the records of a test payment are not a live payment, and the kit does not move them.
+
 ## Restricted key permissions
 
 A restricted key gets `None`, `Read` or `Write` for each resource, the default is `None`, `Write` includes `Read`, and reading calls need `Read` while calls that create, change or delete need `Write` ([restricted keys](https://docs.stripe.com/keys/restricted-api-keys)). The calls below are read from the kit's code. The access column applies that rule to them; no restricted key has been tried with the kit, and the names the Dashboard uses for the resources were not checked.
