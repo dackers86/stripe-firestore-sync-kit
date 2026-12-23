@@ -5,6 +5,7 @@ import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 import { retryOnConflict } from '../retry-on-conflict.js';
+import { paymentStateOf } from './payment-state.js';
 
 export interface PaymentHandlersInput {
   readonly stripe: PaymentStripeClient;
@@ -20,7 +21,6 @@ export interface PaymentHandlersInput {
 
 const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
 const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
-const ERROR_CODE = /^[a-z0-9_]{1,60}$/;
 
 function objectOf(event: WebhookEvent): Record<string, unknown> | undefined {
   const data = event.data;
@@ -79,17 +79,7 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-    const code = intent.last_payment_error?.code;
-    const state: PaymentState = {
-      status: intent.status,
-      amount: intent.amount,
-      currency: intent.currency,
-      firebaseUid: uid,
-      ...(typeof intent.customer === 'string' ? { customerId: intent.customer } : {}),
-      created: intent.created,
-      observedAt,
-      failureCode: typeof code === 'string' && ERROR_CODE.test(code) ? code : null,
-    };
+    const state = paymentStateOf(intent, uid, observedAt);
     const written = await input.payments.apply(id, state, revision);
     return written === 'conflict' ? written : undefined;
   }

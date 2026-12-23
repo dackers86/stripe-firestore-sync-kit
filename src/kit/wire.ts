@@ -97,6 +97,7 @@ export function webhookHandlers(
       stripe: made.flags,
       erased,
       flags: createFirestorePaymentFlagStore(db),
+      payments: createFirestorePaymentStore(db),
       invoiceFlags: createFirestorePaymentFlagStore(db, { collection: 'stripeInvoices' }),
     }),
     createEntitlementHandlers({
