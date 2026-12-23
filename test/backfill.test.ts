@@ -87,6 +87,7 @@ describe('createBackfill', () => {
       refused: 0,
       failed: 0,
       stopped: 'complete',
+      last: { id: 'evt_test_001', created: NOW_S - 60 },
     });
     expect(calls).toHaveLength(5);
     expect(calls[0]).toMatchObject({
@@ -198,6 +199,7 @@ describe('createBackfill', () => {
       refused: 0,
       failed: 0,
       stopped: 'complete',
+      last: { id: 'evt_test_001', created: NOW_S - 60 },
     });
     expect(seen).toHaveLength(3);
   });

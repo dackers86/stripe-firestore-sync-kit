@@ -244,6 +244,7 @@ export { EVENTS_RETENTION_DAYS, createBackfill } from './backfill/backfill.js';
 export type {
   BackfillOptions,
   BackfillResult,
+  EventPosition,
   EventsApi,
   EventsListParams,
   EventsPage,
