@@ -4,6 +4,7 @@ import { answerRefusal, clientMode } from '../mode.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
+import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type PortalErrorCode =
@@ -14,6 +15,8 @@ export type PortalErrorCode =
   | 'url_not_allowed'
   | 'no_customer'
   | 'upstream_error'
+  /** Stripe refused the call in a way that trying again cannot fix: a revoked key, a key without the permission, or a missing portal configuration. */
+  | 'upstream_rejected'
   | 'live_mode_refused'
   | 'mode_mismatch';
 
@@ -24,6 +27,10 @@ export type PortalResult =
 /** A log line: a fixed code. Never a user id, customer, url or message. */
 export interface PortalLogEntry {
   readonly code: PortalErrorCode | 'session_created';
+  /** For a failed Stripe call: the class of the error (for example `StripePermissionError`), never its message. */
+  readonly errorClass?: string;
+  /** For a failed Stripe call: the code Stripe gave, when it is a short plain token. */
+  readonly errorCode?: string;
 }
 
 export interface PortalConfigInput {
@@ -107,8 +114,8 @@ export function createPortalSession(
       /* a failing logger never changes an answer */
     }
   };
-  const refuse = (code: PortalErrorCode): PortalResult => {
-    say({ code });
+  const refuse = (code: PortalErrorCode, error?: unknown): PortalResult => {
+    say({ code, ...(error === undefined ? {} : faultEntry(error)) });
     return { ok: false, code };
   };
 
@@ -126,8 +133,8 @@ export function createPortalSession(
     try {
       if (await isErased(config.erased, uid)) return refuse('user_erased');
       customer = await config.store.get(uid);
-    } catch {
-      return refuse('upstream_error');
+    } catch (error) {
+      return refuse('upstream_error', error);
     }
     if (customer === undefined) return refuse('no_customer');
 
@@ -151,7 +158,8 @@ export function createPortalSession(
           (found) => found.deleted,
           () => false,
         ));
-      return refuse(gone ? 'no_customer' : 'upstream_error');
+      if (gone) return refuse('no_customer');
+      return refuse(isRejectedByStripe(error) ? 'upstream_rejected' : 'upstream_error', error);
     }
   };
 }

@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
+import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import type { EventsApi, EventsListParams, EventsPage } from './backfill.js';
 import type { EventRetrieveApi } from '../webhook/replay-queued.js';
 
@@ -9,7 +10,7 @@ export interface EventsListClient {
   readonly events: {
     list(params: {
       types: string[];
-      created: { gte: number };
+      created: { gte: number; lte?: number };
       delivery_success?: boolean;
       starting_after?: string;
       ending_before?: string;
@@ -24,7 +25,10 @@ export function createEventsApi(client: EventsListClient): EventsApi {
     async list(params: EventsListParams): Promise<EventsPage> {
       const page = await client.events.list({
         types: [...params.types],
-        created: { gte: params.created.gte },
+        created: {
+          gte: params.created.gte,
+          ...(params.created.lte === undefined ? {} : { lte: params.created.lte }),
+        },
         ...(params.delivery_success === undefined
           ? {}
           : { delivery_success: params.delivery_success }),
@@ -45,7 +49,11 @@ export function createStripeEventsApi(
   secretKey: unknown,
 ): EventsApi & EventRetrieveApi & KeyedStripeClient {
   assertStripeApiKey(secretKey);
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const stripe = new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 2,
+    timeout: HANDLER_STRIPE_TIMEOUT_MS,
+  });
   return withKeyMode(secretKey, {
     ...createEventsApi({
       events: {

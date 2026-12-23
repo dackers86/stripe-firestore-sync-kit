@@ -53,10 +53,11 @@ The customer always comes from the store, keyed by the verified user id. A custo
 | The user has no Stripe customer | `no_customer` |
 | The `erased` store, when given, marks the user as erased | `user_erased` |
 | Stripe or the store failed, or the url is missing or not https | `upstream_error` |
+| Stripe refused the request itself (a 400, 401 or 403 answer), so a retry cannot fix it | `upstream_rejected` |
 | Test-mode key, answer not test mode | `live_mode_refused` |
 | Live-mode key, answer not live mode | `mode_mismatch` |
 
-A refusal carries the code and nothing else. Log lines carry a fixed code, never a user id, customer, url or error message.
+A refusal carries the code and nothing else. Log lines carry a fixed code, never a user id, customer, url or error message. A line for a Stripe fault adds the error type and code as fixed tokens (`errorClass`, `errorCode`); a class that is not a plain name is logged as `unknown` and a code that is not a short token is left out.
 
 ## What was tested
 

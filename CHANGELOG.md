@@ -10,6 +10,10 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The payment sheet no longer hands out a payment intent that is still processing, and makes no second one beside it (#698). The call answers the new fixed code `payment_pending`; once the payment fails, the same intent is offered again. An app that lists the codes should add it.
+
+- A Checkout call that replaces a session carrying the trial no longer loses the trial when a Stripe call fails (#697). If the old session cannot be expired it gets its trial mark back, so it still gives the trial back when it expires; if the old session was expired and the new one cannot be made, the claim that it carried is released, so the user can still get the trial.
+
 - The Stripe clients that a user waits on (Checkout, the portal, the payment sheet and the subscription sheet) now give each try of a call 10 seconds instead of the Stripe library's 80, and the function kit's two callables state their 60-second time limit (#705). The installation guide describes the limits.
 
 - The deployment checklist says that a live key takes real money, as the other pages do (#695).
@@ -21,6 +25,12 @@ Notable changes to this repository, newest first.
 - The payment sheet page no longer says that every call creates a new payment intent. A repeat call for the same user, price and amount inside the ten-minute window gets the same intent back (#699).
 
 - The replay no longer gives a record up after five hourly runs (#696). It counted every job it put on the queue as an attempt, so a worker fault of five hours used them all. It now keeps the time of the last replay (`replayLastAt`) and replays a record again only 1, 2, 4, 8 and then 24 hours after the one before (`REPLAY_SPACING_HOURS`), so a fault can last about 39 hours before a record is given up; the operations guide says so. A run in which at least 5 records at the limit are most of those listed gives none up and logs `replay_give_up_held` once. `findGivenUp` on both ledgers lists the given-up records, and `requeueGivenUpEvents` puts them back in the replay in bulk.
+
+- A failed Stripe call in the portal, payment sheet and subscription sheet now logs the class and code of the Stripe error as fixed tokens, as the webhook logs do (#702). A call that Stripe refused itself (a 400, 401 or 403 answer, such as a revoked key or a missing portal configuration) answers the new code `upstream_rejected`, which the portal function maps to `failed-precondition`; a fault that waiting can pass still answers `upstream_error`. An app that lists the codes should add `upstream_rejected`.
+
+- A refund or dispute that arrives a week or more after its payment, before the payment document is written, no longer loses its flag (#694). `createFlagHandlers` takes an optional `payments` store (the function kit passes it): the handler then writes the payment document from the PaymentIntent it fetched and sets the flag, instead of skipping the event. A refund or dispute on a subscription invoice that has no document after a week is now skipped with the fixed code `invoice_not_recorded` instead of failing on every delivery (#703); its flag is not kept, because the invoice handlers write that document.
+
+- A backfill run can now be limited with `since` and `until` and resumed from the `last` event the run before handled (`resumeAfter`), so a busy account no longer pages through 30 days of events in every run (#701). The events client now gives each try of a Stripe call 10 seconds, like the clients of the webhook handlers.
 
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
 

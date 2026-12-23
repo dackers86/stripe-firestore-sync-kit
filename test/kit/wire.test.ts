@@ -153,21 +153,30 @@ describe('function kit webhook wiring', () => {
     expect(records()).toEqual([]);
   });
 
-  it.each([[{ paymentCreated: Math.floor(Date.now() / 1000) - 60 }], [{ paymentUid: undefined }]])(
-    'fails the delivery while the record to flag is missing, so it is sent again',
-    async (options) => {
-      const { db, send } = setup(options);
-      expect((await send('charge.refunded', { id: 'ch_test_0001' })).status).toBe(500);
-      expect([...db.docs.keys()]).toEqual([]);
-    },
-  );
+  it('fails the delivery while the record to flag is missing and the payment is recent, so it is sent again', async () => {
+    const { db, send } = setup({ paymentCreated: Math.floor(Date.now() / 1000) - 60 });
+    expect((await send('charge.refunded', { id: 'ch_test_0001' })).status).toBe(500);
+    expect([...db.docs.keys()]).toEqual([]);
+  });
 
-  it('skips the event when the payment is old and its record is still missing', async () => {
-    const { db, send } = setup();
+  it('skips the event, with no record written, when the invoice record is missing and the invoice is old', async () => {
+    const { send, records } = setup({ paymentUid: undefined });
     expect((await send('charge.refunded', { id: 'ch_test_0001' })).body).toMatchObject({
       outcome: 'skipped',
     });
-    expect(db.docs.has(PAYMENT_DOC)).toBe(false);
+    expect(records()).toEqual([]);
+  });
+
+  it('writes the payment record from the fetched payment and flags it when the payment is old and its record is missing', async () => {
+    const { db, send } = setup();
+    expect((await send('charge.refunded', { id: 'ch_test_0001' })).body).toMatchObject({
+      outcome: 'applied',
+    });
+    expect(db.docs.get(PAYMENT_DOC)).toMatchObject({
+      status: 'succeeded',
+      firebaseUid: 'user_test_1',
+      refunded: true,
+    });
   });
 
   it('writes nothing for a live event or a live object under a test key', async () => {

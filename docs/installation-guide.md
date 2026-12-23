@@ -540,7 +540,7 @@ For Checkout's [embedded form](https://docs.stripe.com/checkout/embedded/quickst
 | `configuration` | Portal configuration | The id of the portal configuration to use, from this config only.              | `bpc_` plus 1 to 200 characters of `A-Za-z0-9_`                                                            | none (Stripe uses the default configuration) |
 | `log`           | Log                  | Receives a fixed code for each answer.                                         | a function                                                                                                 | none                                         |
 
-The request carries `uid` (from the verified auth context, with the same rule as Checkout) and an optional `returnUrl`. Refusals are `unauthenticated`, `invalid_request`, `url_not_allowed`, `no_customer`, `user_erased` (only with the [`erased` store](user-erasure.md#a-sign-in-token-from-before-the-erasure)), `upstream_error`, `live_mode_refused` and `mode_mismatch`.
+The request carries `uid` (from the verified auth context, with the same rule as Checkout) and an optional `returnUrl`. Refusals are `unauthenticated`, `invalid_request`, `url_not_allowed`, `no_customer`, `user_erased` (only with the [`erased` store](user-erasure.md#a-sign-in-token-from-before-the-erasure)), `upstream_error`, `upstream_rejected`, `live_mode_refused` and `mode_mismatch`.
 
 ### Customer on user creation (`createCustomerOnUserCreated`)
 
@@ -609,6 +609,9 @@ Every Stripe client factory takes a secret or restricted key of test or live mod
 | `maxEvents` (backfill)       | Event limit      | Most events one run records. Events recorded before, refused events and failed events do not count. | whole number of at least 1                                                           | 1000    |
 | `maxFailures` (backfill)     | Failure limit    | Failures in a row after which a run stops. A recorded or duplicate event starts the count again.    | whole number of at least 1                                                           | 100     |
 | `pageSize` (backfill)        | Page size        | Events per request.                                                                                 | whole number from 1 to 100                                                           | 100     |
+| `since` (backfill)           | Start            | Only events created at or after this time, in seconds. Not before the 30 days Stripe keeps.         | whole number of seconds, 0 or more                                                   |
+| `until` (backfill)           | End              | Only events created at or before this time, in seconds.                                             | whole number of seconds, not before `since`                                          |
+| `resumeAfter` (backfill)     | Resume point     | The `last` of the run before: the run starts at its second and leaves out the events up to it.      | an event id and a whole number of seconds                                            |
 
 Stripe lists events from the last 30 days, so a backfill reaches no further back. [^stripe-events-list]
 
