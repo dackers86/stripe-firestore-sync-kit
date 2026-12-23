@@ -15,7 +15,7 @@ describe('createStripeClient: the calls made through the SDK', () => {
   it('builds the SDK client with the key, the pinned API version and two network retries', () => {
     createStripeClient(TEST_KEY);
     expect(sdk.constructed).toEqual([
-      [TEST_KEY, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 }],
+      [TEST_KEY, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2, timeout: 10_000 }],
     ]);
   });
 

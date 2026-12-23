@@ -67,6 +67,14 @@ describe('the webhook function of the kit', () => {
     expect(getApps()).toEqual([]);
   });
 
+  it('states the time limit of both callables, above the 10 second limit of a Stripe try', async () => {
+    const entry = await import('../../src/kit/index.js');
+    for (const callable of [entry.createCheckoutSession, entry.createPortalSession]) {
+      const endpoint = (callable as unknown as { __endpoint: Record<string, unknown> }).__endpoint;
+      expect(endpoint['timeoutSeconds']).toBe(60);
+    }
+  });
+
   it('reads the settings per request and handles a signed event', async () => {
     stub();
     const { db, use } = deps();

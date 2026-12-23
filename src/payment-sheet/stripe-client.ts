@@ -1,3 +1,4 @@
+import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import Stripe from 'stripe';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { isMissing } from '../catalogue/stripe-client.js';
@@ -13,7 +14,11 @@ export function createPaymentSheetStripeClient(
   secretKey: unknown,
 ): PaymentSheetStripeClient & KeyedStripeClient {
   assertStripeApiKey(secretKey);
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const stripe = new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 2,
+    timeout: HANDLER_STRIPE_TIMEOUT_MS,
+  });
   return withKeyMode(secretKey, {
     customers: {
       create: (params, options) => stripe.customers.create(params, options),
