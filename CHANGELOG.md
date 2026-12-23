@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The payment sheet page no longer says that every call creates a new payment intent. A repeat call for the same user, price and amount inside the ten-minute window gets the same intent back (#699).
+
 - The Stripe clients that the webhook handlers use now give each try of a call 10 seconds instead of the Stripe library's 80, and the function kit's webhook function now states its 60-second time limit instead of leaving it to the platform (#684). The installation guide describes the limits.
 
 - A backfill no longer holds the whole backlog in memory (#687). A run still pages through the backlog once to find its oldest event, then pages back towards the newest and replays each page as it arrives, in the same order as before. It holds about one page of events for each group of 20 event types, and a run that reaches `maxEvents` stops asking for further pages. `listed` and the other counts are unchanged. A run now makes about twice as many list requests, and a Stripe error part way through ends it after some events were already recorded; the next run skips them. `EventsApi.list` now also receives `ending_before`: a custom events source must pass it on to Stripe's list call.
