@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STRIPE_API_VERSION } from '../src/checkout/stripe-client.js';
+import { createStripeEventsApi } from '../src/backfill/stripe-events.js';
 import { createCatalogueStripeClient } from '../src/catalogue/stripe-client.js';
 import { createCustomerRecordsStripeClient } from '../src/customers/stripe-client.js';
 import { createEntitlementsStripeClient } from '../src/entitlements/stripe-client.js';
@@ -28,6 +29,7 @@ const HANDLER_CLIENTS: ReadonlyArray<readonly [string, (key: unknown) => unknown
   ['checkout sessions', createSessionStripeClient],
   ['payments', createPaymentStripeClient],
   ['subscriptions', createStripeSubscriptionSource],
+  ['events (backfill and replay)', createStripeEventsApi],
 ];
 
 describe('the Stripe clients of the webhook handlers', () => {
