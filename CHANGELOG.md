@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A refund or dispute that arrives a week or more after its payment, before the payment document is written, no longer loses its flag (#694). `createFlagHandlers` takes an optional `payments` store (the function kit passes it): the handler then writes the payment document from the PaymentIntent it fetched and sets the flag, instead of skipping the event. A refund or dispute on a subscription invoice that has no document after a week is now skipped with the fixed code `invoice_not_recorded` instead of failing on every delivery (#703); its flag is not kept, because the invoice handlers write that document.
+
 - The Stripe clients that the webhook handlers use now give each try of a call 10 seconds instead of the Stripe library's 80, and the function kit's webhook function now states its 60-second time limit instead of leaving it to the platform (#684). The installation guide describes the limits.
 
 - A backfill no longer holds the whole backlog in memory (#687). A run still pages through the backlog once to find its oldest event, then pages back towards the newest and replays each page as it arrives, in the same order as before. It holds about one page of events for each group of 20 event types, and a run that reaches `maxEvents` stops asking for further pages. `listed` and the other counts are unchanged. A run now makes about twice as many list requests, and a Stripe error part way through ends it after some events were already recorded; the next run skips them. `EventsApi.list` now also receives `ending_before`: a custom events source must pass it on to Stripe's list call.
