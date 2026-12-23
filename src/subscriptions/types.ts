@@ -30,6 +30,16 @@ export interface SubscriptionSnapshot {
     readonly behavior: string;
     readonly resumesAt: number | null;
   } | null;
+  /**
+   * Stripe's `collection_details.requires_attention`: why an invoice of the subscription cannot collect payment, or null when nothing needs attention. The status does not
+   * change for it, so an `active` subscription can have an invoice that cannot be finalized. `reason` is Stripe's word (`failed_invoice_finalization`),
+   * `invoiceId` the invoice that failed and `failedAt` when, in seconds since the epoch; either is null when Stripe gives none. Absent is read as null.
+   */
+  readonly requiresAttention?: {
+    readonly reason: string;
+    readonly invoiceId: string | null;
+    readonly failedAt: number | null;
+  } | null;
   readonly livemode: boolean;
 }
 
@@ -49,6 +59,12 @@ export interface StoredSubscription {
   readonly trialEnd: Date | null;
   readonly items: readonly SubscriptionItem[];
   readonly pauseCollection: { readonly behavior: string; readonly resumesAt: Date | null } | null;
+  /** What needs attention on the subscription (see `SubscriptionSnapshot`), with the failure time as a date; null when nothing does. */
+  readonly requiresAttention: {
+    readonly reason: string;
+    readonly invoiceId: string | null;
+    readonly failedAt: Date | null;
+  } | null;
   /** When Stripe created the subscription; null for a state stored before the kit kept it. */
   readonly created: Date | null;
   /** Milliseconds since the epoch at which the subscription was fetched from Stripe. */

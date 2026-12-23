@@ -36,6 +36,16 @@ export interface RetrievedSubscription {
     readonly behavior: string;
     readonly resumes_at: number | null;
   } | null;
+  /** Null or absent when no invoice needs attention. `invoice` is an id, or the invoice when it was expanded. */
+  readonly collection_details?: {
+    readonly requires_attention?: {
+      readonly reason?: string;
+      readonly failed_invoice_finalization?: {
+        readonly invoice?: string | { readonly id: string } | null;
+        readonly failed_at?: number | null;
+      } | null;
+    } | null;
+  } | null;
 }
 
 /** The one Stripe call the source makes. */
@@ -61,6 +71,21 @@ function pauseOf(pause: RetrievedSubscription['pause_collection']) {
   return {
     behavior: pause.behavior,
     resumesAt: isCount(pause.resumes_at) ? pause.resumes_at : null,
+  };
+}
+
+/** What needs attention, as it is kept: Stripe's reason word, the failed invoice's id and the failure time, else nothing. */
+function attentionOf(details: RetrievedSubscription['collection_details']) {
+  const attention = details?.requires_attention;
+  if (attention === undefined || attention === null) return null;
+  if (typeof attention.reason !== 'string' || !WORD.test(attention.reason)) return null;
+  const failed = attention.failed_invoice_finalization;
+  const invoice = failed?.invoice;
+  const invoiceId = typeof invoice === 'string' ? invoice : (invoice?.id ?? null);
+  return {
+    reason: attention.reason,
+    invoiceId: typeof invoiceId === 'string' && invoiceId !== '' ? invoiceId : null,
+    failedAt: isCount(failed?.failed_at) ? failed.failed_at : null,
   };
 }
 
@@ -92,6 +117,7 @@ export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSna
         : [{ priceId: item.price.id, quantity: isCount(item.quantity) ? item.quantity : null }],
     ),
     pauseCollection: pauseOf(subscription.pause_collection),
+    requiresAttention: attentionOf(subscription.collection_details),
     livemode: subscription.livemode,
   };
 }
