@@ -365,10 +365,12 @@ describe('the installation guide matches the code', () => {
     expect(typeof kit.createQueuedEventReplay).toBe('function');
     expect(Object.keys(kit.createMemoryEventLedger()).sort()).toEqual([
       'complete',
+      'findGivenUp',
       'findQueued',
       'get',
       'recordReplayAttempt',
       'recordReplayFailure',
+      'requeueGivenUp',
       'reserve',
       'size',
       'status',

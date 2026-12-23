@@ -59,9 +59,14 @@ export interface QueuedEventReplayResult {
    * the queue (their handler keeps failing). They stay `queued` and later runs leave them out.
    */
   readonly givenUp: number;
+  /** Records at the replay limit that this run left alone because most of the listed records were at it (logged once as `replay_give_up_held`). */
+  readonly held: number;
 }
 
 const MINUTE_MS = 60_000;
+
+/** Fewer records than this at the limit are always given up: a few records that keep failing are likely to be bad, not a fault of the worker. */
+export const REPLAY_HOLD_MINIMUM = 5;
 
 function requireMethods(value: unknown, names: readonly string[], what: string): void {
   for (const name of names) {
@@ -85,7 +90,7 @@ function wholeNumber(value: number, min: number, max: number, name: string): num
  * itself skips an event that is already finished, so a run that overlaps a retry, or two runs, record nothing twice. A replay that cannot succeed by waiting (Stripe no
  * longer has the event, or returns another id or type) is counted on
  * the record; a failed fetch or enqueue, or an event of another mode, is not, as a later run may well succeed. After `REPLAY_FAILURE_LIMIT` of them the ledger no longer lists the record, so it stops taking a place in each run. Each event put on the queue is counted on the record too: one still `queued`
- * after `REPLAY_ATTEMPT_LIMIT` replays is given up by the next run, which logs `replay_given_up` once and puts nothing on the queue. Run it on a schedule.
+ * after `REPLAY_ATTEMPT_LIMIT` replays is given up by the first run that finds it due, which logs `replay_given_up` once and puts nothing on the queue. A record is due again only `REPLAY_SPACING_HOURS` after its last replay (1, 2, 4, 8, then 24 hours), so an hourly schedule does not use its replays up in five runs. When at least `REPLAY_HOLD_MINIMUM` (5) records are at the limit and they are most of the records a run lists, the run gives none up and logs `replay_give_up_held` once. Run it on a schedule.
  */
 export function createQueuedEventReplay(
   options: QueuedEventReplayOptions,
@@ -101,8 +106,21 @@ export function createQueuedEventReplay(
 
   return async () => {
     const before = new Date(now() - minAgeMs).toISOString();
-    const records = await options.ledger.findQueued(before, maxEvents);
-    const tally = { enqueued: 0, finished: 0, unavailable: 0, refused: 0, failed: 0, givenUp: 0 };
+    const nowMs = now();
+    const records = await options.ledger.findQueued(before, maxEvents, nowMs);
+    // When most of what the run lists has used its replays, the cause is more likely a fault in the worker than in every record: give none up.
+    const atLimit = records.filter((r) => (r.replayAttempts ?? 0) >= REPLAY_ATTEMPT_LIMIT).length;
+    const holding = atLimit >= REPLAY_HOLD_MINIMUM && atLimit * 2 > records.length;
+    if (holding && options.ledger.recordReplayAttempt) log({ code: 'replay_give_up_held' });
+    const tally = {
+      enqueued: 0,
+      finished: 0,
+      unavailable: 0,
+      refused: 0,
+      failed: 0,
+      givenUp: 0,
+      held: 0,
+    };
     /** Counts a replay that cannot succeed by waiting on the record, and logs it once when it was the last the record gets. */
     const countFailure = async (ids: { eventId: string; type: string }, lastError: string) => {
       try {
@@ -127,6 +145,11 @@ export function createQueuedEventReplay(
           (record.replayAttempts ?? 0) >= REPLAY_ATTEMPT_LIMIT &&
           options.ledger.recordReplayAttempt
         ) {
+          if (holding) {
+            // Most records of this run are at the limit: leave this one as it is, replay nothing, and let a later run decide.
+            tally.held += 1;
+            continue;
+          }
           // Replays of this record were put on the queue and it is still queued: its handler keeps failing. Counting once more takes it out of the listing.
           try {
             const result = await options.ledger.recordReplayAttempt(record.id);
@@ -168,7 +191,7 @@ export function createQueuedEventReplay(
         tally.enqueued += 1;
         log({ code: 'replay_enqueued', ...ids });
         try {
-          await options.ledger.recordReplayAttempt?.(record.id);
+          await options.ledger.recordReplayAttempt?.(record.id, new Date(nowMs).toISOString());
         } catch {
           // Not counted: the record is replayed once more than the limit at worst.
         }

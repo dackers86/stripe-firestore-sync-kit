@@ -14,6 +14,8 @@ Notable changes to this repository, newest first.
 
 - The payment sheet page no longer says that every call creates a new payment intent. A repeat call for the same user, price and amount inside the ten-minute window gets the same intent back (#699).
 
+- The replay no longer gives a record up after five hourly runs (#696). It counted every job it put on the queue as an attempt, so a worker fault of five hours used them all. It now keeps the time of the last replay (`replayLastAt`) and replays a record again only 1, 2, 4, 8 and then 24 hours after the one before (`REPLAY_SPACING_HOURS`), so a fault can last about 39 hours before a record is given up; the operations guide says so. A run in which at least 5 records at the limit are most of those listed gives none up and logs `replay_give_up_held` once. `findGivenUp` on both ledgers lists the given-up records, and `requeueGivenUpEvents` puts them back in the replay in bulk.
+
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
 
 - Pages that said a live or restricted key is refused now say that the key decides the mode and that a live key takes real money (#695). The wording check also covers the examples.
