@@ -19,6 +19,8 @@ export const SUBSCRIPTION_EVENT_TYPES = [
   'customer.subscription.pending_update_expired',
   'invoice.paid',
   'invoice.payment_failed',
+  'invoice.finalization_failed',
+  'invoice.finalized',
 ] as const;
 
 export interface SubscriptionSyncLog {
@@ -214,5 +216,7 @@ export function createSubscriptionHandlers(
     'customer.subscription.pending_update_expired': handle,
     'invoice.paid': handle,
     'invoice.payment_failed': handle,
+    'invoice.finalization_failed': handle,
+    'invoice.finalized': handle,
   });
 }

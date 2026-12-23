@@ -6,6 +6,7 @@ import {
   replaceDeletedCustomer,
 } from '../checkout/create-session.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
 import type { CheckoutMode, CustomerStore } from '../checkout/types.js';
 import { paymentIntentIdempotencyKey } from './payment-key.js';
 import type {
@@ -27,6 +28,8 @@ export type PaymentSheetErrorCode =
   | 'price_not_allowed'
   | 'price_not_supported'
   | 'upstream_error'
+  /** Stripe refused the call in a way that trying again cannot fix: a revoked key, a key without the permission, or a request Stripe will not accept. */
+  | 'upstream_rejected'
   | 'live_mode_refused'
   | 'mode_mismatch';
 
@@ -45,6 +48,10 @@ export type PaymentSheetResult =
 /** A log line: a fixed code. Never a user id, price, customer, amount, key or message. */
 export interface PaymentSheetLogEntry {
   readonly code: PaymentSheetErrorCode | 'payment_sheet_created';
+  /** For a failed Stripe call: the class of the error (for example `StripePermissionError`), never its message. */
+  readonly errorClass?: string;
+  /** For a failed Stripe call: the code Stripe gave, when it is a short plain token. */
+  readonly errorCode?: string;
 }
 
 export interface PaymentSheetConfigInput {
@@ -181,8 +188,8 @@ export function createPaymentSheet(
       /* a failing logger never changes an answer */
     }
   };
-  const refuse = (code: PaymentSheetErrorCode): PaymentSheetResult => {
-    say({ code });
+  const refuse = (code: PaymentSheetErrorCode, error?: unknown): PaymentSheetResult => {
+    say({ code, ...(error === undefined ? {} : faultEntry(error)) });
     return { ok: false, code };
   };
 
@@ -252,8 +259,8 @@ export function createPaymentSheet(
       if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: 'payment_sheet_created' });
       return { ok: true, clientSecret, ephemeralKeySecret: keySecret, customerId };
-    } catch {
-      return refuse('upstream_error');
+    } catch (error) {
+      return refuse(isRejectedByStripe(error) ? 'upstream_rejected' : 'upstream_error', error);
     }
   };
 }

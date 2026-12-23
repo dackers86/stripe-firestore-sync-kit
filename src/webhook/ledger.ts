@@ -46,6 +46,8 @@ export interface QueuedLedgerRecord {
   readonly receivedAt: string;
   /** How many times the replay has put this event on the queue again (0 or absent when it never has). */
   readonly replayAttempts?: number;
+  /** ISO 8601 time of the last replay put on the queue, when the ledger kept it. */
+  readonly replayLastAt?: string;
 }
 
 /** How many failed replays a `queued` record takes before the listing leaves it out, so it stops taking a place in each run. */
@@ -57,14 +59,65 @@ export const REPLAY_FAILURE_LIMIT = 5;
  */
 export const REPLAY_ATTEMPT_LIMIT = 5;
 
+/**
+ * The hours the replay waits after a replay of a record before it replays that record again, by how many replays it has had: 1 hour after the first, 2 after the
+ * second, then 4, 8 and 24. A fault that lasts a few hours cannot use up the attempts of a record, however often the replay runs. The record is given up at the
+ * first run that is due after the fifth replay, so about 39 hours after the first replay (1 + 2 + 4 + 8 + 24 hours, plus the time to the next run).
+ */
+export const REPLAY_SPACING_HOURS: readonly number[] = [1, 2, 4, 8, 24];
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * Whether a record that has had `attempts` replays, the last at `lastAt` (ISO 8601), is due for another at `nowMs`. A record that has had none, or has no time
+ * on it (one written before the time was kept), is always due.
+ */
+export function isReplayDue(attempts: number, lastAt: string | undefined, nowMs: number): boolean {
+  if (attempts < 1 || lastAt === undefined) return true;
+  const last = Date.parse(lastAt);
+  if (Number.isNaN(last)) return true;
+  const hours = REPLAY_SPACING_HOURS[Math.min(attempts, REPLAY_SPACING_HOURS.length) - 1] ?? 24;
+  return nowMs - last >= hours * HOUR_MS;
+}
+
 /** A ledger that can list the records still `queued`, for `createQueuedEventReplay`. Both ledgers of the kit can. */
 export interface QueuedRecordFinder {
   /**
    * Up to `limit` records still `queued` that were received before `before` (ISO 8601), oldest first. A record that has failed
    * `REPLAY_FAILURE_LIMIT` replays is left out, and so is a record given up after `REPLAY_ATTEMPT_LIMIT` queued replays; it stays `queued`. A record that has used all its
-   * attempts is still listed once, so the replay can give it up.
+   * attempts is still listed once, so the replay can give it up. With `nowMs`, a record whose last replay is more recent than `REPLAY_SPACING_HOURS` allows
+   * is left out too; it stays `queued` and is listed again when it is due.
    */
-  findQueued(before: string, limit: number): Promise<readonly QueuedLedgerRecord[]>;
+  findQueued(before: string, limit: number, nowMs?: number): Promise<readonly QueuedLedgerRecord[]>;
+}
+
+/** A record the replay gave up: still `queued`, but no longer listed. */
+export interface GivenUpLedgerRecord {
+  readonly id: string;
+  readonly type: string;
+  readonly receivedAt: string;
+  /** Failed replays counted on the record (`replayFailures`). */
+  readonly replayFailures: number;
+  /** Replays put on the queue (`replayAttempts`). */
+  readonly replayAttempts: number;
+  /** What the last failed replay failed with: an error class or a fixed code. */
+  readonly replayLastError?: string;
+}
+
+/** What `requeueGivenUp` did to one record. */
+export type RequeueGivenUpResult = 'requeued' | 'not_given_up' | 'unknown';
+
+/**
+ * A ledger that can list the records the replay gave up and put them back in the replay. Both ledgers of the kit can. Use it after the cause is fixed.
+ */
+export interface GivenUpRecordStore {
+  /** Up to `limit` records still `queued` that the replay gave up, oldest first. */
+  findGivenUp(limit: number): Promise<readonly GivenUpLedgerRecord[]>;
+  /**
+   * Clears the counts of one given-up record (`replayFailures`, `replayAttempts`, the time of the last replay and `replayLastError`), so the next run replays it as
+   * new. A record that is not given up, or is no longer `queued`, is left as it is.
+   */
+  requeueGivenUp(id: string): Promise<RequeueGivenUpResult>;
 }
 
 /** What `recordReplayFailure` did: counted the failure, or found no queued record to count it on. */
@@ -93,8 +146,8 @@ export type ReplayAttemptResult =
 
 /** A ledger that can count the replays queued for a record. Both ledgers of the kit can; `createQueuedEventReplay` never gives a record up for its attempts when the ledger cannot. */
 export interface ReplayAttemptRecorder {
-  /** Counts one more replay queued for a record still `queued` (`replayAttempts`). The record stays `queued`. */
-  recordReplayAttempt(id: string): Promise<ReplayAttemptResult>;
+  /** Counts one more replay queued for a record still `queued` (`replayAttempts`) and, with `at` (ISO 8601), the time of it (`replayLastAt`). The record stays `queued`. */
+  recordReplayAttempt(id: string, at?: string): Promise<ReplayAttemptResult>;
 }
 
 const LAST_ERROR = /^[A-Za-z][A-Za-z0-9_.-]{0,59}$/;

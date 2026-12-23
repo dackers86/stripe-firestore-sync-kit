@@ -30,6 +30,7 @@ const SUBSCRIPTION = [
 const INVOICE = [
   'paid',
   'payment_failed',
+  'finalization_failed',
   'finalized',
   'payment_action_required',
   'voided',
