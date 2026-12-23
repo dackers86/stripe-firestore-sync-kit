@@ -8,6 +8,10 @@ import { createInvoiceStripeClient } from '../src/invoices/stripe-client.js';
 import { createFlagStripeClient } from '../src/payments/flag-stripe-client.js';
 import { createSessionStripeClient } from '../src/payments/session-stripe-client.js';
 import { createPaymentStripeClient } from '../src/payments/stripe-client.js';
+import { createStripeClient } from '../src/checkout/stripe-client.js';
+import { createPaymentSheetStripeClient } from '../src/payment-sheet/stripe-client.js';
+import { createSubscriptionSheetStripeClient } from '../src/payment-sheet/subscription-stripe-client.js';
+import { createPortalStripeClient } from '../src/portal/stripe-client.js';
 import { createStripeSubscriptionSource } from '../src/subscriptions/stripe-source.js';
 import { resetSdk, sdk } from './support/fake-stripe-sdk.js';
 
@@ -29,6 +33,10 @@ const HANDLER_CLIENTS: ReadonlyArray<readonly [string, (key: unknown) => unknown
   ['checkout sessions', createSessionStripeClient],
   ['payments', createPaymentStripeClient],
   ['subscriptions', createStripeSubscriptionSource],
+  ['checkout', createStripeClient],
+  ['portal', createPortalStripeClient],
+  ['payment sheet', createPaymentSheetStripeClient],
+  ['subscription sheet', createSubscriptionSheetStripeClient],
   ['events (backfill and replay)', createStripeEventsApi],
 ];
 

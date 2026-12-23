@@ -46,8 +46,15 @@ export const stripeWebhook = onRequest(
     }),
 );
 
+/** The time limit of the callables, in seconds. Each Stripe try is limited to 10 seconds; the platform default is not left to chance. */
+const CALLABLE_TIMEOUT_SECONDS = 60;
+
 export const createCheckoutSession = onCall(
-  { secrets: [stripeApiKey], maxInstances: callableMaxInstances },
+  {
+    secrets: [stripeApiKey],
+    maxInstances: callableMaxInstances,
+    timeoutSeconds: CALLABLE_TIMEOUT_SECONDS,
+  },
   (request) =>
     answerCheckout(request, {
       database,
@@ -59,7 +66,11 @@ export const createCheckoutSession = onCall(
 );
 
 export const createPortalSession = onCall(
-  { secrets: [stripeApiKey], maxInstances: callableMaxInstances },
+  {
+    secrets: [stripeApiKey],
+    maxInstances: callableMaxInstances,
+    timeoutSeconds: CALLABLE_TIMEOUT_SECONDS,
+  },
   (request) =>
     answerPortal(request, {
       database,

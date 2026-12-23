@@ -1,3 +1,4 @@
+import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import Stripe from 'stripe';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { StripeClient } from './types.js';
@@ -50,7 +51,11 @@ export function checkoutSessionCalls(
  */
 export function createStripeClient(secretKey: unknown): StripeClient & KeyedStripeClient {
   assertStripeApiKey(secretKey);
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2 });
+  const stripe = new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 2,
+    timeout: HANDLER_STRIPE_TIMEOUT_MS,
+  });
   return withKeyMode(secretKey, {
     subscriptions: {
       list: async (params) =>
