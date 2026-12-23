@@ -1,7 +1,9 @@
 // The output of the integration tests: names, results and places, never a value. A failing assertion, an error of Stripe or a console line can
 // print a whole event or a secret, so only an error's name, its plain code, its place and the message of this harness's own errors are written.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { Reporter, SerializedError, TestModule } from 'vitest/node';
+import { safeName } from '../../scripts/integration-result.mjs';
 
 /** Where the main process keeps the path of the report, once it is taken out of the environment the test files get. */
 const REPORT = Symbol.for('kit.integration.report');
@@ -15,6 +17,40 @@ function reportFile(): string | undefined {
     Reflect.deleteProperty(process.env, 'KIT_IT_REPORT');
   }
   return kept[REPORT];
+}
+
+/** Where the main process keeps the path of the result file, taken out of the environment the same way. */
+const SUMMARY = Symbol.for('kit.integration.summary');
+const keptSummary = globalThis as { [SUMMARY]?: string };
+
+/** The result file of the command, if this process was given one (see scripts/integration-result.mjs). */
+function summaryFile(): string | undefined {
+  const given = process.env['KIT_IT_SUMMARY'];
+  if (given !== undefined && given !== '') {
+    keptSummary[SUMMARY] = given;
+    Reflect.deleteProperty(process.env, 'KIT_IT_SUMMARY');
+  }
+  return keptSummary[SUMMARY];
+}
+
+/** The names, results and counts of a run, with no message of any kind. */
+export function summarise(modules: ReadonlyArray<TestModule>, unhandled: number) {
+  const zero = () => ({ passed: 0, failed: 0, skipped: 0 });
+  const counts = { files: zero(), tests: zero() };
+  const outcome = (state: string) =>
+    state === 'passed' ? 'passed' : state === 'failed' ? 'failed' : 'skipped';
+  const files = modules.map((module) => {
+    const tests = [...module.children.allTests()].map((test) => {
+      const result = outcome(test.result().state);
+      counts.tests[result] += 1;
+      return { name: safeName(test.fullName), result };
+    });
+    const result = outcome(module.state());
+    counts.files[result] += 1;
+    return { file: safeName(module.relativeModuleId), result, tests };
+  });
+  const passed = unhandled === 0 && counts.files.failed === 0 && counts.tests.failed === 0;
+  return { passed, counts, files };
 }
 
 /** Writes one line of the main process: into the report of the command, which prints nothing else of the run. */
@@ -64,6 +100,7 @@ export default class QuietReporter implements Reporter {
   /** Vitest makes the reporter with its options, which are not used; a test gives a function that takes the lines. */
   constructor(sink?: unknown) {
     reportFile(); // before any test worker starts
+    summaryFile();
     this.write = typeof sink === 'function' ? (sink as (line: string) => void) : say;
   }
 
@@ -96,5 +133,9 @@ export default class QuietReporter implements Reporter {
     }
     this.write(` Test Files  ${counted(files)}`);
     this.write(`      Tests  ${counted(tests)}`);
+    const summary = summaryFile();
+    if (summary === undefined) return;
+    mkdirSync(dirname(summary), { recursive: true });
+    writeFileSync(summary, JSON.stringify(summarise(modules, unhandled.length)));
   }
 }

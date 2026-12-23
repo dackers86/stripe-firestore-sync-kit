@@ -123,7 +123,7 @@ describe('integration-tests.yml', () => {
     expect(wf[n].jobs.integration.env).toBeUndefined();
     const holders = all.filter((s) => JSON.stringify(s.env ?? {}).includes('secrets.'));
     expect(holders).toHaveLength(1);
-    expect(holders[0]).toBe(all.at(-1));
+    expect(holders[0].run).toContain('npm run test:integration');
     expect(holders[0].env).toEqual({
       STRIPE_TEST_SECRET_KEY: '${{ secrets.STRIPE_TEST_SECRET_KEY }}',
     });
@@ -131,7 +131,7 @@ describe('integration-tests.yml', () => {
   });
 
   it('refuses a key of the wrong shape before any Stripe call, without printing it, and then runs the suite', () => {
-    const last = steps(n, 'integration').at(-1).run;
+    const last = steps(n, 'integration').find((s) => /test:integration/.test(s.run ?? '')).run;
     expect(last).toMatch(/case "\$STRIPE_TEST_SECRET_KEY" in/);
     expect(last).toMatch(/sk_test_\?\*/);
     expect(last).not.toMatch(/echo[^\n]*\$STRIPE_TEST_SECRET_KEY|echo[^\n]*\$\{STRIPE/);
@@ -159,6 +159,21 @@ describe('integration-tests.yml', () => {
     expect(body).toMatch(/gh issue create/);
     expect(JSON.stringify(report)).not.toMatch(/secrets\.(?!GITHUB_TOKEN)/);
     expect(body).not.toMatch(/\bgh run view\b|--log|STRIPE/);
+  });
+
+  it('keeps the small result file as an artefact, also after a failure, and uploads nothing else', () => {
+    const uploads = steps(n, 'integration').filter((s) => /upload-artifact/.test(s.uses ?? ''));
+    expect(uploads).toHaveLength(1);
+    const [upload] = uploads;
+    expect(upload.if).toBe('${{ always() }}');
+    expect(upload.uses).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/);
+    expect(upload.with).toEqual({
+      name: 'integration-result',
+      path: 'reports/integration-result.json',
+      'retention-days': 90,
+      'if-no-files-found': 'warn',
+    });
+    expect(steps(n, 'integration').at(-1)).toBe(upload);
   });
 });
 

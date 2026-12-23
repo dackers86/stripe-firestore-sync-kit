@@ -2,13 +2,14 @@
 // events to a local webhook server. Not part of `npm run ci`. The key is read from the environment variable STRIPE_TEST_SECRET_KEY by the
 // test process only: it is never printed, never put on a command line and never written to a file. A live or restricted key is refused
 // here before any request (exit 2). A missing key, Stripe CLI or Java runtime skips the run with a plain message (exit 0).
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { setTimeout } from 'node:timers';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireLock, freePorts, writePortedConfig } from './emulator-lock.mjs';
+import { finishResult, RESULT_PATH, removeResult } from './integration-result.mjs';
 import { isMain } from './is-main.mjs';
 import { addProcess, closeRun, objectsMayExist, startRun, tidyRuns } from './run-records.mjs';
 import { endTree, onStop, removeDebugLogs, runQuiet } from './run-quiet.mjs';
@@ -141,6 +142,14 @@ export async function cleanup(
   return pending.length > 0 ? 1 : code;
 }
 
+function headCommit(root) {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
 async function main(args) {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
   if (args.length > 0) {
@@ -149,6 +158,8 @@ async function main(args) {
     return 2;
   }
   const started = Date.now();
+  const resultFile = join(root, RESULT_PATH);
+  removeResult(resultFile);
   const env = javaEnv(process.env);
   const id = randomBytes(3).toString('hex'); // one id for the emulators and every test file of this run
   const stripeCli = spawnSync('stripe', ['--version'], { stdio: 'ignore' }).status === 0;
@@ -255,6 +266,7 @@ async function main(args) {
         env: {
           ...withRunId(env, id),
           KIT_IT_FILTERED: '1', // the tests refuse a key without it
+          KIT_IT_SUMMARY: resultFile,
           STRIPE_CLI_TELEMETRY_OPTOUT: '1',
           FIRESTORE_EMULATOR_HOST: `${EMULATOR_HOST}:${String(EMULATOR_PORT)}`,
           FIREBASE_AUTH_EMULATOR_HOST: `${EMULATOR_HOST}:${String(AUTH_PORT)}`,
@@ -271,6 +283,11 @@ async function main(args) {
       },
     );
     tests = undefined;
+    finishResult(resultFile, {
+      exitCode: code,
+      commit: headCommit(root),
+      date: new Date().toISOString(),
+    });
     return code;
   } finally {
     tidy();
