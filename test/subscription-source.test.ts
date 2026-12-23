@@ -32,6 +32,7 @@ describe('toSnapshot', () => {
       cancelAtPeriodEnd: false,
       items: [{ priceId: 'price_test_1', quantity: null }],
       pauseCollection: null,
+      requiresAttention: null,
       trialEnd: null,
       created: null,
       livemode: false,

@@ -42,6 +42,17 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
                       ? null
                       : new Date(snapshot.pauseCollection.resumesAt * 1000),
                 },
+          requiresAttention:
+            snapshot.requiresAttention == null
+              ? null
+              : {
+                  reason: snapshot.requiresAttention.reason,
+                  invoiceId: snapshot.requiresAttention.invoiceId,
+                  failedAt:
+                    snapshot.requiresAttention.failedAt === null
+                      ? null
+                      : new Date(snapshot.requiresAttention.failedAt * 1000),
+                },
           currentPeriodEnd:
             snapshot.currentPeriodEnd === null ? null : new Date(snapshot.currentPeriodEnd * 1000),
           cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
