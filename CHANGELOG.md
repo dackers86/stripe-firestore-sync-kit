@@ -8,6 +8,10 @@ Notable changes to this repository, newest first.
 
 - A backfill run can now be limited with `since` and `until` and resumed from the `last` event the run before handled (`resumeAfter`), so a busy account no longer pages through 30 days of events in every run (#701). The events client now gives each try of a Stripe call 10 seconds, like the clients of the webhook handlers.
 
+- The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
+
+- Pages that said a live or restricted key is refused now say that the key decides the mode and that a live key takes real money (#695). The wording check also covers the examples.
+
 - The Stripe clients that the webhook handlers use now give each try of a call 10 seconds instead of the Stripe library's 80, and the function kit's webhook function now states its 60-second time limit instead of leaving it to the platform (#684). The installation guide describes the limits.
 
 - A backfill no longer holds the whole backlog in memory (#687). A run still pages through the backlog once to find its oldest event, then pages back towards the newest and replays each page as it arrives, in the same order as before. It holds about one page of events for each group of 20 event types, and a run that reaches `maxEvents` stops asking for further pages. `listed` and the other counts are unchanged. A run now makes about twice as many list requests, and a Stripe error part way through ends it after some events were already recorded; the next run skips them. `EventsApi.list` now also receives `ending_before`: a custom events source must pass it on to Stripe's list call.
