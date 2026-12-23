@@ -4,6 +4,10 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+### Added
+
+- The subscription record now keeps `requiresAttention` (#693): null, or the reason, the invoice id and the failure time when Stripe reports that an invoice of the subscription cannot be finalized (`collection_details.requires_attention`). The status does not change for it, so a subscription can be `active` while an invoice cannot collect payment; read this field if you provision access from the status. The claims are unchanged. The subscription sync now also fetches the subscription on `invoice.finalization_failed` and `invoice.finalized`, because Stripe's pages name no event for setting or clearing the field; add those two types to your webhook endpoint if you subscribe to a list of types. A record stored before this change has no `requiresAttention` until its next sync.
+
 ### Fixed
 
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
