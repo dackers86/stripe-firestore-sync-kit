@@ -34,6 +34,7 @@ const ANSWER: Record<PortalErrorCode, FunctionsCode> = {
   live_mode_refused: 'failed-precondition',
   mode_mismatch: 'failed-precondition',
   upstream_error: 'unavailable',
+  upstream_rejected: 'failed-precondition',
 };
 
 export async function answerPortal(

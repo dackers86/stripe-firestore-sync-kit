@@ -45,6 +45,18 @@ describe('the payment sheet inside one ten-minute window', () => {
     expect(await s.call()).toMatchObject({ ok: true, clientSecret: 'pi_fake3_secret_fake' });
   });
 
+  it('answers payment_pending for an intent that is processing, and makes no second intent', async () => {
+    const s = setup();
+    await s.call();
+    s.status.set('pi_fake1', 'processing');
+    expect(await s.call()).toEqual({ ok: false, code: 'payment_pending' });
+    expect(await s.call()).toEqual({ ok: false, code: 'payment_pending' });
+    expect(s.createdIntents()).toBe(1);
+    // once the payment fails, the same intent can be paid again
+    s.status.set('pi_fake1', 'requires_payment_method');
+    expect(await s.call()).toMatchObject({ ok: true, clientSecret: 'pi_fake1_secret_fake' });
+  });
+
   it('keeps one intent for a double tap', async () => {
     const s = setup();
     expect(await s.call()).toEqual(await s.call());
