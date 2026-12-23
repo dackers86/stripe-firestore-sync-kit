@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A refund or dispute that arrives a week or more after its payment, before the payment document is written, no longer loses its flag (#694). `createFlagHandlers` takes an optional `payments` store (the function kit passes it): the handler then writes the payment document from the PaymentIntent it fetched and sets the flag, instead of skipping the event. A refund or dispute on a subscription invoice that has no document after a week is now skipped with the fixed code `invoice_not_recorded` instead of failing on every delivery (#703); its flag is not kept, because the invoice handlers write that document.
+
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
 
 - Pages that said a live or restricted key is refused now say that the key decides the mode and that a live key takes real money (#695). The wording check also covers the examples.
