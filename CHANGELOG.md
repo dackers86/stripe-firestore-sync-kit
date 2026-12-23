@@ -4,6 +4,10 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+### Added
+
+- The subscription record now keeps `requiresAttention` (#693): null, or the reason, the invoice id and the failure time when Stripe reports that an invoice of the subscription cannot be finalized (`collection_details.requires_attention`). The status does not change for it, so a subscription can be `active` while an invoice cannot collect payment; read this field if you provision access from the status. The claims are unchanged. The subscription sync now also fetches the subscription on `invoice.finalization_failed` and `invoice.finalized`, because Stripe's pages name no event for setting or clearing the field; add those two types to your webhook endpoint if you subscribe to a list of types. A record stored before this change has no `requiresAttention` until its next sync.
+
 ### Fixed
 
 - A Checkout call that replaces a session carrying the trial no longer loses the trial when a Stripe call fails (#697). If the old session cannot be expired it gets its trial mark back, so it still gives the trial back when it expires; if the old session was expired and the new one cannot be made, the claim that it carried is released, so the user can still get the trial.
@@ -15,6 +19,10 @@ Notable changes to this repository, newest first.
 - The customer portal page says that the function kit and the checkout example wrap the portal in a callable function, and that an integration test calls Stripe's test API (#699).
 
 - The payment sheet page no longer says that every call creates a new payment intent. A repeat call for the same user, price and amount inside the ten-minute window gets the same intent back (#699).
+
+- The replay no longer gives a record up after five hourly runs (#696). It counted every job it put on the queue as an attempt, so a worker fault of five hours used them all. It now keeps the time of the last replay (`replayLastAt`) and replays a record again only 1, 2, 4, 8 and then 24 hours after the one before (`REPLAY_SPACING_HOURS`), so a fault can last about 39 hours before a record is given up; the operations guide says so. A run in which at least 5 records at the limit are most of those listed gives none up and logs `replay_give_up_held` once. `findGivenUp` on both ledgers lists the given-up records, and `requeueGivenUpEvents` puts them back in the replay in bulk.
+
+- A failed Stripe call in the portal, payment sheet and subscription sheet now logs the class and code of the Stripe error as fixed tokens, as the webhook logs do (#702). A call that Stripe refused itself (a 400, 401 or 403 answer, such as a revoked key or a missing portal configuration) answers the new code `upstream_rejected`, which the portal function maps to `failed-precondition`; a fault that waiting can pass still answers `upstream_error`. An app that lists the codes should add `upstream_rejected`.
 
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
 

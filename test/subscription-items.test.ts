@@ -94,6 +94,7 @@ describe.each(['memory', 'firestore'] as const)('the %s subscription store', (ki
         'priceIds',
         'items',
         'pauseCollection',
+        'requiresAttention',
         'currentPeriodEnd',
         'cancelAtPeriodEnd',
         'trialEnd',
