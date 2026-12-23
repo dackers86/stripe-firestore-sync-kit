@@ -4,6 +4,10 @@ Notable changes to this repository, newest first.
 
 ## [Unreleased]
 
+### Added
+
+- The subscription record now keeps `requiresAttention` (#693): null, or the reason, the invoice id and the failure time when Stripe reports that an invoice of the subscription cannot be finalized (`collection_details.requires_attention`). The status does not change for it, so a subscription can be `active` while an invoice cannot collect payment; read this field if you provision access from the status. The claims are unchanged. The subscription sync now also fetches the subscription on `invoice.finalization_failed` and `invoice.finalized`, because Stripe's pages name no event for setting or clearing the field; add those two types to your webhook endpoint if you subscribe to a list of types. A record stored before this change has no `requiresAttention` until its next sync.
+
 ### Fixed
 
 - The Stripe clients that the webhook handlers use now give each try of a call 10 seconds instead of the Stripe library's 80, and the function kit's webhook function now states its 60-second time limit instead of leaving it to the platform (#684). The installation guide describes the limits.
