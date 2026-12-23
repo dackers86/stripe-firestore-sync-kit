@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A failed Stripe call in the portal, payment sheet and subscription sheet now logs the class and code of the Stripe error as fixed tokens, as the webhook logs do (#702). A call that Stripe refused itself (a 400, 401 or 403 answer, such as a revoked key or a missing portal configuration) answers the new code `upstream_rejected`, which the portal function maps to `failed-precondition`; a fault that waiting can pass still answers `upstream_error`. An app that lists the codes should add `upstream_rejected`.
+
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
 
 - Pages that said a live or restricted key is refused now say that the key decides the mode and that a live key takes real money (#695). The wording check also covers the examples.

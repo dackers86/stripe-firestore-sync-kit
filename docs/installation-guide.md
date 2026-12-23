@@ -540,7 +540,7 @@ For Checkout's [embedded form](https://docs.stripe.com/checkout/embedded/quickst
 | `configuration` | Portal configuration | The id of the portal configuration to use, from this config only.              | `bpc_` plus 1 to 200 characters of `A-Za-z0-9_`                                                            | none (Stripe uses the default configuration) |
 | `log`           | Log                  | Receives a fixed code for each answer.                                         | a function                                                                                                 | none                                         |
 
-The request carries `uid` (from the verified auth context, with the same rule as Checkout) and an optional `returnUrl`. Refusals are `unauthenticated`, `invalid_request`, `url_not_allowed`, `no_customer`, `user_erased` (only with the [`erased` store](user-erasure.md#a-sign-in-token-from-before-the-erasure)), `upstream_error`, `live_mode_refused` and `mode_mismatch`.
+The request carries `uid` (from the verified auth context, with the same rule as Checkout) and an optional `returnUrl`. Refusals are `unauthenticated`, `invalid_request`, `url_not_allowed`, `no_customer`, `user_erased` (only with the [`erased` store](user-erasure.md#a-sign-in-token-from-before-the-erasure)), `upstream_error`, `upstream_rejected`, `live_mode_refused` and `mode_mismatch`.
 
 ### Customer on user creation (`createCustomerOnUserCreated`)
 
