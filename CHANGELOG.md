@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The Stripe clients that a user waits on (Checkout, the portal, the payment sheet and the subscription sheet) now give each try of a call 10 seconds instead of the Stripe library's 80, and the function kit's two callables state their 60-second time limit (#705). The installation guide describes the limits.
+
 - The deployment checklist says that a live key takes real money, as the other pages do (#695).
 
 - The uninstall section of the operations guide says what an installed function kit leaves behind: its secrets, its source archives and its data, and how to remove each (#711).
