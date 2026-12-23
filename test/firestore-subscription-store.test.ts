@@ -34,6 +34,7 @@ describe('createFirestoreSubscriptionStore', () => {
       created: null,
       items: [],
       pauseCollection: null,
+      requiresAttention: null,
       syncedAt: new Date(1000),
       revision: expect.any(String) as unknown,
     });
