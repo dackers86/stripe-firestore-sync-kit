@@ -19,9 +19,9 @@ Replace every `REPLACE_ME` value in `index.ts`:
 
 The keys are read from three Firebase secrets, and no value belongs in this folder:
 
-- `STRIPE_KEY`: a test-mode secret key (it starts with `sk_test_`). A live or restricted key is refused.
+- `STRIPE_KEY`: a secret or restricted key (it starts with `sk_` or `rk_`). The key decides the mode: a test-mode key (`sk_test_` or `rk_test_`) makes test objects, and a live key takes real money, so start with a test-mode key.
 - `STRIPE_WEBHOOK_SECRET`: the signing secret of the webhook endpoint (it starts with `whsec_`).
-- `ERASED_MARK_KEY`: a made-up secret of at least 16 characters that names the marks of erased users. An erasure function must use the same one.
+- `ERASED_MARK_KEY`: a made-up secret of at least 16 characters that names the marks of erased users. The checkout, portal and webhook functions and any erasure function must use the same one.
 
 The billing portal must be configured in the Stripe Dashboard in test mode before `openPortal` can return a link.
 

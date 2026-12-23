@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -47,6 +47,38 @@ describe('the product pages do not say the kit is test mode only', () => {
         .split('\n')
         .filter((line) => OLD.test(line) && !ABOUT_TESTS.test(line));
       expect(offending, page).toEqual([]);
+    });
+  }
+});
+
+// The kit takes a secret or restricted key of either mode and reads the mode from it, so a page must not say that a live or restricted key is refused.
+const examplePages = readdirSync(join(root, 'examples'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .flatMap((entry) => [`examples/${entry.name}/README.md`, `examples/${entry.name}/index.ts`])
+  .filter((file) => existsSync(join(root, file)));
+const KEY_PAGES = [
+  'README.md',
+  'SECURITY.md',
+  ...readdirSync(join(root, 'docs'))
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => `docs/${name}`),
+  ...examplePages,
+];
+const LIVE_KEY_REFUSED =
+  /\b(?:live|restricted)\b[^.\n]{0,80}\bkeys?\b[^.\n]{0,80}\brefus|\brefus\w*\b[^.\n]{0,80}\b(?:live|restricted)\b[^.\n]{0,20}\bkeys?\b/i;
+// Only the repository's own tests, checks and CI may keep such a sentence; "test mode" in a product sentence does not exempt it.
+const REPO_TESTS =
+  /\bCI\b|repository|emulator|integration|test plan|tests? and checks?|checks? and tests?|\bthe (?:tests?|checks?)\b/i;
+
+describe('the pages say the key decides the mode, and a live key takes real money', () => {
+  for (const file of KEY_PAGES) {
+    it(`${file} does not say that a live or restricted key is refused`, () => {
+      // Quoted code (an error message or a name) is not prose: its words are skipped.
+      const text = readFileSync(join(root, file), 'utf8').replace(/`[^`\n]*`/g, '``');
+      const offending = text
+        .split('\n')
+        .filter((line) => LIVE_KEY_REFUSED.test(line) && !REPO_TESTS.test(line));
+      expect(offending, file).toEqual([]);
     });
   }
 });

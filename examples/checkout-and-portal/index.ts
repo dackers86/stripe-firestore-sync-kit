@@ -42,6 +42,7 @@ function checkoutConfig(): CheckoutConfigInput {
   return {
     stripe: createStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     prices: PRICES,
     successUrls: SUCCESS_URLS,
     cancelUrls: CANCEL_URLS,
@@ -49,7 +50,7 @@ function checkoutConfig(): CheckoutConfigInput {
 }
 
 /** Callable: a signed-in user asks for a Checkout link for one allowlisted price. The user id comes from the verified sign-in, never from the request. */
-export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) => {
+export const createCheckout = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as Record<string, unknown>;
   const checkout = createCheckoutSession(checkoutConfig());
   const result = await checkout({
@@ -63,11 +64,12 @@ export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) =
 });
 
 /** Callable: a signed-in user with a Stripe customer gets a link to the billing portal. It never creates a customer. */
-export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
+export const openPortal = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as Record<string, unknown>;
   const portal = createPortalSession({
     stripe: createPortalStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     returnUrls: RETURN_URLS,
   });
   const result = await portal({ uid: request.auth?.uid, returnUrl: data['returnUrl'] });
