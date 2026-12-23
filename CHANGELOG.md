@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The deployment checklist says that a live key takes real money, as the other pages do (#695).
+
 - The uninstall section of the operations guide says what an installed function kit leaves behind: its secrets, its source archives and its data, and how to remove each (#711).
 
 - The customer portal page says that the function kit and the checkout example wrap the portal in a callable function, and that an integration test calls Stripe's test API (#699).
