@@ -178,10 +178,25 @@ describe('refunds and disputes on a subscription invoice', () => {
     expect(db.docs.get(INVOICE_DOC)).toEqual(INVOICE_DOC_DATA);
   });
 
-  it('answers 500 (so Stripe delivers again) while the invoice has no document yet, and writes nothing', async () => {
-    const { send, db } = setup({ withInvoiceDoc: false });
+  it('answers 500 (so Stripe delivers again) while a recent invoice has no document yet, and writes nothing', async () => {
+    const { send, db } = setup({
+      withInvoiceDoc: false,
+      invoiceAnswer: invoice({ created: NOW_S - 6 * 24 * 3600 }),
+    });
     const r = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
     expect(r.status).toBe(500);
+    expect(db.docs.has(INVOICE_DOC)).toBe(false);
+  });
+
+  it('skips a refund and a dispute on an invoice that is a week old and still has no document, with a fixed code and no retry', async () => {
+    const { send, db } = setup({
+      withInvoiceDoc: false,
+      invoiceAnswer: invoice({ created: NOW_S - 8 * 24 * 3600 }),
+    });
+    const refund = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
+    expect(refund).toEqual({ status: 200, body: { received: true, outcome: 'skipped' } });
+    const disputed = await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' });
+    expect(disputed).toEqual({ status: 200, body: { received: true, outcome: 'skipped' } });
     expect(db.docs.has(INVOICE_DOC)).toBe(false);
   });
 
