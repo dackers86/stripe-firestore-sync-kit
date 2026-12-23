@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The uninstall section of the operations guide says what an installed function kit leaves behind: its secrets, its source archives and its data, and how to remove each (#711).
+
 - The customer portal page says that the function kit and the checkout example wrap the portal in a callable function, and that an integration test calls Stripe's test API (#699).
 
 - The payment sheet page no longer says that every call creates a new payment intent. A repeat call for the same user, price and amount inside the ten-minute window gets the same intent back (#699).
