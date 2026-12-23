@@ -609,6 +609,9 @@ Every Stripe client factory takes a secret or restricted key of test or live mod
 | `maxEvents` (backfill)       | Event limit      | Most events one run records. Events recorded before, refused events and failed events do not count. | whole number of at least 1                                                           | 1000    |
 | `maxFailures` (backfill)     | Failure limit    | Failures in a row after which a run stops. A recorded or duplicate event starts the count again.    | whole number of at least 1                                                           | 100     |
 | `pageSize` (backfill)        | Page size        | Events per request.                                                                                 | whole number from 1 to 100                                                           | 100     |
+| `since` (backfill)           | Start            | Only events created at or after this time, in seconds. Not before the 30 days Stripe keeps.         | whole number of seconds, 0 or more                                                   |
+| `until` (backfill)           | End              | Only events created at or before this time, in seconds.                                             | whole number of seconds, not before `since`                                          |
+| `resumeAfter` (backfill)     | Resume point     | The `last` of the run before: the run starts at its second and leaves out the events up to it.      | an event id and a whole number of seconds                                            |
 
 Stripe lists events from the last 30 days, so a backfill reaches no further back. [^stripe-events-list]
 
