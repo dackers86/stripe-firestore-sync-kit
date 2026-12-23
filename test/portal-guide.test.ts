@@ -83,3 +83,17 @@ describe('what is said about the portal configuration', () => {
     }
   });
 });
+
+describe('the portal concept matches the code: a callable wraps it, and a test calls the test API', () => {
+  const concept = read('okf/concepts/portal-session.md');
+
+  it('does not say the portal is not wired into a callable function', () => {
+    expect(concept).not.toContain('is not wired into a callable Cloud Function');
+    expect(read('src/kit/index.ts')).toContain('answerPortal');
+  });
+
+  it('does not say a call against the test API is not verified: the integration suite makes one', () => {
+    expect(concept).not.toContain("a call against Stripe's test sandbox");
+    expect(read('test/integration/portal.test.ts')).toContain('against the Stripe test API');
+  });
+});

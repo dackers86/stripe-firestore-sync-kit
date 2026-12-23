@@ -6,6 +6,10 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The customer portal page says that the function kit and the checkout example wrap the portal in a callable function, and that an integration test calls Stripe's test API (#699).
+
+- The payment sheet page no longer says that every call creates a new payment intent. A repeat call for the same user, price and amount inside the ten-minute window gets the same intent back (#699).
+
 - A backfill run can now be limited with `since` and `until` and resumed from the `last` event the run before handled (`resumeAfter`), so a busy account no longer pages through 30 days of events in every run (#701). The events client now gives each try of a Stripe call 10 seconds, like the clients of the webhook handlers.
 
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
