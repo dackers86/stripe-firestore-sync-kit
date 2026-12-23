@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The payment sheet no longer hands out a payment intent that is still processing, and makes no second one beside it (#698). The call answers the new fixed code `payment_pending`; once the payment fails, the same intent is offered again. An app that lists the codes should add it.
+
 - The deployment checklist says that a live key takes real money, as the other pages do (#695).
 
 - The uninstall section of the operations guide says what an installed function kit leaves behind: its secrets, its source archives and its data, and how to remove each (#711).
