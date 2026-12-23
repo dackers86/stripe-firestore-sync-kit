@@ -95,6 +95,7 @@ describe('replaying events whose record stays queued', () => {
       refused: 0,
       failed: 0,
       givenUp: 0,
+      held: 0,
     });
     expect(events.asked).toEqual(['evt_test_0001']);
     expect(queue.jobs).toEqual([
@@ -145,8 +146,9 @@ describe('replaying events whose record stays queued', () => {
       minAgeMinutes: 30,
       now: () => START_MS + HOUR_MS,
     });
-    expect(await all()).toMatchObject({ found: 2, enqueued: 2 });
-    expect(events.asked).toEqual(['evt_old_1', 'evt_old_1', 'evt_old_2']);
+    // evt_old_1 was replayed a moment ago, so only evt_old_2 is due.
+    expect(await all()).toMatchObject({ found: 1, enqueued: 1 });
+    expect(events.asked).toEqual(['evt_old_1', 'evt_old_2']);
   });
 
   it('enqueues nothing for a record finished meanwhile, an event Stripe no longer has, an event of the other mode or another id, or a failed call', async () => {
@@ -190,6 +192,7 @@ describe('replaying events whose record stays queued', () => {
       refused: 2,
       failed: 1,
       givenUp: 0,
+      held: 0,
     });
     expect(queue.jobs).toEqual([]);
     expect(logs.map((l) => [l.code, l.eventId])).toEqual([
@@ -339,6 +342,8 @@ describe('replaying events whose record stays queued', () => {
           event.id === 'evt_always_fails' ? Promise.reject(new Error('down')) : Promise.resolve(),
       },
     });
+    // Each run is a day after the one before, so a record is always due again.
+    let nowMs = START_MS + 2 * HOUR_MS;
     const replay = createQueuedEventReplay({
       ledger,
       queue,
@@ -347,7 +352,7 @@ describe('replaying events whose record stays queued', () => {
         { ...EVENT, id: 'evt_newer' },
       ]),
       maxEvents: 1,
-      now: () => START_MS + 2 * HOUR_MS,
+      now: () => nowMs,
       log: (entry) => logs.push(entry),
     });
     const drain = async (): Promise<void> => {
@@ -363,6 +368,7 @@ describe('replaying events whose record stays queued', () => {
       });
       expect(logs.filter((l) => l.eventId === 'evt_newer')).toEqual([]);
       await drain();
+      nowMs += 24 * HOUR_MS;
     }
     expect(await replay()).toMatchObject({ found: 1, enqueued: 0, givenUp: 1 });
     expect(logs.filter((l) => l.code === 'replay_given_up')).toEqual([

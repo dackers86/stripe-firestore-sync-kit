@@ -145,6 +145,8 @@ describe('replaying queued records of the Firestore ledger on the emulator', () 
       },
     });
     const logs: string[] = [];
+    // Each run is a day after the one before, so a record is always due again.
+    let nowMs = START_MS + 2 * HOUR_MS;
     const replay = createQueuedEventReplay({
       ledger,
       queue,
@@ -152,10 +154,11 @@ describe('replaying queued records of the Firestore ledger on the emulator', () 
         retrieve: (id: string) => Promise.resolve(event(id)),
       },
       maxEvents: 1,
-      now: () => START_MS + 2 * HOUR_MS,
+      now: () => nowMs,
       log: (entry) => logs.push(entry.code),
     });
     for (let run = 1; run <= 7; run += 1) {
+      nowMs += 24 * HOUR_MS;
       await replay();
       for (let job = queue.take(); job !== undefined; job = queue.take())
         await worker(job).catch(() => undefined);
@@ -163,5 +166,28 @@ describe('replaying queued records of the Firestore ledger on the emulator', () 
     expect(logs.filter((code) => code === 'replay_given_up')).toHaveLength(1);
     expect(await ledger.status('evt_always_fails')).toBe('queued');
     expect(await ledger.status('evt_newer')).toBe('applied');
+  });
+
+  it('keeps the time of a replay, lists a record again when it is due, and lists and requeues given-up records', async () => {
+    const db = emulatorDb();
+    const ledger = createFirestoreEventLedger(db, { collection: uniqueCollection('events') });
+    await ledger.reserve(record('evt_a', START_MS));
+    await ledger.reserve(record('evt_b', START_MS + 1000));
+    const before = new Date(START_MS + HOUR_MS).toISOString();
+    const at = new Date(START_MS + 2 * HOUR_MS).toISOString();
+    await ledger.recordReplayAttempt('evt_a', at);
+    expect(
+      (await ledger.findQueued(before, 10, START_MS + 2.5 * HOUR_MS)).map((r) => r.id),
+    ).toEqual(['evt_b']);
+    expect((await ledger.findQueued(before, 10, START_MS + 3 * HOUR_MS)).map((r) => r.id)).toEqual([
+      'evt_a',
+      'evt_b',
+    ]);
+    for (let i = 0; i < 6; i += 1) await ledger.recordReplayAttempt('evt_a', at);
+    expect((await ledger.findGivenUp(10)).map((r) => r.id)).toEqual(['evt_a']);
+    expect(await ledger.requeueGivenUp('evt_a')).toBe('requeued');
+    expect(await ledger.findGivenUp(10)).toEqual([]);
+    expect((await ledger.findQueued(before, 10)).map((r) => r.id)).toEqual(['evt_a', 'evt_b']);
+    expect(await ledger.status('evt_a')).toBe('queued');
   });
 });

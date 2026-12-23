@@ -363,6 +363,8 @@ export type { MemoryEventLedger } from './webhook/memory-ledger.js';
 export { createFirestoreEventLedger } from './webhook/firestore-ledger.js';
 export type {
   EventLedger,
+  GivenUpLedgerRecord,
+  GivenUpRecordStore,
   LedgerOutcome,
   LedgerRecord,
   QueuedLedgerRecord,
@@ -371,8 +373,15 @@ export type {
   ReplayAttemptResult,
   ReplayFailureRecorder,
   ReplayFailureResult,
+  RequeueGivenUpResult as RequeueGivenUpRecordResult,
 } from './webhook/ledger.js';
-export { REPLAY_ATTEMPT_LIMIT, REPLAY_FAILURE_LIMIT } from './webhook/ledger.js';
+export {
+  REPLAY_ATTEMPT_LIMIT,
+  REPLAY_FAILURE_LIMIT,
+  REPLAY_SPACING_HOURS,
+} from './webhook/ledger.js';
+export { requeueGivenUpEvents } from './webhook/requeue-given-up.js';
+export type { RequeueGivenUpResult } from './webhook/requeue-given-up.js';
 export { createQueuedEventReplay } from './webhook/replay-queued.js';
 export type {
   EventRetrieveApi,

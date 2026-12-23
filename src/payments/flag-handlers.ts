@@ -1,5 +1,12 @@
 import type { EventHandler, HandlerSkip, WebhookEvent } from '../webhook/handler.js';
-import type { DisputeObject, PaymentFlags, PaymentFlagStore, FlagStripeClient } from './types.js';
+import type {
+  DisputeObject,
+  PaymentFlags,
+  PaymentFlagStore,
+  PaymentStore,
+  FlagStripeClient,
+} from './types.js';
+import { paymentStateOf } from './payment-state.js';
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
@@ -22,6 +29,12 @@ export interface FlagHandlersInput {
    * Needs `stripe.invoices.forPayment` too. Without both, such an event is skipped as `no_user_id`.
    */
   readonly invoiceFlags?: PaymentFlagStore;
+  /**
+   * Optional. The store of the payment handlers. With it, a refund or dispute of a payment of a known user that still has no document after a week
+   * writes the payment document from the PaymentIntent it has just fetched and then sets the flag, so the flag is not lost when the payment is written
+   * late (a later backfill, for example). Without it such an event is skipped as `payment_not_recorded` and its flag is not set.
+   */
+  readonly payments?: PaymentStore;
 }
 
 const CHARGE_ID = /^(ch|py)_[A-Za-z0-9_]{1,200}$/;
@@ -62,8 +75,9 @@ const PAYMENT_WAIT_MS = 7 * 24 * 3600 * 1000;
  * Flags only go up, so late or repeated events cannot undo them.
  *
  * When the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment
- * handler has written it. When the payment is seven days old or more and still has no document, the event is skipped (`payment_not_recorded`)
- * so that Stripe stops delivering it. The exception is a payment that has no user id, which never gets a document: that event is skipped, unless it paid a
+ * handler has written it. When the payment is seven days old or more and still has no document, the handler writes the document from the PaymentIntent it fetched
+ * and flags it, when the `payments` store is given; else the event is skipped (`payment_not_recorded`) so that Stripe stops delivering it. An invoice that is seven days old or
+ * more and still has no document is skipped (`invoice_not_recorded`): the invoice handlers write that document, and it is not written here. The exception is a payment that has no user id, which never gets a document: that event is skipped, unless it paid a
  * subscription invoice and `invoiceFlags` is given: then the flags go on the invoice document of the user named by the subscription metadata.
  */
 export function createFlagHandlers(input: FlagHandlersInput): Record<string, EventHandler> {
@@ -109,8 +123,16 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     if (!isUserId(uid)) return flagInvoice(paymentId, read);
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     // a payment that is still not written after a week is not going to be: answer 200 instead of 500 for the rest of Stripe's retries
-    if (now() - intent.created * 1000 >= PAYMENT_WAIT_MS)
-      return { skipped: 'payment_not_recorded' };
+    if (now() - intent.created * 1000 >= PAYMENT_WAIT_MS) {
+      const payments = input.payments;
+      if (payments === undefined) return { skipped: 'payment_not_recorded' };
+      // write the document from the payment just fetched, so the flag is kept and a later write of the payment finds it
+      const revision = await payments.revision(paymentId);
+      await payments.apply(paymentId, paymentStateOf(intent, uid, now()), revision);
+      const again = await write(input.flags, paymentId, read);
+      if (again === 'written') return undefined;
+      if (again !== 'missing') return again;
+    }
     throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
   }
 
@@ -131,6 +153,9 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const written = await write(input.invoiceFlags, invoice.id, read);
     if (written === 'written') return undefined;
     if (written !== 'missing') return written;
+    // an invoice that is still not written after a week is not going to be (it was paid before the kit was installed, for example): skip it, as for a payment
+    if (now() - invoice.created * 1000 >= PAYMENT_WAIT_MS)
+      return { skipped: 'invoice_not_recorded' };
     throw new Error('the invoice has no document yet'); // not recorded: Stripe delivers the event again
   }
 

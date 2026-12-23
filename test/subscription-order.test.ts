@@ -32,6 +32,7 @@ describe('createMemorySubscriptionStore', () => {
       created: null,
       items: [],
       pauseCollection: null,
+      requiresAttention: null,
       syncedAtMs: 1000,
     });
   });

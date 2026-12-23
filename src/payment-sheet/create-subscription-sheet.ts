@@ -7,6 +7,7 @@ import {
   replaceDeletedCustomer,
 } from '../checkout/create-session.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
+import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
 import type { CheckoutMode, CustomerStore, TrialStore } from '../checkout/types.js';
 import { subscriptionIdempotencyKey } from './subscription-key.js';
 import { closeCheckout } from './close-checkout.js';
@@ -29,6 +30,8 @@ export type SubscriptionSheetErrorCode =
   | 'price_not_supported'
   | 'already_subscribed'
   | 'upstream_error'
+  /** Stripe refused the call in a way that trying again cannot fix: a revoked key, a key without the permission, or a request Stripe will not accept. */
+  | 'upstream_rejected'
   | 'live_mode_refused'
   | 'mode_mismatch';
 
@@ -52,6 +55,10 @@ export type SubscriptionSheetResult =
 export interface SubscriptionSheetLogEntry {
   readonly code:
     SubscriptionSheetErrorCode | 'subscription_sheet_created' | 'subscription_sheet_reused';
+  /** For a failed Stripe call: the class of the error (for example `StripePermissionError`), never its message. */
+  readonly errorClass?: string;
+  /** For a failed Stripe call: the code Stripe gave, when it is a short plain token. */
+  readonly errorCode?: string;
 }
 
 export interface SubscriptionSheetConfigInput {
@@ -209,8 +216,8 @@ export function createSubscriptionSheet(
       /* a failing logger never changes an answer */
     }
   };
-  const refuse = (code: SubscriptionSheetErrorCode): SubscriptionSheetResult => {
-    say({ code });
+  const refuse = (code: SubscriptionSheetErrorCode, error?: unknown): SubscriptionSheetResult => {
+    say({ code, ...(error === undefined ? {} : faultEntry(error)) });
     return { ok: false, code };
   };
   const secretOf = (
@@ -392,9 +399,9 @@ export function createSubscriptionSheet(
         ephemeralKeySecret: keySecret,
         customerId,
       };
-    } catch {
+    } catch (error) {
       if (claimed) await config.trials?.releaseClaim(uid, priceId, claimId).catch(() => undefined);
-      return refuse('upstream_error');
+      return refuse(isRejectedByStripe(error) ? 'upstream_rejected' : 'upstream_error', error);
     }
   };
 }
