@@ -10,7 +10,7 @@ const MAX_TYPES_PER_REQUEST = 20;
 
 export interface EventsListParams {
   readonly types: readonly string[];
-  readonly created: { readonly gte: number };
+  readonly created: { readonly gte: number; readonly lte?: number };
   /** When false, only events that are still pending or failed every delivery attempt to a webhook endpoint. */
   readonly delivery_success?: boolean;
   readonly starting_after?: string;
@@ -49,7 +49,26 @@ export interface BackfillOptions {
   readonly maxFailures?: number;
   /** Events per request, 1 to 100 (default 100). */
   readonly pageSize?: number;
+  /**
+   * Only events created at or after this time (seconds since the epoch). A run pages through the events newer than this one to find its oldest, so a later
+   * start means less work for each run. It cannot reach back past the 30 days Stripe keeps.
+   */
+  readonly since?: number;
+  /** Only events created at or before this time (seconds since the epoch). Not before `since`. */
+  readonly until?: number;
+  /**
+   * Where the run before stopped: its `last`. The run starts at that event's second and leaves out the events up to and including it, so it does not read
+   * the part of the backlog the run before handled. It is the same as a `since` of that second, with the events of the second that were already handled left out.
+   */
+  readonly resumeAfter?: EventPosition;
   readonly now?: () => number;
+}
+
+/** Where an event sits in the backlog: its id and the second it was created, which together give the oldest-first order the backfill handles events in. */
+export interface EventPosition {
+  readonly id: string;
+  /** Seconds since the epoch. */
+  readonly created: number;
 }
 
 export interface BackfillResult {
@@ -67,6 +86,11 @@ export interface BackfillResult {
   readonly failed: number;
   /** Why the run stopped. */
   readonly stopped: 'complete' | 'retention_limit' | 'max_events' | 'max_failures';
+  /**
+   * The last event the run handled, in oldest-first order, before its first failure: pass it as `resumeAfter` to go on from there. It stops moving at the
+   * first event whose handler failed, so that event is tried again. The `resumeAfter` the run was given when it handled nothing, and none when there was none.
+   */
+  readonly last?: EventPosition;
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -106,12 +130,30 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new RangeError('pageSize must be a whole number from 1 to 100');
   if (options.types.length === 0) throw new RangeError('types must list at least one event type');
+  const isSecond = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  if (options.since !== undefined && !isSecond(options.since))
+    throw new RangeError('since must be a whole number of seconds, 0 or more');
+  if (options.until !== undefined && !isSecond(options.until))
+    throw new RangeError('until must be a whole number of seconds, 0 or more');
+  if (options.since !== undefined && options.until !== undefined && options.until < options.since)
+    throw new RangeError('until must not be before since');
+  const resume = options.resumeAfter;
+  if (
+    resume !== undefined &&
+    (typeof resume.id !== 'string' || resume.id === '' || !isSecond(resume.created))
+  )
+    throw new RangeError('resumeAfter must hold the id and the creation second of an event');
 
   const mode = clientMode(options.events);
   const types = [...new Set(options.types)];
 
   return async () => {
-    const cutoff = Math.floor(now() / 1000) - EVENTS_RETENTION_DAYS * 86_400 + MARGIN_SECONDS;
+    const cutoff = Math.max(
+      Math.floor(now() / 1000) - EVENTS_RETENTION_DAYS * 86_400 + MARGIN_SECONDS,
+      options.since ?? 0,
+      resume?.created ?? 0,
+    );
     const progress = { listed: 0, reachedLimit: false };
 
     const list = async (params: EventsListParams): Promise<EventsPage> => {
@@ -126,7 +168,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
     async function* oneBatch(batch: readonly string[]): AsyncGenerator<RawEvent> {
       const base = {
         types: batch,
-        created: { gte: cutoff },
+        created: { gte: cutoff, ...(options.until === undefined ? {} : { lte: options.until }) },
         ...(options.undeliveredOnly === false ? {} : { delivery_success: false }),
         limit,
       };
@@ -184,6 +226,8 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
       const tally = { applied: 0, skipped: 0, duplicates: 0, refused: 0, failed: 0 };
       let failedInARow = 0;
       let previousId: string | undefined;
+      let last: EventPosition | undefined = resume;
+      let moving = true;
       for (;;) {
         // the oldest event among the batches
         let pick = -1;
@@ -201,14 +245,23 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
         const id = idOf(raw);
         if (id === previousId) continue; // the same event listed for two batches
         previousId = id;
+        if (
+          resume !== undefined &&
+          oldestFirst(raw, { id: resume.id, created: resume.created }) <= 0
+        )
+          continue; // handled by the run before
         // Only events recorded now count: ones recorded before stay listed at Stripe, and counting them would hide the rest for good.
         if (tally.applied + tally.skipped >= maxEvents) {
           stopped = 'max_events';
           break;
         }
+        const advance = (): void => {
+          if (moving && id !== undefined) last = { id, created: createdOf(raw) };
+        };
         const parsed = parseEventFields(raw, mode);
         if (parsed.kind !== 'event') {
           tally.refused += 1;
+          advance();
           continue;
         }
         try {
@@ -217,7 +270,9 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
           if (result.status === 'duplicate') tally.duplicates += 1;
           else if (result.outcome === 'applied') tally.applied += 1;
           else tally.skipped += 1;
+          advance();
         } catch {
+          moving = false;
           tally.failed += 1;
           failedInARow += 1;
           if (failedInARow >= maxFailures) {
@@ -226,7 +281,12 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
           }
         }
       }
-      return { listed: progress.listed, ...tally, stopped };
+      return {
+        listed: progress.listed,
+        ...tally,
+        stopped,
+        ...(last === undefined ? {} : { last }),
+      };
     } finally {
       await Promise.all(streams.map((stream) => stream.return(undefined)));
     }
