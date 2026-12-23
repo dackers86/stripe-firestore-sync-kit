@@ -138,16 +138,36 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   if (!onlySame && open.some(young)) return refused('session_conflict');
   let trialCarried = false;
   let carriedId: string | undefined;
-  for (const session of open) {
-    if (session === same) continue;
-    // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
-    if (session.metadata?.['trialPriceId'] !== undefined && same === undefined) {
-      // only the price mark is cleared: the claim id stays readable, for a repeat of this call
-      carriedId ??= session.metadata['trialClaimId'] || undefined;
-      await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
-      trialCarried = true;
+  /** The old sessions whose trial mark was cleared, and whether each is closed. */
+  const cleared: { id: string; mark: string; closed: boolean }[] = [];
+  try {
+    for (const session of open) {
+      if (session === same) continue;
+      // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
+      if (session.metadata?.['trialPriceId'] !== undefined && same === undefined) {
+        // only the price mark is cleared: the claim id stays readable, for a repeat of this call
+        const entry = { id: session.id, mark: session.metadata['trialPriceId'], closed: false };
+        await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
+        carriedId ??= session.metadata['trialClaimId'] || undefined;
+        cleared.push(entry);
+        trialCarried = true;
+        const result = await close(session.id);
+        entry.closed = true;
+        if (result === 'paid') return refused('already_subscribed');
+        continue;
+      }
+      if ((await close(session.id)) === 'paid') return refused('already_subscribed');
     }
-    if ((await close(session.id)) === 'paid') return refused('already_subscribed');
+  } catch (error) {
+    // A session that is still open gets its mark back, so that it gives the trial back if it expires unused; a claim that no open
+    // session carries is released.
+    for (const entry of cleared.filter((e) => !e.closed))
+      await stripe.checkout.sessions
+        .update(entry.id, { metadata: { trialPriceId: entry.mark } })
+        .catch(() => undefined);
+    if (carriedId !== undefined && cleared.every((e) => e.closed))
+      await trial?.release(carriedId).catch(() => undefined);
+    throw error;
   }
   if (same !== undefined) return { session: same, reused: true };
 
@@ -157,6 +177,11 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   /** The claim the new session carries: this call's, or the one of the session it replaces. */
   const claimId = claimed ? ownId : carriedId;
   let created: { readonly id: string } | undefined;
+  /** The claim of the replaced session, when no session made by this call carries it any more. */
+  const giveBackCarried = async (): Promise<void> => {
+    if (trialCarried && carriedId !== undefined && created === undefined)
+      await trial?.release(carriedId).catch(() => undefined);
+  };
   try {
     if (trial !== undefined && !trialCarried && !claimed && first.sessions.length === 0) {
       // Another call may hold the claim and be making its session right now (a double tap): look for it before making one without the trial.
@@ -202,10 +227,12 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
     } catch (error) {
       // Stripe refuses a key that another request is using right now: that request may have made the session.
       const snapshot = await look();
+      const [winner] = openOf(snapshot);
+      if (winner?.metadata?.['kitRequest'] === request && !paid(snapshot) && !pending(snapshot))
+        return { session: winner, reused: true };
+      await giveBackCarried();
       if (paid(snapshot)) return refused('already_subscribed');
       if (pending(snapshot)) return refused('payment_pending');
-      const [winner] = openOf(snapshot);
-      if (winner?.metadata?.['kitRequest'] === request) return { session: winner, reused: true };
       throw error;
     }
 
@@ -237,6 +264,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       : refused('session_conflict');
   } catch (error) {
     if (claimed && created === undefined) await trial?.release(ownId).catch(() => undefined);
+    await giveBackCarried();
     throw error;
   }
 }
