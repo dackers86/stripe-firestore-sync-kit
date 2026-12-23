@@ -1,5 +1,6 @@
 import type {
   EventLedger,
+  GivenUpRecordStore,
   LedgerOutcome,
   LedgerRecord,
   QueuedLedgerRecord,
@@ -7,7 +8,12 @@ import type {
   ReplayAttemptRecorder,
   ReplayFailureRecorder,
 } from './ledger.js';
-import { REPLAY_ATTEMPT_LIMIT, REPLAY_FAILURE_LIMIT, plainLastError } from './ledger.js';
+import {
+  REPLAY_ATTEMPT_LIMIT,
+  REPLAY_FAILURE_LIMIT,
+  isReplayDue,
+  plainLastError,
+} from './ledger.js';
 
 /** An in-memory ledger for tests and local runs. */
 type MemoryRecord = LedgerRecord & {
@@ -15,13 +21,27 @@ type MemoryRecord = LedgerRecord & {
   skipCode?: string;
   replayFailures?: number;
   replayAttempts?: number;
+  replayLastAt?: string;
   replayLastError?: string;
 };
 
 export interface MemoryEventLedger
-  extends EventLedger, QueuedRecordFinder, ReplayFailureRecorder, ReplayAttemptRecorder {
+  extends
+    EventLedger,
+    QueuedRecordFinder,
+    ReplayFailureRecorder,
+    ReplayAttemptRecorder,
+    GivenUpRecordStore {
   get(id: string): Readonly<MemoryRecord> | undefined;
   size(): number;
+}
+
+/** Whether the replay gave a record up: its failures or its replays passed the limit. */
+function isGivenUp(r: MemoryRecord): boolean {
+  return (
+    (r.replayFailures ?? 0) >= REPLAY_FAILURE_LIMIT ||
+    (r.replayAttempts ?? 0) > REPLAY_ATTEMPT_LIMIT
+  );
 }
 
 export function createMemoryEventLedger(): MemoryEventLedger {
@@ -50,14 +70,15 @@ export function createMemoryEventLedger(): MemoryEventLedger {
       if (skipCode !== undefined) existing.skipCode = skipCode;
       return Promise.resolve('completed' as const);
     },
-    findQueued(before, limit) {
+    findQueued(before, limit, nowMs) {
       const found: QueuedLedgerRecord[] = [...records.values()]
         .filter(
           (r) =>
             r.outcome === 'queued' &&
             r.receivedAt < before &&
             (r.replayFailures ?? 0) < REPLAY_FAILURE_LIMIT &&
-            (r.replayAttempts ?? 0) <= REPLAY_ATTEMPT_LIMIT,
+            (r.replayAttempts ?? 0) <= REPLAY_ATTEMPT_LIMIT &&
+            (nowMs === undefined || isReplayDue(r.replayAttempts ?? 0, r.replayLastAt, nowMs)),
         )
         .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id))
         .slice(0, Math.max(0, limit))
@@ -66,6 +87,7 @@ export function createMemoryEventLedger(): MemoryEventLedger {
           type: r.type,
           receivedAt: r.receivedAt,
           ...(r.replayAttempts === undefined ? {} : { replayAttempts: r.replayAttempts }),
+          ...(r.replayLastAt === undefined ? {} : { replayLastAt: r.replayLastAt }),
         }));
       return Promise.resolve(found);
     },
@@ -78,13 +100,41 @@ export function createMemoryEventLedger(): MemoryEventLedger {
       existing.replayLastError = plainLastError(lastError);
       return Promise.resolve({ status: 'recorded', failures: existing.replayFailures } as const);
     },
-    recordReplayAttempt(id) {
+    recordReplayAttempt(id, at) {
       const existing = records.get(id);
       if (existing === undefined) return Promise.resolve({ status: 'unknown' } as const);
       if (existing.outcome !== 'queued')
         return Promise.resolve({ status: 'already_done' } as const);
       existing.replayAttempts = (existing.replayAttempts ?? 0) + 1;
+      if (at !== undefined && !Number.isNaN(Date.parse(at))) existing.replayLastAt = at;
       return Promise.resolve({ status: 'recorded', attempts: existing.replayAttempts } as const);
+    },
+    findGivenUp(limit) {
+      return Promise.resolve(
+        [...records.values()]
+          .filter((r) => r.outcome === 'queued' && isGivenUp(r))
+          .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id))
+          .slice(0, Math.max(0, limit))
+          .map((r) => ({
+            id: r.id,
+            type: r.type,
+            receivedAt: r.receivedAt,
+            replayFailures: r.replayFailures ?? 0,
+            replayAttempts: r.replayAttempts ?? 0,
+            ...(r.replayLastError === undefined ? {} : { replayLastError: r.replayLastError }),
+          })),
+      );
+    },
+    requeueGivenUp(id) {
+      const existing = records.get(id);
+      if (existing === undefined) return Promise.resolve('unknown' as const);
+      if (existing.outcome !== 'queued' || !isGivenUp(existing))
+        return Promise.resolve('not_given_up' as const);
+      delete existing.replayFailures;
+      delete existing.replayAttempts;
+      delete existing.replayLastAt;
+      delete existing.replayLastError;
+      return Promise.resolve('requeued' as const);
     },
     get: (id) => records.get(id),
     size: () => records.size,
