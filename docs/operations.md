@@ -124,7 +124,15 @@ Seen in a deployment on one test project; your project may differ.
 
 ## Uninstall and clean up
 
-The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler (which first cancels the user's subscriptions in Stripe unless told not to), the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it, the removal of a stored upcoming-invoice preview once Stripe has no next invoice for its subscription, and the optional erasure function (`createUserErasure`, off unless you wire it), which removes the records of a user you name from the collections listed in [user-erasure.md](user-erasure.md) and, only when `deleteStripeCustomer` is set, that user's Stripe customer; it never deletes another document, a customer or an endpoint. To clean up a test project, remove:
+The kit deploys nothing and has no uninstall hook: removing the package deletes nothing in Firebase or Stripe, and the only deletes the kit makes are the removal of a user's customer mapping by the optional user-deleted handler (which first cancels the user's subscriptions in Stripe unless told not to), the removal of an unlinked-subscription record once its subscription is attached to a user or Stripe no longer has it, the removal of a stored upcoming-invoice preview once Stripe has no next invoice for its subscription, and the optional erasure function (`createUserErasure`, off unless you wire it), which removes the records of a user you name from the collections listed in [user-erasure.md](user-erasure.md) and, only when `deleteStripeCustomer` is set, that user's Stripe customer; it never deletes another document, a customer or an endpoint.
+
+An installed function kit (`firebase functions:kits:install`) is removed one instance at a time with `firebase functions:kits:uninstall --instance INSTANCE_ID`, which removes that instance's functions and its config folder. The uninstall leaves three things behind:
+
+- the instance's secrets, named `kit-INSTANCE_ID-` followed by the name the code declares (for example `kit-INSTANCE_ID-STRIPE_API_KEY`); remove them with `firebase functions:secrets:destroy NAME` after the uninstall, and delete any secret still listed in Secret Manager with `gcloud secrets delete NAME`;
+- the source archives uploaded for the instance's functions, in the function source buckets in Cloud Storage; check the buckets and delete the instance's archives;
+- the Firestore collections and rules entries, as described below.
+
+To clean up a test project, remove:
 
 - the webhook endpoint in the Stripe Dashboard (or `DELETE /v1/webhook_endpoints/{id}`);
 - the functions you deployed with it (`firebase functions:delete NAME`, and take them out of the source): the webhook function, the checkout function, the Auth user-created function and any backfill or catalogue sync function;
