@@ -229,3 +229,30 @@ describe('Firestore subscription store: the items and the pause state, on the em
     expect(await read()).toEqual({ ...first, revision: expect.any(String) as unknown });
   });
 });
+
+describe('Firestore subscription store: the attention state, on the emulator', () => {
+  it('stores the failure time as a timestamp, then null once cleared, and null when absent', async () => {
+    const db = emulatorDb();
+    const collection = uniqueCollection('subs');
+    const store = createFirestoreSubscriptionStore(db, { collection });
+    const read = async () => (await db.collection(collection).doc('sub_test_1').get()).data();
+    await upsert(store, snap(), 1_000);
+    expect((await read())?.['requiresAttention']).toBeNull();
+    await upsert(
+      store,
+      snap({
+        requiresAttention: {
+          reason: 'failed_invoice_finalization',
+          invoiceId: 'in_test_1',
+          failedAt: 1_801_000_000,
+        },
+      }),
+      2_000,
+    );
+    const set = (await read())?.['requiresAttention'] as { failedAt: Timestamp };
+    expect(set).toMatchObject({ reason: 'failed_invoice_finalization', invoiceId: 'in_test_1' });
+    expect(set.failedAt.toMillis()).toBe(1_801_000_000_000);
+    await upsert(store, snap({ requiresAttention: null }), 3_000);
+    expect((await read())?.['requiresAttention']).toBeNull();
+  });
+});
