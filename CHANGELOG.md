@@ -22,6 +22,8 @@ Notable changes to this repository, newest first.
 
 - The replay no longer gives a record up after five hourly runs (#696). It counted every job it put on the queue as an attempt, so a worker fault of five hours used them all. It now keeps the time of the last replay (`replayLastAt`) and replays a record again only 1, 2, 4, 8 and then 24 hours after the one before (`REPLAY_SPACING_HOURS`), so a fault can last about 39 hours before a record is given up; the operations guide says so. A run in which at least 5 records at the limit are most of those listed gives none up and logs `replay_give_up_held` once. `findGivenUp` on both ledgers lists the given-up records, and `requeueGivenUpEvents` puts them back in the replay in bulk.
 
+- A failed Stripe call in the portal, payment sheet and subscription sheet now logs the class and code of the Stripe error as fixed tokens, as the webhook logs do (#702). A call that Stripe refused itself (a 400, 401 or 403 answer, such as a revoked key or a missing portal configuration) answers the new code `upstream_rejected`, which the portal function maps to `failed-precondition`; a fault that waiting can pass still answers `upstream_error`. An app that lists the codes should add `upstream_rejected`.
+
 - The checkout and portal example passes the erased-user store to both of its functions, and reads the `ERASED_MARK_KEY` secret for them, so a sign-in token from before an erasure can no longer start a Checkout or portal session (#706).
 
 - Pages that said a live or restricted key is refused now say that the key decides the mode and that a live key takes real money (#695). The wording check also covers the examples.
