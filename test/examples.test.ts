@@ -19,6 +19,36 @@ describe('checkout and portal example', () => {
   });
 });
 
+describe('checkout and portal example: the erased-user store', () => {
+  // The example's source is read, not run: its callables need Firebase and Stripe. The erased-user store must reach both callables
+  // (a sign-in token from before an erasure must not start a payment), with the secret it reads.
+  const text = readFileSync(
+    fileURLToPath(new URL('../examples/checkout-and-portal/index.ts', import.meta.url)),
+    'utf8',
+  );
+  const STORE = 'erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() })';
+  const checkoutConfig = text.slice(
+    text.indexOf('function checkoutConfig'),
+    text.indexOf('/** Callable: a signed-in user asks'),
+  );
+  const portal = text.slice(
+    text.indexOf('export const openPortal'),
+    text.indexOf('/** HTTP: the Stripe webhook'),
+  );
+
+  it('passes the store to createCheckoutSession', () => {
+    expect(checkoutConfig).toContain(STORE);
+  });
+
+  it('passes the store to createPortalSession', () => {
+    expect(portal).toContain(STORE);
+  });
+
+  it('gives both callables the erased-user secret', () => {
+    expect(text.match(/onCall\(\{ secrets: \[stripeKey, erasedKey\] \}/g)?.length).toBe(2);
+  });
+});
+
 describe('entitlement claims example', () => {
   it('exports the webhook function and the claim reader', () => {
     expect(typeof entitlementClaims.stripeWebhook).toBe('function');
