@@ -26,6 +26,8 @@ export type PaymentSheetErrorCode =
   | 'invalid_request'
   | 'price_not_allowed'
   | 'price_not_supported'
+  /** The payment of the last intent is still processing: no second intent is made. */
+  | 'payment_pending'
   | 'upstream_error'
   | 'live_mode_refused'
   | 'mode_mismatch';
@@ -140,7 +142,8 @@ const MAX_INTENTS = 10;
 
 /**
  * The payment intent of this request. A repeated idempotency key answers with the first response, so the intent is read again:
- * one that is paid or canceled cannot be paid, and a new one is asked for under a key that names it. Undefined after `MAX_INTENTS`.
+ * one that is paid or canceled cannot be paid, and a new one is asked for under a key that names it. Undefined after `MAX_INTENTS`; `pending` when the
+ * intent is processing, which can still end in a payment, so no second intent is made beside it.
  */
 async function openIntent(
   stripe: PaymentSheetStripeClient,
@@ -154,6 +157,7 @@ async function openIntent(
     });
     if (stripe.paymentIntents.retrieve === undefined) return intent;
     const { status } = await stripe.paymentIntents.retrieve(intent.id);
+    if (status === 'processing') return 'pending';
     if (status !== 'succeeded' && status !== 'canceled') return intent;
     after = intent.id;
   }
@@ -242,6 +246,7 @@ export function createPaymentSheet(
         },
         { uid, priceId, customerId, amount, currency: price.currency, nowMs: now() },
       );
+      if (intent === 'pending') return refuse('payment_pending');
       if (intent === undefined) return refuse('upstream_error');
       const intentLive: unknown = intent.livemode;
       const intentRefused = answerRefusal(intentLive, stripeMode);
