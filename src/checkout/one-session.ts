@@ -146,9 +146,9 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
       if (session.metadata?.['trialPriceId'] !== undefined && same === undefined) {
         // only the price mark is cleared: the claim id stays readable, for a repeat of this call
-        carriedId ??= session.metadata['trialClaimId'] || undefined;
         const entry = { id: session.id, mark: session.metadata['trialPriceId'], closed: false };
         await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });
+        carriedId ??= session.metadata['trialClaimId'] || undefined;
         cleared.push(entry);
         trialCarried = true;
         const result = await close(session.id);
