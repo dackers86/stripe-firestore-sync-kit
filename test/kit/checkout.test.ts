@@ -95,6 +95,18 @@ describe('the checkout callable of the kit', () => {
     expect(JSON.stringify(failing.logs)).not.toContain('MARKER');
   });
 
+  it('answers a request Stripe refused with failed-precondition and a fixed code', async () => {
+    stub();
+    const refused = Object.assign(new Error('MARKER4d1e'), {
+      statusCode: 401,
+      type: 'StripeAuthenticationError',
+    });
+    const failing = setup({ failSession: refused });
+    const answer = await refusal(answerCheckout(request({ priceId: 'price_once' }), failing.deps));
+    expect(answer).toEqual(['failed-precondition', 'upstream_rejected', undefined]);
+    expect(JSON.stringify(failing.logs)).not.toContain('MARKER');
+  });
+
   it('with App Check on, refuses a call without a token and touches nothing; with one, answers', async () => {
     stub({ ENFORCE_APP_CHECK: 'on' });
     const { deps, database, checkout } = setup();
