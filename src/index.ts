@@ -373,6 +373,7 @@ export type {
   ReplayAttemptResult,
   ReplayFailureRecorder,
   ReplayFailureResult,
+  ReplayWaitRecorder,
   RequeueGivenUpResult as RequeueGivenUpRecordResult,
 } from './webhook/ledger.js';
 export {
@@ -391,6 +392,7 @@ export type {
 export { createQueuedWebhookHandler } from './webhook/queued.js';
 export type { QueuedWebhookInput } from './webhook/queued.js';
 export { createEventWorker } from './webhook/worker.js';
+export { EventWaitError } from './webhook/wait.js';
 export type { EventWorkerInput, WorkerResult } from './webhook/worker.js';
 export { createMemoryEventQueue } from './webhook/queue.js';
 export type { EventQueue, MemoryEventQueue, QueuedEvent } from './webhook/queue.js';

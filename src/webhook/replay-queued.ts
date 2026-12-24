@@ -4,6 +4,7 @@ import {
   REPLAY_ATTEMPT_LIMIT,
   REPLAY_FAILURE_LIMIT,
   REPLAY_HOLD_PROBES,
+  isWaiting,
   type EventLedger,
   type QueuedRecordFinder,
   type ReplayAttemptRecorder,
@@ -110,11 +111,14 @@ export function createQueuedEventReplay(
     const nowMs = now();
     const records = await options.ledger.findQueued(before, maxEvents, nowMs);
     // When most of what the run lists has used its replays, the cause is more likely a fault in the worker than in every record: give none up.
-    const atLimit = records.filter((r) => (r.replayAttempts ?? 0) >= REPLAY_ATTEMPT_LIMIT).length;
+    // A waiting record (its handler answered `EventWaitError`) is not failing: it counts for neither.
+    const atLimit = records.filter(
+      (r) => (r.replayAttempts ?? 0) >= REPLAY_ATTEMPT_LIMIT && !isWaiting(r),
+    ).length;
     // Younger records do not dilute this: a record that was replayed and is still `queued` when it is due again shows the worker failing, as a healthy worker would have finished it.
     const stillFailing = records.filter((r) => {
       const attempts = r.replayAttempts ?? 0;
-      return attempts >= 1 && attempts < REPLAY_ATTEMPT_LIMIT;
+      return attempts >= 1 && attempts < REPLAY_ATTEMPT_LIMIT && !isWaiting(r);
     }).length;
     const holding =
       atLimit >= REPLAY_HOLD_MINIMUM &&
@@ -146,6 +150,7 @@ export function createQueuedEventReplay(
     for (const record of records) {
       const ids = { eventId: record.id, type: record.type };
       let probing = false;
+      const waiting = isWaiting(record);
       try {
         if ((await options.ledger.status(record.id)) !== 'queued') {
           tally.finished += 1;
@@ -154,6 +159,7 @@ export function createQueuedEventReplay(
         }
         if (
           (record.replayAttempts ?? 0) >= REPLAY_ATTEMPT_LIMIT &&
+          !waiting &&
           options.ledger.recordReplayAttempt
         ) {
           if (holding) {
@@ -213,7 +219,8 @@ export function createQueuedEventReplay(
         tally.enqueued += 1;
         log({ code: 'replay_enqueued', ...ids });
         try {
-          if (probing)
+          // a held probe and a waiting record keep only the time of the replay: neither is a failed replay
+          if (probing || (waiting && options.ledger.recordReplayHold))
             await options.ledger.recordReplayHold?.(record.id, new Date(nowMs).toISOString());
           else await options.ledger.recordReplayAttempt?.(record.id, new Date(nowMs).toISOString());
         } catch {

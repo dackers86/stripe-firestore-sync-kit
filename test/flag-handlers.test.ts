@@ -165,8 +165,10 @@ describe('charge.refunded', () => {
   });
 
   it('answers 500 and records nothing while the payment has no document yet, so the retry flags it once the payment is written', async () => {
-    const { send, db, events } = setup({}, false);
+    const { send, db, events, logs } = setup({}, false);
     expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).status).toBe(500);
+    // the handler says it waits, so a queued worker can tell this from a fault
+    expect(logs.at(-1)).toMatchObject({ code: 'processing_failed', errorClass: 'EventWaitError' });
     expect(events.size()).toBe(0);
     db.docs.set(DOC, { ...PAYMENT });
     expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).status).toBe(200);

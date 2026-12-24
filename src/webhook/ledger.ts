@@ -48,6 +48,20 @@ export interface QueuedLedgerRecord {
   readonly replayAttempts?: number;
   /** ISO 8601 time of the last replay put on the queue, when the ledger kept it. */
   readonly replayLastAt?: string;
+  /** ISO 8601 time the worker last found its handler waiting (`EventWaitError`), when the ledger kept it. */
+  readonly replayWaitingAt?: string;
+}
+
+/**
+ * Whether the record is waiting: the last run of its handler waited (`EventWaitError`) rather than failed. A later replay that fails for another reason makes
+ * it a failing record again, because the replay's time is then newer than the wait.
+ */
+export function isWaiting(record: QueuedLedgerRecord): boolean {
+  if (record.replayWaitingAt === undefined) return false;
+  const waiting = Date.parse(record.replayWaitingAt);
+  if (Number.isNaN(waiting)) return false;
+  const replayed = record.replayLastAt === undefined ? Number.NaN : Date.parse(record.replayLastAt);
+  return Number.isNaN(replayed) || waiting >= replayed;
 }
 
 /** How many failed replays a `queued` record takes before the listing leaves it out, so it stops taking a place in each run. */
@@ -76,10 +90,12 @@ const HOUR_MS = 3_600_000;
  * on it (one written before the time was kept), is always due.
  */
 export function isReplayDue(attempts: number, lastAt: string | undefined, nowMs: number): boolean {
-  if (attempts < 1 || lastAt === undefined) return true;
+  if (lastAt === undefined) return true;
   const last = Date.parse(lastAt);
   if (Number.isNaN(last)) return true;
-  const hours = REPLAY_SPACING_HOURS[Math.min(attempts, REPLAY_SPACING_HOURS.length) - 1] ?? 24;
+  // a record with a time but no counted replay is a waiting one (its replays are timed, not counted): replay it once an hour
+  const hours =
+    REPLAY_SPACING_HOURS[Math.max(1, Math.min(attempts, REPLAY_SPACING_HOURS.length)) - 1] ?? 24;
   return nowMs - last >= hours * HOUR_MS;
 }
 
@@ -156,6 +172,15 @@ export interface ReplayAttemptRecorder {
    * up by it. The record stays `queued`. A ledger without it makes `createQueuedEventReplay` leave held records alone.
    */
   recordReplayHold?(id: string, at: string): Promise<ReplayAttemptResult>;
+}
+
+/** A ledger that can mark a record as waiting. Both ledgers of the kit can; the worker uses it when the ledger has it. */
+export interface ReplayWaitRecorder {
+  /**
+   * Marks a record still `queued` as waiting (`replayWaitingAt`) when its handler threw `EventWaitError`. The replay then puts the event on the queue again without
+   * counting the replay (`recordReplayHold`), so waiting does not use up `REPLAY_ATTEMPT_LIMIT`. The record stays `queued`.
+   */
+  recordReplayWait(id: string, at: string): Promise<ReplayAttemptResult>;
 }
 
 /** Whether a record's replays have reached the limit: it is held while a fault lasts, given up when the run finds few of them, and listed and requeued as given up either way. */

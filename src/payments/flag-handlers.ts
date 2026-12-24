@@ -12,6 +12,7 @@ import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 import { retryOnConflict } from '../retry-on-conflict.js';
+import { EventWaitError } from '../webhook/wait.js';
 
 export interface FlagHandlersInput {
   readonly stripe: FlagStripeClient;
@@ -133,7 +134,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
       if (again === 'written') return undefined;
       if (again !== 'missing') return again;
     }
-    throw new Error('the payment has no document yet'); // not recorded: Stripe delivers the event again
+    throw new EventWaitError('the payment has no document yet'); // not recorded: Stripe delivers the event again
   }
 
   /** A payment with no user id may have paid a subscription invoice: the user is then the one on the invoice's subscription metadata. */
@@ -156,7 +157,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     // an invoice that is still not written after a week is not going to be (it was paid before the kit was installed, for example): skip it, as for a payment
     if (now() - invoice.created * 1000 >= PAYMENT_WAIT_MS)
       return { skipped: 'invoice_not_recorded' };
-    throw new Error('the invoice has no document yet'); // not recorded: Stripe delivers the event again
+    throw new EventWaitError('the invoice has no document yet'); // not recorded: Stripe delivers the event again
   }
 
   const now = input.now ?? Date.now;

@@ -6,6 +6,7 @@ import type {
   QueuedLedgerRecord,
   QueuedRecordFinder,
   ReplayAttemptRecorder,
+  ReplayWaitRecorder,
   ReplayFailureRecorder,
 } from './ledger.js';
 import {
@@ -23,6 +24,7 @@ type MemoryRecord = LedgerRecord & {
   replayFailures?: number;
   replayAttempts?: number;
   replayLastAt?: string;
+  replayWaitingAt?: string;
   replayLastError?: string;
 };
 
@@ -32,6 +34,7 @@ export interface MemoryEventLedger
     QueuedRecordFinder,
     ReplayFailureRecorder,
     ReplayAttemptRecorder,
+    ReplayWaitRecorder,
     GivenUpRecordStore {
   get(id: string): Readonly<MemoryRecord> | undefined;
   size(): number;
@@ -86,6 +89,7 @@ export function createMemoryEventLedger(): MemoryEventLedger {
           receivedAt: r.receivedAt,
           ...(r.replayAttempts === undefined ? {} : { replayAttempts: r.replayAttempts }),
           ...(r.replayLastAt === undefined ? {} : { replayLastAt: r.replayLastAt }),
+          ...(r.replayWaitingAt === undefined ? {} : { replayWaitingAt: r.replayWaitingAt }),
         }));
       return Promise.resolve(found);
     },
@@ -118,6 +122,17 @@ export function createMemoryEventLedger(): MemoryEventLedger {
         attempts: existing.replayAttempts ?? 0,
       } as const);
     },
+    recordReplayWait(id, at) {
+      const existing = records.get(id);
+      if (existing === undefined) return Promise.resolve({ status: 'unknown' } as const);
+      if (existing.outcome !== 'queued')
+        return Promise.resolve({ status: 'already_done' } as const);
+      if (!Number.isNaN(Date.parse(at))) existing.replayWaitingAt = at;
+      return Promise.resolve({
+        status: 'recorded',
+        attempts: existing.replayAttempts ?? 0,
+      } as const);
+    },
     findGivenUp(limit) {
       return Promise.resolve(
         [...records.values()]
@@ -142,6 +157,7 @@ export function createMemoryEventLedger(): MemoryEventLedger {
       delete existing.replayFailures;
       delete existing.replayAttempts;
       delete existing.replayLastAt;
+      delete existing.replayWaitingAt;
       delete existing.replayLastError;
       return Promise.resolve('requeued' as const);
     },

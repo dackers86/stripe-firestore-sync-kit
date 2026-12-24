@@ -8,6 +8,7 @@ import type {
   QueuedRecordFinder,
   ReplayAttemptRecorder,
   ReplayFailureRecorder,
+  ReplayWaitRecorder,
 } from './ledger.js';
 import {
   REPLAY_ATTEMPT_LIMIT,
@@ -59,6 +60,12 @@ function lastAtOf(data: Record<string, unknown> | undefined): string | undefined
   return typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : undefined;
 }
 
+/** The time the worker last found the handler waiting (ISO 8601), or none. */
+function waitingAtOf(data: Record<string, unknown> | undefined): string | undefined {
+  const at = data?.['replayWaitingAt'];
+  return typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : undefined;
+}
+
 /** Whether the replay gave a document up: its failures reached the limit or its replays passed it. */
 function givenUp(data: Record<string, unknown>): boolean {
   return failuresOf(data) >= REPLAY_FAILURE_LIMIT || hasUsedReplays(attemptsOf(data));
@@ -69,6 +76,7 @@ const REPLAY_FIELDS = new Set([
   'replayFailures',
   'replayAttempts',
   'replayLastAt',
+  'replayWaitingAt',
   'replayLastError',
 ]);
 
@@ -102,6 +110,7 @@ export function createFirestoreEventLedger(
   QueuedRecordFinder &
   ReplayFailureRecorder &
   ReplayAttemptRecorder &
+  ReplayWaitRecorder &
   GivenUpRecordStore {
   if (typeof (db as Partial<FirestoreDatabase> | undefined)?.runTransaction !== 'function') {
     throw new TypeError('db must be a Firestore database');
@@ -161,6 +170,7 @@ export function createFirestoreEventLedger(
         const attempts = attemptsOf(data);
         if (attempts > REPLAY_ATTEMPT_LIMIT) continue;
         const replayLastAt = lastAtOf(data);
+        const replayWaitingAt = waitingAtOf(data);
         if (nowMs !== undefined && !isReplayDue(attempts, replayLastAt, nowMs)) continue;
         found.push({
           id: doc.id,
@@ -168,6 +178,7 @@ export function createFirestoreEventLedger(
           receivedAt,
           ...(attempts === 0 ? {} : { replayAttempts: attempts }),
           ...(replayLastAt === undefined ? {} : { replayLastAt }),
+          ...(replayWaitingAt === undefined ? {} : { replayWaitingAt }),
         });
         // Only the oldest `limit` can be answered, so the list never holds more than a page beyond them.
         if (found.length > limit + QUEUED_SCAN_LIMIT) {
@@ -258,6 +269,17 @@ export function createFirestoreEventLedger(
         if (!snapshot.exists || data === undefined) return { status: 'unknown' } as const;
         if (outcomeOf(data) !== 'queued') return { status: 'already_done' } as const;
         if (!Number.isNaN(Date.parse(at))) transaction.set(ref, { ...data, replayLastAt: at });
+        return { status: 'recorded', attempts: attemptsOf(data) } as const;
+      });
+    },
+    recordReplayWait(id, at) {
+      const ref = refOf(id);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.data();
+        if (!snapshot.exists || data === undefined) return { status: 'unknown' } as const;
+        if (outcomeOf(data) !== 'queued') return { status: 'already_done' } as const;
+        if (!Number.isNaN(Date.parse(at))) transaction.set(ref, { ...data, replayWaitingAt: at });
         return { status: 'recorded', attempts: attemptsOf(data) } as const;
       });
     },
