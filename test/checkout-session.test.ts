@@ -173,7 +173,7 @@ describe('createCheckoutSession: refusals (fixed codes, nothing created)', () =>
       { uid: UID, priceId: PAY, cancelUrl: {} },
     ]) {
       const s = setup();
-      expect(await s.checkout(request as never)).toEqual({ ok: false, code: 'invalid_request' });
+      expect(await s.checkout(request)).toEqual({ ok: false, code: 'invalid_request' });
       none(s);
     }
   });

@@ -222,7 +222,7 @@ describe('the installation guide matches the code', () => {
       successUrls: ['https://app.example.test/done'],
       cancelUrls: ['https://app.example.test/back'],
     };
-    expect(kit.defineCheckoutConfig(base as never).taxIdCollection).toBeUndefined();
+    expect(kit.defineCheckoutConfig(base).taxIdCollection).toBeUndefined();
     for (const value of ['optional', 'if_supported'] as const) {
       expect(kit.defineCheckoutConfig({ ...base, taxIdCollection: value }).taxIdCollection).toBe(
         value,
