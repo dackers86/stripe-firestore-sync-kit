@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A product that was archived without an event no longer returns to the client-readable catalogue (part of #735). With a display catalogue, a price event and the sync now read the product of the price again before the display document is rebuilt, so the stored product is archived and the document stays removed.
+
 - The Checkout function now tells a request that Stripe refused (a revoked key, a missing permission or a bad request) from an outage, and logs the class and code of the error (#731). It answers the new fixed code `upstream_rejected`, and the function kit maps it to `failed-precondition`; an app with its own table of the codes should add it. Before, every Stripe failure was `upstream_error` and nothing was logged.
 
 - Queued-event records held at the replay limit are no longer stuck (#725). While a fault holds them, each run replays the oldest three without counting the replay and marks the rest as seen for a day, so held records do not fill every place of a run and newer events are replayed. `findGivenUp` and `requeueGivenUp` now accept records at the limit, so the recovery steps in the operations guide work. A ledger of your own can provide the optional `recordReplayHold(id, at)` to take part.

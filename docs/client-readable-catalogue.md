@@ -39,7 +39,7 @@ const handlers = createCatalogueHandlers({
 
 `display.refresh(productId)` rebuilds one document from the private catalogue and writes it or removes it. It replaces the whole document and is safe to repeat. If it fails the handler throws, so the webhook is retried. Collection names can be changed with `collection`, `productsCollection` and `pricesCollection`; the display collection must differ from the private ones. The rules file names the default display collection, so change it there too if you rename it.
 
-The sync lists only active items, so it does not remove the display document of a product that was archived while no event reached the kit. Events do that. Two refreshes of the same product that run at the same moment can write in either order; the next event or sync for that product repairs it.
+The sync lists only active items, so it does not remove the display document of a product that was archived while no event reached the kit. It does not write one for it either: with a display, the sync and each price event read the product of a price again before the document is rebuilt, so an archived product is not brought back by its prices that are still active. Events do that. Two refreshes of the same product that run at the same moment can write in either order; the next event or sync for that product repairs it.
 
 ## Repairing drift on a schedule
 
