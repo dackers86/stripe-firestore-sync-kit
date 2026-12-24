@@ -130,6 +130,14 @@ export interface CatalogueStore {
   ): Promise<'written' | 'stale' | 'conflict'>;
   getProduct(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
   getPrice(id: string): Promise<Readonly<Record<string, unknown>> | undefined>;
+  /**
+   * Optional. The ids of the stored products and prices that are active and not deleted, at most `limit` of each. `syncCatalogue` needs it for its `reconcile`
+   * option; the Firestore store has it.
+   */
+  listActive?(limit: number): Promise<{
+    readonly products: readonly string[];
+    readonly prices: readonly string[];
+  }>;
 }
 
 /** The two Stripe calls the event handlers make. The event is never trusted for state: each object is fetched again. Null means Stripe no longer has it. */

@@ -10,6 +10,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- `syncCatalogue` has an opt-in `reconcile` option (#735). It fetches by id each stored active product and price that the active listing did not return, so an archive or delete whose event was never received is repaired, and then refreshes the display documents. It needs the new optional `listActive` of the catalogue store (the Firestore store has it) and is skipped when the run stopped at `maxItems`. The result gains `reconciled` when it is on.
 - A refund or dispute on a subscription invoice no longer loses its flag at once when the invoice is old but was paid just now (#737). The one-week wait for the invoice document is counted from the payment's PaymentIntent, not from the invoice's creation. After a week with no invoice document the event is still skipped (`invoice_not_recorded`) and no flag is kept.
 
 - A catalogue product or price is no longer left marked as deleted when Stripe has it (#736). An update or create event that Stripe answers with nothing no longer writes a tombstone; only a deletion event does. A deleted record is still never written again, and the sync now counts the active items it finds for such a record in `deletedRecords` instead of counting them as handled.
