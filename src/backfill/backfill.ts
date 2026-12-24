@@ -57,8 +57,9 @@ export interface BackfillOptions {
   /** Only events created at or before this time (seconds since the epoch). Not before `since`. */
   readonly until?: number;
   /**
-   * Where the run before stopped: its `last`. The run starts at that event's second and leaves out the events up to and including it, so it does not read
-   * the part of the backlog the run before handled. It is the same as a `since` of that second, with the events of the second that were already handled left out.
+   * Where the run before stopped: its `last`. The run starts at that event's second and leaves out that one event, so it does not read
+   * the part of the backlog the run before handled. It is the same as a `since` of that second, with that one event left out: the other events of the second are
+   * handled again if they were not before, and the event record answers the ones that were as duplicates.
    */
   readonly resumeAfter?: EventPosition;
   readonly now?: () => number;
@@ -245,11 +246,8 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
         const id = idOf(raw);
         if (id === previousId) continue; // the same event listed for two batches
         previousId = id;
-        if (
-          resume !== undefined &&
-          oldestFirst(raw, { id: resume.id, created: resume.created }) <= 0
-        )
-          continue; // handled by the run before
+        // Only the event the run before ended on is left out. Stripe gives no order inside a second, so others of that second may still be unhandled; the event record answers repeats.
+        if (resume !== undefined && id === resume.id && createdOf(raw) === resume.created) continue;
         // Only events recorded now count: ones recorded before stay listed at Stripe, and counting them would hide the rest for good.
         if (tally.applied + tally.skipped >= maxEvents) {
           stopped = 'max_events';
