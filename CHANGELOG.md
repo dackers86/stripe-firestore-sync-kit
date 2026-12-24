@@ -14,6 +14,8 @@ Notable changes to this repository, newest first.
 
 - The Checkout function now tells a request that Stripe refused (a revoked key, a missing permission or a bad request) from an outage, and logs the class and code of the error (#731). It answers the new fixed code `upstream_rejected`, and the function kit maps it to `failed-precondition`; an app with its own table of the codes should add it. Before, every Stripe failure was `upstream_error` and nothing was logged.
 
+- `assertSupportedPrices` now refuses an archived price (`price_inactive`), a price whose product is archived or gone (`product_inactive`, when the client can read products) and a price of the other type than its allowlist entry (`price_type_mismatch`) (#733). Before, such a price passed the start-up check and failed when a customer clicked. An app that switches on the codes of `UnsupportedPriceError` should add the three.
+
 - Queued-event records held at the replay limit are no longer stuck (#725). While a fault holds them, each run replays the oldest three without counting the replay and marks the rest as seen for a day, so held records do not fill every place of a run and newer events are replayed. `findGivenUp` and `requeueGivenUp` now accept records at the limit, so the recovery steps in the operations guide work. A ledger of your own can provide the optional `recordReplayHold(id, at)` to take part.
 
 - Resuming a backfill with `resumeAfter` no longer loses events of the same second as the last one (#726). Only that one event is left out; the other events of the second are looked at again, and the event record answers the ones handled before as duplicates.
