@@ -20,7 +20,7 @@ export interface CatalogueSyncOptions {
   readonly display?: DisplayCatalogue;
   /**
    * Opt in (default false). After the listing, every stored product and price that is still active in the catalogue but was not in the active listing is fetched by its id
-   * and written as Stripe says now (archived, or gone and then a tombstone). That repairs an archive or delete whose event the kit never got. It reads the stored ids with
+   * and written as Stripe says now; an item Stripe returns nothing for is left as stored. That repairs an archive or delete whose event the kit never got. It reads the stored ids with
    * `listActive` of the store (the Firestore store has it; a store without it is refused), up to `maxItems` of each, and it is skipped when the run stopped at `maxItems`,
    * because the listing is then incomplete. Cost: one Stripe fetch for each such item.
    */
