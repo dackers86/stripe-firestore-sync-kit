@@ -66,6 +66,9 @@ export const REPLAY_ATTEMPT_LIMIT = 5;
  */
 export const REPLAY_SPACING_HOURS: readonly number[] = [1, 2, 4, 8, 24];
 
+/** How many of the oldest held records a run replays (once a day each); the rest of the listed held records are left for the next day. */
+export const REPLAY_HOLD_PROBES = 3;
+
 const HOUR_MS = 3_600_000;
 
 /**
@@ -148,6 +151,16 @@ export type ReplayAttemptResult =
 export interface ReplayAttemptRecorder {
   /** Counts one more replay queued for a record still `queued` (`replayAttempts`) and, with `at` (ISO 8601), the time of it (`replayLastAt`). The record stays `queued`. */
   recordReplayAttempt(id: string, at?: string): Promise<ReplayAttemptResult>;
+  /**
+   * Keeps the time of a replay of a record at the limit without counting it (`replayLastAt`), so the record is not listed again for `REPLAY_SPACING_HOURS` and is not given
+   * up by it. The record stays `queued`. A ledger without it makes `createQueuedEventReplay` leave held records alone.
+   */
+  recordReplayHold?(id: string, at: string): Promise<ReplayAttemptResult>;
+}
+
+/** Whether a record's replays have reached the limit: it is held while a fault lasts, given up when the run finds few of them, and listed and requeued as given up either way. */
+export function hasUsedReplays(attempts: number): boolean {
+  return attempts >= REPLAY_ATTEMPT_LIMIT;
 }
 
 const LAST_ERROR = /^[A-Za-z][A-Za-z0-9_.-]{0,59}$/;

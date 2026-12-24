@@ -10,6 +10,7 @@ import type {
 } from './ledger.js';
 import {
   REPLAY_ATTEMPT_LIMIT,
+  hasUsedReplays,
   REPLAY_FAILURE_LIMIT,
   isReplayDue,
   plainLastError,
@@ -38,10 +39,7 @@ export interface MemoryEventLedger
 
 /** Whether the replay gave a record up: its failures or its replays passed the limit. */
 function isGivenUp(r: MemoryRecord): boolean {
-  return (
-    (r.replayFailures ?? 0) >= REPLAY_FAILURE_LIMIT ||
-    (r.replayAttempts ?? 0) > REPLAY_ATTEMPT_LIMIT
-  );
+  return (r.replayFailures ?? 0) >= REPLAY_FAILURE_LIMIT || hasUsedReplays(r.replayAttempts ?? 0);
 }
 
 export function createMemoryEventLedger(): MemoryEventLedger {
@@ -108,6 +106,17 @@ export function createMemoryEventLedger(): MemoryEventLedger {
       existing.replayAttempts = (existing.replayAttempts ?? 0) + 1;
       if (at !== undefined && !Number.isNaN(Date.parse(at))) existing.replayLastAt = at;
       return Promise.resolve({ status: 'recorded', attempts: existing.replayAttempts } as const);
+    },
+    recordReplayHold(id, at) {
+      const existing = records.get(id);
+      if (existing === undefined) return Promise.resolve({ status: 'unknown' } as const);
+      if (existing.outcome !== 'queued')
+        return Promise.resolve({ status: 'already_done' } as const);
+      if (!Number.isNaN(Date.parse(at))) existing.replayLastAt = at;
+      return Promise.resolve({
+        status: 'recorded',
+        attempts: existing.replayAttempts ?? 0,
+      } as const);
     },
     findGivenUp(limit) {
       return Promise.resolve(
