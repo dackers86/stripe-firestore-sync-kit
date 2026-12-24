@@ -18,6 +18,13 @@ export interface CatalogueSyncOptions {
   readonly maxItems?: number;
   /** Optional: after the sync, refreshes the display document of every product it wrote, or that a price it wrote belongs to. */
   readonly display?: DisplayCatalogue;
+  /**
+   * Opt in (default false). After the listing, every stored product and price that is still active in the catalogue but was not in the active listing is fetched by its id
+   * and written as Stripe says now (archived, or gone and then a tombstone). That repairs an archive or delete whose event the kit never got. It reads the stored ids with
+   * `listActive` of the store (the Firestore store has it; a store without it is refused), up to `maxItems` of each, and it is skipped when the run stopped at `maxItems`,
+   * because the listing is then incomplete. Cost: one Stripe fetch for each such item.
+   */
+  readonly reconcile?: boolean;
   /** The clock, in milliseconds since the epoch. Tests replace it. */
   readonly now?: () => number;
 }
@@ -37,6 +44,8 @@ export interface CatalogueSyncResult {
   readonly deletedRecords: number;
   /** `complete` when every active product and price was read, `max_items` when `maxItems` left at least one item unread. */
   readonly stopped: 'complete' | 'max_items';
+  /** With `reconcile`: how many stored active products and prices were missing from the active listing and were fetched by id. Absent without it. */
+  readonly reconciled?: { readonly products: number; readonly prices: number };
 }
 
 /**
@@ -75,6 +84,8 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       'catalogue must provide applyProduct, applyPrice, productRevision and priceRevision',
     );
   }
+  if (options.reconcile === true && typeof catalogue.listActive !== 'function')
+    throw new TypeError('catalogue must provide listActive to reconcile');
   const pageSize = options.pageSize ?? 100;
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
     throw new RangeError('pageSize must be a whole number from 1 to 100');
@@ -87,10 +98,15 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
 
   const deps = { stripe: options.stripe, catalogue: options.catalogue, mode, now };
   const touched = new Set<string>();
+  const listedProducts = new Set<string>();
+  const listedPrices = new Set<string>();
   const productsWritten = new Set<string>();
   let refused = 0;
   let deletedRecords = 0;
   let stopped: CatalogueSyncResult['stopped'] = 'complete';
+
+  /** Read through a function: the walks set `stopped` in their own closure, which the compiler does not follow. */
+  const stoppedAtMax = (): boolean => stopped === 'max_items';
 
   async function walk<T extends { readonly id: string; readonly livemode: boolean }>(
     list: (params: {
@@ -143,6 +159,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
     (params) => options.stripe.products.list(params),
     PRODUCT_ID,
     async (item) => {
+      listedProducts.add(item.id);
       const skipped = await writeProduct(deps, item.id);
       if (skipped === undefined) {
         touched.add(item.id);
@@ -155,16 +172,47 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
     (params) => options.stripe.prices.list(params),
     PRICE_ID,
     async (item) => {
+      listedPrices.add(item.id);
       const skipped = await writePrice(deps, item.id);
       if (skipped === undefined) touched.add(item.product);
       return skipped;
     },
   );
+  const reconciled = { products: 0, prices: 0 };
+  if (options.reconcile === true && !stoppedAtMax()) {
+    const stored = await (catalogue as Required<Pick<CatalogueStore, 'listActive'>>).listActive(
+      maxItems,
+    );
+    for (const id of stored.products) {
+      if (listedProducts.has(id) || !PRODUCT_ID.test(id)) continue;
+      reconciled.products += 1;
+      if ((await writeProduct(deps, id)) === undefined) {
+        touched.add(id);
+        productsWritten.add(id);
+      }
+    }
+    for (const id of stored.prices) {
+      if (listedPrices.has(id) || !PRICE_ID.test(id)) continue;
+      reconciled.prices += 1;
+      if ((await writePrice(deps, id)) === undefined) {
+        // the product of a price that is no longer listed is rebuilt too: read its record, which holds the product id
+        const productId = (await options.catalogue.getPrice(id))?.['productId'];
+        if (typeof productId === 'string') touched.add(productId);
+      }
+    }
+  }
   for (const productId of touched) {
     if (!PRODUCT_ID.test(productId) || options.display === undefined) continue;
     // A product that only a price named is read now: one archived without an event must not get its display document from its active prices.
     if (!productsWritten.has(productId)) await writeProduct(deps, productId);
     await options.display.refresh(productId);
   }
-  return { products, prices, refused, deletedRecords, stopped };
+  return {
+    products,
+    prices,
+    refused,
+    deletedRecords,
+    stopped,
+    ...(options.reconcile === true ? { reconciled } : {}),
+  };
 }

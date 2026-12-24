@@ -11,6 +11,21 @@ export interface FirestoreCatalogueStoreOptions {
   readonly pricesCollection?: string;
 }
 
+/** The one query `listActive` runs: an equality filter on `active` and a limit. Firestore needs only its automatic single-field index for it. */
+interface ActiveQuery {
+  where(
+    field: string,
+    op: '==',
+    value: boolean,
+  ): {
+    limit(count: number): {
+      get(): Promise<{
+        readonly docs: readonly { readonly id: string; data(): Record<string, unknown> }[];
+      }>;
+    };
+  };
+}
+
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 
 /**
@@ -74,6 +89,13 @@ export function createFirestoreCatalogueStore(
     const ref = db.collection(collection).doc(checked(id));
     return db.runTransaction(async (transaction) => (await transaction.get(ref)).data());
   };
+  /** The ids of the documents of a collection that are active and not deleted, at most `limit`. */
+  const activeIn = async (collection: string, limit: number): Promise<string[]> => {
+    const query = db.collection(collection) as unknown as Partial<ActiveQuery>;
+    if (typeof query.where !== 'function') throw new TypeError('db cannot query a collection');
+    const page = await query.where('active', '==', true).limit(limit).get();
+    return page.docs.filter((doc) => doc.data()['deleted'] !== true).map((doc) => doc.id);
+  };
   return {
     productRevision: (id) => revisionIn(products, id),
     applyProduct: (id, state, expected) => applyByRevision(products, id, state, expected),
@@ -81,5 +103,9 @@ export function createFirestoreCatalogueStore(
     applyPrice: (id, state, expected) => applyByRevision(prices, id, state, expected),
     getProduct: (id) => read(products, id),
     getPrice: (id) => read(prices, id),
+    listActive: async (limit) => ({
+      products: await activeIn(products, limit),
+      prices: await activeIn(prices, limit),
+    }),
   };
 }
