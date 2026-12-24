@@ -14,7 +14,7 @@ One document per product in `stripeCatalogueDisplay`, with the product id as the
 | `defaultPriceId` | The default price, when it is one of the shown prices; otherwise null.                                      |
 | `prices`         | Each shown price: `id`, `amount` (smallest currency unit), `currency`, `type`, `interval`, `intervalCount`. |
 
-It holds no metadata, no lookup keys, no customer data, no timestamps and no live-mode object (the kit writes test-mode objects only). A product is in it only while the product is active and not deleted and at least one price is shown. A price is shown only when it is active, not deleted, charged per unit with a whole amount, and not metered. A tiered or usage-based price has no single amount, so it is left out. A product that is archived or deleted, or that loses its last shown price, has its document removed.
+It holds no metadata, no lookup keys, no customer data, no timestamps. It holds only objects in the mode of the key that writes it, test or live. A product is in it only while the product is active and not deleted and at least one price is shown. A price is shown only when it is active, not deleted, charged per unit with a whole amount, and not metered. A tiered or usage-based price has no single amount, so it is left out. A product that is archived or deleted, or that loses its last shown price, has its document removed.
 
 Product ids of your own are kept: Stripe allows letters, numbers, `_` and `-` ([create a product](https://docs.stripe.com/api/products/create)). Prices are kept only with a `price_` id, so an old plan with an id of your own is left out: the handlers skip its events with `unsupported_id`, and `syncCatalogue` counts it in `refused`.
 
@@ -51,7 +51,7 @@ import {
   refreshDisplayCatalogue,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
-const stripe = createCatalogueStripeClient(process.env.STRIPE_SECRET_KEY); // test-mode key only
+const stripe = createCatalogueStripeClient(process.env.STRIPE_SECRET_KEY); // the key sets the mode
 let after: string | undefined; // keep this between runs, for example in your scheduler's state
 const result = await refreshDisplayCatalogue({ stripe, display, maxProducts: 25, after });
 after = result.nextCursor; // undefined: the end was reached, start again from the beginning next time
