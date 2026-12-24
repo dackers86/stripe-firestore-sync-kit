@@ -92,6 +92,7 @@ describe('syncCatalogue with reconcile', () => {
       products: 1,
       prices: 1,
       refused: 0,
+      deletedRecords: 0,
       stopped: 'complete',
       reconciled: { products: 1, prices: 1 },
     });
@@ -104,18 +105,20 @@ describe('syncCatalogue with reconcile', () => {
     ]);
   });
 
-  it('writes a tombstone for a stored active product that Stripe no longer has', async () => {
+  it('leaves a stored active item alone when Stripe returns nothing for it', async () => {
     const { db, store, state } = await syncedThenChanged();
     state.products.splice(1, 1);
     state.prices.splice(1, 1);
-    await syncCatalogue({
+    const before = structuredClone(db.docs.get(`stripeProducts/${pid(2)}`));
+    const result = await syncCatalogue({
       stripe: fakeStripe(state).api,
       catalogue: store,
       reconcile: true,
       now: () => NOW_MS + 1,
     });
-    expect(db.docs.get(`stripeProducts/${pid(2)}`)).toMatchObject({ active: false, deleted: true });
-    expect(db.docs.get(`stripePrices/${rid(2)}`)).toMatchObject({ active: false, deleted: true });
+    expect(result.reconciled).toEqual({ products: 1, prices: 1 });
+    expect(db.docs.get(`stripeProducts/${pid(2)}`)).toEqual(before);
+    expect(db.docs.get(`stripeProducts/${pid(2)}`)).not.toMatchObject({ deleted: true });
   });
 
   it('does not fetch anything extra when every stored active item is still listed', async () => {
