@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A product that was archived without an event no longer returns to the client-readable catalogue (part of #735). With a display catalogue, a price event and the sync now read the product of the price again before the display document is rebuilt, so the stored product is archived and the document stays removed.
+
 - The Checkout function now tells a request that Stripe refused (a revoked key, a missing permission or a bad request) from an outage, and logs the class and code of the error (#731). It answers the new fixed code `upstream_rejected`, and the function kit maps it to `failed-precondition`; an app with its own table of the codes should add it. Before, every Stripe failure was `upstream_error` and nothing was logged.
 
 - `assertSupportedPrices` now refuses an archived price (`price_inactive`), a price whose product is archived or gone (`product_inactive`, when the client can read products) and a price of the other type than its allowlist entry (`price_type_mismatch`) (#733). Before, such a price passed the start-up check and failed when a customer clicked. An app that switches on the codes of `UnsupportedPriceError` should add the three.

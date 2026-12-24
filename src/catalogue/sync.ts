@@ -39,7 +39,7 @@ export interface CatalogueSyncResult {
  * by its id exactly as an event handler does it, checked against the revision of the stored record, so a state that an event wrote in the
  * meantime is never replaced by an older one, and running the sync again writes the same documents. It lists only active
  * items: an item that was archived or deleted while no event reached the kit is not changed here; recover those with the backfill of missed
- * events. An item that is not in the mode of the client is never written; it is counted as refused. A failure in a list or a write throws; what was already written stays, and a later run writes the rest, up to `maxItems`.
+ * events. With a `display`, the product of each price it wrote is read again before its display document is rebuilt, so an archived product gets no document from its active prices. An item that is not in the mode of the client is never written; it is counted as refused. A failure in a list or a write throws; what was already written stays, and a later run writes the rest, up to `maxItems`.
  */
 export async function syncCatalogue(options: CatalogueSyncOptions): Promise<CatalogueSyncResult> {
   const stripe = options.stripe as
@@ -81,6 +81,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
 
   const deps = { stripe: options.stripe, catalogue: options.catalogue, mode, now };
   const touched = new Set<string>();
+  const productsWritten = new Set<string>();
   let refused = 0;
   let stopped: CatalogueSyncResult['stopped'] = 'complete';
 
@@ -133,7 +134,10 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
     PRODUCT_ID,
     async (item) => {
       const skipped = await writeProduct(deps, item.id);
-      if (skipped === undefined) touched.add(item.id);
+      if (skipped === undefined) {
+        touched.add(item.id);
+        productsWritten.add(item.id);
+      }
       return skipped;
     },
   );
@@ -146,7 +150,11 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       return skipped;
     },
   );
-  for (const productId of touched)
-    if (PRODUCT_ID.test(productId)) await options.display?.refresh(productId);
+  for (const productId of touched) {
+    if (!PRODUCT_ID.test(productId) || options.display === undefined) continue;
+    // A product that only a price named is read now: one archived without an event must not get its display document from its active prices.
+    if (!productsWritten.has(productId)) await writeProduct(deps, productId);
+    await options.display.refresh(productId);
+  }
   return { products, prices, refused, stopped };
 }
