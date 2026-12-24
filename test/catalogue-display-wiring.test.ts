@@ -111,6 +111,18 @@ describe('createFirestoreDisplayCatalogue', () => {
     expect(u.db.docs.has(DOC)).toBe(false);
   });
 
+  it('does not bring an archived product back when its archive event was missed and a price event comes', async () => {
+    const t = setup();
+    await t.send('product.created', 'prod_test_1');
+    await t.send('price.created', 'price_test_1');
+    expect(t.db.docs.has(DOC)).toBe(true);
+    t.live.product = product({ active: false }); // archived at Stripe; the event never reached the kit
+    t.live.price = price({ unit_amount: 2900 });
+    await t.send('price.updated', 'price_test_1');
+    expect(t.db.docs.has(DOC)).toBe(false);
+    expect(t.db.docs.get('stripeProducts/prod_test_1')?.['active']).toBe(false);
+  });
+
   it('shows the new name after an update, replacing the whole document', async () => {
     const t = setup();
     await t.send('product.created', 'prod_test_1');
@@ -186,5 +198,26 @@ describe('syncCatalogue with a display', () => {
       now: () => 10,
     });
     expect(db.docs.get(DOC)?.['name']).toBe('Pro plan');
+  });
+});
+
+describe('syncCatalogue and a product archived without an event', () => {
+  it('writes no display document for the active prices of an archived product', async () => {
+    const t = setup();
+    await t.send('product.created', 'prod_test_1');
+    await t.send('price.created', 'price_test_1');
+    t.live.product = product({ active: false }); // the event for this never arrived
+    const page = <T>(data: T[]) => Promise.resolve({ data, has_more: false });
+    await syncCatalogue({
+      stripe: {
+        products: { list: () => page([]), retrieve: () => Promise.resolve(t.live.product) },
+        prices: { list: () => page([price()]), retrieve: () => Promise.resolve(price()) },
+      },
+      catalogue: t.catalogue,
+      display: t.display,
+      now: () => 20,
+    });
+    expect(t.db.docs.has(DOC)).toBe(false);
+    expect(t.db.docs.get('stripeProducts/prod_test_1')?.['active']).toBe(false);
   });
 });

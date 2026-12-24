@@ -31,7 +31,7 @@ function objectId(event: WebhookEvent): unknown {
  * the event body says, so a stale or replayed body cannot set a name, an amount or an active flag. An archived object is written as inactive. An
  * object Stripe no longer has is written as a tombstone (inactive and deleted) over the fields it had, and a deleted object is never revived.
  * The write is checked against the record's revision, read before the fetch: when the record changed meanwhile, the handler fetches again, up to
- * five times, and then the delivery fails and is sent again. An object of another mode and an object that is not the one the event named are skipped with a code and nothing is written.
+ * five times, and then the delivery fails and is sent again. With a display catalogue, a price event also fetches the price's product again before the display document is rebuilt, so a product archived without an event does not come back to the display. An object of another mode and an object that is not the one the event named are skipped with a code and nothing is written.
  */
 export function createCatalogueHandlers(
   input: CatalogueHandlersInput,
@@ -76,8 +76,11 @@ export function createCatalogueHandlers(
     if (skipped !== undefined) return skipped;
     if (input.display !== undefined) {
       const productId = (await input.catalogue.getPrice(id))?.['productId']; // a deleted price keeps the product it had
-      if (typeof productId === 'string' && PRODUCT_ID.test(productId))
+      if (typeof productId === 'string' && PRODUCT_ID.test(productId)) {
+        // The product is read again first: if its archive event never arrived, the stored product would still be active and the display document would come back.
+        await writeProduct(deps, productId);
         await input.display.refresh(productId);
+      }
     }
     return undefined;
   };
