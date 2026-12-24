@@ -12,6 +12,7 @@ import type {
 import {
   REPLAY_ATTEMPT_LIMIT,
   REPLAY_FAILURE_LIMIT,
+  hasUsedReplays,
   isReplayDue,
   plainLastError,
 } from './ledger.js';
@@ -60,7 +61,7 @@ function lastAtOf(data: Record<string, unknown> | undefined): string | undefined
 
 /** Whether the replay gave a document up: its failures reached the limit or its replays passed it. */
 function givenUp(data: Record<string, unknown>): boolean {
-  return failuresOf(data) >= REPLAY_FAILURE_LIMIT || attemptsOf(data) > REPLAY_ATTEMPT_LIMIT;
+  return failuresOf(data) >= REPLAY_FAILURE_LIMIT || hasUsedReplays(attemptsOf(data));
 }
 
 /** The fields a requeue clears. */
@@ -247,6 +248,17 @@ export function createFirestoreEventLedger(
           ...(at !== undefined && !Number.isNaN(Date.parse(at)) ? { replayLastAt: at } : {}),
         });
         return { status: 'recorded', attempts } as const;
+      });
+    },
+    recordReplayHold(id, at) {
+      const ref = refOf(id);
+      return db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.data();
+        if (!snapshot.exists || data === undefined) return { status: 'unknown' } as const;
+        if (outcomeOf(data) !== 'queued') return { status: 'already_done' } as const;
+        if (!Number.isNaN(Date.parse(at))) transaction.set(ref, { ...data, replayLastAt: at });
+        return { status: 'recorded', attempts: attemptsOf(data) } as const;
       });
     },
     complete(id, outcome, skipCode) {

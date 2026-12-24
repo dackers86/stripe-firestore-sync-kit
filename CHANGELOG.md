@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- Queued-event records held at the replay limit are no longer stuck (#725). While a fault holds them, each run replays the oldest three without counting the replay and marks the rest as seen for a day, so held records do not fill every place of a run and newer events are replayed. `findGivenUp` and `requeueGivenUp` now accept records at the limit, so the recovery steps in the operations guide work. A ledger of your own can provide the optional `recordReplayHold(id, at)` to take part.
+
 - The payment sheet no longer hands out a payment intent that is still processing, and makes no second one beside it (#698). The call answers the new fixed code `payment_pending`; once the payment fails, the same intent is offered again. An app that lists the codes should add it.
 
 - A Checkout call that replaces a session carrying the trial no longer loses the trial when a Stripe call fails (#697). If the old session cannot be expired it gets its trial mark back, so it still gives the trial back when it expires; if the old session was expired and the new one cannot be made, the claim that it carried is released, so the user can still get the trial.

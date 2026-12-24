@@ -109,7 +109,7 @@ describe('how far apart the replays of one record are', () => {
 });
 
 describe('a run where most of the listed records are at the replay limit', () => {
-  it('gives none up, replays none, and logs one fixed code', async () => {
+  it('gives none up, replays only the oldest few, and logs one fixed code', async () => {
     const ids = Array.from({ length: 8 }, (_unused, i) => `evt_${String(i)}`);
     const t = setup(ids, () => false);
     for (const [i, id] of ids.entries()) await t.ledger.reserve(record(id, START_MS + i));
@@ -117,7 +117,7 @@ describe('a run where most of the listed records are at the replay limit', () =>
     await t.hourly(18);
     expect(ids.every((id) => t.ledger.get(id)?.replayAttempts === 5)).toBe(true);
     t.setNow(START_MS + 60 * HOUR_MS);
-    expect(await t.replay()).toMatchObject({ found: 8, enqueued: 0, givenUp: 0, held: 8 });
+    expect(await t.replay()).toMatchObject({ found: 8, enqueued: 3, givenUp: 0, held: 8 });
     expect(t.logs.filter((l) => l.code === 'replay_give_up_held')).toEqual([
       { code: 'replay_give_up_held' },
     ]);

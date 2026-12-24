@@ -370,6 +370,7 @@ describe('the installation guide matches the code', () => {
       'get',
       'recordReplayAttempt',
       'recordReplayFailure',
+      'recordReplayHold',
       'requeueGivenUp',
       'reserve',
       'size',
