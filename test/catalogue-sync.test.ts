@@ -110,7 +110,13 @@ describe('syncCatalogue', () => {
       catalogue: createFirestoreCatalogueStore(db),
       now: () => NOW_MS,
     });
-    expect(result).toEqual({ products: 1, prices: 1, refused: 0, stopped: 'complete' });
+    expect(result).toEqual({
+      products: 1,
+      prices: 1,
+      refused: 0,
+      deletedRecords: 0,
+      stopped: 'complete',
+    });
     expect([...db.docs.keys()].sort()).toEqual([
       `stripePrices/${rid(1)}`,
       `stripeProducts/${pid(1)}`,
@@ -129,7 +135,13 @@ describe('syncCatalogue', () => {
       catalogue: createFirestoreCatalogueStore(db),
       now: () => NOW_MS,
     });
-    expect(result).toEqual({ products: 250, prices: 101, refused: 0, stopped: 'complete' });
+    expect(result).toEqual({
+      products: 250,
+      prices: 101,
+      refused: 0,
+      deletedRecords: 0,
+      stopped: 'complete',
+    });
     const productRequests = requests.filter((r) => r.kind === 'products');
     expect(productRequests.map((r) => r.params.starting_after)).toEqual([
       undefined,
@@ -176,7 +188,13 @@ describe('syncCatalogue', () => {
       maxItems: 15,
       now: () => NOW_MS,
     });
-    expect(result).toEqual({ products: 15, prices: 15, refused: 0, stopped: 'max_items' });
+    expect(result).toEqual({
+      products: 15,
+      prices: 15,
+      refused: 0,
+      deletedRecords: 0,
+      stopped: 'max_items',
+    });
     expect(db.docs.size).toBe(30);
     expect([...db.docs.keys()].filter((k) => k.startsWith('stripeProducts/')).sort()).toEqual(
       Array.from({ length: 15 }, (_, i) => `stripeProducts/${pid(i + 1)}`).sort(),
@@ -223,6 +241,7 @@ describe('syncCatalogue', () => {
         products: 20,
         prices: 20,
         refused: 0,
+        deletedRecords: 0,
         stopped: 'complete',
       });
       expect(requests.filter((r) => r.kind === 'products')).toHaveLength(2);
@@ -261,7 +280,7 @@ describe('syncCatalogue', () => {
         maxItems: 1,
         now: () => NOW_MS,
       }),
-    ).toEqual({ products: 1, prices: 1, refused: 0, stopped: 'max_items' });
+    ).toEqual({ products: 1, prices: 1, refused: 0, deletedRecords: 0, stopped: 'max_items' });
     await expect(
       syncCatalogue({ stripe: api, catalogue: createFirestoreCatalogueStore(db), maxItems: 0 }),
     ).rejects.toThrow(RangeError);
@@ -277,7 +296,13 @@ describe('syncCatalogue', () => {
       maxItems: 2,
       now: () => NOW_MS,
     });
-    expect(result).toEqual({ products: 1, prices: 0, refused: 1, stopped: 'max_items' });
+    expect(result).toEqual({
+      products: 1,
+      prices: 0,
+      refused: 1,
+      deletedRecords: 0,
+      stopped: 'max_items',
+    });
     expect([...db.docs.keys()]).toEqual([`stripeProducts/${pid(2)}`]);
   });
 
@@ -351,13 +376,36 @@ describe('syncCatalogue', () => {
     });
   });
 
-  it('keeps a deleted product deleted and counts it as handled', async () => {
+  it('keeps a deleted product deleted and reports it apart from the items it wrote', async () => {
     const db = createFakePaymentDb();
     const store = createFirestoreCatalogueStore(db);
     await store.applyProduct(pid(1), { active: false, deleted: true, observedAt: 1 }, 'absent');
     const { api } = fakeApi([product(1)], []);
-    await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
+    const result = await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
+    expect(result).toEqual({
+      products: 0,
+      prices: 0,
+      refused: 0,
+      deletedRecords: 1,
+      stopped: 'complete',
+    });
     expect(db.docs.get(`stripeProducts/${pid(1)}`)?.['deleted']).toBe(true);
+  });
+
+  it('keeps a deleted price deleted and reports it apart from the items it wrote', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreCatalogueStore(db);
+    await store.applyPrice(rid(1), { active: false, deleted: true, observedAt: 1 }, 'absent');
+    const { api } = fakeApi([], [price(1)]);
+    const result = await syncCatalogue({ stripe: api, catalogue: store, now: () => NOW_MS });
+    expect(result).toEqual({
+      products: 0,
+      prices: 0,
+      refused: 0,
+      deletedRecords: 1,
+      stopped: 'complete',
+    });
+    expect(db.docs.get(`stripePrices/${rid(1)}`)?.['deleted']).toBe(true);
   });
 
   it('lets a failing list or write reach the caller, and a retry finishes the work', async () => {

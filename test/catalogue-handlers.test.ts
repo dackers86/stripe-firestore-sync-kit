@@ -160,6 +160,34 @@ describe('product events', () => {
     expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({ active: false, deleted: true });
   });
 
+  it('writes no tombstone for an update event that Stripe answers with nothing, so a corrected key can still write the product', async () => {
+    const t = setup();
+    t.state.product = null;
+    await t.send('evt_test_p4', 'product.updated', { id: 'prod_test_1' });
+    expect(t.db.docs.has(PRODUCT_DOC)).toBe(false);
+    t.clock.ms += 60_000;
+    t.state.product = product();
+    await t.send('evt_test_p5', 'product.updated', { id: 'prod_test_1' });
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({
+      name: 'Pro plan',
+      active: true,
+      deleted: false,
+    });
+  });
+
+  it('keeps a stored product that an update event finds missing, and does not mark it deleted', async () => {
+    const t = setup();
+    await t.send('evt_test_p1', 'product.created', { id: 'prod_test_1' });
+    t.clock.ms += 60_000;
+    t.state.product = null;
+    await t.send('evt_test_p2', 'product.updated', { id: 'prod_test_1' });
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({
+      name: 'Pro plan',
+      active: true,
+      deleted: false,
+    });
+  });
+
   it('writes nothing more for a repeat delivery and does not fetch again', async () => {
     const t = setup();
     await t.send('evt_test_p1', 'product.created', { id: 'prod_test_1' });
@@ -271,6 +299,17 @@ describe('price events', () => {
     t.state.price = price({ type: 'one_time', recurring: null, active: false });
     await t.send('evt_test_r3', 'price.updated', { id: 'price_test_1' });
     expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ active: false, deleted: false });
+  });
+
+  it('writes no tombstone for a price update event that Stripe answers with nothing, so a corrected key can still write the price', async () => {
+    const t = setup();
+    t.state.price = null;
+    await t.send('evt_test_r4', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.has(PRICE_DOC)).toBe(false);
+    t.clock.ms += 60_000;
+    t.state.price = price();
+    await t.send('evt_test_r5', 'price.updated', { id: 'price_test_1' });
+    expect(t.db.docs.get(PRICE_DOC)).toMatchObject({ active: true, deleted: false });
   });
 
   it('marks a deleted price as deleted and inactive and never revives it, even with no earlier record', async () => {
