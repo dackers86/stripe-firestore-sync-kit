@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createCheckoutSession } from '../src/checkout/create-session.js';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createPaymentSheet } from '../src/payment-sheet/create-payment-sheet.js';
 import { createSubscriptionSheet } from '../src/payment-sheet/create-subscription-sheet.js';
 import { createPortalSession } from '../src/portal/create-session.js';
+import { createFakeStripe } from './support/fake-stripe.js';
 import { createFakePaymentSheetStripe } from './support/fake-payment-sheet-stripe.js';
 import { createFakePortalStripe } from './support/fake-portal-stripe.js';
 import { createFakeSubscriptionSheetStripe } from './support/fake-subscription-sheet-stripe.js';
@@ -108,7 +110,23 @@ function subscriptionSheetWith(error: Error) {
   return { logs, run: () => sheet({ uid: UID, priceId: PRICE }) };
 }
 
+function checkoutWith(error: Error) {
+  const fake = createFakeStripe({ failSession: error });
+  const logs: Logged[] = [];
+  const checkout = createCheckoutSession({
+    stripe: fake.client,
+    store: createMemoryCustomerStore(),
+    prices: { price_sub1: 'subscription' },
+    successUrls: ['https://app.example.test/ok'],
+    cancelUrls: ['https://app.example.test/no'],
+    sleep: () => Promise.resolve(),
+    log: (entry) => logs.push(entry),
+  });
+  return { logs, run: () => checkout({ uid: UID, priceId: 'price_sub1' }) };
+}
+
 const SURFACES = [
+  ['checkout', checkoutWith],
   ['portal', portalWith],
   ['payment sheet', paymentSheetWith],
   ['subscription sheet', subscriptionSheetWith],
