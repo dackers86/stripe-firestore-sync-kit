@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- Queued-event records held at the replay limit are no longer stuck (#725). While a fault holds them, each run replays the oldest three without counting the replay and marks the rest as seen for a day, so held records do not fill every place of a run and newer events are replayed. `findGivenUp` and `requeueGivenUp` now accept records at the limit, so the recovery steps in the operations guide work. A ledger of your own can provide the optional `recordReplayHold(id, at)` to take part.
+
 - Resuming a backfill with `resumeAfter` no longer loses events of the same second as the last one (#726). Only that one event is left out; the other events of the second are looked at again, and the event record answers the ones handled before as duplicates.
 
 - The payment sheet no longer hands out a payment intent that is still processing, and makes no second one beside it (#698). The call answers the new fixed code `payment_pending`; once the payment fails, the same intent is offered again. An app that lists the codes should add it.
