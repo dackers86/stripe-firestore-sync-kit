@@ -76,6 +76,8 @@ function setup(
     withInvoiceDoc?: boolean;
     withLookup?: boolean;
     erased?: boolean;
+    /** Seconds since the epoch: when the PaymentIntent was created (the payment's own time). */
+    intentCreated?: number;
   } = {},
 ) {
   const calls: string[] = [];
@@ -83,7 +85,14 @@ function setup(
   const stripe: FlagStripeClient = {
     charges: { retrieve: () => Promise.resolve(charge()) },
     disputes: { retrieve: () => Promise.resolve(dispute) },
-    paymentIntents: { retrieve: () => Promise.resolve(intent) },
+    paymentIntents: {
+      retrieve: () =>
+        Promise.resolve(
+          options.intentCreated === undefined
+            ? intent
+            : { ...intent, created: options.intentCreated },
+        ),
+    },
     ...(options.withLookup === false
       ? {}
       : {
@@ -182,6 +191,7 @@ describe('refunds and disputes on a subscription invoice', () => {
     const { send, db } = setup({
       withInvoiceDoc: false,
       invoiceAnswer: invoice({ created: NOW_S - 6 * 24 * 3600 }),
+      intentCreated: NOW_S - 6 * 24 * 3600,
     });
     const r = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
     expect(r.status).toBe(500);
@@ -192,12 +202,49 @@ describe('refunds and disputes on a subscription invoice', () => {
     const { send, db } = setup({
       withInvoiceDoc: false,
       invoiceAnswer: invoice({ created: NOW_S - 8 * 24 * 3600 }),
+      intentCreated: NOW_S - 8 * 24 * 3600,
     });
     const refund = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
     expect(refund).toEqual({ status: 200, body: { received: true, outcome: 'skipped' } });
     const disputed = await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' });
     expect(disputed).toEqual({ status: 200, body: { received: true, outcome: 'skipped' } });
     expect(db.docs.has(INVOICE_DOC)).toBe(false);
+  });
+
+  it('counts the week from the payment, not from the invoice: an old invoice paid just now still waits for its document', async () => {
+    const { send, db } = setup({
+      withInvoiceDoc: false,
+      invoiceAnswer: invoice({ created: NOW_S - 40 * 24 * 3600 }),
+      intentCreated: NOW_S - 3600,
+    });
+    const refund = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
+    expect(refund.status).toBe(500);
+    const disputed = await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' });
+    expect(disputed.status).toBe(500);
+    expect(db.docs.has(INVOICE_DOC)).toBe(false);
+  });
+
+  it('flags the invoice document once it is written, after an event that waited', async () => {
+    const { send, db } = setup({
+      withInvoiceDoc: false,
+      invoiceAnswer: invoice({ created: NOW_S - 40 * 24 * 3600 }),
+      intentCreated: NOW_S - 3600,
+    });
+    expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).status).toBe(500);
+    db.docs.set(INVOICE_DOC, { ...INVOICE_DOC_DATA });
+    const again = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
+    expect(again.status).toBe(200);
+    expect(db.docs.get(INVOICE_DOC)).toMatchObject({ refunded: true, amountRefunded: 500 });
+  });
+
+  it('skips once the payment itself is a week old, even when the invoice is newer', async () => {
+    const { send } = setup({
+      withInvoiceDoc: false,
+      invoiceAnswer: invoice({ created: NOW_S - 3600 }),
+      intentCreated: NOW_S - 8 * 24 * 3600,
+    });
+    const r = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
+    expect(r).toEqual({ status: 200, body: { received: true, outcome: 'skipped' } });
   });
 
   it('answers 500 when the invoice lookup fails', async () => {
