@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A catalogue product or price is no longer left marked as deleted when Stripe has it (#736). An update or create event that Stripe answers with nothing no longer writes a tombstone; only a deletion event does. A deleted record is still never written again, and the sync now counts the active items it finds for such a record in `deletedRecords` instead of counting them as handled.
+
 - A product that was archived without an event no longer returns to the client-readable catalogue (part of #735). With a display catalogue, a price event and the sync now read the product of the price again before the display document is rebuilt, so the stored product is archived and the document stays removed.
 
 - The Checkout function now tells a request that Stripe refused (a revoked key, a missing permission or a bad request) from an outage, and logs the class and code of the error (#731). It answers the new fixed code `upstream_rejected`, and the function kit maps it to `failed-precondition`; an app with its own table of the codes should add it. Before, every Stripe failure was `upstream_error` and nothing was logged.

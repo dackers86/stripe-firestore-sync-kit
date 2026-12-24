@@ -1,7 +1,7 @@
 import type { DisplayCatalogue } from './display.js';
 import { PRICE_ID, PRODUCT_ID } from './ids.js';
 import type { CatalogueListApi, CatalogueStore, CatalogueStripeClient } from './types.js';
-import { writePrice, writeProduct } from './write.js';
+import { writePrice, writeProduct, type CatalogueWriteResult } from './write.js';
 import { clientMode, isModeObject } from '../mode.js';
 
 export interface CatalogueSyncOptions {
@@ -27,8 +27,14 @@ export interface CatalogueSyncResult {
   readonly products: number;
   /** Active prices read and handled. */
   readonly prices: number;
-  /** Items left out: not in the mode of the client, or an id the catalogue does not keep (see `ids.ts`). */
+  /** Items left out: not in the mode of the client, or an id the catalogue does not keep (see `ids.ts`), or one Stripe answered with nothing for. */
   readonly refused: number;
+  /**
+   * Active items Stripe listed whose stored record is a deletion. A deleted record is never written again, so these are left deleted and are
+   * not counted in `products` or `prices`. Each one is a product or price that a deletion event, or an earlier sync, marked deleted; if Stripe has
+   * it active, it cannot be brought back by this kit.
+   */
+  readonly deletedRecords: number;
   /** `complete` when every active product and price was read, `max_items` when `maxItems` left at least one item unread. */
   readonly stopped: 'complete' | 'max_items';
 }
@@ -39,7 +45,7 @@ export interface CatalogueSyncResult {
  * by its id exactly as an event handler does it, checked against the revision of the stored record, so a state that an event wrote in the
  * meantime is never replaced by an older one, and running the sync again writes the same documents. It lists only active
  * items: an item that was archived or deleted while no event reached the kit is not changed here; recover those with the backfill of missed
- * events. With a `display`, the product of each price it wrote is read again before its display document is rebuilt, so an archived product gets no document from its active prices. An item that is not in the mode of the client is never written; it is counted as refused. A failure in a list or a write throws; what was already written stays, and a later run writes the rest, up to `maxItems`.
+ * events. With a `display`, the product of each price it wrote is read again before its display document is rebuilt, so an archived product gets no document from its active prices. An item that is not in the mode of the client is never written; it is counted as refused. An item whose stored record is a deletion is not written either, and is counted in `deletedRecords`: a deleted record is never written again. A failure in a list or a write throws; what was already written stays, and a later run writes the rest, up to `maxItems`.
  */
 export async function syncCatalogue(options: CatalogueSyncOptions): Promise<CatalogueSyncResult> {
   const stripe = options.stripe as
@@ -83,6 +89,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
   const touched = new Set<string>();
   const productsWritten = new Set<string>();
   let refused = 0;
+  let deletedRecords = 0;
   let stopped: CatalogueSyncResult['stopped'] = 'complete';
 
   async function walk<T extends { readonly id: string; readonly livemode: boolean }>(
@@ -92,7 +99,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       starting_after?: string;
     }) => Promise<{ data: readonly T[]; has_more: boolean }>,
     idRule: RegExp,
-    write: (item: T) => Promise<{ readonly skipped: string } | undefined>,
+    write: (item: T) => Promise<CatalogueWriteResult>,
   ): Promise<number> {
     let handled = 0;
     let seen = 0;
@@ -113,8 +120,11 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
           refused += 1;
           continue;
         }
-        if ((await write(item)) !== undefined) {
-          refused += 1; // the fetch showed another mode, or another object
+        const skipped = await write(item);
+        if (skipped !== undefined) {
+          // the fetch showed another mode or another object, or nothing; or the stored record is a deletion that stays
+          if (skipped.skipped === 'deleted_record') deletedRecords += 1;
+          else refused += 1;
           continue;
         }
         handled += 1;
@@ -156,5 +166,5 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
     if (!productsWritten.has(productId)) await writeProduct(deps, productId);
     await options.display.refresh(productId);
   }
-  return { products, prices, refused, stopped };
+  return { products, prices, refused, deletedRecords, stopped };
 }
