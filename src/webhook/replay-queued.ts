@@ -91,7 +91,7 @@ function wholeNumber(value: number, min: number, max: number, name: string): num
  * itself skips an event that is already finished, so a run that overlaps a retry, or two runs, record nothing twice. A replay that cannot succeed by waiting (Stripe no
  * longer has the event, or returns another id or type) is counted on
  * the record; a failed fetch or enqueue, or an event of another mode, is not, as a later run may well succeed. After `REPLAY_FAILURE_LIMIT` of them the ledger no longer lists the record, so it stops taking a place in each run. Each event put on the queue is counted on the record too: one still `queued`
- * after `REPLAY_ATTEMPT_LIMIT` replays is given up by the first run that finds it due, which logs `replay_given_up` once and puts nothing on the queue. A record is due again only `REPLAY_SPACING_HOURS` after its last replay (1, 2, 4, 8, then 24 hours), so an hourly schedule does not use its replays up in five runs. When at least `REPLAY_HOLD_MINIMUM` (5) records are at the limit and they are most of the records a run lists, the run gives none up and logs `replay_give_up_held` once. It replays the oldest `REPLAY_HOLD_PROBES` (3) of them without counting the replay, and marks the others as seen, so each held record comes back after a day and held records do not fill every place of a run. Run it on a schedule.
+ * after `REPLAY_ATTEMPT_LIMIT` replays is given up by the first run that finds it due, which logs `replay_given_up` once and puts nothing on the queue. A record is due again only `REPLAY_SPACING_HOURS` after its last replay (1, 2, 4, 8, then 24 hours), so an hourly schedule does not use its replays up in five runs. When at least `REPLAY_HOLD_MINIMUM` (5) records are at the limit and they are most of the records a run lists, or at least 5 other listed records were replayed and are still `queued`, the run gives none up and logs `replay_give_up_held` once. It replays the oldest `REPLAY_HOLD_PROBES` (3) of them without counting the replay, and marks the others as seen, so each held record comes back after a day and held records do not fill every place of a run. Run it on a schedule.
  */
 export function createQueuedEventReplay(
   options: QueuedEventReplayOptions,
@@ -111,7 +111,14 @@ export function createQueuedEventReplay(
     const records = await options.ledger.findQueued(before, maxEvents, nowMs);
     // When most of what the run lists has used its replays, the cause is more likely a fault in the worker than in every record: give none up.
     const atLimit = records.filter((r) => (r.replayAttempts ?? 0) >= REPLAY_ATTEMPT_LIMIT).length;
-    const holding = atLimit >= REPLAY_HOLD_MINIMUM && atLimit * 2 > records.length;
+    // Younger records do not dilute this: a record that was replayed and is still `queued` when it is due again shows the worker failing, as a healthy worker would have finished it.
+    const stillFailing = records.filter((r) => {
+      const attempts = r.replayAttempts ?? 0;
+      return attempts >= 1 && attempts < REPLAY_ATTEMPT_LIMIT;
+    }).length;
+    const holding =
+      atLimit >= REPLAY_HOLD_MINIMUM &&
+      (atLimit * 2 > records.length || stillFailing >= REPLAY_HOLD_MINIMUM);
     if (holding && options.ledger.recordReplayAttempt) log({ code: 'replay_give_up_held' });
     /** How many of the oldest held records this run still replays; a record that is not one of them is only marked, so it leaves the listing for a day. */
     let probes = options.ledger.recordReplayHold ? REPLAY_HOLD_PROBES : 0;

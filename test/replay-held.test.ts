@@ -140,4 +140,35 @@ describe.each([
     expect(enqueuedNew).toEqual([false, true, true]);
     expect(t.logs.filter((l) => l.code === 'replay_given_up')).toEqual([]);
   });
+
+  /** Receives `count` younger records and replays each of them `attempts` times, the last a day ago. */
+  async function young(t: ReturnType<typeof setup>, count: number, attempts: number) {
+    for (let i = 0; i < count; i += 1) {
+      const id = `evt_young_${String(i).padStart(3, '0')}`;
+      await t.ledger.reserve(record(id, START_MS + 2 * DAY_MS + i));
+      for (let n = 0; n < attempts; n += 1) {
+        await t.ledger.recordReplayAttempt(id, new Date(START_MS + 2 * DAY_MS).toISOString());
+      }
+    }
+  }
+
+  it('holds old records, not gives them up, while younger records that were replayed are still failing', async () => {
+    const t = setup(() => false);
+    const ids = await t.hold(5);
+    await young(t, 60, 2);
+    t.setNow(START_MS + 3 * DAY_MS);
+    expect(await t.run()).toMatchObject({ givenUp: 0, held: 5 });
+    expect(t.logs.filter((l) => l.code === 'replay_give_up_held')).toHaveLength(1);
+    expect((await t.ledger.findGivenUp(100)).map((r) => r.id)).toEqual(ids);
+    expect(await t.attempts(ids[0] as string)).toBe(5);
+  });
+
+  it('still gives up a few records that keep failing when younger records were never replayed', async () => {
+    const t = setup(() => true);
+    const ids = await t.hold(5);
+    await young(t, 30, 0);
+    t.setNow(START_MS + 3 * DAY_MS);
+    expect(await t.run()).toMatchObject({ givenUp: 5, held: 0 });
+    expect(await t.attempts(ids[0] as string)).toBe(0);
+  });
 });
