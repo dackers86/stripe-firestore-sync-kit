@@ -35,7 +35,7 @@
   },
   {
     "package": "caniuse-lite",
-    "version": "1.0.30001827",
+    "version": "1.0.30001835",
     "licence": "CC-BY-4.0",
     "devOnly": true,
     "reason": "the licence field and the licence file say CC-BY-4.0, the attribution licence for its browser-support data, which this repository does not redistribute; dev-only, reached only through the mutation testing tool (its instrumenter uses Babel, which uses browserslist); never one of the runtime dependencies of the published package"
