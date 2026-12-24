@@ -17,6 +17,7 @@ import { oneSession } from './one-session.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
+import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type CheckoutErrorCode =
@@ -34,6 +35,8 @@ export type CheckoutErrorCode =
   | 'url_not_allowed'
   | 'invalid_price_options'
   | 'upstream_error'
+  /** Stripe refused the request itself (a revoked key, a missing permission, a bad request): trying again cannot fix it. */
+  | 'upstream_rejected'
   | 'live_mode_refused'
   | 'mode_mismatch';
 
@@ -41,10 +44,15 @@ export type CheckoutResult =
   | { readonly ok: true; readonly url: string }
   | { readonly ok: false; readonly code: CheckoutErrorCode };
 
-/** A log line: a fixed code and, on success, the mode. Never a user id, price, customer, url or message. */
+/**
+ * A log line: a fixed code and, on success, the mode; on a failed Stripe call also the class and code of the error as plain tokens.
+ * Never a user id, price, customer, url or message.
+ */
 export interface CheckoutLogEntry {
   readonly code: CheckoutErrorCode | 'session_created' | 'session_reused';
   readonly mode?: CheckoutMode;
+  readonly errorClass?: string;
+  readonly errorCode?: string;
 }
 
 /**
@@ -694,8 +702,9 @@ function sessionSeller(
   };
   const refuse = (
     code: CheckoutErrorCode,
+    error?: unknown,
   ): { readonly ok: false; readonly code: CheckoutErrorCode } => {
-    say({ code });
+    say({ code, ...(error === undefined ? {} : faultEntry(error)) });
     return { ok: false, code };
   };
 
@@ -836,8 +845,8 @@ function sessionSeller(
       if (await isErased(config.erased, uid)) return refuse('user_erased'); // erased while this call ran: hand out nothing
       say({ code: reused ? 'session_reused' : 'session_created', mode });
       return { ok: true as const, value };
-    } catch {
-      return refuse('upstream_error');
+    } catch (error) {
+      return refuse(isRejectedByStripe(error) ? 'upstream_rejected' : 'upstream_error', error);
     }
   };
 }

@@ -91,6 +91,7 @@ Open sessions are checked too (`src/checkout/one-session.ts`). The kit marks eac
 | A catalogue price that Checkout cannot sell here (a metered price) | `price_not_supported` |
 | Success or cancel url not on the allowlist | `url_not_allowed` |
 | Stripe, the customer store or the trial store failed, or the url is missing or not https | `upstream_error` |
+| Stripe refused the request itself (a 400, 401 or 403 answer), so a retry cannot fix it | `upstream_rejected` |
 | `trialDays` on a catalogue price sold in payment mode | `invalid_price_options` |
 | The user already holds a subscription to a subscription price (active, trialing, past due, unpaid or paused), or paid for one that is processing | `already_subscribed` |
 | Another session of the user for the price was made at the same moment | `session_conflict` |

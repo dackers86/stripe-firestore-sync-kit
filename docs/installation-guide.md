@@ -333,6 +333,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   live_mode_refused: 'failed-precondition',
   mode_mismatch: 'failed-precondition',
   upstream_error: 'unavailable',
+  upstream_rejected: 'failed-precondition',
 };
 
 export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) => {

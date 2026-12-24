@@ -37,6 +37,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   live_mode_refused: 'failed-precondition',
   mode_mismatch: 'failed-precondition',
   upstream_error: 'unavailable',
+  upstream_rejected: 'failed-precondition',
   session_conflict: 'aborted',
   payment_pending: 'failed-precondition',
 };
