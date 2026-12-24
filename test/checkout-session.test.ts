@@ -256,7 +256,7 @@ describe('createCheckoutSession: upstream trouble never leaks', () => {
       const result = await s.checkout({ uid: UID, priceId: PAY });
       expect(result).toEqual({ ok: false, code: 'upstream_error' });
       expect(JSON.stringify([result, s.logs])).not.toContain(SECRET_LIKE);
-      expect(s.logs).toEqual([{ code: 'upstream_error' }]);
+      expect(s.logs).toEqual([{ code: 'upstream_error', errorClass: 'Error' }]);
     }
   });
 
