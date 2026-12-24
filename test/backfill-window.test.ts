@@ -30,7 +30,11 @@ function fakeApi(all: readonly Record<string, unknown>[]) {
       calls.push(params);
       const inRange = all.filter((e) => {
         const created = e['created'] as number;
-        return created >= params.created.gte && created <= (params.created.lte ?? Infinity);
+        return (
+          created >= params.created.gte &&
+          created <= (params.created.lte ?? Infinity) &&
+          params.types.includes(e['type'] as string)
+        );
       });
       if (params.ending_before !== undefined) {
         const at = inRange.findIndex((e) => e['id'] === params.ending_before);
@@ -54,11 +58,12 @@ function setup(
   all: readonly Record<string, unknown>[],
   extra: Partial<Parameters<typeof createBackfill>[0]> = {},
   fail: (id: string) => boolean = () => false,
+  store = createMemoryEventStore(),
 ) {
   const seen: string[] = [];
   const process = createEventProcessor({
     endpointSecret: FAKE_SECRET,
-    store: createMemoryEventStore(),
+    store,
     now: () => NOW,
     handlers: {
       'customer.subscription.updated': (e) => {
@@ -123,6 +128,7 @@ describe('limiting a backfill run in time', () => {
 });
 
 describe('resuming a backfill run', () => {
+  const store = createMemoryEventStore();
   const all = Array.from({ length: 10 }, (_unused, i) => ev(i + 1));
 
   it('returns the last event it handled, and the next run starts from it', async () => {
@@ -143,15 +149,94 @@ describe('resuming a backfill run', () => {
     expect(two).toMatchObject({ listed: 7, duplicates: 0 });
   });
 
-  it('skips the events of the same second that come before the last one in id order', async () => {
+  it('skips only the exact last event of its second and handles the others', async () => {
     const same = [
       { ...ev(1), id: 'evt_c', created: NOW_S - 60 },
       { ...ev(2), id: 'evt_b', created: NOW_S - 60 },
       { ...ev(3), id: 'evt_a', created: NOW_S - 60 },
     ];
     const t = setup(same, { resumeAfter: { id: 'evt_b', created: NOW_S - 60 } });
-    await t.run();
-    expect(t.seen).toEqual(['evt_c']);
+    const result = await t.run();
+    expect(t.seen.sort()).toEqual(['evt_a', 'evt_c']);
+    expect(result).toMatchObject({ applied: 2, stopped: 'complete' });
+  });
+
+  it('answers an event of the second that was handled before as a duplicate', async () => {
+    const same = [
+      { ...ev(1), id: 'evt_c', created: NOW_S - 60 },
+      { ...ev(2), id: 'evt_b', created: NOW_S - 60 },
+    ];
+    const shared = createMemoryEventStore();
+    const one = await setup(same, { maxEvents: 1 }, () => false, shared).run();
+    expect(one).toMatchObject({ applied: 1, stopped: 'max_events' });
+    const t = setup(same, { resumeAfter: one.last as never }, () => false, shared);
+    const two = await t.run();
+    expect(two).toMatchObject({ applied: 1, stopped: 'complete' });
+    expect(t.seen).toHaveLength(1);
+  });
+
+  it('loses no event of a second whose events fall on several pages in no id order', async () => {
+    // Stripe gives no id order inside a second, so a page can hold ids that sort after the ones on the next page.
+    const T = NOW_S - 120;
+    const same = ['evt_c', 'evt_a', 'evt_d', 'evt_b'].map((id) => ({ ...ev(1), id, created: T }));
+    const shared = createMemoryEventStore();
+    const handled = new Set<string>();
+    let resumeAfter: { id: string; created: number } | undefined;
+    for (let round = 0; round < 6 && handled.size < 4; round += 1) {
+      const t = setup(
+        same,
+        { pageSize: 2, maxEvents: 2, ...(resumeAfter === undefined ? {} : { resumeAfter }) },
+        () => false,
+        shared,
+      );
+      const result = await t.run();
+      for (const id of t.seen) handled.add(id);
+      resumeAfter = result.last;
+    }
+    expect([...handled].sort()).toEqual(['evt_a', 'evt_b', 'evt_c', 'evt_d']);
+  });
+
+  it('loses no event of a second that two batches of event types share', async () => {
+    const T = NOW_S - 120;
+    const filler = Array.from(
+      { length: 19 },
+      (_unused, i) => `filler.t${String(i).padStart(2, '0')}`,
+    );
+    const types = ['type.one', ...filler, 'type.two'];
+    const events = [
+      { ...ev(1), id: 'evt_b', type: 'type.one', created: T },
+      { ...ev(1), id: 'evt_d', type: 'type.one', created: T },
+      { ...ev(1), id: 'evt_c', type: 'type.two', created: T },
+    ];
+    const handled = new Set<string>();
+    let resumeAfter: { id: string; created: number } | undefined;
+    for (let round = 0; round < 6 && handled.size < 3; round += 1) {
+      const process = createEventProcessor({
+        endpointSecret: FAKE_SECRET,
+        store,
+        now: () => NOW,
+        handlers: Object.fromEntries(
+          ['type.one', 'type.two'].map((type) => [
+            type,
+            (e: { id: string }) => {
+              handled.add(e.id);
+              return Promise.resolve();
+            },
+          ]),
+        ),
+      });
+      const result = await createBackfill({
+        events: fakeApi(events).api,
+        process,
+        types,
+        pageSize: 1,
+        maxEvents: 2,
+        now: () => NOW,
+        ...(resumeAfter === undefined ? {} : { resumeAfter }),
+      })();
+      resumeAfter = result.last;
+    }
+    expect([...handled].sort()).toEqual(['evt_b', 'evt_c', 'evt_d']);
   });
 
   it('does not move the last event past a failed one', async () => {
