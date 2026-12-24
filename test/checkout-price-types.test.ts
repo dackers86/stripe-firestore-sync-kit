@@ -220,4 +220,47 @@ describe('assertSupportedPrices (run by the app, for example at start-up)', () =
       }),
     ).rejects.toMatchObject({ code: 'live_price_refused', priceId: SUB });
   });
+
+  it('refuses an archived price and says which price', async () => {
+    await expect(
+      assertSupportedPrices({
+        stripe: client({ [SUB]: object({ active: false }) }),
+        prices: { [SUB]: 'subscription' },
+      }),
+    ).rejects.toMatchObject({ code: 'price_inactive', priceId: SUB });
+  });
+
+  it('refuses a price whose product is archived or gone, when the client can read products', async () => {
+    const withProducts = (product: { active: boolean } | null) => ({
+      ...client({ [SUB]: object() }),
+      products: { retrieve: () => Promise.resolve(product) },
+    });
+    for (const product of [{ active: false }, null]) {
+      await expect(
+        assertSupportedPrices({
+          stripe: withProducts(product),
+          prices: { [SUB]: 'subscription' },
+        }),
+      ).rejects.toMatchObject({ code: 'product_inactive', priceId: SUB });
+    }
+    await expect(
+      assertSupportedPrices({
+        stripe: withProducts({ active: true }),
+        prices: { [SUB]: 'subscription' },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses a price of the other type than its allowlist entry', async () => {
+    const stripe = client({
+      [PAY]: object({ id: PAY, type: 'one_time', recurring: null }),
+      [SUB]: object(),
+    });
+    await expect(
+      assertSupportedPrices({ stripe, prices: { [PAY]: 'subscription' } }),
+    ).rejects.toMatchObject({ code: 'price_type_mismatch', priceId: PAY });
+    await expect(
+      assertSupportedPrices({ stripe, prices: { [SUB]: 'payment' } }),
+    ).rejects.toMatchObject({ code: 'price_type_mismatch', priceId: SUB });
+  });
 });
