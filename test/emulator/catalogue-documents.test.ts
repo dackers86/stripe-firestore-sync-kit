@@ -90,7 +90,13 @@ describe('the catalogue on the emulator', () => {
       catalogue: store,
       pageSize: 50,
     });
-    expect(result).toEqual({ products: 120, prices: 120, refused: 0, stopped: 'complete' });
+    expect(result).toEqual({
+      products: 120,
+      prices: 120,
+      refused: 0,
+      deletedRecords: 0,
+      stopped: 'complete',
+    });
     expect((await db.collection(options.productsCollection).get()).size).toBe(120);
     expect((await db.collection(options.pricesCollection).get()).size).toBe(120);
     const lookup = createCatalogueLookup(store);

@@ -16,7 +16,7 @@ const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 /**
  * A catalogue store on Firestore: one document per product and one per price. A product is written in one transaction that checks the document
  * still has the revision read before the fetch (`revision`, a random mark that every write changes), so no clock is compared; a document written
- * by an earlier version, with no mark, has the revision of its fetch time. A product that Stripe no longer has is written as a tombstone
+ * by an earlier version, with no mark, has the revision of its fetch time. A product that a deletion event names and Stripe no longer has is written as a tombstone
  * (inactive and deleted) over the fields it had, and never comes back. Writes merge, so fields other code adds are kept. The database has the
  * same small shape as the one the payment store uses.
  */

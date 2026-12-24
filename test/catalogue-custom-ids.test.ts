@@ -70,7 +70,13 @@ describe('catalogue ids of the integrator’s own', () => {
       stripe,
       catalogue: createFirestoreCatalogueStore(db),
     });
-    expect(result).toEqual({ products: 1, prices: 1, refused: 2, stopped: 'complete' });
+    expect(result).toEqual({
+      products: 1,
+      prices: 1,
+      refused: 2,
+      deletedRecords: 0,
+      stopped: 'complete',
+    });
     expect([...db.docs.keys()].sort()).toEqual([
       'stripePrices/price_test_1',
       `stripeProducts/${CUSTOM}`,
