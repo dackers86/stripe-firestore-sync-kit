@@ -1,4 +1,4 @@
-// Example: a Firebase custom claim that follows the customer's Stripe subscription, and how the app reads it. Stripe test mode only.
+// Example: a Firebase custom claim that follows the customer's Stripe subscription, and how the app reads it. Try it with a test-mode key; the key sets the mode.
 // Every REPLACE_ME value must be replaced before use. Keys and signing secrets come from Firebase secrets, never from this file.
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
