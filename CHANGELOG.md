@@ -12,6 +12,8 @@ Notable changes to this repository, newest first.
 
 - A refund or dispute on a subscription invoice no longer loses its flag at once when the invoice is old but was paid just now (#737). The one-week wait for the invoice document is counted from the payment's PaymentIntent, not from the invoice's creation. After a week with no invoice document the event is still skipped (`invoice_not_recorded`) and no flag is kept.
 
+- A catalogue product or price is no longer left marked as deleted when Stripe has it (#736). An update or create event that Stripe answers with nothing no longer writes a tombstone; only a deletion event does. A deleted record is still never written again, and the sync now counts the active items it finds for such a record in `deletedRecords` instead of counting them as handled.
+
 - A queued refund or dispute for a young payment with no document yet is no longer given up after about 40 hours (#738). A handler can now throw the new `EventWaitError` when the work cannot be done yet: the worker logs `event_waiting`, marks the record (`replayWaitingAt`, set by the new `recordReplayWait` of both ledgers) and the replay puts it back on the queue about once an hour without counting the replay towards `REPLAY_ATTEMPT_LIMIT`. The flag handlers use it while the payment or invoice document is missing; the one-week rule then writes or skips the flag as before. A ledger without `recordReplayWait` counts every replay as before.
 - A product that was archived without an event no longer returns to the client-readable catalogue (part of #735). With a display catalogue, a price event and the sync now read the product of the price again before the display document is rebuilt, so the stored product is archived and the document stays removed.
 
