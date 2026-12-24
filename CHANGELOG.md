@@ -10,6 +10,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A refund or dispute on a subscription invoice no longer loses its flag at once when the invoice is old but was paid just now (#737). The one-week wait for the invoice document is counted from the payment's PaymentIntent, not from the invoice's creation. After a week with no invoice document the event is still skipped (`invoice_not_recorded`) and no flag is kept.
 - A product that was archived without an event no longer returns to the client-readable catalogue (part of #735). With a display catalogue, a price event and the sync now read the product of the price again before the display document is rebuilt, so the stored product is archived and the document stays removed.
 
 - The Checkout function now tells a request that Stripe refused (a revoked key, a missing permission or a bad request) from an outage, and logs the class and code of the error (#731). It answers the new fixed code `upstream_rejected`, and the function kit maps it to `failed-precondition`; an app with its own table of the codes should add it. Before, every Stripe failure was `upstream_error` and nothing was logged.

@@ -76,7 +76,7 @@ const PAYMENT_WAIT_MS = 7 * 24 * 3600 * 1000;
  *
  * When the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment
  * handler has written it. When the payment is seven days old or more and still has no document, the handler writes the document from the PaymentIntent it fetched
- * and flags it, when the `payments` store is given; else the event is skipped (`payment_not_recorded`) so that Stripe stops delivering it. An invoice that is seven days old or
+ * and flags it, when the `payments` store is given; else the event is skipped (`payment_not_recorded`) so that Stripe stops delivering it. An invoice whose payment is seven days old or
  * more and still has no document is skipped (`invoice_not_recorded`): the invoice handlers write that document, and it is not written here. The exception is a payment that has no user id, which never gets a document: that event is skipped, unless it paid a
  * subscription invoice and `invoiceFlags` is given: then the flags go on the invoice document of the user named by the subscription metadata.
  */
@@ -120,7 +120,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const refused = modeRefusal(intent.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
-    if (!isUserId(uid)) return flagInvoice(paymentId, read);
+    if (!isUserId(uid)) return flagInvoice(paymentId, intent.created, read);
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     // a payment that is still not written after a week is not going to be: answer 200 instead of 500 for the rest of Stripe's retries
     if (now() - intent.created * 1000 >= PAYMENT_WAIT_MS) {
@@ -137,7 +137,11 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   }
 
   /** A payment with no user id may have paid a subscription invoice: the user is then the one on the invoice's subscription metadata. */
-  async function flagInvoice(paymentId: string, read: Read): Promise<HandlerSkip | undefined> {
+  async function flagInvoice(
+    paymentId: string,
+    paidAt: number,
+    read: Read,
+  ): Promise<HandlerSkip | undefined> {
     const lookup = input.stripe.invoices?.forPayment.bind(input.stripe.invoices);
     if (lookup === undefined || input.invoiceFlags === undefined) return { skipped: 'no_user_id' };
     const invoice = await lookup(paymentId);
@@ -153,9 +157,9 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const written = await write(input.invoiceFlags, invoice.id, read);
     if (written === 'written') return undefined;
     if (written !== 'missing') return written;
-    // an invoice that is still not written after a week is not going to be (it was paid before the kit was installed, for example): skip it, as for a payment
-    if (now() - invoice.created * 1000 >= PAYMENT_WAIT_MS)
-      return { skipped: 'invoice_not_recorded' };
+    // an invoice that is still not written a week after its payment is not going to be (it was paid before the kit was installed, for example): skip it, as for a payment.
+    // The week is counted from the payment (`paidAt`, seconds), not from the invoice's creation: an old invoice that is paid now still waits for its document.
+    if (now() - paidAt * 1000 >= PAYMENT_WAIT_MS) return { skipped: 'invoice_not_recorded' };
     throw new Error('the invoice has no document yet'); // not recorded: Stripe delivers the event again
   }
 
