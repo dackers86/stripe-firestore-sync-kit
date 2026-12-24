@@ -6,7 +6,8 @@ import {
   type WebhookEvent,
 } from './handler.js';
 import { errorClassOf, errorCodeEntry } from './gone.js';
-import type { EventLedger, LedgerOutcome } from './ledger.js';
+import type { EventLedger, LedgerOutcome, ReplayWaitRecorder } from './ledger.js';
+import { isEventWait } from './wait.js';
 import type { QueuedEvent } from './queue.js';
 import { agreedMode } from '../mode.js';
 import type { StripeKeyMode } from '../api-key.js';
@@ -20,12 +21,15 @@ function requireMethods(value: unknown, names: readonly string[], what: string):
 }
 
 export interface EventWorkerInput {
-  readonly ledger: EventLedger;
+  /** A ledger that can also mark a record as waiting (`ReplayWaitRecorder`, as both ledgers of the kit can) lets the replay leave a waiting record's attempts alone. */
+  readonly ledger: EventLedger & Partial<ReplayWaitRecorder>;
   /** Work to do per event type. A type without a handler is recorded as skipped. */
   readonly handlers?: Readonly<Record<string, EventHandler>>;
   /** Needed only for handlers of the app, as for the webhook handler. A mode that differs from the handlers' throws. */
   readonly mode?: StripeKeyMode;
   readonly log?: (entry: LogEntry) => void;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
 }
 
 /** What one run of the worker came to. */
@@ -84,15 +88,28 @@ export function createEventWorker(
       });
       return { status: 'done', outcome, ...(reason === undefined ? {} : { reason }) };
     } catch (error) {
-      log({
-        code: 'processing_failed',
-        errorClass: errorClassOf(error),
-        ...errorCodeEntry(error),
-        eventId: event.id,
-        type: event.type,
-      });
+      if (isEventWait(error)) {
+        // not a fault: the handler needs something that is not there yet. The record is marked, so the replay does not count its replays.
+        log({ code: 'event_waiting', eventId: event.id, type: event.type });
+        try {
+          await input.ledger.recordReplayWait?.(
+            event.id,
+            new Date((input.now ?? Date.now)()).toISOString(),
+          );
+        } catch {
+          // Not marked: the replay counts the replays of this record, as it did before.
+        }
+      } else {
+        log({
+          code: 'processing_failed',
+          errorClass: errorClassOf(error),
+          ...errorCodeEntry(error),
+          eventId: event.id,
+          type: event.type,
+        });
+      }
       // eslint-disable-next-line preserve-caught-error -- the cause is left off on purpose: its message may carry ids
-      throw new Error('processing_failed'); // the record stays queued: the queue's retry runs the job again
+      throw new Error('processing_failed'); // the record stays queued: the queue's retry runs the job again, for a wait as for a failure
     }
   };
 }
