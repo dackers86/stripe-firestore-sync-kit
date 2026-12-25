@@ -10,6 +10,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The guide and the concept page now show the user-deleted trigger with `retry: true` and say what a dropped event costs (#763): the Auth user is gone but the mapping and the subscriptions stay, so the user is still billed. The same holds after a fault longer than the retry window and for a bulk delete with `deleteUsers`. The sentence that said none of this affects correctness is now limited to the user-created trigger.
+
 - A real handler error is no longer hidden when another handler of the same event is waiting (#758). `composeHandlers` threw the first error, so a wait that came first made the worker record the event as waiting, and its attempts were not counted for up to a week. It now throws the first error that is not a wait; if every failure is a wait, the event still waits.
 
 - Records that are waiting no longer keep newer queued events out of the replay (#757). A waiting record is replayed every hour, so more of them than a run has places for were listed first in every run. The replay now lists the records that are not waiting first, then the waiting ones, the one replayed longest ago first, in both ledgers. The check that holds the give-ups when most records are at the limit no longer counts waiting records as listed records, so a fault that holds records at the limit is still seen when others are waiting.
