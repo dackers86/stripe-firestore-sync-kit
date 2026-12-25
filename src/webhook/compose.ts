@@ -1,5 +1,6 @@
 import type { EventHandler } from './handler.js';
 import { agreedMode, withModeOnHandlers } from '../mode.js';
+import { isEventWait } from './wait.js';
 
 /**
  * The webhook handler takes one handler per event type. Several parts of a kit can need the same type (for example both one-off payments
@@ -8,7 +9,7 @@ import { agreedMode, withModeOnHandlers } from '../mode.js';
  * For a type that more than one registry has, the handlers run one after another in the order the registries were given. The event is
  * still recorded once, by the webhook handler. A handler that skips does not stop the others; if every handler skipped, the event is
  * skipped with the first code, otherwise it counts as applied. No skip is lost: the further codes, or every code when the event counts as applied,
- * are answered as `alsoSkipped`, and the webhook handler and the queue worker log each as `handler_skipped`. If a handler fails, the others still run, then the first error is thrown,
+ * are answered as `alsoSkipped`, and the webhook handler and the queue worker log each as `handler_skipped`. If a handler fails, the others still run, then one error is thrown (the first that is not a wait, else the first wait, so a real fault is never hidden by a handler that only has to wait),
  * so nothing is recorded, the response is 500 and Stripe delivers the event again. Handlers must therefore be safe to run again.
  * Registries made for different modes (live and test) cannot be joined: a `TypeError` is thrown.
  */
@@ -45,7 +46,10 @@ export function composeHandlers(
             skips.push(...(result.alsoSkipped ?? []));
           }
         } catch (error) {
-          failure ??= { error };
+          // a real failure is thrown in preference to a wait, so that it is counted and logged as one
+          if (failure === undefined || (isEventWait(failure.error) && !isEventWait(error))) {
+            failure = { error };
+          }
         }
       }
       if (failure !== undefined) throw failure.error;
