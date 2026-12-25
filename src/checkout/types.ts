@@ -150,6 +150,12 @@ export interface RemovableCustomerStore extends CustomerStore {
   remove(uid: string): Promise<boolean>;
 }
 
+/** A customer store that can list all its mappings, in a fixed order. Both stores in the kit can. */
+export interface ListableCustomerStore {
+  /** Every mapping, read in pages by the store. A mapping added or removed while the listing runs may or may not appear in it. */
+  listMappings(): AsyncIterable<{ readonly uid: string; readonly customerId: string }>;
+}
+
 /**
  * Where a price that is not on the allowlist can still be found: a synced catalogue. `lookup` resolves the Checkout mode of a price that may
  * be sold, or undefined for one that may not. It is read only; the allowlist wins and is never overridden.
