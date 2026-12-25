@@ -6,6 +6,8 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- `createDeletedUsersCheck` finds customer mappings of users that Firebase Auth no longer has (#764), the users who stay billed after a dropped user-deleted event or a bulk `deleteUsers`. It reads the mappings through the new `listMappings` of both customer stores, asks Auth 100 user ids at a time and reports the gone ones. It only reports by default; with `endBilling: true` it ends billing and removes the mapping for the gone users, with the same step as the user-deleted handler. An Auth error, a timeout, a partial answer or an invalid user id is reported as unchecked and ends nothing. The operations page and the Auth concept page describe it.
+
 - The subscription record now keeps `requiresAttention` (#693): null, or the reason, the invoice id and the failure time when Stripe reports that an invoice of the subscription cannot be finalized (`collection_details.requires_attention`). The status does not change for it, so a subscription can be `active` while an invoice cannot collect payment; read this field if you provision access from the status. The claims are unchanged. The subscription sync now also fetches the subscription on `invoice.finalization_failed` and `invoice.finalized`, because Stripe's pages name no event for setting or clearing the field; add those two types to your webhook endpoint if you subscribe to a list of types. A record stored before this change has no `requiresAttention` until its next sync.
 
 ### Fixed

@@ -26,6 +26,22 @@ A run can be limited to a window with `since` and `until` (seconds since the epo
 
 Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. By default the run lists only events that Stripe still counts as undelivered, which does not reliably include an event made while an endpoint was disabled, deleted or not subscribed to its type. After an endpoint was off, was replaced, or had event types added, run it with `undeliveredOnly: false`: it lists every event of those types from the last 30 days, and an event recorded before is skipped. Checked on 22 Dec 2026 in a Stripe test account, with one new customer event per try: with the endpoint deleted, or not subscribed to the event type, the event was not listed (one try each); with the endpoint disabled it was listed in two of six tries; with an enabled endpoint that did not answer it was listed. Live mode was not checked. The listing itself is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md` (in the repository, not in the package).
 
+## Find deleted users that are still billed
+
+A user-deleted event that is dropped (no retry on the trigger, a fault longer than the retry window) and a bulk `deleteUsers` (which fires no event) leave the user's customer mapping and Stripe subscriptions in place, so the deleted user goes on being billed. `createDeletedUsersCheck` finds them. Run it from trusted server code, for example a scheduled function or a script:
+
+```js
+import { getAuth } from 'firebase-admin/auth';
+
+const check = createDeletedUsersCheck({ store: customerStore, auth: getAuth() });
+const report = await check(); // { checked, gone, unchecked, ended, failed }
+```
+
+- **It only reports by default.** It reads the customer mappings, asks Auth for the user ids 100 at a time (the limit of `getUsers`, [Firebase Admin SDK reference](https://firebase.google.com/docs/reference/admin/node/firebase-admin.auth.baseauth.md#baseauthgetusers)) and lists the ids that Auth says are gone in `gone`. Nothing is ended.
+- **Ending billing needs an explicit option.** With `endBilling: true` and a `stripe` client from `createErasureStripeClient`, it runs the same step as the user-deleted handler for each gone user: open Checkout Sessions are expired and subscription schedules and subscriptions are canceled at once, with no final invoice and no refund, then the mapping is removed. **This cannot be undone**, so look at `gone` first.
+- **A failed lookup never means "gone".** An Auth error, a lookup that takes longer than `timeoutMs`, an answer that does not name the user, or a user id that is not valid is counted in `unchecked`, and nothing is ended for it. A gone user whose billing could not be ended stays in the store and is counted in `failed`; the next run tries again.
+- **It is safe to run again.** A user whose mapping was removed is not listed again. The user ids in `gone` are for your own code: do not write them to a log.
+
 ## Order of stored state
 
 Stripe does not deliver events in the order they were made ([event ordering](https://docs.stripe.com/webhooks)), so a handler fetches the object from Stripe for each event, and the store decides whether that fetch may be written.
