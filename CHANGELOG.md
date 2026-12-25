@@ -10,6 +10,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The guide and the concept page now show the user-deleted trigger with `retry: true` and say what a dropped event costs (#763): the Auth user is gone but the mapping and the subscriptions stay, so the user is still billed. The same holds after a fault longer than the retry window and for a bulk delete with `deleteUsers`. The sentence that said none of this affects correctness is now limited to the user-created trigger.
 - `syncCatalogue` has an opt-in `reconcile` option (#735). It fetches by id each stored active product and price that the active listing did not return, so an archive or delete whose event was never received is repaired, and then refreshes the display documents. It needs the new optional `listActive` of the catalogue store (the Firestore store has it) and is skipped when the run stopped at `maxItems`. The result gains `reconciled` when it is on.
 - A refund or dispute on a subscription invoice no longer loses its flag at once when the invoice is old but was paid just now (#737). The one-week wait for the invoice document is counted from the payment's PaymentIntent, not from the invoice's creation. After a week with no invoice document the event is still skipped (`invoice_not_recorded`) and no flag is kept.
 
