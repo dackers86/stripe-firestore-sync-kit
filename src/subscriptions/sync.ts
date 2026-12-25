@@ -1,5 +1,10 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
-import type { SubscriptionSource, SubscriptionStore, SubscriptionWritten } from './types.js';
+import type {
+  SubscriptionSnapshot,
+  SubscriptionSource,
+  SubscriptionStore,
+  SubscriptionWritten,
+} from './types.js';
 import type { UnlinkedStore } from './unlinked-types.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
@@ -117,6 +122,21 @@ export async function syncSubscription(
   return retryOnConflict(() => syncOnce(options, subscriptionId));
 }
 
+/**
+ * A fetched subscription that has no user id (its customer was deleted, or the user id was removed from it) gets the user id the store
+ * already holds for it, when that record is for the same customer. A store without `storedUser` leaves the snapshot as it is.
+ */
+async function withStoredUser(
+  options: SubscriptionSyncOptions,
+  snapshot: SubscriptionSnapshot,
+): Promise<SubscriptionSnapshot> {
+  if (snapshot.uid !== undefined || options.store.storedUser === undefined) return snapshot;
+  const stored = await options.store.storedUser(snapshot.id);
+  return stored !== undefined && stored.customerId === snapshot.customerId
+    ? { ...snapshot, uid: stored.uid }
+    : snapshot;
+}
+
 /** One attempt: the revision, then the fetch, then the write. */
 async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string): Promise<string> {
   const now = options.now ?? Date.now;
@@ -125,7 +145,8 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
   const revision = await options.store.revision(subscriptionId);
   const kept = await options.unlinked?.revision(subscriptionId);
   const fetchedAtMs = now();
-  const snapshot = await options.source.retrieve(subscriptionId);
+  const fetched = await options.source.retrieve(subscriptionId);
+  const snapshot = fetched === null ? null : await withStoredUser(options, fetched);
   if (snapshot === null) {
     await options.unlinked?.remove(subscriptionId);
     log({ code: 'not_found', subscriptionId });
@@ -138,6 +159,12 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     return code; // nothing is written or removed for an object of another mode
   }
   if (snapshot.uid === undefined) {
+    if (snapshot.customerDeleted === true) {
+      // a deleted customer can never be linked to a user: keep nothing about it, and drop a record kept earlier
+      await options.unlinked?.remove(subscriptionId);
+      log({ code: 'no_uid', subscriptionId });
+      return 'no_uid';
+    }
     if (options.unlinked === undefined || kept === undefined) {
       log({ code: 'no_uid', subscriptionId });
       return 'no_uid';
