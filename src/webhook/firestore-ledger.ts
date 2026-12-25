@@ -16,6 +16,7 @@ import {
   hasUsedReplays,
   isReplayDue,
   plainLastError,
+  replayOrder,
 } from './ledger.js';
 
 /** A queued document as a listing reads it. */
@@ -182,11 +183,11 @@ export function createFirestoreEventLedger(
         });
         // Only the oldest `limit` can be answered, so the list never holds more than a page beyond them.
         if (found.length > limit + QUEUED_SCAN_LIMIT) {
-          found.sort(oldestFirst);
+          found.sort(replayOrder);
           found.length = limit;
         }
       }
-      found.sort(oldestFirst);
+      found.sort(replayOrder);
       return found.slice(0, limit);
     },
     async findGivenUp(limit) {
