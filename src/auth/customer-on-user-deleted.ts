@@ -31,7 +31,7 @@ export interface UserDeletedEvent {
  * delivery finds no mapping and changes nothing. An event with no usable user id is skipped. A failure of the store or of Stripe rejects and keeps
  * the mapping, so a platform that retries delivers the event again, which is safe.
  *
- * Deleting many users at once with the Admin SDK (`deleteUsers`) does not fire the trigger, so those users' mappings stay until removed by hand.
+ * Deleting many users at once with the Admin SDK (`deleteUsers`) does not fire the trigger, so those users' mappings stay until `createDeletedUsersCheck` finds them or they are removed by hand.
  */
 export function createCustomerOnUserDeleted(
   options: UserDeletedOptions,

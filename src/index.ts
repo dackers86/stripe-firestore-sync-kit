@@ -339,8 +339,15 @@ export type {
   UserCreatedEvent,
 } from './auth/customer-on-user-created.js';
 export { createCustomerOnUserDeleted } from './auth/customer-on-user-deleted.js';
+export { createDeletedUsersCheck } from './auth/check-deleted-users.js';
+export type {
+  AuthUserLookup,
+  CheckDeletedUsersLogEntry,
+  CheckDeletedUsersOptions,
+  DeletedUsersReport,
+} from './auth/check-deleted-users.js';
 export type { UserDeletedEvent, UserDeletedOptions } from './auth/customer-on-user-deleted.js';
-export type { RemovableCustomerStore } from './checkout/types.js';
+export type { ListableCustomerStore, RemovableCustomerStore } from './checkout/types.js';
 export { createCustomerRecordHandlers } from './customers/handlers.js';
 export type { CustomerRecordHandlersInput } from './customers/handlers.js';
 export { createFirestoreCustomerRecordStore } from './customers/firestore-record-store.js';
