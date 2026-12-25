@@ -64,6 +64,22 @@ export function isWaiting(record: QueuedLedgerRecord): boolean {
   return Number.isNaN(replayed) || waiting >= replayed;
 }
 
+/**
+ * The order in which `findQueued` lists records: those that are not waiting first, oldest first, then the waiting ones, the one replayed longest ago first (and
+ * those never replayed before them). A waiting record is replayed every hour, so in the order of age alone a few more waiting records than a run has places
+ * for would be listed in every run and keep every newer record out of it.
+ */
+export function replayOrder(a: QueuedLedgerRecord, b: QueuedLedgerRecord): number {
+  const aWaiting = isWaiting(a);
+  const bWaiting = isWaiting(b);
+  if (aWaiting !== bWaiting) return aWaiting ? 1 : -1;
+  if (aWaiting) {
+    const byLast = (a.replayLastAt ?? '').localeCompare(b.replayLastAt ?? '');
+    if (byLast !== 0) return byLast;
+  }
+  return a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id);
+}
+
 /** How many failed replays a `queued` record takes before the listing leaves it out, so it stops taking a place in each run. */
 export const REPLAY_FAILURE_LIMIT = 5;
 
@@ -102,7 +118,7 @@ export function isReplayDue(attempts: number, lastAt: string | undefined, nowMs:
 /** A ledger that can list the records still `queued`, for `createQueuedEventReplay`. Both ledgers of the kit can. */
 export interface QueuedRecordFinder {
   /**
-   * Up to `limit` records still `queued` that were received before `before` (ISO 8601), oldest first. A record that has failed
+   * Up to `limit` records still `queued` that were received before `before` (ISO 8601), oldest first; waiting records (`isWaiting`) come after the others, the one replayed longest ago first. A record that has failed
    * `REPLAY_FAILURE_LIMIT` replays is left out, and so is a record given up after `REPLAY_ATTEMPT_LIMIT` queued replays; it stays `queued`. A record that has used all its
    * attempts is still listed once, so the replay can give it up. With `nowMs`, a record whose last replay is more recent than `REPLAY_SPACING_HOURS` allows
    * is left out too; it stays `queued` and is listed again when it is due.

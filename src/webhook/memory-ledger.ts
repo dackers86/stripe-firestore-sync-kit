@@ -15,6 +15,7 @@ import {
   REPLAY_FAILURE_LIMIT,
   isReplayDue,
   plainLastError,
+  replayOrder,
 } from './ledger.js';
 
 /** An in-memory ledger for tests and local runs. */
@@ -81,8 +82,6 @@ export function createMemoryEventLedger(): MemoryEventLedger {
             (r.replayAttempts ?? 0) <= REPLAY_ATTEMPT_LIMIT &&
             (nowMs === undefined || isReplayDue(r.replayAttempts ?? 0, r.replayLastAt, nowMs)),
         )
-        .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id))
-        .slice(0, Math.max(0, limit))
         .map((r) => ({
           id: r.id,
           type: r.type,
@@ -90,7 +89,9 @@ export function createMemoryEventLedger(): MemoryEventLedger {
           ...(r.replayAttempts === undefined ? {} : { replayAttempts: r.replayAttempts }),
           ...(r.replayLastAt === undefined ? {} : { replayLastAt: r.replayLastAt }),
           ...(r.replayWaitingAt === undefined ? {} : { replayWaitingAt: r.replayWaitingAt }),
-        }));
+        }))
+        .sort(replayOrder)
+        .slice(0, Math.max(0, limit));
       return Promise.resolve(found);
     },
     recordReplayFailure(id, lastError) {
