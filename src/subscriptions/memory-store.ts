@@ -63,6 +63,12 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
       }
       return Promise.resolve(result);
     },
+    storedUser(id) {
+      const doc = docs.get(id);
+      return Promise.resolve(
+        doc === undefined ? undefined : { uid: doc.uid, customerId: doc.customerId },
+      );
+    },
     listForUser(uid, limit) {
       const own = [...docs.entries()].filter(([, doc]) => doc.uid === uid);
       return Promise.resolve({

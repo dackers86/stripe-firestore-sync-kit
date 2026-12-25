@@ -13,6 +13,8 @@ export interface SubscriptionSnapshot {
   readonly customerId: string;
   /** The Firebase user id written by the checkout function (on the subscription, or on its customer). Absent for a subscription the kit did not create. */
   readonly uid: string | undefined;
+  /** True when Stripe says the customer was deleted: no user id can be read from it, and no later link to a user is possible. Absent is read as false. */
+  readonly customerDeleted?: boolean;
   /** Stripe's own status word, for example `active`, `past_due` or `canceled`. */
   readonly status: string;
   readonly priceIds: readonly string[];
@@ -104,6 +106,14 @@ export interface SubscriptionStore {
     fetchedAtMs: number,
     expected: string,
   ): Promise<WriteResult>;
+  /**
+   * Optional. The user id and customer id stored for the subscription, or undefined when nothing is stored. When the fetched subscription has no
+   * user id (its customer was deleted, or the user id was removed from it), the sync keeps the stored user id for the same customer, so that a
+   * cancellation still reaches the user. A store without this read behaves as before: such a subscription is skipped as `no_uid`.
+   */
+  storedUser?(
+    subscriptionId: string,
+  ): Promise<{ readonly uid: string; readonly customerId: string } | undefined>;
   /** Reads at most `limit` stored subscriptions of the user, in no particular order. */
   listForUser(uid: string, limit: number): Promise<UserSubscriptions>;
 }
