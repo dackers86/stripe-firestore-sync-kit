@@ -103,6 +103,7 @@ export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSna
     id: subscription.id,
     customerId,
     uid: isUserId(candidate) ? candidate : undefined,
+    ...(typeof customer !== 'string' && customer.deleted === true ? { customerDeleted: true } : {}),
     status: subscription.status,
     priceIds: subscription.items.data.flatMap((item) =>
       item.price === null ? [] : [item.price.id],

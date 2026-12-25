@@ -76,6 +76,18 @@ export function createFirestoreSubscriptionStore(
         return storedOf(current.exists ? current.data() : undefined)?.revision ?? NO_RECORD;
       });
     },
+    storedUser(subscriptionId) {
+      const ref = db.collection(collection).doc(subscriptionId);
+      return db.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        const data = current.exists ? current.data() : undefined;
+        const uid = data?.['uid'];
+        const customerId = data?.['customerId'];
+        return typeof uid === 'string' && uid !== '' && typeof customerId === 'string'
+          ? { uid, customerId }
+          : undefined;
+      });
+    },
     async listForUser(uid, limit) {
       if (typeof uid !== 'string' || uid === '') throw new TypeError('not a user id');
       if (!Number.isInteger(limit) || limit < 1)

@@ -118,3 +118,22 @@ describe('createFirestoreSubscriptionStore', () => {
     expect(() => createFirestoreSubscriptionStore({} as never)).toThrow(TypeError);
   });
 });
+
+describe('storedUser', () => {
+  it('reads the user and customer of a stored subscription, and nothing for an absent one', async () => {
+    const db = createFakeFirestore();
+    const store = createFirestoreSubscriptionStore(db);
+    expect(await store.storedUser?.('sub_test_1')).toBeUndefined();
+    await upsert(store, snap(), 1000);
+    expect(await store.storedUser?.('sub_test_1')).toEqual({
+      uid: 'user_1',
+      customerId: 'cus_test_1',
+    });
+  });
+
+  it('answers nothing for a document without a user id or a customer id', async () => {
+    const db = createFakeFirestore();
+    db.docs.set(PATH, { status: 'active' });
+    expect(await createFirestoreSubscriptionStore(db).storedUser?.('sub_test_1')).toBeUndefined();
+  });
+});
