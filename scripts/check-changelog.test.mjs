@@ -43,3 +43,25 @@ test('run returns 0 for a good file and 1 for a bad or missing file', () => {
   }
   assert.ok(lines.some((line) => line.includes('check:changelog: CHANGELOG.md is missing')));
 });
+
+test('a generated version section above Unreleased notes fails', () => {
+  const text =
+    '# Changelog\n\n## [0.0.3](https://example.test/compare) (2026-01-01)\n\n### Features\n\n- x\n\n## [Unreleased]\n\n### Added\n\n- real note\n';
+  const problems = checkChangelog(text);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /above/);
+});
+
+test('a version section above an empty Unreleased section passes', () => {
+  const text = '# Changelog\n\n## [Unreleased]\n\n## [0.0.3] - 2026-01-01\n\n- x\n';
+  assert.deepEqual(checkChangelog(text), []);
+  const empty = '# Changelog\n\n## 0.0.3\n\n- x\n\n## [Unreleased]\n';
+  assert.deepEqual(checkChangelog(empty), []);
+});
+
+test('Unreleased notes under a version section that sits below them pass', () => {
+  assert.deepEqual(
+    checkChangelog('## [Unreleased]\n\n- note\n\n## [0.0.2] - 2026-01-01\n\n- old\n'),
+    [],
+  );
+});
