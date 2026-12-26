@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { compareExports, compareMain, probeProblems } from '../scripts/check-install.mjs';
 
@@ -59,5 +60,13 @@ describe('probeProblems', () => {
       'ESM: a signed-out call answered internal; expected unauthenticated',
       'ESM: a signed-in call answered internal; expected price_not_allowed',
     ]);
+  });
+});
+
+describe('the install command', () => {
+  it('reads the local cache first but may ask the registry for package metadata, which the CI cache lacks', () => {
+    const source = readFileSync(new URL('../scripts/check-install.mjs', import.meta.url), 'utf8');
+    expect(source).toContain("'--prefer-offline'");
+    expect(source).not.toContain("'--offline'");
   });
 });

@@ -1,10 +1,10 @@
 // Install rehearsal (standard library only): packs the package as the release does (with its shrinkwrap and published manifest), installs
-// that tarball into an empty project with `npm install --offline` from the local npm cache, so the project gets the layout a real install
+// that tarball into an empty project with `npm install --prefer-offline`, which reads the local npm cache first, so the project gets the layout a real install
 // gets, and checks that the library entry `./lib` imports as ESM and as CommonJS, that both expose the same names as dist/index.js, that the
 // main entry exports the three functions of the kit and nothing else in both formats, that a signed-in call of a callable gets through to the
 // kit's own code and leaves the default Firebase app in the firebase-admin the app installs, and that the type declarations of `.` and of
-// `./lib` compile for an ESM and a CommonJS consumer. Nothing is published and nothing leaves the machine: with a filled cache the install
-// needs no network (`npm ci` fills it).
+// `./lib` compile for an ESM and a CommonJS consumer. Nothing is published. With a cache that holds the packages (`npm ci` fills it) the
+// install asks the network for nothing; on a cache without package metadata, as the CI cache is, npm asks the registry for it.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -142,7 +142,14 @@ async function main() {
     );
     run(
       'npm',
-      ['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', join(work, file)],
+      [
+        'install',
+        '--prefer-offline',
+        '--no-audit',
+        '--no-fund',
+        '--ignore-scripts',
+        join(work, file),
+      ],
       project,
     );
 
