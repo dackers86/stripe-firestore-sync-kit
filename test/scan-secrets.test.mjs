@@ -11,6 +11,7 @@ const testKey = 'sk_' + 'test_' + 'Qq1Ww2Ee3Rr4Tt5Yy6Uu7Ii8';
 const hook = 'whsec_' + 'Abcdef0123456789Abcdef0123';
 const block = '-----BEGIN ' + 'RSA PRIVATE KEY-----';
 const aws = 'AKIA' + 'ABCDEFGHIJKLMNOP';
+const npmToken = 'npm_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
 const google = 'AIza' + 'Sy' + 'A'.repeat(33);
 
 describe('scan-secrets', () => {
@@ -62,5 +63,20 @@ describe('scan-secrets', () => {
     writeFileSync(join(dir, 'c.txt'), 'nothing here\n');
     const hits = scanFiles(dir, ['a.txt', 'b.bin', 'c.txt', 'missing.txt']);
     expect(hits).toEqual([{ file: 'a.txt', line: 2, id: 'stripe-key' }]);
+  });
+
+  it('finds an npm token, and only the id and line', () => {
+    const hits = scanText(['clean', `token=${npmToken}`, 'npm_short'].join('\n'));
+    expect(hits).toEqual([{ line: 2, id: 'npm-token' }]);
+    expect(JSON.stringify(hits)).not.toContain('a1B2c3');
+  });
+
+  it('reports a file over the size limit instead of skipping it silently', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'secrets-'));
+    writeFileSync(join(dir, 'big.txt'), `${live}\n${'x'.repeat(1_000_001)}`);
+    writeFileSync(join(dir, 'ok.txt'), 'nothing here\n');
+    expect(scanFiles(dir, ['big.txt', 'ok.txt'])).toEqual([
+      { file: 'big.txt', line: 0, id: 'file-too-large-to-scan' },
+    ]);
   });
 });
