@@ -14,13 +14,13 @@ describe('the installation guide names the dependency floors of package.json', (
     it(`states the lowest ${name} version the package asks for`, () => {
       const floor = /(\d+\.\d+\.\d+)/.exec(pkg.dependencies[name] ?? '')?.[1];
       expect(floor).toBeDefined();
-      expect(guide).toContain(`\`${name}\` ${floor} or later`);
+      expect(guide).toContain(`\`${name}\` ${floor ?? ''} or later`);
     });
   }
 
   it('states the lowest stripe version the package asks for', () => {
     const floor = /(\d+\.\d+\.\d+)/.exec(pkg.dependencies.stripe ?? '')?.[1];
     expect(floor).toBeDefined();
-    expect(guide).toContain(`\`stripe\` ${floor} or later`);
+    expect(guide).toContain(`\`stripe\` ${floor ?? ''} or later`);
   });
 });
