@@ -1,6 +1,6 @@
 # Erasing a user's payment data
 
-The erasure function (`createUserErasure`) cancels one user's subscriptions, removes the Firestore records the kit keeps for that user, clears the kit's custom claim, and can instead delete the user's Stripe customer. It is for apps that must honour deletion requests. It is optional and off until you wire it in.
+The erasure function (`createUserErasure`) cancels one user's subscriptions, removes the Firestore records the kit keeps for that user, clears the kit's custom claim when you pass `claims`, and can instead delete the user's Stripe customer. It is for apps that must honour deletion requests. It is optional and off until you wire it in.
 
 **Read first: erasing a user cancels their subscriptions, and this cannot be undone.** It is on by default, so that a deleted user does not go on being billed; the function needs a Stripe client for it. A canceled subscription cannot be started again ([cancel a subscription](https://docs.stripe.com/billing/subscriptions/cancel)). Set `cancelSubscriptions: false` to leave Stripe as it is: the user then goes on being billed, the billing portal can no longer find their customer, and ending the subscriptions is yours to do.
 
@@ -43,7 +43,7 @@ The user's customer ids are found before anything is removed, from the mapping, 
 
 A customer id is acted on (its billing is ended, its unlinked subscriptions are removed, and its Stripe customer is deleted when you ask for that) only when it is proven to belong to this user: it is the id the customer mapping holds for the user, or its customer record names this user in `firebaseUid`. An id found only through a subscription or the entitlement document, with no such proof (no record, a record that names another user or no user), is left alone and counted. The count is `skippedCustomers` in the result, in the log entry and on `ErasureIncompleteError`; it is a number, never an id. A non-zero count means that a record of this user pointed at a customer that nothing proves is theirs: look at it by hand. `stripeEvents` holds no user id (the kit keeps no event body) and is not touched. If you changed a collection name when you created a store, pass the same name in `collections`.
 
-The kit's claim is cleared only when you pass `claims`: on the user it removes `subscription` by default, or the `claimName` you pass. The user's other claims are kept. A user who no longer exists in Auth has nothing to clear. Without `claims`, `claimsCleared` is false in the result and the user's token keeps the paid claim for as long as the Auth account exists, because the cancellation events of an erased user are skipped and nothing else clears it. Leave `claims` out only if you delete the account too, or clear the claim yourself.
+The kit's claim is cleared only when you pass `claims`: on the user it removes `subscription` by default, or the `claimName` you pass. The user's other claims are kept. A user who no longer exists in Auth has nothing to clear. Without `claims`, `claimsCleared` is false in the result and the Auth account keeps the paid claim, so the user's token carries it after its next refresh, for as long as the account exists, because the cancellation events of an erased user are skipped and nothing else clears it. Leave `claims` out only if you delete the account too, or clear the claim yourself.
 
 ## Set it up
 
