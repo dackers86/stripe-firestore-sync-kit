@@ -34,11 +34,12 @@ A user-deleted event that is dropped (no retry on the trigger, a fault longer th
 import { getAuth } from 'firebase-admin/auth';
 
 const check = createDeletedUsersCheck({ store: customerStore, auth: getAuth() });
-const report = await check(); // { checked, gone, unchecked, ended, failed }
+const report = await check(); // { checked, gone, unchecked, ended, changed, failed, stopped }
 ```
 
 - **It only reports by default.** It reads the customer mappings, asks Auth for the user ids 100 at a time (the limit of `getUsers`, [Firebase Admin SDK reference](https://firebase.google.com/docs/reference/admin/node/firebase-admin.auth.baseauth.md#baseauthgetusers)) and lists the ids that Auth says are gone in `gone`. Nothing is ended.
-- **Ending billing needs an explicit option.** With `endBilling: true` and a `stripe` client from `createErasureStripeClient`, it runs the same step as the user-deleted handler for each gone user: open Checkout Sessions are expired and subscription schedules and subscriptions are canceled at once, with no final invoice and no refund, then the mapping is removed. **This cannot be undone**, so look at `gone` first.
+- **Ending billing needs a list that you reviewed.** Read the report, check the ids in `gone` yourself, then run again with `endBilling` set to the ids you reviewed and a `stripe` client from `createErasureStripeClient`. The check looks those users up once more just before ending, and only for a user that Auth still says is gone it runs the same step as the user-deleted handler: open Checkout Sessions are expired and subscription schedules and subscriptions are canceled at once, with no final invoice and no refund, then the mapping is removed. **This cannot be undone.** A user that exists again, or that the second answer does not name, is left alone and counted in `changed`.
+- **The check cannot tell a deleted user from a wrong setup.** Auth only says "not found" for an id that is missing from its answer, so an Auth object for another project, the Auth emulator host variable (`FIREBASE_AUTH_EMULATOR_HOST`) or an empty answer makes every user look gone. For that reason nothing is ended, and `stopped` says why, when no user was found alive (`no_user_found`) or when more users are gone than `maxGone` (`too_many_gone`, default 50). Read `gone` first: a long list is a sign of a wrong setup.
 - **A failed lookup never means "gone".** An Auth error, a lookup that takes longer than `timeoutMs`, an answer that does not name the user, or a user id that is not valid is counted in `unchecked`, and nothing is ended for it. A gone user whose billing could not be ended stays in the store and is counted in `failed`; the next run tries again.
 - **It is safe to run again.** A user whose mapping was removed is not listed again. The user ids in `gone` are for your own code: do not write them to a log.
 
