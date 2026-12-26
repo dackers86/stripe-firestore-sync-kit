@@ -66,6 +66,8 @@ describe('invoices and flags on the emulator, with clocks a minute apart', () =>
     const db = emulatorDb();
     const collection = uniqueCollection('payments');
     const truth = { status: 'processing', refunded: 0, dispute: 'needs_response' };
+    // made just now: an old charge (a week or more) whose payment has no document yet is skipped, not retried, which would drop the flag
+    const created = Math.floor(Date.now() / 1000);
     const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
     /** Answers what held when the fetch began, a moment later. */
     const fetched = async (ms: number) => {
@@ -81,7 +83,7 @@ describe('invoices and flags on the emulator, with clocks a minute apart', () =>
         amount: 100,
         currency: 'eur',
         livemode: false,
-        created: 1,
+        created,
         customer: null,
         metadata: { firebaseUid: 'user_test_1' },
       };
@@ -106,7 +108,7 @@ describe('invoices and flags on the emulator, with clocks a minute apart', () =>
               return {
                 id,
                 payment_intent: 'pi_test_1',
-                created: 1,
+                created,
                 amount: 100,
                 amount_refunded: seen.refunded,
                 refunded: seen.refunded >= 100,
@@ -120,7 +122,7 @@ describe('invoices and flags on the emulator, with clocks a minute apart', () =>
               return {
                 id,
                 charge: 'ch_test_1',
-                created: 1,
+                created,
                 payment_intent: 'pi_test_1',
                 livemode: false,
                 status: seen.dispute,
