@@ -94,7 +94,7 @@ describe('syncCatalogue with reconcile', () => {
       refused: 0,
       deletedRecords: 0,
       stopped: 'complete',
-      reconciled: { products: 1, prices: 1 },
+      reconciled: { products: 1, prices: 1, gone: { products: 0, prices: 0 }, complete: true },
     });
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).toMatchObject({ active: false });
     expect(db.docs.get(`stripePrices/${rid(2)}`)).toMatchObject({ active: false });
@@ -116,7 +116,13 @@ describe('syncCatalogue with reconcile', () => {
       reconcile: true,
       now: () => NOW_MS + 1,
     });
-    expect(result.reconciled).toEqual({ products: 1, prices: 1 });
+    // Stripe has nothing for them: they are reported apart, not as repaired, and stay as stored
+    expect(result.reconciled).toEqual({
+      products: 0,
+      prices: 0,
+      gone: { products: 1, prices: 1 },
+      complete: true,
+    });
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).toEqual(before);
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).not.toMatchObject({ deleted: true });
   });
@@ -130,7 +136,12 @@ describe('syncCatalogue with reconcile', () => {
       reconcile: true,
       now: () => NOW_MS + 1,
     });
-    expect(result.reconciled).toEqual({ products: 0, prices: 0 });
+    expect(result.reconciled).toEqual({
+      products: 0,
+      prices: 0,
+      gone: { products: 0, prices: 0 },
+      complete: true,
+    });
     expect(stripe.retrieved).toHaveLength(4); // each listed item fetched once, by the walk
   });
 
@@ -166,8 +177,36 @@ describe('syncCatalogue with reconcile', () => {
       now: () => NOW_MS + 1,
     });
     expect(result.stopped).toBe('max_items');
-    expect(result.reconciled).toEqual({ products: 0, prices: 0 });
+    expect(result.reconciled).toEqual({
+      products: 0,
+      prices: 0,
+      gone: { products: 0, prices: 0 },
+      complete: false,
+    });
     expect(stripe.retrieved).toEqual([pid(1), rid(1)]);
+  });
+
+  it('says the check is incomplete when the store lists as many active items as maxItems', async () => {
+    const { store, state } = await syncedThenChanged();
+    // the store may hold more active items than it returned: the second product and price are not checked
+    const capped: CatalogueStore = {
+      ...store,
+      listActive: () => Promise.resolve({ products: [pid(1), pid(2)], prices: [rid(1), rid(2)] }),
+    };
+    const result = await syncCatalogue({
+      stripe: fakeStripe(state).api,
+      catalogue: capped,
+      reconcile: true,
+      maxItems: 2,
+      now: () => NOW_MS + 1,
+    });
+    expect(result.stopped).toBe('complete');
+    expect(result.reconciled).toEqual({
+      products: 0,
+      prices: 0,
+      gone: { products: 0, prices: 0 },
+      complete: false,
+    });
   });
 
   it('refuses reconcile with a store that cannot list its active items, before it requests anything', async () => {
