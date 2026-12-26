@@ -44,6 +44,14 @@ export interface CheckDeletedUsersOptions {
   readonly log?: (entry: CheckDeletedUsersLogEntry) => void;
 }
 
+/** Which part of the mappings one run covers; with neither field the run reads them all. */
+export interface DeletedUsersRun {
+  /** Read only the mappings whose user id comes after this one: the `next` of the run before. */
+  readonly startAfter?: string;
+  /** Read at most this many mappings (a whole number from 1 to 10000000). A run that stops there returns `next`. */
+  readonly maxMappings?: number;
+}
+
 /** What one run found. The user ids are for trusted server code only: do not put them in a log. */
 export interface DeletedUsersReport {
   /** Mappings whose user Auth answered for (the user exists, or Auth says it is gone). */
@@ -60,6 +68,8 @@ export interface DeletedUsersReport {
   readonly stopped: 'no_user_found' | 'too_many_gone' | null;
   /** Gone users for which ending billing failed, so the mapping stays and a later run tries again. */
   readonly failed: number;
+  /** Set when the run stopped at `maxMappings` with more mappings left: pass it as `startAfter` to the next run. Null when the run reached the last mapping. */
+  readonly next: string | null;
 }
 
 const BATCH = 100;
@@ -69,6 +79,24 @@ function maxGoneOf(value: number | undefined): number {
   if (!Number.isInteger(n) || n < 1 || n > 10_000)
     throw new RangeError('maxGone must be a whole number from 1 to 10000');
   return n;
+}
+
+function runOf(run: DeletedUsersRun | undefined): {
+  after: string | undefined;
+  most: number | undefined;
+} {
+  if (run !== undefined && typeof run !== 'object')
+    throw new TypeError('the run options must be an object');
+  const after = run?.startAfter;
+  if (
+    after !== undefined &&
+    (typeof after !== 'string' || after === '' || after.length > 1500 || after.includes('/'))
+  )
+    throw new TypeError('startAfter must be the next of an earlier run');
+  const most = run?.maxMappings;
+  if (most !== undefined && (!Number.isInteger(most) || most < 1 || most > 10_000_000))
+    throw new RangeError('maxMappings must be a whole number from 1 to 10000000');
+  return { after, most };
 }
 
 function timeoutOf(value: number | undefined): number {
@@ -101,10 +129,14 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
  *
  * Only an explicit "not found" for the user id counts as gone. An Auth error, a timeout, an answer that does not name the user, or an answer that names it both ways
  * leaves the user unchecked, and nothing is ended for it. A run that is repeated finds the same users again until their mappings are removed.
+ *
+ * A run may cover only part of the mappings: `maxMappings` stops it after that many, and the report's `next` is then the cursor to pass as `startAfter` to the next run,
+ * so a large base is checked in several short runs. Every guard on ending (`no_user_found`, `maxGone`) is applied to the run's own part. Ending needs the same part
+ * that listed the users: pass the same `startAfter` and `maxMappings` as the run whose report you reviewed, or a reviewed user outside the part counts as `changed`.
  */
 export function createDeletedUsersCheck(
   options: CheckDeletedUsersOptions,
-): () => Promise<DeletedUsersReport> {
+): (run?: DeletedUsersRun) => Promise<DeletedUsersReport> {
   const store = options.store as
     Partial<RemovableCustomerStore & ListableCustomerStore> | undefined;
   if (typeof store?.listMappings !== 'function')
@@ -161,7 +193,8 @@ export function createDeletedUsersCheck(
   const isGone = (a: { found: Set<unknown>; missing: Set<unknown> }, uid: string): boolean =>
     a.missing.has(uid) && !a.found.has(uid);
 
-  return async () => {
+  return async (run) => {
+    const { after, most } = runOf(run);
     const gone: string[] = [];
     const tally = { checked: 0, unchecked: 0, ended: 0, failed: 0, changed: 0 };
     let alive = 0;
@@ -187,7 +220,20 @@ export function createDeletedUsersCheck(
       }
     };
     let batch: string[] = [];
-    for await (const mapping of list()) {
+    let read = 0;
+    let next: string | null = null;
+    let last: string | undefined;
+    for await (const mapping of list(after === undefined ? undefined : { startAfter: after })) {
+      if (after !== undefined && mapping.cursor <= after)
+        throw new Error(
+          'the store did not start after startAfter: its listMappings must accept it',
+        );
+      if (most !== undefined && read === most) {
+        next = last ?? null; // one more mapping exists: the next run starts after the last one read
+        break;
+      }
+      read += 1;
+      last = mapping.cursor;
       batch.push(mapping.uid);
       if (batch.length === BATCH) {
         await check(batch);
@@ -224,6 +270,6 @@ export function createDeletedUsersCheck(
         }
       } else tally.changed += candidates.length;
     }
-    return { ...tally, gone: gone.sort(), stopped };
+    return { ...tally, gone: gone.sort(), stopped, next };
   };
 }

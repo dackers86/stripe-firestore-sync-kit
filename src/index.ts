@@ -345,6 +345,7 @@ export type {
   CheckDeletedUsersLogEntry,
   CheckDeletedUsersOptions,
   DeletedUsersReport,
+  DeletedUsersRun,
 } from './auth/check-deleted-users.js';
 export type { UserDeletedEvent, UserDeletedOptions } from './auth/customer-on-user-deleted.js';
 export type { ListableCustomerStore, RemovableCustomerStore } from './checkout/types.js';

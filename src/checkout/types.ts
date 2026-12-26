@@ -152,8 +152,14 @@ export interface RemovableCustomerStore extends CustomerStore {
 
 /** A customer store that can list all its mappings, in a fixed order. Both stores in the kit can. */
 export interface ListableCustomerStore {
-  /** Every mapping, read in pages by the store. A mapping added or removed while the listing runs may or may not appear in it. */
-  listMappings(): AsyncIterable<{ readonly uid: string; readonly customerId: string }>;
+  /**
+   * Every mapping, in a fixed order, read in pages by the store. A mapping added or removed while the listing runs may or may not appear in it.
+   * Each mapping carries a `cursor`, a value only the store understands (for the Firestore store, the document id; not the user id). With `startAfter` set to the cursor of
+   * a mapping, only the mappings after it in the same order are listed, so a long listing can be resumed.
+   */
+  listMappings(options?: {
+    readonly startAfter?: string;
+  }): AsyncIterable<{ readonly uid: string; readonly customerId: string; readonly cursor: string }>;
 }
 
 /**

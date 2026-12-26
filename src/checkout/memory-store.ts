@@ -17,11 +17,13 @@ export function createMemoryCustomerStore(): RemovableCustomerStore & ListableCu
     },
     remove: (uid) => Promise.resolve(customers.delete(uid)),
     // eslint-disable-next-line @typescript-eslint/require-await -- an async generator is the shape of the listing
-    async *listMappings() {
+    async *listMappings(options) {
+      const after = options?.startAfter;
       for (const [uid, customerId] of [...customers.entries()].sort(([x], [y]) =>
         x < y ? -1 : x > y ? 1 : 0,
       )) {
-        yield { uid, customerId };
+        if (after !== undefined && uid <= after) continue;
+        yield { uid, customerId, cursor: uid };
       }
     },
   };
