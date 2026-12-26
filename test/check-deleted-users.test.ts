@@ -45,13 +45,21 @@ describe.each([
     stripe.add('subscription', 'sub_2', customerOf(2), 'active');
     const { auth } = authWith(new Set([uidOf(2)]));
     const report = await createDeletedUsersCheck({ store, auth, stripe: stripe.client })();
-    expect(report).toEqual({ checked: 3, gone: [uidOf(2)], unchecked: 0, ended: 0, failed: 0 });
+    expect(report).toEqual({
+      checked: 3,
+      gone: [uidOf(2)],
+      unchecked: 0,
+      ended: 0,
+      changed: 0,
+      failed: 0,
+      stopped: null,
+    });
     expect(stripe.status('sub_2')).toBe('active');
     expect(stripe.calls.filter((c) => /\.(?:cancel|expire) /.test(c))).toEqual([]);
     expect(await store.get(uidOf(2))).toBe(customerOf(2));
   });
 
-  it('with endBilling, ends billing and removes the mapping for the gone users and only for them', async () => {
+  it('with a reviewed list, ends billing and removes the mapping for the gone users on the list and only for them', async () => {
     const store = await filled(3);
     const stripe = createFakeBillingStripe({});
     stripe.add('subscription', 'sub_1', customerOf(1), 'active');
@@ -62,7 +70,7 @@ describe.each([
       store,
       auth,
       stripe: stripe.client,
-      endBilling: true,
+      endBilling: [uidOf(2), uidOf(3)],
     })();
     expect(report).toMatchObject({ gone: [uidOf(2), uidOf(3)], ended: 2, failed: 0 });
     expect(stripe.status('sub_1')).toBe('active');
@@ -72,8 +80,115 @@ describe.each([
     expect(await store.get(uidOf(2))).toBeUndefined();
     // a repeat has nothing left to do
     expect(
-      await createDeletedUsersCheck({ store, auth, stripe: stripe.client, endBilling: true })(),
+      await createDeletedUsersCheck({
+        store,
+        auth,
+        stripe: stripe.client,
+        endBilling: [uidOf(2), uidOf(3)],
+      })(),
     ).toMatchObject({ checked: 1, gone: [], ended: 0 });
+  });
+
+  it('ends nothing when Auth finds nobody, however long the reviewed list: a wrong project reads as all gone', async () => {
+    const store = await filled(250);
+    const stripe = createFakeBillingStripe({});
+    for (let n = 1; n <= 250; n += 1)
+      stripe.add('subscription', `sub_${String(n)}`, customerOf(n), 'active');
+    const everyone = new Set(Array.from({ length: 250 }, (_v, n) => uidOf(n + 1)));
+    const { auth } = authWith(everyone);
+    const report = await createDeletedUsersCheck({
+      store,
+      auth,
+      stripe: stripe.client,
+      endBilling: [...everyone],
+      maxGone: 1000,
+    })();
+    expect(report).toMatchObject({
+      gone: expect.any(Array) as string[],
+      ended: 0,
+      stopped: 'no_user_found',
+    });
+    expect(report.gone).toHaveLength(250);
+    expect(stripe.calls.filter((c) => /\.(?:cancel|expire) /.test(c))).toEqual([]);
+    expect(await store.get(uidOf(1))).toBe(customerOf(1));
+  });
+
+  it('ends nothing when more users are gone than maxGone', async () => {
+    const store = await filled(10);
+    const stripe = createFakeBillingStripe({});
+    for (let n = 1; n <= 10; n += 1)
+      stripe.add('subscription', `sub_${String(n)}`, customerOf(n), 'active');
+    const goneIds = Array.from({ length: 9 }, (_v, n) => uidOf(n + 1));
+    const { auth } = authWith(new Set(goneIds));
+    const report = await createDeletedUsersCheck({
+      store,
+      auth,
+      stripe: stripe.client,
+      endBilling: goneIds,
+      maxGone: 8,
+    })();
+    expect(report).toMatchObject({ ended: 0, stopped: 'too_many_gone', changed: 9 });
+    expect(stripe.status('sub_1')).toBe('active');
+    // the same run with a larger limit ends them
+    const again = await createDeletedUsersCheck({
+      store,
+      auth,
+      stripe: stripe.client,
+      endBilling: goneIds,
+      maxGone: 9,
+    })();
+    expect(again).toMatchObject({ ended: 9, stopped: null });
+  });
+
+  it('ends billing only for the ids in the reviewed list, not for every gone user', async () => {
+    const store = await filled(4);
+    const stripe = createFakeBillingStripe({});
+    for (let n = 1; n <= 4; n += 1)
+      stripe.add('subscription', `sub_${String(n)}`, customerOf(n), 'active');
+    const { auth } = authWith(new Set([uidOf(2), uidOf(3)]));
+    const report = await createDeletedUsersCheck({
+      store,
+      auth,
+      stripe: stripe.client,
+      endBilling: [uidOf(2), uidOf(4)],
+    })();
+    expect(report).toMatchObject({ gone: [uidOf(2), uidOf(3)], ended: 1, changed: 1 });
+    expect(stripe.status('sub_2')).toBe('canceled');
+    expect(stripe.status('sub_3')).toBe('active');
+    expect(stripe.status('sub_4')).toBe('active');
+  });
+
+  it('looks again just before ending: a user that exists again, or that the second answer does not name, is left alone', async () => {
+    const store = await filled(3);
+    const stripe = createFakeBillingStripe({});
+    for (let n = 1; n <= 3; n += 1)
+      stripe.add('subscription', `sub_${String(n)}`, customerOf(n), 'active');
+    let call = 0;
+    const auth: AuthUserLookup = {
+      getUsers(identifiers) {
+        call += 1;
+        const ids = identifiers.map((i) => i.uid);
+        // first look: user 1 is alive, 2 and 3 are gone. second look: 2 exists again, 3 cannot be answered
+        if (call === 1)
+          return Promise.resolve({
+            users: [{ uid: uidOf(1) }],
+            notFound: [{ uid: uidOf(2) }, { uid: uidOf(3) }],
+          });
+        if (ids.includes(uidOf(2)))
+          return Promise.resolve({ users: [{ uid: uidOf(2) }], notFound: [] });
+        return Promise.reject(new Error('unavailable'));
+      },
+    };
+    const report = await createDeletedUsersCheck({
+      store,
+      auth,
+      stripe: stripe.client,
+      endBilling: [uidOf(2), uidOf(3)],
+    })();
+    expect(report).toMatchObject({ gone: [uidOf(2), uidOf(3)], ended: 0, changed: 2 });
+    expect(stripe.status('sub_2')).toBe('active');
+    expect(stripe.status('sub_3')).toBe('active');
+    expect(await store.get(uidOf(2))).toBe(customerOf(2));
   });
 
   it('asks Auth in batches of 100', async () => {
@@ -96,10 +211,10 @@ describe.each([
       store,
       auth,
       stripe: stripe.client,
-      endBilling: true,
+      endBilling: [uidOf(1)],
       log: (e) => logs.push(e),
     })();
-    expect(report).toEqual({ checked: 0, gone: [], unchecked: 3, ended: 0, failed: 0 });
+    expect(report).toMatchObject({ checked: 0, gone: [], unchecked: 3, ended: 0, failed: 0 });
     expect(logs).toEqual([{ code: 'batch_unchecked' }]);
     expect(stripe.status('sub_1')).toBe('active');
     expect(await store.get(uidOf(1))).toBe(customerOf(1));
@@ -129,7 +244,7 @@ describe.each([
       store,
       auth,
       stripe: stripe.client,
-      endBilling: true,
+      endBilling: [uidOf(2), uidOf(3), uidOf(4)],
     })();
     expect(report).toMatchObject({ checked: 2, gone: [uidOf(4)], unchecked: 2, ended: 1 });
     expect(stripe.status('sub_2')).toBe('active');
@@ -138,7 +253,7 @@ describe.each([
   });
 
   it('keeps the mapping of a gone user whose billing could not be ended, and reports it', async () => {
-    const store = await filled(1);
+    const store = await filled(2);
     const stripe = createFakeBillingStripe({});
     stripe.add('subscription', 'sub_1', customerOf(1), 'active');
     const failing = {
@@ -153,7 +268,7 @@ describe.each([
       store,
       auth,
       stripe: failing,
-      endBilling: true,
+      endBilling: [uidOf(1)],
     })();
     expect(report).toMatchObject({ gone: [uidOf(1)], ended: 0, failed: 1 });
     expect(await store.get(uidOf(1))).toBe(customerOf(1));
@@ -164,8 +279,24 @@ describe('the deleted-users check, set up wrongly', () => {
   it('refuses endBilling without a Stripe client that can end billing', () => {
     const { auth } = authWith(new Set());
     expect(() =>
-      createDeletedUsersCheck({ store: createMemoryCustomerStore(), auth, endBilling: true }),
+      createDeletedUsersCheck({
+        store: createMemoryCustomerStore(),
+        auth,
+        endBilling: [uidOf(1)],
+      }),
     ).toThrow(TypeError);
+  });
+
+  it('refuses endBilling that is not a list of user ids, and a bad limit', () => {
+    const { auth } = authWith(new Set());
+    const store = createMemoryCustomerStore();
+    expect(() => createDeletedUsersCheck({ store, auth, endBilling: true as never })).toThrow(
+      /list of user ids/,
+    );
+    expect(() => createDeletedUsersCheck({ store, auth, endBilling: [1] as never })).toThrow(
+      TypeError,
+    );
+    expect(() => createDeletedUsersCheck({ store, auth, maxGone: 0 })).toThrow(RangeError);
   });
 
   it('refuses a store that cannot list and an Auth without getUsers', () => {
