@@ -44,7 +44,8 @@ export interface SubscriptionSyncOptions {
   readonly log?: (entry: SubscriptionSyncLog) => void;
   /**
    * Optional. Called after the store accepted the state (`written`), never for a skipped older or terminal write, so an out of order event
-   * cannot reach it. A failure throws: the webhook answers 500 and Stripe delivers the event again, so the hook must be safe to run twice.
+   * cannot reach it. When the subscription has moved from one user to another (and the store has `storedUser`), it also runs for the user it left, so that
+   * user's claim and access are worked out again; it does not run for an erased user. A failure throws: the webhook answers 500 and Stripe delivers the event again, so the hook must be safe to run twice. The delivery again repeats the hook for the new user only: the store then already holds the new user, so a failed run for the user the subscription left is not repeated.
    */
   readonly afterWrite?: (subscription: SubscriptionWritten) => Promise<void>;
   /**
@@ -195,10 +196,22 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     return 'user_erased';
   }
   const stored = { ...snapshot, uid: snapshot.uid };
+  // who held the subscription before: the write is made only on the revision read at the start, so this is still true when it is written
+  const before = await options.store.storedUser?.(subscriptionId);
   const result = await options.store.upsert(stored, fetchedAtMs, revision);
   log({ code: result, subscriptionId });
   if (result === 'conflict') return result;
-  if (result === 'written' && options.afterWrite !== undefined) await options.afterWrite(stored);
+  if (result === 'written' && options.afterWrite !== undefined) {
+    await options.afterWrite(stored);
+    // a subscription that moved to another user no longer counts for the user it left: that user's access is worked out again too
+    if (
+      before !== undefined &&
+      before.uid !== stored.uid &&
+      !(await isErased(options.erased, before.uid))
+    ) {
+      await options.afterWrite({ ...stored, uid: before.uid });
+    }
+  }
   await options.unlinked?.remove(subscriptionId);
   return result;
 }
