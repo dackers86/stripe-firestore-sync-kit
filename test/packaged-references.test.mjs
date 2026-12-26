@@ -17,7 +17,8 @@ const REQUIRED = [
   'firestore.catalogue-display.rules',
   'package.json',
 ];
-const SHIPPED = new Set([...REQUIRED, ...DOCUMENTS]);
+// The shrinkwrap is made at pack time (scripts/kit-shrinkwrap.mjs) and is in the package, not in the repository.
+const SHIPPED = new Set([...REQUIRED, ...DOCUMENTS, 'npm-shrinkwrap.json']);
 // Files the reader creates or has after installing, not repository files.
 const READER_FILES = new Set([
   'firebase.json',
