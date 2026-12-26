@@ -15,6 +15,7 @@ export const PATTERNS = [
   { id: 'aws-access-key', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { id: 'github-token', re: /\bgh[pousr]_[A-Za-z0-9]{36,}/g },
   { id: 'github-token', re: /\bgithub_pat_[A-Za-z0-9_]{50,}/g },
+  { id: 'npm-token', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { id: 'google-api-key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
 ];
 
@@ -57,7 +58,12 @@ export function scanFiles(root, files, allow = new Set()) {
     } catch {
       continue;
     }
-    if (buf.length > MAX_BYTES || isBinary(buf)) continue;
+    if (buf.length > MAX_BYTES) {
+      // A file that is too big to scan is a finding, not a silent skip: it could hold anything.
+      out.push({ file, line: 0, id: 'file-too-large-to-scan' });
+      continue;
+    }
+    if (isBinary(buf)) continue;
     for (const f of scanText(buf.toString('utf8'), allow)) out.push({ file, ...f });
   }
   return out;
