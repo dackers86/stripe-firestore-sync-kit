@@ -229,11 +229,17 @@ describe('bounds, size and concurrency', () => {
     expect(new Set(asked)).toEqual(new Set([100]));
   });
 
-  it('leaves the claim alone and logs subscriptions_truncated when the user has more than the limit', async () => {
+  it('leaves the claim alone and logs subscriptions_truncated when even the larger read is cut off', async () => {
+    // A user with more than 100 subscriptions is read in full, up to 10,000; only a read that is still cut off after that leaves the claim unchanged.
+    const asked: number[] = [];
     const t = setup({}, { subscription: true }, () => ({
-      listForUser: () => Promise.resolve({ subscriptions: [], truncated: true }),
+      listForUser: (_uid, limit) => {
+        asked.push(limit);
+        return Promise.resolve({ subscriptions: [], truncated: true });
+      },
     }));
     await t.write(snapshot({ status: 'canceled' }));
+    expect(asked.slice(0, 2)).toEqual([100, 10_000]);
     expect(t.writes).toEqual([]);
     expect(t.claim()).toBe(true);
     expect(t.logs).toContain('subscriptions_truncated');
