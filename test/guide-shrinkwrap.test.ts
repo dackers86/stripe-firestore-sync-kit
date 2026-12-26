@@ -12,10 +12,10 @@ describe('the installation guide on the shrinkwrap file of the package', () => {
     expect(guide).not.toContain('installs a second copy without an error');
   });
 
-  it('says what the file means for npm, yarn and pnpm and for a fix in a dependency', () => {
+  it('says what the file means for npm and yarn and for a fix in a dependency', () => {
     const section = guide.slice(guide.indexOf('### What the shrinkwrap file means'));
     expect(section).toContain('**npm** installs the pinned versions inside the kit');
-    expect(section).toContain('**Yarn and pnpm** ignore the file');
+    expect(section).toContain('**Yarn** ignores the file');
     expect(section).toContain('only when the kit publishes again');
   });
 });
