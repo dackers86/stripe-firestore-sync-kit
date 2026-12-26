@@ -20,6 +20,7 @@ const PAYMENT = { status: 'succeeded', amount: 1900, currency: 'gbp', firebaseUi
 const charge = (o: Partial<ChargeObject> = {}): ChargeObject => ({
   id: 'ch_test_0001',
   payment_intent: 'pi_test_0001',
+  created: NOW_S - 3600,
   amount: 1900,
   amount_refunded: 500,
   refunded: false,
@@ -29,6 +30,7 @@ const charge = (o: Partial<ChargeObject> = {}): ChargeObject => ({
 const dispute = (o: Partial<DisputeObject> = {}): DisputeObject => ({
   id: 'dp_test_0001',
   charge: 'ch_test_0001',
+  created: NOW_S - 3600,
   payment_intent: 'pi_test_0001',
   livemode: false,
   ...o,
@@ -177,7 +179,11 @@ describe('charge.refunded', () => {
 
   it('skips a refund, without a retry, when the payment is old and still has no document', async () => {
     const old = intent({ created: NOW_S - 8 * 24 * 3600 });
-    const { send, events, logs } = setup({ intents: { pi_test_0001: old } }, false);
+    const paid = charge({ created: NOW_S - 8 * 24 * 3600 });
+    const { send, events, logs } = setup(
+      { intents: { pi_test_0001: old }, charges: { ch_test_0001: paid } },
+      false,
+    );
     expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).body).toEqual({
       received: true,
       outcome: 'skipped',
@@ -188,7 +194,11 @@ describe('charge.refunded', () => {
 
   it('skips a dispute, without a retry, when the payment is old and still has no document', async () => {
     const old = intent({ created: NOW_S - 8 * 24 * 3600 });
-    const { send, events, logs } = setup({ intents: { pi_test_0001: old } }, false);
+    const opened = dispute({ created: NOW_S - 8 * 24 * 3600 });
+    const { send, events, logs } = setup(
+      { intents: { pi_test_0001: old }, disputes: { dp_test_0001: opened } },
+      false,
+    );
     expect(
       (await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' })).status,
     ).toBe(200);

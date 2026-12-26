@@ -106,6 +106,7 @@ describe('invoices and flags on the emulator, with clocks a minute apart', () =>
               return {
                 id,
                 payment_intent: 'pi_test_1',
+                created: 1,
                 amount: 100,
                 amount_refunded: seen.refunded,
                 refunded: seen.refunded >= 100,
@@ -119,6 +120,7 @@ describe('invoices and flags on the emulator, with clocks a minute apart', () =>
               return {
                 id,
                 charge: 'ch_test_1',
+                created: 1,
                 payment_intent: 'pi_test_1',
                 livemode: false,
                 status: seen.dispute,

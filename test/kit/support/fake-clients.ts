@@ -48,6 +48,7 @@ export function createFakeClients(options: FakeObjects = {}) {
   });
   const charge = (id: string) => ({
     id,
+    created: options.paymentCreated ?? 1,
     payment_intent: 'pi_test_0001',
     amount: 1900,
     amount_refunded: 500,
@@ -103,6 +104,7 @@ export function createFakeClients(options: FakeObjects = {}) {
               charge: 'ch_test_0001',
               payment_intent: 'pi_test_0001',
               livemode,
+              created: options.paymentCreated ?? 1,
               status: 'needs_response',
             }),
         },

@@ -30,6 +30,7 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient & K
         return {
           id: charge.id,
           payment_intent: idOf(charge.payment_intent),
+          created: charge.created,
           amount: charge.amount,
           amount_refunded: charge.amount_refunded,
           refunded: charge.refunded,
@@ -56,6 +57,7 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient & K
           charge: idOf(dispute.charge) ?? '',
           payment_intent: idOf(dispute.payment_intent),
           livemode: dispute.livemode,
+          created: dispute.created,
           status: dispute.status,
         };
       },

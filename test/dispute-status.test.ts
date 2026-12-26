@@ -20,6 +20,7 @@ const PAYMENT = { status: 'succeeded', amount: 1900, currency: 'gbp', firebaseUi
 const dispute = (over: Partial<DisputeObject> = {}): DisputeObject => ({
   id: 'dp_test_0001',
   charge: 'ch_test_0001',
+  created: NOW_S - 3600,
   payment_intent: 'pi_test_0001',
   livemode: false,
   status: 'needs_response',
@@ -35,6 +36,7 @@ function setup(first: DisputeObject = dispute(), withDoc = true) {
   const charge: ChargeObject = {
     id: 'ch_test_0001',
     payment_intent: 'pi_test_0001',
+    created: NOW_S - 3600,
     amount: 1900,
     amount_refunded: 0,
     refunded: false,
