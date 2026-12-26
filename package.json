@@ -53,7 +53,8 @@
       }
     },
     "./package.json": "./package.json",
-    "./firestore.rules": "./firestore.rules"
+    "./firestore.rules": "./firestore.rules",
+    "./firestore.catalogue-display.rules": "./firestore.catalogue-display.rules"
   },
   "files": [
     "dist",

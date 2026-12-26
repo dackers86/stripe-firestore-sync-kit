@@ -34,4 +34,12 @@ describe('the entries of the package', () => {
     for (const name of FUNCTIONS) expect(main[name], name).toHaveProperty('__endpoint');
     expect(params.declaredParams.map((param) => param.name)).toContain('STRIPE_API_KEY');
   });
+
+  it('names every rules file it ships in exports, so a project can reach it through the package', () => {
+    const files = manifest['files'] as string[];
+    const exports = manifest['exports'] as Record<string, unknown>;
+    const rules = files.filter((file) => file.endsWith('.rules'));
+    expect(rules).toContain('firestore.catalogue-display.rules');
+    for (const file of rules) expect(exports[`./${file}`], file).toBe(`./${file}`);
+  });
 });
