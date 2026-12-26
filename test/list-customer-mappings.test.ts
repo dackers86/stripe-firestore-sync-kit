@@ -35,4 +35,21 @@ describe.each([
     for await (const entry of store.listMappings()) seen.push(entry.uid);
     expect(seen).toEqual(['b']);
   });
+
+  it('resumes after the cursor of a mapping, across pages, and lists each mapping once', async () => {
+    const store = makeStore();
+    for (let n = 0; n < 650; n += 1)
+      await store.putIfAbsent(`uid-${String(n)}`, `cus_${String(n)}`);
+    const all: { uid: string; cursor: string }[] = [];
+    for await (const entry of store.listMappings()) all.push(entry);
+    expect(all.every((entry) => entry.cursor !== '')).toBe(true);
+    const rest: string[] = [];
+    for await (const entry of store.listMappings({ startAfter: all[310]?.cursor ?? '' }))
+      rest.push(entry.uid);
+    expect(rest).toEqual(all.slice(311).map((entry) => entry.uid));
+    const none: string[] = [];
+    for await (const entry of store.listMappings({ startAfter: all[649]?.cursor ?? '' }))
+      none.push(entry.uid);
+    expect(none).toEqual([]);
+  });
 });

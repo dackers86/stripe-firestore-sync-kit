@@ -53,6 +53,7 @@ describe.each([
       changed: 0,
       failed: 0,
       stopped: null,
+      next: null,
     });
     expect(stripe.status('sub_2')).toBe('active');
     expect(stripe.calls.filter((c) => /\.(?:cancel|expire) /.test(c))).toEqual([]);
@@ -305,5 +306,143 @@ describe('the deleted-users check, set up wrongly', () => {
     expect(() =>
       createDeletedUsersCheck({ store: createMemoryCustomerStore(), auth: {} as never }),
     ).toThrow(/getUsers/);
+  });
+});
+
+describe.each([
+  ['memory', () => createMemoryCustomerStore()],
+  ['firestore', () => createFirestoreCustomerStore(createFakePaymentDb())],
+] as const)(
+  'a run of the deleted-users check that covers part of the mappings, in the %s customer store',
+  (_name, makeStore) => {
+    /** The store, and its user ids in the order it lists them (the Firestore store lists by document id, not by user id). */
+    async function filled(count: number) {
+      const store = makeStore();
+      for (let n = 1; n <= count; n += 1) await store.putIfAbsent(uidOf(n), customerOf(n));
+      const order: string[] = [];
+      for await (const mapping of store.listMappings()) order.push(mapping.uid);
+      return { store, order };
+    }
+    const customerOfUid = (uid: string) => customerOf(Number(uid.slice(-4)));
+
+    it('returns a cursor when limited, and a second run from it covers the rest once', async () => {
+      const { store, order } = await filled(7);
+      const gone = [order[1], order[4], order[6]] as string[];
+      const { auth, batches } = authWith(new Set(gone));
+      const check = createDeletedUsersCheck({ store, auth });
+      const first = await check({ maxMappings: 3 });
+      expect(first).toMatchObject({ checked: 3, gone: [order[1]] });
+      expect(first.next).toEqual(expect.any(String));
+      const second = await check({ maxMappings: 3, startAfter: first.next ?? '' });
+      expect(second).toMatchObject({ checked: 3, gone: [order[4]] });
+      expect(second.next).toEqual(expect.any(String));
+      const third = await check({ maxMappings: 3, startAfter: second.next ?? '' });
+      expect(third).toMatchObject({ checked: 1, gone: [order[6]], next: null });
+      // each mapping was asked about once, one lookup for each run
+      expect(batches.flat()).toEqual(order);
+      expect(batches).toHaveLength(3);
+    });
+
+    it('has no cursor when the limit is exactly the number of mappings, or larger', async () => {
+      const { store, order } = await filled(4);
+      const { auth } = authWith(new Set());
+      const check = createDeletedUsersCheck({ store, auth });
+      expect(await check({ maxMappings: 4 })).toMatchObject({ checked: 4, next: null });
+      expect(await check({ maxMappings: 100 })).toMatchObject({ checked: 4, next: null });
+      const part = await check({ maxMappings: 3 });
+      expect(await check({ startAfter: part.next ?? '' })).toMatchObject({
+        checked: 1,
+        next: null,
+      });
+      expect(order).toHaveLength(4);
+    });
+
+    it('applies the guard against a wrong Auth setup to each run on its own', async () => {
+      const { store, order } = await filled(6);
+      const stripe = createFakeBillingStripe({});
+      for (const uid of order)
+        stripe.add('subscription', `sub_${uid}`, customerOfUid(uid), 'active');
+      // the first three users in the order are all gone, the last three exist
+      const gone = order.slice(0, 3);
+      const { auth } = authWith(new Set(gone));
+      const check = createDeletedUsersCheck({
+        store,
+        auth,
+        stripe: stripe.client,
+        endBilling: gone,
+      });
+      const first = await check({ maxMappings: 3 });
+      expect(first).toMatchObject({ ended: 0, stopped: 'no_user_found' });
+      expect(stripe.status(`sub_${gone[0] ?? ''}`)).toBe('active');
+      // a part that has a user who exists passes its own guard
+      expect(await check({ maxMappings: 6 })).toMatchObject({
+        ended: 3,
+        stopped: null,
+        next: null,
+      });
+      expect(stripe.status(`sub_${gone[2] ?? ''}`)).toBe('canceled');
+    });
+
+    it('counts maxGone per run: a run of two gone users ends them where one run of four would not', async () => {
+      const { store, order } = await filled(8);
+      const stripe = createFakeBillingStripe({});
+      for (const uid of order)
+        stripe.add('subscription', `sub_${uid}`, customerOfUid(uid), 'active');
+      const gone = [order[0], order[1], order[4], order[5]] as string[];
+      const { auth } = authWith(new Set(gone));
+      const check = createDeletedUsersCheck({
+        store,
+        auth,
+        stripe: stripe.client,
+        endBilling: gone,
+        maxGone: 2,
+      });
+      expect(await check({ maxMappings: 8 })).toMatchObject({ ended: 0, stopped: 'too_many_gone' });
+      const first = await check({ maxMappings: 4 });
+      expect(first).toMatchObject({ ended: 2, stopped: null });
+      const second = await check({ startAfter: first.next ?? '' });
+      expect(second).toMatchObject({ ended: 2, stopped: null, next: null });
+      expect(stripe.status(`sub_${gone[3] ?? ''}`)).toBe('canceled');
+    });
+
+    it('counts a reviewed user outside the part as changed and ends nothing for it', async () => {
+      const { store, order } = await filled(6);
+      const stripe = createFakeBillingStripe({});
+      for (const uid of order)
+        stripe.add('subscription', `sub_${uid}`, customerOfUid(uid), 'active');
+      const gone = [order[1], order[4]] as string[];
+      const { auth } = authWith(new Set(gone));
+      const report = await createDeletedUsersCheck({
+        store,
+        auth,
+        stripe: stripe.client,
+        endBilling: gone,
+      })({ maxMappings: 3 });
+      expect(report).toMatchObject({ ended: 1, changed: 1 });
+      expect(stripe.status(`sub_${gone[1] ?? ''}`)).toBe('active');
+    });
+
+    it('refuses a cursor or limit that cannot be right', async () => {
+      const { store } = await filled(2);
+      const { auth } = authWith(new Set());
+      const check = createDeletedUsersCheck({ store, auth });
+      await expect(check({ startAfter: '' })).rejects.toThrow(TypeError);
+      await expect(check({ startAfter: 'a/b' })).rejects.toThrow(TypeError);
+      await expect(check({ maxMappings: 0 })).rejects.toThrow(RangeError);
+      await expect(check({ maxMappings: 1.5 })).rejects.toThrow(RangeError);
+      await expect(check({ maxMappings: 10_000_001 })).rejects.toThrow(RangeError);
+    });
+  },
+);
+
+describe('a customer store that ignores startAfter', () => {
+  it('fails the run instead of reading the mappings again from the first', async () => {
+    const inner = createMemoryCustomerStore();
+    for (let n = 1; n <= 3; n += 1) await inner.putIfAbsent(uidOf(n), customerOf(n));
+    const store = { ...inner, listMappings: () => inner.listMappings() };
+    const { auth } = authWith(new Set());
+    await expect(
+      createDeletedUsersCheck({ store, auth })({ startAfter: uidOf(2) }),
+    ).rejects.toThrow(/startAfter/);
   });
 });

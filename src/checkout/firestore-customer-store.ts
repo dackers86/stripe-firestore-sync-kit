@@ -78,13 +78,13 @@ export function createFirestoreCustomerStore(
         return newId;
       });
     },
-    async *listMappings() {
+    async *listMappings(options) {
       const collectionRef = db.collection(collection) as unknown as {
         orderBy?: (field: '__name__') => MappingOrdered;
       };
       if (typeof collectionRef.orderBy !== 'function')
         throw new TypeError('db cannot list a collection');
-      let after: string | undefined;
+      let after: string | undefined = options?.startAfter;
       for (;;) {
         const ordered = collectionRef.orderBy('__name__');
         const page = await (after === undefined ? ordered : ordered.startAfter(after))
@@ -94,7 +94,8 @@ export function createFirestoreCustomerStore(
           const data = doc.data();
           const uid = data['uid'];
           const customerId = data['customerId'];
-          if (typeof uid === 'string' && typeof customerId === 'string') yield { uid, customerId };
+          if (typeof uid === 'string' && typeof customerId === 'string')
+            yield { uid, customerId, cursor: doc.id };
         }
         const last = page.docs[page.docs.length - 1];
         if (page.docs.length < PAGE || last === undefined) return;
