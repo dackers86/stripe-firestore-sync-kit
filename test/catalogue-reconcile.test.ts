@@ -94,7 +94,7 @@ describe('syncCatalogue with reconcile', () => {
       refused: 0,
       deletedRecords: 0,
       stopped: 'complete',
-      reconciled: { products: 1, prices: 1, gone: { products: 0, prices: 0 }, complete: true },
+      reconciled: { products: 1, prices: 1, gone: { products: 0, prices: 0 }, goneIds: { products: [], prices: [] }, complete: true },
     });
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).toMatchObject({ active: false });
     expect(db.docs.get(`stripePrices/${rid(2)}`)).toMatchObject({ active: false });
@@ -121,6 +121,7 @@ describe('syncCatalogue with reconcile', () => {
       products: 0,
       prices: 0,
       gone: { products: 1, prices: 1 },
+      goneIds: { products: [pid(2)], prices: [rid(2)] },
       complete: true,
     });
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).toEqual(before);
@@ -142,6 +143,7 @@ describe('syncCatalogue with reconcile', () => {
       products: 0,
       prices: 1,
       gone: { products: 0, prices: 0 },
+      goneIds: { products: [], prices: [] },
       complete: true,
     });
     // the record stays as it was stored: a live object is never written by a test-mode client
@@ -161,6 +163,7 @@ describe('syncCatalogue with reconcile', () => {
       products: 0,
       prices: 0,
       gone: { products: 0, prices: 0 },
+      goneIds: { products: [], prices: [] },
       complete: true,
     });
     expect(stripe.retrieved).toHaveLength(4); // each listed item fetched once, by the walk
@@ -202,6 +205,7 @@ describe('syncCatalogue with reconcile', () => {
       products: 0,
       prices: 0,
       gone: { products: 0, prices: 0 },
+      goneIds: { products: [], prices: [] },
       complete: false,
     });
     expect(stripe.retrieved).toEqual([pid(1), rid(1)]);
@@ -226,6 +230,7 @@ describe('syncCatalogue with reconcile', () => {
       products: 0,
       prices: 0,
       gone: { products: 0, prices: 0 },
+      goneIds: { products: [], prices: [] },
       complete: false,
     });
   });
