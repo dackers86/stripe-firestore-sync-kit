@@ -44,7 +44,7 @@ export interface PriceSupportClient {
 
 /**
  * Checks each price of the allowlist against Stripe once, so that a price the kit cannot sell is found when the app makes this call, for example at start-up, and not when
- * a customer clicks. Nothing calls it for you: without it a metered allowlist price is sent to Checkout, which does not accept the quantity, and the customer gets `upstream_error`. A metered price (usage type `metered`) is refused with `metered_price_not_supported`: Checkout takes no quantity for it and the kit
+ * a customer clicks. Nothing calls it for you: without it a metered allowlist price is sent to Checkout, which does not accept the quantity, and the customer gets `upstream_rejected`. A metered price (usage type `metered`) is refused with `metered_price_not_supported`: Checkout takes no quantity for it and the kit
  * does not report usage. A price that Stripe does not have is `price_not_found`, and a price that is not in the mode of the client is `live_price_refused` (test key) or `mode_mismatch` (live key). An archived price is `price_inactive`, a price whose product is archived or gone is `product_inactive` (only when the client has `products.retrieve`), and a one-time price allowlisted for `subscription`, or a recurring one for `payment`, is `price_type_mismatch`. A tiered price that is
  * licensed is accepted. A failed lookup rejects with the error itself. `defineCheckoutConfig` does not do this: it checks the shape of the config and calls nobody.
  */
