@@ -20,7 +20,10 @@ export interface CheckDeletedUsersLogEntry {
 export interface CheckDeletedUsersOptions {
   /** The customer mappings to read; the store the checkout function uses. */
   readonly store: RemovableCustomerStore & ListableCustomerStore;
-  /** Firebase Auth, for example `getAuth()` from `firebase-admin/auth`. */
+  /**
+   * Firebase Auth, for example `getAuth()` from `firebase-admin/auth`. A project-level `getAuth()` does not see the users of an Identity Platform tenant, so with
+   * tenants every tenant user looks gone. Pass a lookup of your own that asks the project and then each tenant (`getAuth().tenantManager().authForTenant(id)`).
+   */
   readonly auth: AuthUserLookup;
   /**
    * Off by default: the check only reports. When true, billing is ended and the mapping removed for each user that Auth says is gone, with the same step as

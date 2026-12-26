@@ -12,6 +12,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The pages and the option comments say that a project-level Auth does not see the users of an Identity Platform tenant: the deleted-users check reports them as gone, and the claims hook and the claim erasure set or clear nothing for them. A test shows a lookup that also asks the tenant (#774).
 - The guide and the concept page now show the user-deleted trigger with `retry: true` and say what a dropped event costs (#763): the Auth user is gone but the mapping and the subscriptions stay, so the user is still billed. The same holds after a fault longer than the retry window and for a bulk delete with `deleteUsers`. The sentence that said none of this affects correctness is now limited to the user-created trigger.
 
 - A real handler error is no longer hidden when another handler of the same event is waiting (#758). `composeHandlers` threw the first error, so a wait that came first made the worker record the event as waiting, and its attempts were not counted for up to a week. It now throws the first error that is not a wait; if every failure is a wait, the event still waits.
