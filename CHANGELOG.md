@@ -12,6 +12,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The guide, the live setup page and the Checkout concept page name `upstream_rejected` where Stripe refuses a request (a missing key permission, a customer without a valid address, a metered price sent to Checkout), and say where to call `assertSupportedPrices`: from a deploy check or a scheduled job, never while a module loads (#768).
 - A project can now name `firestore.catalogue-display.rules` through the package, as it can `firestore.rules` (#789). The file was shipped but missing from the package's `exports`, so a lookup by package path was refused. A test now checks that every rules file in the package is listed.
 - `npm run check:changelog` now also fails when the release tool has put its section above `## [Unreleased]` while Unreleased still has notes (#786), so the first automated release cannot leave the hand-written notes under the wrong heading. `CONTRIBUTING.md` says to move the notes into the new version before merging the release pull request.
 - The installation guide now says the package needs `firebase-admin` 14.7.0 or later (#785). The floor was raised from 14.6.0 to 14.7.0 when that release was adopted, and 14.7.0 is the version the package is tested with, but the guide still named 14.6.0.
