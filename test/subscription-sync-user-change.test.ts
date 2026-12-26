@@ -116,4 +116,19 @@ describe('a subscription that moves to another user', () => {
     expect(users.get('user_a')).toEqual({});
     expect(users.get('user_b')).toEqual({});
   });
+
+  it('does not repeat the hook for the old user when its run failed and the event is delivered again', async () => {
+    const { state, hooked, run } = setup();
+    await run();
+    state.current = snapshot({ uid: 'user_b' });
+    const failing = (s: SubscriptionWritten) => {
+      if (s.uid === 'user_a') return Promise.reject(new Error('auth down'));
+      hooked.push(s.uid);
+      return Promise.resolve();
+    };
+    await expect(run(failing)).rejects.toThrow('auth down');
+    hooked.length = 0;
+    await run(failing);
+    expect(hooked).toEqual(['user_b']);
+  });
 });

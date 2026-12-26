@@ -45,7 +45,7 @@ export interface SubscriptionSyncOptions {
   /**
    * Optional. Called after the store accepted the state (`written`), never for a skipped older or terminal write, so an out of order event
    * cannot reach it. When the subscription has moved from one user to another (and the store has `storedUser`), it also runs for the user it left, so that
-   * user's claim and access are worked out again; it does not run for an erased user. A failure throws: the webhook answers 500 and Stripe delivers the event again, so the hook must be safe to run twice.
+   * user's claim and access are worked out again; it does not run for an erased user. A failure throws: the webhook answers 500 and Stripe delivers the event again, so the hook must be safe to run twice. The delivery again repeats the hook for the new user only: the store then already holds the new user, so a failed run for the user the subscription left is not repeated.
    */
   readonly afterWrite?: (subscription: SubscriptionWritten) => Promise<void>;
   /**
