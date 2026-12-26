@@ -54,6 +54,8 @@ export interface CatalogueSyncResult {
     readonly products: number;
     readonly prices: number;
     readonly gone: { readonly products: number; readonly prices: number };
+    /** The ids of the `gone` items, the same as their counts, at most `maxItems` of each: a stored item Stripe has no longer, to look at. */
+    readonly goneIds: { readonly products: string[]; readonly prices: string[] };
     readonly complete: boolean;
   };
 }
@@ -192,6 +194,7 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
     products: 0,
     prices: 0,
     gone: { products: 0, prices: 0 },
+    goneIds: { products: [] as string[], prices: [] as string[] },
     complete: true,
   };
   if (options.reconcile === true) {
@@ -210,8 +213,10 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
           reconciled.products += 1;
           touched.add(id);
           productsWritten.add(id);
-        } else if (skipped.skipped === 'not_found') reconciled.gone.products += 1;
-        else refused += 1;
+        } else if (skipped.skipped === 'not_found') {
+          reconciled.gone.products += 1;
+          reconciled.goneIds.products.push(id);
+        } else refused += 1;
       }
       for (const id of stored.prices) {
         if (listedPrices.has(id) || !PRICE_ID.test(id)) continue;
@@ -221,8 +226,10 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
           // the product of a price that is no longer listed is rebuilt too: read its record, which holds the product id
           const productId = (await options.catalogue.getPrice(id))?.['productId'];
           if (typeof productId === 'string') touched.add(productId);
-        } else if (skipped.skipped === 'not_found') reconciled.gone.prices += 1;
-        else refused += 1;
+        } else if (skipped.skipped === 'not_found') {
+          reconciled.gone.prices += 1;
+          reconciled.goneIds.prices.push(id);
+        } else refused += 1;
       }
     }
   }

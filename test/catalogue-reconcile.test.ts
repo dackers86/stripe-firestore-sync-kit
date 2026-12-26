@@ -94,7 +94,13 @@ describe('syncCatalogue with reconcile', () => {
       refused: 0,
       deletedRecords: 0,
       stopped: 'complete',
-      reconciled: { products: 1, prices: 1, gone: { products: 0, prices: 0 }, goneIds: { products: [], prices: [] }, complete: true },
+      reconciled: {
+        products: 1,
+        prices: 1,
+        gone: { products: 0, prices: 0 },
+        goneIds: { products: [], prices: [] },
+        complete: true,
+      },
     });
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).toMatchObject({ active: false });
     expect(db.docs.get(`stripePrices/${rid(2)}`)).toMatchObject({ active: false });
@@ -126,6 +132,19 @@ describe('syncCatalogue with reconcile', () => {
     });
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).toEqual(before);
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).not.toMatchObject({ deleted: true });
+  });
+
+  it('lists the id of a gone price, with no gone product', async () => {
+    const { db, store, state } = await syncedThenChanged();
+    state.prices.splice(1, 1);
+    const result = await syncCatalogue({
+      stripe: fakeStripe(state).api,
+      catalogue: store,
+      reconcile: true,
+      now: () => NOW_MS + 1,
+    });
+    expect(result.reconciled?.goneIds).toEqual({ products: [], prices: [rid(2)] });
+    expect(db.docs.get(`stripePrices/${rid(2)}`)).toMatchObject({ active: true });
   });
 
   it('counts a stored product that Stripe returns in live mode as refused, not as repaired', async () => {
