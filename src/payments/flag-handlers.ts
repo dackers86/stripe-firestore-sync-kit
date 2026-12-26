@@ -76,8 +76,8 @@ const PAYMENT_WAIT_MS = 7 * 24 * 3600 * 1000;
  * Flags only go up, so late or repeated events cannot undo them.
  *
  * When the payment has no document yet, the handler throws, nothing is recorded and Stripe delivers the event again once the payment
- * handler has written it. When the payment is seven days old or more and still has no document, the handler writes the document from the PaymentIntent it fetched
- * and flags it, when the `payments` store is given; else the event is skipped (`payment_not_recorded`) so that Stripe stops delivering it. An invoice whose payment is seven days old or
+ * handler has written it. When the charge (a dispute: the dispute) is seven days old or more and the payment still has no document, the handler writes the document from the PaymentIntent it fetched
+ * and flags it, when the `payments` store is given; else the event is skipped (`payment_not_recorded`) so that Stripe stops delivering it. An invoice whose charge (a dispute: the dispute) is seven days old or
  * more and still has no document is skipped (`invoice_not_recorded`): the invoice handlers write that document, and it is not written here. The exception is a payment that has no user id, which never gets a document: that event is skipped, unless it paid a
  * subscription invoice and `invoiceFlags` is given: then the flags go on the invoice document of the user named by the subscription metadata.
  */
@@ -113,7 +113,12 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
       return 'skipped' in flags ? flags : store.applyFlags(id, flags, expected);
     });
 
-  async function flag(paymentId: string, read: Read): Promise<HandlerSkip | undefined> {
+  /** `paidAt` is when the payment was made, in seconds: the one-week wait is counted from it, not from the PaymentIntent's creation. */
+  async function flag(
+    paymentId: string,
+    paidAt: number,
+    read: Read,
+  ): Promise<HandlerSkip | undefined> {
     const written = await write(input.flags, paymentId, read);
     if (written === 'written') return undefined;
     if (written !== 'missing') return written;
@@ -121,10 +126,10 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const refused = modeRefusal(intent.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
-    if (!isUserId(uid)) return flagInvoice(paymentId, intent.created, read);
+    if (!isUserId(uid)) return flagInvoice(paymentId, paidAt, read);
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     // a payment that is still not written after a week is not going to be: answer 200 instead of 500 for the rest of Stripe's retries
-    if (now() - intent.created * 1000 >= PAYMENT_WAIT_MS) {
+    if (now() - paidAt * 1000 >= PAYMENT_WAIT_MS) {
       const payments = input.payments;
       if (payments === undefined) return { skipped: 'payment_not_recorded' };
       // write the document from the payment just fetched, so the flag is kept and a later write of the payment finds it
@@ -159,7 +164,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     if (written === 'written') return undefined;
     if (written !== 'missing') return written;
     // an invoice that is still not written a week after its payment is not going to be (it was paid before the kit was installed, for example): skip it, as for a payment.
-    // The week is counted from the payment (`paidAt`, seconds), not from the invoice's creation: an old invoice that is paid now still waits for its document.
+    // The week is counted from the payment (`paidAt`, seconds), not from the invoice's or the PaymentIntent's creation: an old invoice that is paid now still waits for its document.
     if (now() - paidAt * 1000 >= PAYMENT_WAIT_MS) return { skipped: 'invoice_not_recorded' };
     throw new EventWaitError('the invoice has no document yet'); // not recorded: Stripe delivers the event again
   }
@@ -169,7 +174,10 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   /** The charge as Stripe says it now, with the payment it belongs to, or why it is not used. */
   async function readCharge(
     chargeId: string,
-  ): Promise<HandlerSkip | { readonly paymentId: string; readonly flags: PaymentFlags }> {
+  ): Promise<
+    | HandlerSkip
+    | { readonly paymentId: string; readonly paidAt: number; readonly flags: PaymentFlags }
+  > {
     const observedAt = now();
     const charge = await input.stripe.charges.retrieve(chargeId);
     const refused = modeRefusal(charge.livemode, mode);
@@ -179,6 +187,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
       return { skipped: 'no_payment_id' };
     return {
       paymentId: charge.payment_intent,
+      paidAt: charge.created,
       flags: {
         refunded: charge.amount_refunded > 0,
         amountRefunded: charge.amount_refunded,
@@ -195,7 +204,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   async function flagFromCharge(chargeId: string): Promise<HandlerSkip | undefined> {
     const first = await readCharge(chargeId);
     if ('skipped' in first) return first;
-    return flag(first.paymentId, async () => {
+    return flag(first.paymentId, first.paidAt, async () => {
       const charge = await readCharge(chargeId);
       if ('skipped' in charge) return charge;
       return charge.paymentId === first.paymentId ? charge.flags : { skipped: 'object_mismatch' };
@@ -260,7 +269,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     }
     if (typeof paymentId !== 'string' || !PAYMENT_ID.test(paymentId))
       return { skipped: 'no_payment_id' };
-    return flag(paymentId, async () => {
+    return flag(paymentId, dispute.created, async () => {
       const again = await readDispute(id);
       return 'skipped' in again ? again : again.flags;
     });

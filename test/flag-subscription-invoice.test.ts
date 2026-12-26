@@ -37,6 +37,7 @@ const intent: PaymentIntentObject = {
 const charge = (o: Partial<ChargeObject> = {}): ChargeObject => ({
   id: 'ch_test_0001',
   payment_intent: 'pi_test_0001',
+  created: NOW_S - 3600,
   amount: 1900,
   amount_refunded: 500,
   refunded: false,
@@ -46,6 +47,7 @@ const charge = (o: Partial<ChargeObject> = {}): ChargeObject => ({
 const dispute: DisputeObject = {
   id: 'dp_test_0001',
   charge: 'ch_test_0001',
+  created: NOW_S - 3600,
   payment_intent: 'pi_test_0001',
   livemode: false,
   status: 'needs_response',
@@ -76,15 +78,18 @@ function setup(
     withInvoiceDoc?: boolean;
     withLookup?: boolean;
     erased?: boolean;
-    /** Seconds since the epoch: when the PaymentIntent was created (the payment's own time). */
+    /** Seconds since the epoch: when the PaymentIntent was created (the invoice's finalisation, not the payment). */
     intentCreated?: number;
+    /** Seconds since the epoch: when the charge was made, which is the payment's own time. Defaults to `intentCreated`. */
+    chargeCreated?: number;
   } = {},
 ) {
   const calls: string[] = [];
   const answer = 'invoiceAnswer' in options ? options.invoiceAnswer : invoice();
+  const chargeCreated = options.chargeCreated ?? options.intentCreated ?? NOW_S - 3600;
   const stripe: FlagStripeClient = {
-    charges: { retrieve: () => Promise.resolve(charge()) },
-    disputes: { retrieve: () => Promise.resolve(dispute) },
+    charges: { retrieve: () => Promise.resolve(charge({ created: chargeCreated })) },
+    disputes: { retrieve: () => Promise.resolve({ ...dispute, created: chargeCreated }) },
     paymentIntents: {
       retrieve: () =>
         Promise.resolve(
@@ -222,6 +227,33 @@ describe('refunds and disputes on a subscription invoice', () => {
     const disputed = await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' });
     expect(disputed.status).toBe(500);
     expect(db.docs.has(INVOICE_DOC)).toBe(false);
+  });
+
+  it('counts the week from the charge, not from the payment intent: a payment made a day ago still waits for its invoice document', async () => {
+    // the invoice was finalised ten days before the payment, which was made yesterday; the refund comes now
+    const { send, db } = setup({
+      withInvoiceDoc: false,
+      invoiceAnswer: invoice({ created: NOW_S - 12 * 24 * 3600 }),
+      intentCreated: NOW_S - 10 * 24 * 3600,
+      chargeCreated: NOW_S - 24 * 3600,
+    });
+    expect((await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' })).status).toBe(500);
+    expect(db.docs.has(INVOICE_DOC)).toBe(false);
+    db.docs.set(INVOICE_DOC, { ...INVOICE_DOC_DATA });
+    const again = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
+    expect(again).toEqual({ status: 200, body: { received: true, outcome: 'applied' } });
+    expect(db.docs.get(INVOICE_DOC)).toMatchObject({ refunded: true, amountRefunded: 500 });
+  });
+
+  it('skips a payment whose charge is a week old, even when its intent was made just now and there is no invoice document', async () => {
+    const { send } = setup({
+      withInvoiceDoc: false,
+      invoiceAnswer: invoice({ created: NOW_S - 9 * 24 * 3600 }),
+      intentCreated: NOW_S - 3600,
+      chargeCreated: NOW_S - 8 * 24 * 3600,
+    });
+    const r = await send('evt_test_r1', 'charge.refunded', { id: 'ch_test_0001' });
+    expect(r).toEqual({ status: 200, body: { received: true, outcome: 'skipped' } });
   });
 
   it('flags the invoice document once it is written, after an event that waited', async () => {

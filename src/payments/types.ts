@@ -130,6 +130,8 @@ export interface ChargeObject {
   readonly id: string;
   /** The payment this charge belongs to, when there is one. */
   readonly payment_intent: string | null;
+  /** When the charge was made, in seconds: the payment's own time, which the one-week wait is counted from. */
+  readonly created: number;
   readonly amount: number;
   /** The refunded amount in the smallest currency unit; it can be less than `amount` after a partial refund. */
   readonly amount_refunded: number;
@@ -153,6 +155,8 @@ export interface DisputeObject {
   readonly charge: string;
   readonly payment_intent: string | null;
   readonly livemode: boolean;
+  /** When the dispute was opened, in seconds: the one-week wait of a dispute is counted from it. */
+  readonly created: number;
   /** The dispute status word, for example `needs_response`, `under_review`, `won` or `lost`. Absent: nothing is recorded about the status. */
   readonly status?: string | null;
 }

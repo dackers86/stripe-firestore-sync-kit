@@ -35,6 +35,7 @@ const intent = (status: string, code: string | null = null): PaymentIntentObject
 const charge = (amountRefunded: number, refunded = false): ChargeObject => ({
   id: 'ch_test_0001',
   payment_intent: 'pi_test_0001',
+  created: 1_798_790_000,
   amount: 1900,
   amount_refunded: amountRefunded,
   refunded,
@@ -43,6 +44,7 @@ const charge = (amountRefunded: number, refunded = false): ChargeObject => ({
 const dispute = (status: string): DisputeObject => ({
   id: 'dp_test_0001',
   charge: 'ch_test_0001',
+  created: 1_798_790_000,
   payment_intent: 'pi_test_0001',
   livemode: false,
   status,
