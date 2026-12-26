@@ -32,8 +32,11 @@ export interface ClaimsConfig {
   readonly plans: Readonly<Record<string, string>>;
 }
 
-/** The most stored subscriptions of one user that the hook reads. A user with more is left unchanged and logged as `subscriptions_truncated`. */
+/** The most stored subscriptions of one user that the hook reads first. A user with more gets one larger read. */
 export const MAX_USER_SUBSCRIPTIONS = 100;
+
+/** The most stored subscriptions of one user that the larger read covers. A user with more is left unchanged and logged as `subscriptions_truncated`. */
+const MAX_USER_SUBSCRIPTIONS_LARGE = 10_000;
 
 /** Marks a user whose stored subscriptions cannot all be read. */
 const UNKNOWN = Symbol('unknown');
@@ -117,13 +120,13 @@ export function entitlementFor(
 
 /**
  * An optional hook for the subscription sync (`afterWrite`): after the sync has stored a subscription's state, it works out one custom claim for the
- * user from ALL of the user's stored subscriptions (at most 100 are read) and sets it: `true` or a plan name while at least one of them has an entitled
+ * user from ALL of the user's stored subscriptions (100 are read first, and a user with more gets one read of up to 10,000) and sets it: `true` or a plan name while at least one of them has an entitled
  * status, and removed when none has. A subscription that is incomplete, expired or cancelled therefore never removes an entitlement that another
  * subscription grants, and the result does not depend on the order of the events. It runs only when the sync stored the state, so a stale event that
  * the sync skipped never touches a claim. Claims are read, changed in the one key this hook owns, and written back whole, because Firebase replaces
  * all claims on a write; nothing is written when the claims already match, and nothing when the result would exceed 1000 bytes (logged as
  * `claims_too_large`). After a write the claim is worked out again, up to three times, so that a subscription stored by a write that ran at the same time
- * is not missed. A user with more than 100 stored subscriptions is left unchanged (logged as `subscriptions_truncated`). A user that does not exist in
+ * is not missed. A user with more than 10,000 stored subscriptions is left unchanged (logged as `subscriptions_truncated`). A user that does not exist in
  * Auth is logged as `user_not_found`. Any other failure throws, so the webhook answers 500 and Stripe delivers the event again.
  * Claims reach the client when its ID token is next refreshed.
  */
@@ -135,10 +138,16 @@ export function createSubscriptionClaims(
 
   /** The claim for the user now, or 'unknown' when the stored subscriptions cannot be trusted to be all of them. */
   const wantedFor = async (uid: string): Promise<string | true | undefined | typeof UNKNOWN> => {
-    const { subscriptions, truncated } = await config.subscriptions.listForUser(
+    let { subscriptions, truncated } = await config.subscriptions.listForUser(
       uid,
       MAX_USER_SUBSCRIPTIONS,
     );
+    if (truncated) {
+      ({ subscriptions, truncated } = await config.subscriptions.listForUser(
+        uid,
+        MAX_USER_SUBSCRIPTIONS_LARGE,
+      ));
+    }
     if (truncated) {
       log({ code: 'subscriptions_truncated' });
       return UNKNOWN;

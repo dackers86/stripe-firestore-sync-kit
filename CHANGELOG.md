@@ -12,6 +12,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The claims hook now reads all of a user's stored subscriptions, up to 10,000, when the user has more than 100 (#756). Before, a user with more than 100 kept the claim after the paid subscription was cancelled, because the hook left the claim unchanged. Only a user with more than 10,000 is still left unchanged and logged as `subscriptions_truncated`. A user with 100 or fewer is read once, as before.
 - The secret scan finds npm tokens (`npm_` followed by 36 letters and digits), and a tracked file over 1 MB is now a finding (`file-too-large-to-scan`) and no longer skipped without a word (#779).
 - The installation guide no longer says that the kit keeps one copy of `stripe`, `firebase-admin` and `firebase-functions`: the shrinkwrap file in the package makes npm install its own pinned copies, and yarn and pnpm ignore the file. A new section says what that means for each (#783).
 
