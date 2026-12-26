@@ -44,8 +44,18 @@ export interface CatalogueSyncResult {
   readonly deletedRecords: number;
   /** `complete` when every active product and price was read, `max_items` when `maxItems` left at least one item unread. */
   readonly stopped: 'complete' | 'max_items';
-  /** With `reconcile`: how many stored active products and prices were missing from the active listing and were fetched by id. Absent without it. */
-  readonly reconciled?: { readonly products: number; readonly prices: number };
+  /**
+   * With `reconcile`: what the check of the stored active items found. `products` and `prices` count the items the active listing did not return
+   * that Stripe still has, fetched by id and written as Stripe says now. `gone` counts the stored active items that Stripe has no longer (a delete
+   * whose event was missed): they are left as stored, still active in the catalogue, and need a look. `complete` is false when a stored list was
+   * cut at `maxItems`, or the run stopped at `maxItems` so the check did not run: the check then did not see every stored active item. Absent without `reconcile`.
+   */
+  readonly reconciled?: {
+    readonly products: number;
+    readonly prices: number;
+    readonly gone: { readonly products: number; readonly prices: number };
+    readonly complete: boolean;
+  };
 }
 
 /**
@@ -178,26 +188,41 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
       return skipped;
     },
   );
-  const reconciled = { products: 0, prices: 0 };
-  if (options.reconcile === true && !stoppedAtMax()) {
-    const stored = await (catalogue as Required<Pick<CatalogueStore, 'listActive'>>).listActive(
-      maxItems,
-    );
-    for (const id of stored.products) {
-      if (listedProducts.has(id) || !PRODUCT_ID.test(id)) continue;
-      reconciled.products += 1;
-      if ((await writeProduct(deps, id)) === undefined) {
-        touched.add(id);
-        productsWritten.add(id);
+  const reconciled = {
+    products: 0,
+    prices: 0,
+    gone: { products: 0, prices: 0 },
+    complete: true,
+  };
+  if (options.reconcile === true) {
+    if (stoppedAtMax()) reconciled.complete = false;
+    else {
+      const stored = await (catalogue as Required<Pick<CatalogueStore, 'listActive'>>).listActive(
+        maxItems,
+      );
+      // as many ids as the limit: the store may hold more active items than it returned
+      if (stored.products.length >= maxItems || stored.prices.length >= maxItems)
+        reconciled.complete = false;
+      for (const id of stored.products) {
+        if (listedProducts.has(id) || !PRODUCT_ID.test(id)) continue;
+        const skipped = await writeProduct(deps, id);
+        if (skipped === undefined) {
+          reconciled.products += 1;
+          touched.add(id);
+          productsWritten.add(id);
+        } else if (skipped.skipped === 'not_found') reconciled.gone.products += 1;
+        else refused += 1;
       }
-    }
-    for (const id of stored.prices) {
-      if (listedPrices.has(id) || !PRICE_ID.test(id)) continue;
-      reconciled.prices += 1;
-      if ((await writePrice(deps, id)) === undefined) {
-        // the product of a price that is no longer listed is rebuilt too: read its record, which holds the product id
-        const productId = (await options.catalogue.getPrice(id))?.['productId'];
-        if (typeof productId === 'string') touched.add(productId);
+      for (const id of stored.prices) {
+        if (listedPrices.has(id) || !PRICE_ID.test(id)) continue;
+        const skipped = await writePrice(deps, id);
+        if (skipped === undefined) {
+          reconciled.prices += 1;
+          // the product of a price that is no longer listed is rebuilt too: read its record, which holds the product id
+          const productId = (await options.catalogue.getPrice(id))?.['productId'];
+          if (typeof productId === 'string') touched.add(productId);
+        } else if (skipped.skipped === 'not_found') reconciled.gone.prices += 1;
+        else refused += 1;
       }
     }
   }
