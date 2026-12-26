@@ -12,6 +12,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- `npm run check:changelog` now also fails when the release tool has put its section above `## [Unreleased]` while Unreleased still has notes (#786), so the first automated release cannot leave the hand-written notes under the wrong heading. `CONTRIBUTING.md` says to move the notes into the new version before merging the release pull request.
 - The installation guide now says the package needs `firebase-admin` 14.7.0 or later (#785). The floor was raised from 14.6.0 to 14.7.0 when that release was adopted, and 14.7.0 is the version the package is tested with, but the guide still named 14.6.0.
 - The erasure page now says when the access claim is cleared (#765): only when `claims` is passed to `createUserErasure`. Without it the Auth account keeps the paid claim, and `claimsCleared` is false in the result. The behaviour is unchanged and `claims` stays optional.
 - A refund or dispute on a subscription invoice is no longer given up at once when the invoice was finalised well before it was paid (#759). The one-week wait was counted from the PaymentIntent's creation, which for an invoice can be weeks before the payment, so a payment made just now was skipped as `invoice_not_recorded` while its invoice document was not yet written. The week is now counted from the charge's creation (for a dispute, from the dispute's), and a charge that is a week old is skipped as before.
