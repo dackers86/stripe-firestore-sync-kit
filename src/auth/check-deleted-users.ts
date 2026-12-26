@@ -26,11 +26,17 @@ export interface CheckDeletedUsersOptions {
    */
   readonly auth: AuthUserLookup;
   /**
-   * Off by default: the check only reports. When true, billing is ended and the mapping removed for each user that Auth says is gone, with the same step as
-   * the user-deleted handler (`createCustomerOnUserDeleted`): open Checkout Sessions are expired and subscription schedules and subscriptions canceled at once,
-   * with no final invoice and no proration; this cannot be undone. Needs `stripe`.
+   * Off by default: the check only reports. To end billing, read a report first, check its `gone` list yourself, then pass the user ids you reviewed here. For
+   * those users, and only if Auth still says they are gone at a second look just before ending, billing is ended and the mapping removed with the same step as the
+   * user-deleted handler (`createCustomerOnUserDeleted`): open Checkout Sessions are expired and subscription schedules and subscriptions canceled at once, with
+   * no final invoice and no proration; this cannot be undone. Needs `stripe`. Nothing is ended when no user was found alive or when more users are gone than `maxGone`.
    */
-  readonly endBilling?: boolean;
+  readonly endBilling?: readonly string[];
+  /**
+   * The most users that may be gone in one run before nothing is ended (a whole number from 1 to 10000, default 50). Auth set up for another project, or an empty
+   * answer, makes every user look gone; a run with more gone users than this stops and reports `stopped: 'too_many_gone'`.
+   */
+  readonly maxGone?: number;
   /** Needed when `endBilling` is true: see `createErasureStripeClient`. */
   readonly stripe?: BillingStripeClient;
   /** How long one Auth lookup may take, in milliseconds (1 to 300000, default 30000). A lookup that takes longer is unchecked. */
@@ -46,13 +52,24 @@ export interface DeletedUsersReport {
   readonly gone: readonly string[];
   /** Mappings whose user could not be checked: an Auth error, a timeout, an answer that did not name the user, or a user id that is not valid. Nothing is ended for them. */
   readonly unchecked: number;
-  /** Gone users whose billing was ended and whose mapping was removed (`endBilling` true only). */
+  /** Gone users whose billing was ended and whose mapping was removed (only for the ids passed in `endBilling`). */
   readonly ended: number;
+  /** Users in `endBilling` that were not ended: not gone at the first look, or not clearly gone at the second look just before ending. */
+  readonly changed: number;
+  /** Set when `endBilling` was given and the run ended nothing for a safety reason: no user was found alive, or more users are gone than `maxGone`. */
+  readonly stopped: 'no_user_found' | 'too_many_gone' | null;
   /** Gone users for which ending billing failed, so the mapping stays and a later run tries again. */
   readonly failed: number;
 }
 
 const BATCH = 100;
+
+function maxGoneOf(value: number | undefined): number {
+  const n = value ?? 50;
+  if (!Number.isInteger(n) || n < 1 || n > 10_000)
+    throw new RangeError('maxGone must be a whole number from 1 to 10000');
+  return n;
+}
 
 function timeoutOf(value: number | undefined): number {
   const ms = value ?? 30_000;
@@ -80,7 +97,7 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
  * Finds the customer mappings of users that no longer exist in Firebase Auth, for trusted server code (a scheduled function or a script). An Auth user-deleted event
  * that was dropped (no retry, a fault longer than the retry window) and a bulk `deleteUsers` (which fires no event) leave the mapping and the Stripe subscriptions
  * behind, so the deleted user goes on being billed. The check reads the mappings, asks Auth for the user ids 100 at a time and reports the ones Auth says are gone.
- * By default it only reports. With `endBilling: true` it also ends billing and removes the mapping for those users, and only for those.
+ * By default it only reports. To end billing, read the report, check `gone` yourself, and run again with `endBilling` set to the user ids you reviewed: it then looks those users up once more and ends billing and removes the mapping only for the ones still gone. Auth can only say "not found" for an id that is missing from its answer, so an Auth set up for the wrong project, or an empty answer, makes every user look gone; for that reason nothing is ended when no user is found alive or when more than `maxGone` users are gone.
  *
  * Only an explicit "not found" for the user id counts as gone. An Auth error, a timeout, an answer that does not name the user, or an answer that names it both ways
  * leaves the user unchecked, and nothing is ended for it. A run that is repeated finds the same users again until their mappings are removed.
@@ -94,9 +111,14 @@ export function createDeletedUsersCheck(
     throw new TypeError('store must provide listMappings');
   if (typeof (options.auth as Partial<AuthUserLookup> | undefined)?.getUsers !== 'function')
     throw new TypeError('auth must provide getUsers');
-  if (options.endBilling !== undefined && typeof options.endBilling !== 'boolean')
-    throw new TypeError('endBilling must be true or false');
+  const reviewed = options.endBilling;
+  if (
+    reviewed !== undefined &&
+    (!Array.isArray(reviewed) || reviewed.some((uid) => typeof uid !== 'string'))
+  )
+    throw new TypeError('endBilling must be a list of user ids');
   const ms = timeoutOf(options.timeoutMs);
+  const limit = maxGoneOf(options.maxGone);
   const say = (entry: CheckDeletedUsersLogEntry): void => {
     try {
       options.log?.(entry);
@@ -106,7 +128,7 @@ export function createDeletedUsersCheck(
   };
   // The same step as the user-deleted handler; it also checks the store and the Stripe client at once, so a missing client fails here and not mid-run.
   const end =
-    options.endBilling === true
+    reviewed !== undefined && reviewed.length > 0
       ? createCustomerOnUserDeleted({
           store: options.store,
           ...(options.stripe === undefined ? {} : { stripe: options.stripe }),
@@ -114,33 +136,50 @@ export function createDeletedUsersCheck(
       : undefined;
   const list = options.store.listMappings.bind(options.store);
 
+  /** One Auth lookup, within the time limit: the users found and the ids named as not found, or undefined when Auth could not answer. */
+  const ask = async (
+    uids: readonly string[],
+  ): Promise<{ found: Set<unknown>; missing: Set<unknown> } | undefined> => {
+    let answer: Awaited<ReturnType<AuthUserLookup['getUsers']>>;
+    try {
+      answer = await within(
+        Promise.resolve().then(() => options.auth.getUsers(uids.map((uid) => ({ uid })))),
+        ms,
+      );
+    } catch {
+      return undefined;
+    }
+    const found = new Set<unknown>();
+    const missing = new Set<unknown>();
+    if (Array.isArray(answer.users))
+      for (const u of answer.users as readonly ({ uid?: unknown } | null)[]) found.add(u?.uid);
+    if (Array.isArray(answer.notFound))
+      for (const n of answer.notFound) missing.add((n as { uid?: unknown } | null)?.uid);
+    return { found, missing };
+  };
+  /** Only an explicit "not found" for the id, and no "found", means gone. */
+  const isGone = (a: { found: Set<unknown>; missing: Set<unknown> }, uid: string): boolean =>
+    a.missing.has(uid) && !a.found.has(uid);
+
   return async () => {
     const gone: string[] = [];
-    const tally = { checked: 0, unchecked: 0, ended: 0, failed: 0 };
+    const tally = { checked: 0, unchecked: 0, ended: 0, failed: 0, changed: 0 };
+    let alive = 0;
     const check = async (uids: readonly string[]): Promise<void> => {
       const valid = uids.filter((uid) => isUserId(uid));
       tally.unchecked += uids.length - valid.length;
       if (valid.length === 0) return;
-      let answer: Awaited<ReturnType<AuthUserLookup['getUsers']>>;
-      try {
-        answer = await within(
-          Promise.resolve().then(() => options.auth.getUsers(valid.map((uid) => ({ uid })))),
-          ms,
-        );
-      } catch {
+      const answer = await ask(valid);
+      if (answer === undefined) {
         tally.unchecked += valid.length;
         say({ code: 'batch_unchecked' });
         return;
       }
-      const found = new Set<unknown>();
-      const missing = new Set<unknown>();
-      if (Array.isArray(answer.users))
-        for (const u of answer.users as readonly ({ uid?: unknown } | null)[]) found.add(u?.uid);
-      if (Array.isArray(answer.notFound))
-        for (const n of answer.notFound) missing.add((n as { uid?: unknown } | null)?.uid);
       for (const uid of valid) {
-        if (found.has(uid) && !missing.has(uid)) tally.checked += 1;
-        else if (missing.has(uid) && !found.has(uid)) {
+        if (answer.found.has(uid) && !answer.missing.has(uid)) {
+          tally.checked += 1;
+          alive += 1;
+        } else if (isGone(answer, uid)) {
           tally.checked += 1;
           gone.push(uid);
           say({ code: 'user_gone' });
@@ -156,18 +195,35 @@ export function createDeletedUsersCheck(
       }
     }
     await check(batch);
-    if (end !== undefined) {
-      for (const uid of gone) {
-        try {
-          await end({ data: { uid } });
-          tally.ended += 1;
-          say({ code: 'billing_ended' });
-        } catch {
-          tally.failed += 1;
-          say({ code: 'billing_end_failed' });
+    let stopped: DeletedUsersReport['stopped'] = null;
+    if (end !== undefined && reviewed !== undefined) {
+      const wanted = new Set<string>(reviewed);
+      const candidates = gone.filter((uid) => wanted.has(uid));
+      tally.changed = [...wanted].filter((uid) => !candidates.includes(uid)).length;
+      if (candidates.length > 0 && alive === 0) stopped = 'no_user_found';
+      else if (candidates.length > 0 && gone.length > limit) stopped = 'too_many_gone';
+      if (stopped === null) {
+        // A second look just before ending: a user that exists again, or that Auth cannot answer for now, is left alone.
+        for (let i = 0; i < candidates.length; i += BATCH) {
+          const slice = candidates.slice(i, i + BATCH);
+          const again = await ask(slice);
+          for (const uid of slice) {
+            if (again === undefined || !isGone(again, uid)) {
+              tally.changed += 1;
+              continue;
+            }
+            try {
+              await end({ data: { uid } });
+              tally.ended += 1;
+              say({ code: 'billing_ended' });
+            } catch {
+              tally.failed += 1;
+              say({ code: 'billing_end_failed' });
+            }
+          }
         }
-      }
+      } else tally.changed += candidates.length;
     }
-    return { ...tally, gone: gone.sort() };
+    return { ...tally, gone: gone.sort(), stopped };
   };
 }
