@@ -28,6 +28,7 @@ const intent: PaymentIntentObject = {
 const charge: ChargeObject = {
   id: 'ch_test_0001',
   payment_intent: 'pi_test_0001',
+  created: NOW_S - 8 * 24 * 3600,
   amount: 1900,
   amount_refunded: 500,
   refunded: false,
@@ -36,6 +37,7 @@ const charge: ChargeObject = {
 const dispute: DisputeObject = {
   id: 'dp_test_0001',
   charge: 'ch_test_0001',
+  created: NOW_S - 8 * 24 * 3600,
   payment_intent: 'pi_test_0001',
   livemode: false,
   status: 'needs_response',

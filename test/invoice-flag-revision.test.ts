@@ -122,6 +122,7 @@ describe.each(['payment', 'invoice'] as const)(
                 return {
                   id,
                   payment_intent: 'pi_test_1',
+                  created: 1,
                   amount: 100,
                   amount_refunded: seen.refunded,
                   refunded: seen.refunded >= 100,
@@ -135,6 +136,7 @@ describe.each(['payment', 'invoice'] as const)(
                 return {
                   id,
                   charge: 'ch_test_1',
+                  created: 1,
                   payment_intent: 'pi_test_1',
                   livemode: false,
                   status: seen.dispute,

@@ -85,6 +85,7 @@ describe('the refund flags follow the latest state, not the largest seen', () =>
 const charge = (o: Partial<ChargeObject> = {}): ChargeObject => ({
   id: 'ch_test_0001',
   payment_intent: 'pi_test_0001',
+  created: NOW_S - 3600,
   amount: 1900,
   amount_refunded: 500,
   refunded: false,
