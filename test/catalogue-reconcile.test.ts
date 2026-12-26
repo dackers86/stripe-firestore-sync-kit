@@ -127,6 +127,27 @@ describe('syncCatalogue with reconcile', () => {
     expect(db.docs.get(`stripeProducts/${pid(2)}`)).not.toMatchObject({ deleted: true });
   });
 
+  it('counts a stored product that Stripe returns in live mode as refused, not as repaired', async () => {
+    const { db, store, state } = await syncedThenChanged();
+    state.products[1] = product(2, { active: false, livemode: true });
+    state.prices[1] = price(2, { active: false });
+    const result = await syncCatalogue({
+      stripe: fakeStripe(state).api,
+      catalogue: store,
+      reconcile: true,
+      now: () => NOW_MS + 1,
+    });
+    expect(result.refused).toBe(1);
+    expect(result.reconciled).toEqual({
+      products: 0,
+      prices: 1,
+      gone: { products: 0, prices: 0 },
+      complete: true,
+    });
+    // the record stays as it was stored: a live object is never written by a test-mode client
+    expect(db.docs.get(`stripeProducts/${pid(2)}`)).toMatchObject({ active: true });
+  });
+
   it('does not fetch anything extra when every stored active item is still listed', async () => {
     const { store, state } = await syncedThenChanged();
     const stripe = fakeStripe(state);
