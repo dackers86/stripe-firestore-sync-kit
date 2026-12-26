@@ -35,8 +35,8 @@ Node.js 26 is in Preview for Cloud Functions deploys. The [Firebase CLI release 
 The published package carries an `npm-shrinkwrap.json`, which pins the exact versions of `stripe`, `firebase-admin` and `firebase-functions` that the kit was tested with. What that means depends on the package manager:
 
 - **npm** installs the pinned versions inside the kit's own `node_modules` folder, so your project can hold a second copy of each, next to the one you use yourself. The version ranges above and the `firebase-functions` peer entry do not decide what the kit loads. The function kit starts the default Firebase app in the copy it uses, because an `initializeApp()` in your own code starts it in another copy. The library entry (`./lib`) takes the database and the Auth object you pass in, which come from your own copy.
-- **Yarn and pnpm** ignore the file and pick versions inside the ranges, which may differ from the tested ones.
-- **A fix in a dependency** reaches npm users only when the kit publishes again, because the file pins the tree.
+- **Yarn** ignores the file and picks versions inside the ranges, which may differ from the tested ones. For another package manager, read its own documentation on how it treats this file.
+- **A fix in a dependency** reaches npm users only when the kit publishes again, because the file pins the tree, unless you set a newer version yourself with npm `overrides`.
 
 ## 1. Stripe Dashboard
 
