@@ -1,22 +1,18 @@
-// Install rehearsal (standard library only): packs the built package, unpacks the tarball into the node_modules of a scratch project as an
-// install would place it, and checks that the library entry `./lib` imports as ESM and as CommonJS, that both expose the same names as
-// dist/index.js, that the main entry exports the three functions of the kit and nothing else in both formats, and that the type declarations
-// of `./lib` compile for an ESM and a CommonJS consumer. Nothing is published and nothing leaves the machine: the tarball is unpacked from a
-// local file, and the packages it needs are linked from this repository's node_modules.
+// Install rehearsal (standard library only): packs the package as the release does (with its shrinkwrap and published manifest), installs
+// that tarball into an empty project with `npm install --offline` from the local npm cache, so the project gets the layout a real install
+// gets, and checks that the library entry `./lib` imports as ESM and as CommonJS, that both expose the same names as dist/index.js, that the
+// main entry exports the three functions of the kit and nothing else in both formats, that a signed-in call of a callable gets through to the
+// kit's own code and leaves the default Firebase app in the firebase-admin the app installs, and that the type declarations of `.` and of
+// `./lib` compile for an ESM and a CommonJS consumer. Nothing is published and nothing leaves the machine: with a filled cache the install
+// needs no network (`npm ci` fills it).
 import { execFileSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from './is-main.mjs';
+import { writeShrinkwrap } from './kit-shrinkwrap.mjs';
+import { preparePublishedManifest, shippedPackage } from './published-manifest.mjs';
 
 /** -> [problem strings] comparing the exported names seen through ESM, through CommonJS and in the repository build. */
 export function compareExports(built, esm, cjs) {
@@ -71,28 +67,84 @@ export const version: string = kit.VERSION;
 export type Used = [typeof kit.createWebhookHandler, typeof kit.createFirestoreEventStore, typeof kit.createSubscriptionHandlers, kit.EventStore, kit.WebhookConfigInput, kit.SubscriptionStore];
 `;
 
+/** The settings a callable reads, in test form: the first call has a price the settings do not list, so the library refuses it at once. */
+const PROBE_ENV = {
+  STRIPE_API_KEY: ['sk', 'test', 'a'.repeat(24)].join('_'),
+  SUBSCRIPTION_PRICE_IDS: 'price_listed',
+  CHECKOUT_SUCCESS_URLS: 'https://kit.example/ok',
+  CHECKOUT_CANCEL_URLS: 'https://kit.example/no',
+  PORTAL_RETURN_URLS: 'https://kit.example/back',
+  EVENT_RETENTION_DAYS: '30',
+};
+
+/**
+ * -> [problem strings] for what the probe saw in one format: the code of a signed-out and of a signed-in call of the checkout callable, and
+ * whether the firebase-admin that the project installs has the default app after them.
+ */
+export function probeProblems(format, probe) {
+  const problems = [];
+  if (probe.signedOut !== 'unauthenticated')
+    problems.push(
+      `${format}: a signed-out call answered ${probe.signedOut}; expected unauthenticated`,
+    );
+  if (probe.signedIn !== 'price_not_allowed')
+    problems.push(
+      `${format}: a signed-in call answered ${probe.signedIn}; expected price_not_allowed`,
+    );
+  if (!probe.defaultApp)
+    problems.push(
+      `${format}: after a signed-in call the default Firebase app is missing from the firebase-admin the app installs; the kit started it in another copy`,
+    );
+  return problems;
+}
+
+const PROBE_BODY = `
+const code = async (request) => {
+  try { await kit.createCheckoutSession.run(request); return 'none'; } catch (error) { return String(error.message); }
+};
+const signedOut = await code({ auth: null, data: {} });
+const signedIn = await code({ auth: { uid: 'probe' }, data: { priceId: 'price_unlisted', successUrl: 'https://kit.example/ok', cancelUrl: 'https://kit.example/no' } });
+const defaultApp = admin.getApps().some((app) => app.name === '[DEFAULT]');
+console.log(JSON.stringify({ signedOut, signedIn, defaultApp }));
+`;
+const PROBE_ESM = `import * as kit from '@dacks_developer/stripe-firestore-sync-kit';
+import * as admin from 'firebase-admin/app';
+${PROBE_BODY}`;
+const PROBE_CJS = `(async () => {
+const kit = require('@dacks_developer/stripe-firestore-sync-kit');
+const admin = require('firebase-admin/app');
+${PROBE_BODY}})();`;
+
+const MAIN_ESM_USE = `import { createCheckoutSession, createPortalSession, stripeWebhook } from '@dacks_developer/stripe-firestore-sync-kit';
+export type Used = [typeof createCheckoutSession, typeof createPortalSession, typeof stripeWebhook];
+`;
+const MAIN_CJS_USE = `import main = require('@dacks_developer/stripe-firestore-sync-kit');
+export type Used = [typeof main.createCheckoutSession, typeof main.createPortalSession, typeof main.stripeWebhook];
+`;
+
 async function main() {
   const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
   const work = mkdtempSync(join(tmpdir(), 'pack-install-'));
   try {
-    const packed = JSON.parse(
-      run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work], root),
+    const { file } = shippedPackage(
+      root,
+      (copy) => {
+        writeShrinkwrap(copy);
+        preparePublishedManifest(copy);
+      },
+      work,
     );
-    const tarball = join(work, packed[0].filename);
     const project = join(work, 'consumer');
     mkdirSync(project);
     writeFileSync(
       join(project, 'package.json'),
       JSON.stringify({ name: 'consumer', private: true, type: 'module' }),
     );
-    const modules = join(project, 'node_modules');
-    const unpacked = join(modules, packed[0].name);
-    mkdirSync(unpacked, { recursive: true });
-    run('tar', ['-xzf', tarball, '--strip-components=1', '-C', unpacked], work);
-    for (const entry of readdirSync(join(root, 'node_modules'))) {
-      if (!entry.startsWith('.') && !existsSync(join(modules, entry)))
-        symlinkSync(join(root, 'node_modules', entry), join(modules, entry));
-    }
+    run(
+      'npm',
+      ['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', join(work, file)],
+      project,
+    );
 
     const names = (m) => Object.keys(m).sort();
     const built = names(await import(pathToFileURL(join(root, 'dist', 'index.js')).href));
@@ -141,8 +193,30 @@ async function main() {
     );
     problems.push(...compareMain(mainEsm, mainCjs));
 
+    writeFileSync(join(project, 'probe.mjs'), PROBE_ESM);
+    writeFileSync(join(project, 'probe.cjs'), PROBE_CJS);
+    const env = { ...process.env, ...PROBE_ENV };
+    for (const [format, file] of [
+      ['ESM', 'probe.mjs'],
+      ['CommonJS', 'probe.cjs'],
+    ]) {
+      try {
+        const out = run('node', [file], project, env).trim().split('\n').pop();
+        problems.push(...probeProblems(format, JSON.parse(out)));
+      } catch (error) {
+        problems.push(
+          `${format}: the probe failed: ${String(error.stderr ?? error.message)
+            .split('\n')
+            .slice(0, 3)
+            .join(' ')}`,
+        );
+      }
+    }
+
     writeFileSync(join(project, 'use.mts'), ESM_USE);
     writeFileSync(join(project, 'use.cts'), CJS_USE);
+    writeFileSync(join(project, 'main.mts'), MAIN_ESM_USE);
+    writeFileSync(join(project, 'main.cts'), MAIN_CJS_USE);
     const tsc = join(root, 'node_modules', '.bin', 'tsc');
     const flags = [
       '--noEmit',
@@ -158,7 +232,7 @@ async function main() {
       '--types',
       'node',
     ];
-    for (const file of ['use.mts', 'use.cts']) {
+    for (const file of ['use.mts', 'use.cts', 'main.mts', 'main.cts']) {
       try {
         run(tsc, [...flags, file], project);
       } catch (error) {
@@ -172,7 +246,7 @@ async function main() {
     }
     for (const p of problems) console.error(p);
     console.log(
-      `pack:install: ${String(built.length)} library exports through ESM and CommonJS, the three functions from the main entry, type declarations compile for both: ${problems.length ? 'FAILED' : 'ok'}`,
+      `pack:install: ${String(built.length)} library exports through ESM and CommonJS, the three functions from the main entry, a signed-in callable runs on the installed layout, type declarations of . and ./lib compile for both: ${problems.length ? 'FAILED' : 'ok'}`,
     );
     return problems.length ? 1 : 0;
   } catch (error) {

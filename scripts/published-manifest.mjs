@@ -61,10 +61,10 @@ export function restoreManifest(root) {
 }
 
 /**
- * -> {manifest, paths}: the package.json inside the tarball that would ship, and the paths packed with it. The files that `root` publishes are
+ * -> {file, manifest, paths}: the tarball's file name (copied into `keepTo` when that is given), the package.json inside the tarball that would ship, and the paths packed with it. The files that `root` publishes are
  * copied aside, `prepare` readies that copy as the release does, and the copy is packed, so `root` itself is not touched.
  */
-export function shippedPackage(root, prepare = preparePublishedManifest) {
+export function shippedPackage(root, prepare = preparePublishedManifest, keepTo) {
   const work = mkdtempSync(join(tmpdir(), 'shipped-package-'));
   const run = (cmd, args) =>
     execFileSync(cmd, args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -76,7 +76,9 @@ export function shippedPackage(root, prepare = preparePublishedManifest) {
     }
     prepare(work);
     const [packed] = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts']));
+    if (keepTo) copyFileSync(join(work, packed.filename), join(keepTo, packed.filename));
     return {
+      file: packed.filename,
       manifest: JSON.parse(run('tar', ['-xzOf', packed.filename, 'package/package.json'])),
       paths: packed.files.map((f) => f.path),
     };
