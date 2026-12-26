@@ -11,7 +11,7 @@ Notable changes to this repository, newest first.
 - The subscription record now keeps `requiresAttention` (#693): null, or the reason, the invoice id and the failure time when Stripe reports that an invoice of the subscription cannot be finalized (`collection_details.requires_attention`). The status does not change for it, so a subscription can be `active` while an invoice cannot collect payment; read this field if you provision access from the status. The claims are unchanged. The subscription sync now also fetches the subscription on `invoice.finalization_failed` and `invoice.finalized`, because Stripe's pages name no event for setting or clearing the field; add those two types to your webhook endpoint if you subscribe to a list of types. A record stored before this change has no `requiresAttention` until its next sync.
 
 ### Fixed
-<<<<<<< HEAD
+
 - `npm run check:changelog` now also fails when the release tool has put its section above `## [Unreleased]` while Unreleased still has notes (#786), so the first automated release cannot leave the hand-written notes under the wrong heading. `CONTRIBUTING.md` says to move the notes into the new version before merging the release pull request.
 - The installation guide now says the package needs `firebase-admin` 14.7.0 or later (#785). The floor was raised from 14.6.0 to 14.7.0 when that release was adopted, and 14.7.0 is the version the package is tested with, but the guide still named 14.6.0.
 - The erasure page now says when the access claim is cleared (#765): only when `claims` is passed to `createUserErasure`. Without it the Auth account keeps the paid claim, and `claimsCleared` is false in the result. The behaviour is unchanged and `claims` stays optional.
