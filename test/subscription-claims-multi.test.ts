@@ -239,6 +239,53 @@ describe('bounds, size and concurrency', () => {
     expect(t.logs).toContain('subscriptions_truncated');
   });
 
+  it('removes the claim when the paid subscription is cancelled and the user has more than 100 stored subscriptions', async () => {
+    const t = setup({}, { subscription: true });
+    for (let n = 0; n < 150; n += 1) {
+      await upsert(
+        t.memory,
+        snapshot({
+          id: `sub_test_old_${String(n).padStart(3, '0')}`,
+          status: 'canceled',
+          created: n,
+        }),
+        1,
+      );
+    }
+    await t.write(snapshot({ id: 'sub_test_paid', status: 'canceled', created: 1_000 }));
+    expect(t.claim()).toBeUndefined();
+    expect(t.logs).not.toContain('subscriptions_truncated');
+  });
+
+  it('keeps the claim when one of more than 100 stored subscriptions is still active', async () => {
+    const t = setup({}, {});
+    for (let n = 0; n < 150; n += 1) {
+      await upsert(
+        t.memory,
+        snapshot({
+          id: `sub_test_old_${String(n).padStart(3, '0')}`,
+          status: 'canceled',
+          created: n,
+        }),
+        1,
+      );
+    }
+    await t.write(snapshot({ id: 'sub_test_paid', status: 'active', created: 1_000 }));
+    expect(t.claim()).toBe(true);
+  });
+
+  it('reads a user with 100 or fewer stored subscriptions once', async () => {
+    const asked: number[] = [];
+    const t = setup({}, {}, (memory) => ({
+      listForUser: (uid, limit) => {
+        asked.push(limit);
+        return memory.listForUser(uid, limit);
+      },
+    }));
+    await t.write(snapshot());
+    expect(new Set(asked)).toEqual(new Set([100]));
+  });
+
   it('still refuses a result over 1000 bytes and writes nothing', async () => {
     const t = setup({}, { other: 'x'.repeat(1_000) });
     await t.write(snapshot());
