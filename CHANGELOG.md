@@ -12,6 +12,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A refund or dispute on a subscription invoice is no longer given up at once when the invoice was finalised well before it was paid (#759). The one-week wait was counted from the PaymentIntent's creation, which for an invoice can be weeks before the payment, so a payment made just now was skipped as `invoice_not_recorded` while its invoice document was not yet written. The week is now counted from the charge's creation (for a dispute, from the dispute's), and a charge that is a week old is skipped as before.
 - The secret scan finds npm tokens (`npm_` followed by 36 letters and digits), and a tracked file over 1 MB is now a finding (`file-too-large-to-scan`) and no longer skipped without a word (#779).
 - The installation guide no longer says that the kit keeps one copy of `stripe`, `firebase-admin` and `firebase-functions`: the shrinkwrap file in the package makes npm install its own pinned copies, and yarn and pnpm ignore the file. A new section says what that means for each (#783).
 
@@ -26,7 +27,7 @@ Notable changes to this repository, newest first.
 - Records that are waiting no longer keep newer queued events out of the replay (#757). A waiting record is replayed every hour, so more of them than a run has places for were listed first in every run. The replay now lists the records that are not waiting first, then the waiting ones, the one replayed longest ago first, in both ledgers. The check that holds the give-ups when most records are at the limit no longer counts waiting records as listed records, so a fault that holds records at the limit is still seen when others are waiting.
 
 - `syncCatalogue` has an opt-in `reconcile` option (#735). It fetches by id each stored active product and price that the active listing did not return, so an archive or delete whose event was never received is repaired, and then refreshes the display documents. It needs the new optional `listActive` of the catalogue store (the Firestore store has it) and is skipped when the run stopped at `maxItems`. The result gains `reconciled` when it is on.
-- A refund or dispute on a subscription invoice no longer loses its flag at once when the invoice is old but was paid just now (#737). The one-week wait for the invoice document is counted from the payment's PaymentIntent, not from the invoice's creation. After a week with no invoice document the event is still skipped (`invoice_not_recorded`) and no flag is kept.
+- A refund or dispute on a subscription invoice no longer loses its flag at once when the invoice is old but was paid just now (#737). The one-week wait for the invoice document is counted from the charge (#759), not from the invoice's creation or the PaymentIntent's creation. After a week with no invoice document the event is still skipped (`invoice_not_recorded`) and no flag is kept.
 
 - A catalogue product or price is no longer left marked as deleted when Stripe has it (#736). An update or create event that Stripe answers with nothing no longer writes a tombstone; only a deletion event does. A deleted record is still never written again, and the sync now counts the active items it finds for such a record in `deletedRecords` instead of counting them as handled.
 
