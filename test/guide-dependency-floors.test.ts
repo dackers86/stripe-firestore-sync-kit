@@ -19,7 +19,7 @@ describe('the installation guide names the dependency floors of package.json', (
   }
 
   it('states the lowest stripe version the package asks for', () => {
-    const floor = /(\d+\.\d+\.\d+)/.exec(pkg.dependencies.stripe ?? '')?.[1];
+    const floor = /(\d+\.\d+\.\d+)/.exec(pkg.dependencies['stripe'] ?? '')?.[1];
     expect(floor).toBeDefined();
     expect(guide).toContain(`\`stripe\` ${floor ?? ''} or later`);
   });
