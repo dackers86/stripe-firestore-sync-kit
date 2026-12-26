@@ -9,7 +9,8 @@ describe('the erasure page on the access claim', () => {
     expect(text).toContain('only when you pass `claims`');
     expect(text).toContain('`claimsCleared` is false');
     expect(text).toMatch(/keeps? the paid claim/);
-    expect(text).toContain('as long as the Auth account exists');
+    expect(text).toContain("clears the kit's custom claim when you pass `claims`");
+    expect(text).toContain('as long as the account exists');
   });
 
   it('marks `claims` as optional but needed to clear the claim in the set-up example', () => {
