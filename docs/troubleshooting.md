@@ -1,6 +1,6 @@
 # Troubleshooting
 
-The messages, answers and log codes the kit and its scripts produce, what causes each one and what to do. A message never contains a key or a secret value, and none of the steps needs one to be pasted into a file. The kit reads the mode from each key, and a live key takes real money, so start with a test-mode key. A live-mode event is refused by the webhook.
+The messages, answers and log codes the kit and its scripts produce, what causes each one and what to do. A message never contains a key or a secret value, and none of the steps needs one to be pasted into a file. The kit reads the mode from each key, and a live key takes real money, so start with a test-mode key. The webhook refuses an event whose mode is not the key's mode: a live-mode event with a test key, or a test-mode event with a live key.
 
 ## Errors at start-up
 
