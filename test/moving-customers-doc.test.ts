@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
+import { createMemoryErasedStore } from '../src/erasure/erased-memory-store.js';
 import type { SubscriptionSnapshot } from '../src/subscriptions/types.js';
 import { setup, snap } from './support/unlinked-setup.js';
 
@@ -20,6 +21,7 @@ const script = /```js\n([\s\S]*?)\n```/.exec(section)?.[1] ?? '';
 function world(
   subscriptions: SubscriptionSnapshot[],
   customers: Record<string, string | undefined>,
+  deleted: string[] = [],
 ) {
   const t = setup();
   const meta = new Map(Object.entries(customers));
@@ -29,10 +31,17 @@ function world(
     return Promise.resolve(s === undefined ? null : { ...s, uid: meta.get(s.customerId) });
   };
   const listed: Record<string, unknown>[] = [];
+  const updates: string[] = [];
   const stripe = {
     customers: {
-      retrieve: (id: string) => Promise.resolve({ id, metadata: { firebaseUid: meta.get(id) } }),
+      retrieve: (id: string) =>
+        Promise.resolve(
+          deleted.includes(id)
+            ? { id, deleted: true }
+            : { id, metadata: { firebaseUid: meta.get(id) } },
+        ),
       update: (id: string, p: { metadata: { firebaseUid: string } }) => {
+        updates.push(id);
         meta.set(id, p.metadata.firebaseUid);
         return Promise.resolve({});
       },
@@ -50,10 +59,10 @@ function world(
       },
     },
   };
-  return { t, meta, stripe, listed };
+  return { t, meta, stripe, listed, updates };
 }
 
-const run = (pairs: { uid: string; customerId: string }[], globals: Record<string, unknown>) =>
+const runWith = (pairs: { uid: string; customerId: string }[], globals: Record<string, unknown>) =>
   runInNewContext(`(async () => {\n${script}\nreturn counts;\n})()`, {
     pairs,
     console: { log: () => undefined },
@@ -61,7 +70,8 @@ const run = (pairs: { uid: string; customerId: string }[], globals: Record<strin
   }) as Promise<{ moved: number; stopped: number; subscriptions: number }>;
 
 describe('the guide section on moving existing customers', () => {
-  it('names the three steps, the status all list and the email rule', () => {
+  it('names the four steps, the status all list and the email rule', () => {
+    expect(text).toContain('Check before you write');
     expect(text).toContain('`store.putIfAbsent(uid, customerId)`');
     expect(text).toContain('`firebaseUid`');
     expect(text).toContain("`status: 'all'`");
@@ -78,12 +88,12 @@ describe('the guide section on moving existing customers', () => {
       { cus_test_1: undefined, cus_test_2: undefined },
     );
     const store = createMemoryCustomerStore();
-    const counts = await run(
+    const counts = await runWith(
       [
         { uid: 'user_1', customerId: 'cus_test_1' },
         { uid: 'user_2', customerId: 'cus_test_2' },
       ],
-      { store, stripe: w.stripe, handlers: w.t.sub },
+      { store, erased: createMemoryErasedStore(), stripe: w.stripe, handlers: w.t.sub },
     );
     expect(counts).toEqual({ moved: 2, stopped: 0, subscriptions: 3 });
     expect(await store.get('user_1')).toBe('cus_test_1');
@@ -94,23 +104,84 @@ describe('the guide section on moving existing customers', () => {
     expect(w.t.hooked.sort()).toEqual(['sub_test_1', 'sub_test_2', 'sub_test_3']);
   });
 
-  it('stops for a user who already has another customer, and for a customer that names another user', async () => {
+  const stopCases = [
+    {
+      name: 'a customer that names another user',
+      customers: { cus_test_1: 'someone_else' } as Record<string, string | undefined>,
+      deleted: [] as string[],
+      before: undefined as string | undefined,
+      erase: false,
+      meta: 'someone_else' as string | undefined,
+    },
+    {
+      name: 'a deleted customer',
+      customers: { cus_test_1: undefined } as Record<string, string | undefined>,
+      deleted: ['cus_test_1'],
+      before: undefined,
+      erase: false,
+      meta: undefined,
+    },
+    {
+      name: 'a user who already has another customer',
+      customers: { cus_test_1: undefined } as Record<string, string | undefined>,
+      deleted: [],
+      before: 'cus_test_9',
+      erase: false,
+      meta: undefined,
+    },
+    {
+      name: 'an erased user',
+      customers: { cus_test_1: undefined } as Record<string, string | undefined>,
+      deleted: [],
+      before: undefined,
+      erase: true,
+      meta: undefined,
+    },
+  ];
+
+  for (const c of stopCases) {
+    it(`stops for ${c.name} and writes no mapping, no metadata and no subscription`, async () => {
+      const w = world(
+        [snap({ id: 'sub_test_1', customerId: 'cus_test_1' })],
+        c.customers,
+        c.deleted,
+      );
+      const store = createMemoryCustomerStore();
+      if (c.before !== undefined) await store.putIfAbsent('user_1', c.before);
+      const erased = createMemoryErasedStore();
+      if (c.erase) await erased.mark('user_1');
+      const counts = await runWith([{ uid: 'user_1', customerId: 'cus_test_1' }], {
+        store,
+        erased,
+        stripe: w.stripe,
+        handlers: w.t.sub,
+      });
+      expect(counts).toEqual({ moved: 0, stopped: 1, subscriptions: 0 });
+      expect(await store.get('user_1')).toBe(c.before);
+      expect(w.meta.get('cus_test_1')).toBe(c.meta);
+      expect(w.updates).toEqual([]);
+      expect(w.t.store.size()).toBe(0);
+    });
+  }
+
+  it('gives the way out for a wrong mapping: remove it, then run again', async () => {
+    expect(text).toContain('`store.remove(uid)`');
     const w = world([snap({ id: 'sub_test_1', customerId: 'cus_test_1' })], {
-      cus_test_1: 'someone_else',
-      cus_test_2: undefined,
+      cus_test_1: undefined,
     });
     const store = createMemoryCustomerStore();
-    await store.putIfAbsent('user_2', 'cus_test_9');
-    const counts = await run(
-      [
-        { uid: 'user_1', customerId: 'cus_test_1' },
-        { uid: 'user_2', customerId: 'cus_test_2' },
-      ],
-      { store, stripe: w.stripe, handlers: w.t.sub },
-    );
-    expect(counts).toEqual({ moved: 0, stopped: 2, subscriptions: 0 });
-    expect(w.meta.get('cus_test_1')).toBe('someone_else');
-    expect(w.t.store.size()).toBe(0);
+    await store.putIfAbsent('user_1', 'cus_test_9');
+    const globals = {
+      store,
+      erased: createMemoryErasedStore(),
+      stripe: w.stripe,
+      handlers: w.t.sub,
+    };
+    const pairs = [{ uid: 'user_1', customerId: 'cus_test_1' }];
+    expect(await runWith(pairs, globals)).toMatchObject({ moved: 0, stopped: 1 });
+    await store.remove('user_1');
+    expect(await runWith(pairs, globals)).toMatchObject({ moved: 1, stopped: 0 });
+    expect(await store.get('user_1')).toBe('cus_test_1');
   });
 
   it('is safe to run again: nothing changes the second time', async () => {
@@ -119,9 +190,19 @@ describe('the guide section on moving existing customers', () => {
     });
     const store = createMemoryCustomerStore();
     const pairs = [{ uid: 'user_1', customerId: 'cus_test_1' }];
-    await run(pairs, { store, stripe: w.stripe, handlers: w.t.sub });
+    await runWith(pairs, {
+      store,
+      erased: createMemoryErasedStore(),
+      stripe: w.stripe,
+      handlers: w.t.sub,
+    });
     const first = w.t.store.get('sub_test_1');
-    const again = await run(pairs, { store, stripe: w.stripe, handlers: w.t.sub });
+    const again = await runWith(pairs, {
+      store,
+      erased: createMemoryErasedStore(),
+      stripe: w.stripe,
+      handlers: w.t.sub,
+    });
     expect(again).toEqual({ moved: 1, stopped: 0, subscriptions: 1 });
     expect(w.t.store.get('sub_test_1')).toMatchObject({
       uid: first?.uid,
