@@ -305,7 +305,7 @@ export const stripeWebhook = onRequest(
 
 The checkout function calls `createCheckoutSession` with the signed-in user's id from the platform's verified auth context, never from the request data. The Auth trigger and the optional parts follow in step 6.
 
-**Checkout function sample.** The function below takes the user id from the verified sign-in and the price, a return url and the user's own cancel url from the request. It answers each refusal of `createCheckoutSession` with a Firebase error code, and on success it returns only the Checkout url. The function does no rate limiting.
+**Checkout function sample.** The function below takes the user id from the verified sign-in and the price, a return url and the user's own cancel url from the request. It answers each refusal of `createCheckoutSession` with a Firebase error code, and on success it returns only the Checkout url. The function does no rate limiting. It passes `erased`, the store of erased users, so that a user who was erased and still holds a sign-in token is refused with `user_erased` (see [a sign-in token from before the erasure](user-erasure.md#a-sign-in-token-from-before-the-erasure)); the function lists the erasure key in its `secrets`.
 
 ```ts
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
@@ -315,11 +315,13 @@ import { getFirestore } from 'firebase-admin/firestore';
 import {
   createCheckoutSession,
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createStripeClient,
   type CheckoutErrorCode,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // the same secret the erasure and the webhook function use
 
 initializeApp();
 
@@ -344,7 +346,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   upstream_rejected: 'failed-precondition',
 };
 
-export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) => {
+export const createCheckout = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as {
     priceId?: unknown;
     successUrl?: unknown;
@@ -353,6 +355,7 @@ export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) =
   const checkout = createCheckoutSession({
     stripe: createStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     prices: { price_REPLACE_ME: 'subscription' },
     successUrls: ['https://app.example.com/checkout/done'],
     cancelUrls: ['https://app.example.com/checkout/cancel'],
@@ -394,19 +397,22 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createPortalSession,
   createPortalStripeClient,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // the same secret the erasure and the webhook function use
 
 initializeApp();
 
-export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
+export const openPortal = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as { returnUrl?: unknown } | null;
   const portal = createPortalSession({
     stripe: createPortalStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     returnUrls: ['https://app.example.com/account'],
   });
   const result = await portal({ uid: request.auth?.uid, returnUrl: data?.returnUrl });
@@ -572,12 +578,12 @@ The request carries `uid` (from the verified auth context, with the same rule as
 
 ### Subscription sync (`createSubscriptionHandlers`)
 
-| Option       | Label               | Description                                                                                                                                                                                                                                                                                        | Validation                                                           |
-| ------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `source`     | Subscription source | From `createStripeSubscriptionSource(secretKey)`.                                                                                                                                                                                                                                                  | not checked when created; a publishable or malformed key throws      |
-| `store`      | Subscription store  | Newer state is kept against older.                                                                                                                                                                                                                                                                 | not checked when created                                             |
-| `unlinked`   | Unlinked store      | Where a subscription with no user id is kept until its customer is linked (`createFirestoreUnlinkedStore(db)`); pair it with `createUnlinkedAttachHandlers` on `customer.created` and `customer.updated`.                                                                                          | optional, must provide `put`, `listForCustomer`, `list` and `remove` |
-| `afterWrite` | After write         | Called after the store accepted a state, for example the claims hook. When a subscription moves to another user, it also runs for the user it left; if that run fails, Stripe's second delivery repeats the hook for the new user only. A failure answers 500 and Stripe delivers the event again. | optional                                                             |
+| Option       | Label               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Validation                                                           |
+| ------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `source`     | Subscription source | From `createStripeSubscriptionSource(secretKey)`.                                                                                                                                                                                                                                                                                                                                                                                                           | not checked when created; a publishable or malformed key throws      |
+| `store`      | Subscription store  | Newer state is kept against older.                                                                                                                                                                                                                                                                                                                                                                                                                          | not checked when created                                             |
+| `unlinked`   | Unlinked store      | Where a subscription with no user id is kept until its customer is linked (`createFirestoreUnlinkedStore(db)`); pair it with `createUnlinkedAttachHandlers` on `customer.created` and `customer.updated`.                                                                                                                                                                                                                                                   | optional, must provide `put`, `listForCustomer`, `list` and `remove` |
+| `afterWrite` | After write         | Called after the store accepted a state, for example the claims hook. When a subscription moves to another user, it also runs for the user it left; if that run fails, the stored subscription keeps that user in `movedFrom`, and each delivery again repeats the hook for the new user and for that user until it succeeds (a custom store without `settleMoved` tries the user it left once). A failure answers 500 and Stripe delivers the event again. | optional                                                             |
 
 ### Claims (`createSubscriptionClaims`)
 
