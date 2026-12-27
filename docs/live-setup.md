@@ -13,9 +13,31 @@ The kit does not enforce this. It refuses events and objects whose mode differs 
 The stored mapping from a user to a Stripe customer does not say which mode its customer was made in. A test customer id is not found by a live key, so after a key is swapped inside one project, Checkout, both sheets and the portal answer `upstream_error` for every user who already has a mapping. Use a new Firebase project for live ([Separate projects](#separate-projects)). If you must keep one project:
 
 1. Stop the checkout, sheet and portal functions, or take the app's purchase buttons away, so that nothing writes while you work.
-2. Export what you want to keep, then delete the test-mode records the kit wrote: every collection in the list under [Uninstall and clean up](operations.md#uninstall-and-clean-up), but keep `stripeErasedUsers`, so that an erased user stays erased. Users keep their Firebase accounts; each user gets a live customer at their first checkout.
-3. Replace the key and the webhook signing secrets with the live ones, and add the live webhook endpoint.
-4. Deploy, then try one purchase with a card you own.
+2. Disable the test-mode webhook endpoint in the Stripe Dashboard (test mode, Developers, Webhooks), before you delete anything. While it is enabled, a test event still reaches your function and writes records and claims again.
+3. Export what you want to keep, then delete the test-mode records the kit wrote: every collection in the list under [Uninstall and clean up](operations.md#uninstall-and-clean-up), but keep `stripeErasedUsers`, so that an erased user stays erased. Users keep their Firebase accounts; each user gets a live customer at their first checkout.
+4. Remove the kit's paid claim from every user. The collections do not hold it: the claim lives in the user's Firebase Auth record, and a user who got it in test mode would keep paid access in live mode without having paid. Remove only the claim the kit sets (`claimName` of `createSubscriptionClaims`, `subscription` by default) and keep every other claim, because setting custom claims replaces the whole set ([custom claims](https://firebase.google.com/docs/auth/admin/custom-claims), read 27 Dec 2026). With the Admin SDK, in a script you run once:
+
+   ```js
+   import { getAuth } from 'firebase-admin/auth';
+
+   const auth = getAuth();
+   const CLAIM = 'subscription'; // your claimName
+   let pageToken;
+   do {
+     const page = await auth.listUsers(1000, pageToken);
+     for (const user of page.users) {
+       const { [CLAIM]: removed, ...rest } = user.customClaims ?? {};
+       if (removed === undefined) continue;
+       await auth.setCustomUserClaims(user.uid, Object.keys(rest).length === 0 ? null : rest);
+     }
+     pageToken = page.pageToken;
+   } while (pageToken);
+   ```
+
+   A user who is signed in keeps the old claim in their ID token until the token is refreshed, which happens within an hour, or at once when the app calls `getIdToken(true)` or the user signs in again. Rules and functions that read the claim from the token see the old value until then.
+
+5. Replace the key and the webhook signing secrets with the live ones, and add the live webhook endpoint.
+6. Deploy, then try one purchase with a card you own.
 
 A user who paid in test mode has nothing to carry over: the records of a test payment are not a live payment, and the kit does not move them.
 

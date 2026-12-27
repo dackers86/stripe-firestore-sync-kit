@@ -13,6 +13,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The live setup page now says how to move a project from a test key to a live key without leaving users with paid access (#810): disable the test webhook endpoint first, then remove only the kit's claim from every user and keep their other claims, and note that a signed-in user keeps the old claim until the token is refreshed. A test holds the page to this and runs the sample script.
 - The troubleshooting page and the portal and Checkout concept pages say that `upstream_error` covers any other fault, and that a Stripe refusal (a 400, 401 or 403 answer) is `upstream_rejected`. The price check comment names `upstream_rejected` for a metered price (#768).
 - The guide, the live setup page and the Checkout concept page name `upstream_rejected` where Stripe refuses a request (a missing key permission, a customer without a valid address, a metered price sent to Checkout), and say where to call `assertSupportedPrices`: from a deploy check or a scheduled job, never while a module loads (#768).
 - A project can now name `firestore.catalogue-display.rules` through the package, as it can `firestore.rules` (#789). The file was shipped but missing from the package's `exports`, so a lookup by package path was refused. A test now checks that every rules file in the package is listed.
