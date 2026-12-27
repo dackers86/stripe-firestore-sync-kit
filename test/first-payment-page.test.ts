@@ -19,6 +19,12 @@ describe('the first-payment page', () => {
     }
   });
 
+  it('passes the region the instance deploys to, not the default', () => {
+    expect(page).toContain("getFunctions(getApp(), 'us-central1')");
+    expect(page).toContain('FUNCTION_DEFAULT_REGION');
+    expect(read('docs/function-kit.md')).toContain('`FUNCTION_DEFAULT_REGION`');
+  });
+
   it('names the collections with the defaults the source uses', () => {
     expect(read('src/subscriptions/firestore-store.ts')).toContain("'stripeSubscriptions'");
     expect(read('src/payments/firestore-payment-store.ts')).toContain("'stripePayments'");
