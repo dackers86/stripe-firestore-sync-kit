@@ -47,6 +47,11 @@ const report = await check(); // { checked, gone, unchecked, ended, changed, fai
 - **The guards on ending apply to each run on its own.** A run that covers part of the mappings checks `maxGone` and "no user was found alive" against its own part only, so a part in which every user looks gone ends nothing. To end billing, run with the same `startAfter` and `maxMappings` as the run whose report you reviewed: a user you reviewed who is outside the part counts as `changed` and is left alone.
 - **It is safe to run again.** A user whose mapping was removed is not listed again. The user ids in `gone` are for your own code: do not write them to a log.
 
+### What to do with the lists of gone ids
+
+- **`gone` from the deleted-users check** lists user ids that Auth says are gone. They are for your own review, not for a log. Read them, check each one, and pass only the ones you reviewed to `endBilling`, as above. Leave the others: the next run lists them again until their mapping is removed.
+- **`reconciled.goneIds` from the catalogue reconcile** lists product and price ids that Stripe no longer has as active, but your store still does, because the delete event was missed. The kit does not change them. For each id, check in the Stripe Dashboard that it is archived or deleted, then mark or remove it in your own catalogue store.
+
 ## Order of stored state
 
 Stripe does not deliver events in the order they were made ([event ordering](https://docs.stripe.com/webhooks)), so a handler fetches the object from Stripe for each event, and the store decides whether that fetch may be written.
@@ -104,6 +109,19 @@ Each trial claim now has an id. Checkout writes it into the metadata of the sess
 - **Breaking, custom trial stores:** `claim(uid, priceId, claimId)` records the id, and `release` is replaced by `releaseClaim(uid, priceId, claimId)`, which frees the claim only when the stored id equals the one given, and with `undefined` only a claim stored without an id. The kit refuses a store without `releaseClaim`. A store that ignores the id keeps the earlier fault.
 - **Claims stored before the upgrade** have no id and need no migration. A session without a claim id, made before the upgrade or replacing such a session, can free them. No session that carries an id can, and a session without one frees no claim made after the upgrade. So only a claim from before the upgrade can still be freed by a repeat delivery for another earlier session of the same user and price.
 - Deploy all functions that use the trial store together. An instance of an earlier version frees a claim by user and price alone.
+
+## Upgrade and roll back
+
+Upgrade one version at a time, and read what changed before you deploy:
+
+1. Read the [changelog](../CHANGELOG.md) from your version to the new one. Entries that say breaking change what to change before or with the deploy; the trial claim change is in [the upgrade note above](#upgrade-note-trial-claims).
+2. Update the package. For a kit installed by name, see [updating](function-kit.md#updating) on the function kit page; for a library in your own functions, install the version you have checked with `npm install <package>@<version> --save`.
+3. Deploy every function that writes the same records together. An instance of an earlier version does not check the revisions of a record, so the ordering rule holds only once no earlier instance is left.
+4. Check the webhook endpoint in the Stripe Dashboard: its recent deliveries should answer `200`.
+
+No stored record carries a format version, and stored documents need no migration. So no list of versions that are safe to go back to exists: before a rollback, read the breaking entries of the changelog between the two versions.
+
+To roll back, deploy the earlier source with the Firebase CLI as usual. The records the later version wrote stay in Firestore. Deploy every function that uses the trial store together, because an earlier version frees a trial claim by user and price alone.
 
 ## Watch upstream changes
 
