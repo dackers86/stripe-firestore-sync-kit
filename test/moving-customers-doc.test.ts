@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createMemoryErasedStore } from '../src/erasure/erased-memory-store.js';
+import { createSubscriptionHandlers } from '../src/subscriptions/sync.js';
 import type { SubscriptionSnapshot } from '../src/subscriptions/types.js';
 import { setup, snap } from './support/unlinked-setup.js';
 
@@ -164,24 +165,59 @@ describe('the guide section on moving existing customers', () => {
     });
   }
 
-  it('gives the way out for a wrong mapping: remove it, then run again', async () => {
+  it('the way out for a wrong link leaves the user nothing from the wrong customer', async () => {
     expect(text).toContain('`store.remove(uid)`');
-    const w = world([snap({ id: 'sub_test_1', customerId: 'cus_test_1' })], {
-      cus_test_1: undefined,
+    expect(text).toContain('Do not just clear it');
+    const w = world(
+      [
+        snap({ id: 'sub_test_1', customerId: 'cus_test_1' }),
+        snap({ id: 'sub_test_2', customerId: 'cus_test_2' }),
+      ],
+      { cus_test_1: 'user_wrong', cus_test_2: undefined },
+    );
+    const claims: string[] = [];
+    const handlers = createSubscriptionHandlers({
+      ...w.t.options,
+      afterWrite: (x) => {
+        claims.push(`${x.uid}:${x.id}`);
+        return Promise.resolve();
+      },
     });
+    const event = {
+      id: 'evt_1',
+      type: 'customer.subscription.updated',
+      data: { object: { id: 'sub_test_1' } },
+    };
     const store = createMemoryCustomerStore();
-    await store.putIfAbsent('user_1', 'cus_test_9');
-    const globals = {
+    await store.putIfAbsent('user_wrong', 'cus_test_1'); // the wrong link made earlier
+    await handlers['customer.subscription.updated'](event as never);
+    expect(w.t.store.get('sub_test_1')?.uid).toBe('user_wrong');
+
+    // clearing the metadata alone does not undo it: the stored user is kept for the same customer
+    w.meta.set('cus_test_1', undefined);
+    await handlers['customer.subscription.updated'](event as never);
+    expect(w.t.store.get('sub_test_1')?.uid).toBe('user_wrong');
+
+    // the steps: remove the mapping, set the real owner, send the subscription through the handler again
+    expect(await store.remove('user_wrong')).toBe(true);
+    w.meta.set('cus_test_1', 'user_right');
+    claims.length = 0;
+    await handlers['customer.subscription.updated'](event as never);
+    expect(w.t.store.get('sub_test_1')?.uid).toBe('user_right');
+    expect((await w.t.store.listForUser('user_wrong', 10)).subscriptions).toEqual([]);
+    expect(claims.sort()).toEqual(['user_right:sub_test_1', 'user_wrong:sub_test_1']);
+    expect(await store.get('user_wrong')).toBeUndefined();
+
+    // then the script, for the first user with the right customer
+    const counts = await runWith([{ uid: 'user_wrong', customerId: 'cus_test_2' }], {
       store,
       erased: createMemoryErasedStore(),
       stripe: w.stripe,
-      handlers: w.t.sub,
-    };
-    const pairs = [{ uid: 'user_1', customerId: 'cus_test_1' }];
-    expect(await runWith(pairs, globals)).toMatchObject({ moved: 0, stopped: 1 });
-    await store.remove('user_1');
-    expect(await runWith(pairs, globals)).toMatchObject({ moved: 1, stopped: 0 });
-    expect(await store.get('user_1')).toBe('cus_test_1');
+      handlers,
+    });
+    expect(counts).toEqual({ moved: 1, stopped: 0, subscriptions: 1 });
+    expect(await store.get('user_wrong')).toBe('cus_test_2');
+    expect(w.t.store.get('sub_test_2')?.uid).toBe('user_wrong');
   });
 
   it('is safe to run again: nothing changes the second time', async () => {
