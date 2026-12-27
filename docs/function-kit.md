@@ -89,12 +89,26 @@ The kit sets no region of its own: its functions deploy to the region that the g
 - A kit installed by name with `firebase functions:kits:install --package <name>` gets a source folder with a `FUNCTION_DEFAULT_REGION` setting, and the install asks for its value ([installing a kit](https://firebase.google.com/docs/extensions/migration-best-practices)). To change it, edit that value in the instance's `.env` file and deploy again.
 - The folder that `npm run kit:bundle` writes holds the same wrapper, so it has the same `FUNCTION_DEFAULT_REGION` setting. Give it a value in the instance's settings file.
 
-## App Check and the cap on instances
+## Settings
 
-| Setting                  | Default | Values                   |
-| ------------------------ | ------- | ------------------------ |
-| `ENFORCE_APP_CHECK`      | `off`   | `on` or `off`            |
-| `CALLABLE_MAX_INSTANCES` | `10`    | a whole number, 1 to 999 |
+Each setting is a text or number parameter of the instance. A list is separated by spaces, so an unset one reads as empty. The names and defaults are those of the kit's parameters; a test checks this table against them.
+
+| Setting                   | Default                                                                        | Format                                                                  | Example                       |
+| ------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------- |
+| `SUBSCRIPTION_PRICE_IDS`  | empty (at least one price is needed here or in `PAYMENT_PRICE_IDS`)            | price ids, separated by spaces; a price is in one of the two lists only | `price_123 price_456`         |
+| `PAYMENT_PRICE_IDS`       | empty                                                                          | price ids for one-time payments, separated by spaces                    | `price_789`                   |
+| `CHECKOUT_SUCCESS_URLS`   | empty                                                                          | page addresses, separated by spaces                                     | `https://example.com/done`    |
+| `CHECKOUT_CANCEL_URLS`    | empty                                                                          | page addresses, separated by spaces                                     | `https://example.com/cancel`  |
+| `PORTAL_RETURN_URLS`      | empty                                                                          | page addresses, separated by spaces                                     | `https://example.com/account` |
+| `PORTAL_CONFIGURATION_ID` | empty, which leaves the configuration out and uses Stripe's default            | one portal configuration id from the same mode as the key               | `bpc_...`                     |
+| `EVENT_RETENTION_DAYS`    | `30`                                                                           | a whole number, 1 to 365: days a webhook event record is kept           | `30`                          |
+| `ENFORCE_APP_CHECK`       | `off`                                                                          | `on` or `off`                                                           | `on`                          |
+| `CALLABLE_MAX_INSTANCES`  | `10`                                                                           | a whole number, 1 to 999                                                | `10`                          |
+| `FUNCTION_DEFAULT_REGION` | no default in the kit: the install asks, or the instance's `.env` file sets it | a Google Cloud region                                                   | `us-central1`                 |
+
+Secrets (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `ERASED_MARK_KEY`) are in [the setup guide](function-kit-setup.md#secrets-of-a-deployed-instance), not here.
+
+## App Check and the cap on instances
 
 **Turn App Check on before going live.** The [setup guide](function-kit-setup.md#app-check-and-the-cap-on-instances) says how, what stays exposed while it is off, and what the cap does not do. Any other value of either setting makes both callable functions answer `misconfigured`; the webhook reads neither.
 
