@@ -1,0 +1,133 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { describe, expect, it } from 'vitest';
+import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
+import type { SubscriptionSnapshot } from '../src/subscriptions/types.js';
+import { setup, snap } from './support/unlinked-setup.js';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const guide = readFileSync(resolve(root, 'docs/installation-guide.md'), 'utf8');
+const section = guide.slice(
+  guide.indexOf('### Moving existing customers'),
+  guide.indexOf('## 4. Firestore rules'),
+);
+const text = section.replace(/\s+/g, ' ');
+const script = /```js\n([\s\S]*?)\n```/.exec(section)?.[1] ?? '';
+
+/** A Stripe with customers (metadata) and subscriptions; a subscription's user is read from its customer, as the kit's source does. */
+function world(
+  subscriptions: SubscriptionSnapshot[],
+  customers: Record<string, string | undefined>,
+) {
+  const t = setup();
+  const meta = new Map(Object.entries(customers));
+  for (const s of subscriptions) t.stripe.set(s.id, s);
+  t.options.source.retrieve = (id) => {
+    const s = t.stripe.get(id);
+    return Promise.resolve(s === undefined ? null : { ...s, uid: meta.get(s.customerId) });
+  };
+  const listed: Record<string, unknown>[] = [];
+  const stripe = {
+    customers: {
+      retrieve: (id: string) => Promise.resolve({ id, metadata: { firebaseUid: meta.get(id) } }),
+      update: (id: string, p: { metadata: { firebaseUid: string } }) => {
+        meta.set(id, p.metadata.firebaseUid);
+        return Promise.resolve({});
+      },
+    },
+    subscriptions: {
+      list: (params: { customer: string; status?: string }) => {
+        listed.push(params);
+        return subscriptions
+          .filter(
+            (s) =>
+              s.customerId === params.customer &&
+              (params.status === 'all' || s.status !== 'canceled'),
+          )
+          .map((s) => ({ id: s.id, livemode: false }));
+      },
+    },
+  };
+  return { t, meta, stripe, listed };
+}
+
+const run = (pairs: { uid: string; customerId: string }[], globals: Record<string, unknown>) =>
+  runInNewContext(`(async () => {\n${script}\nreturn counts;\n})()`, {
+    pairs,
+    console: { log: () => undefined },
+    ...globals,
+  }) as Promise<{ moved: number; stopped: number; subscriptions: number }>;
+
+describe('the guide section on moving existing customers', () => {
+  it('names the three steps, the status all list and the email rule', () => {
+    expect(text).toContain('`store.putIfAbsent(uid, customerId)`');
+    expect(text).toContain('`firebaseUid`');
+    expect(text).toContain("`status: 'all'`");
+    expect(text).toContain('Never match a user to a customer by email address alone');
+  });
+
+  it('the script seeds the mapping, sets the user id and loads subscriptions of every status', async () => {
+    const w = world(
+      [
+        snap({ id: 'sub_test_1', customerId: 'cus_test_1' }),
+        snap({ id: 'sub_test_2', customerId: 'cus_test_1', status: 'canceled' }),
+        snap({ id: 'sub_test_3', customerId: 'cus_test_2', status: 'trialing' }),
+      ],
+      { cus_test_1: undefined, cus_test_2: undefined },
+    );
+    const store = createMemoryCustomerStore();
+    const counts = await run(
+      [
+        { uid: 'user_1', customerId: 'cus_test_1' },
+        { uid: 'user_2', customerId: 'cus_test_2' },
+      ],
+      { store, stripe: w.stripe, handlers: w.t.sub },
+    );
+    expect(counts).toEqual({ moved: 2, stopped: 0, subscriptions: 3 });
+    expect(await store.get('user_1')).toBe('cus_test_1');
+    expect(w.meta.get('cus_test_2')).toBe('user_2');
+    expect(w.listed.every((p) => p['status'] === 'all')).toBe(true);
+    expect(w.t.store.get('sub_test_2')).toMatchObject({ uid: 'user_1', status: 'canceled' });
+    expect(w.t.store.get('sub_test_3')).toMatchObject({ uid: 'user_2', status: 'trialing' });
+    expect(w.t.hooked.sort()).toEqual(['sub_test_1', 'sub_test_2', 'sub_test_3']);
+  });
+
+  it('stops for a user who already has another customer, and for a customer that names another user', async () => {
+    const w = world([snap({ id: 'sub_test_1', customerId: 'cus_test_1' })], {
+      cus_test_1: 'someone_else',
+      cus_test_2: undefined,
+    });
+    const store = createMemoryCustomerStore();
+    await store.putIfAbsent('user_2', 'cus_test_9');
+    const counts = await run(
+      [
+        { uid: 'user_1', customerId: 'cus_test_1' },
+        { uid: 'user_2', customerId: 'cus_test_2' },
+      ],
+      { store, stripe: w.stripe, handlers: w.t.sub },
+    );
+    expect(counts).toEqual({ moved: 0, stopped: 2, subscriptions: 0 });
+    expect(w.meta.get('cus_test_1')).toBe('someone_else');
+    expect(w.t.store.size()).toBe(0);
+  });
+
+  it('is safe to run again: nothing changes the second time', async () => {
+    const w = world([snap({ id: 'sub_test_1', customerId: 'cus_test_1' })], {
+      cus_test_1: undefined,
+    });
+    const store = createMemoryCustomerStore();
+    const pairs = [{ uid: 'user_1', customerId: 'cus_test_1' }];
+    await run(pairs, { store, stripe: w.stripe, handlers: w.t.sub });
+    const first = w.t.store.get('sub_test_1');
+    const again = await run(pairs, { store, stripe: w.stripe, handlers: w.t.sub });
+    expect(again).toEqual({ moved: 1, stopped: 0, subscriptions: 1 });
+    expect(w.t.store.get('sub_test_1')).toMatchObject({
+      uid: first?.uid,
+      status: first?.status,
+      priceIds: first?.priceIds,
+    });
+    expect(w.t.store.size()).toBe(1);
+  });
+});
