@@ -59,6 +59,8 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
           currentPeriodEnd:
             snapshot.currentPeriodEnd === null ? null : new Date(snapshot.currentPeriodEnd * 1000),
           cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
+          cancelAt: snapshot.cancelAt == null ? null : new Date(snapshot.cancelAt * 1000),
+          canceledAt: snapshot.canceledAt == null ? null : new Date(snapshot.canceledAt * 1000),
           trialEnd: snapshot.trialEnd == null ? null : new Date(snapshot.trialEnd * 1000),
           created: snapshot.created == null ? null : new Date(snapshot.created * 1000),
           syncedAtMs: fetchedAtMs,

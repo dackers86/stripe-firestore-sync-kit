@@ -11,6 +11,10 @@ export interface RetrievedSubscription {
   readonly status: string;
   readonly livemode: boolean;
   readonly cancel_at_period_end: boolean;
+  /** Seconds since the epoch; null or absent when no end is set. */
+  readonly cancel_at?: number | null;
+  /** Seconds since the epoch; null or absent when cancellation was not asked for. */
+  readonly canceled_at?: number | null;
   /** Seconds since the epoch; null or absent when there is no trial. */
   readonly trial_end?: number | null;
   /** Seconds since the epoch. */
@@ -110,6 +114,8 @@ export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSna
     ),
     currentPeriodEnd: ends.length === 0 ? null : Math.max(...ends),
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
+    cancelAt: subscription.cancel_at ?? null,
+    canceledAt: subscription.canceled_at ?? null,
     trialEnd: subscription.trial_end ?? null,
     created: subscription.created ?? null,
     items: subscription.items.data.flatMap((item) =>

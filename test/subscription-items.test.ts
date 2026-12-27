@@ -97,6 +97,8 @@ describe.each(['memory', 'firestore'] as const)('the %s subscription store', (ki
         'requiresAttention',
         'currentPeriodEnd',
         'cancelAtPeriodEnd',
+        'cancelAt',
+        'canceledAt',
         'trialEnd',
         'created',
         ...(kind === 'memory' ? ['syncedAtMs'] : ['syncedAt', 'revision']),

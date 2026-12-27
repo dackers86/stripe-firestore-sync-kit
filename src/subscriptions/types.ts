@@ -21,6 +21,13 @@ export interface SubscriptionSnapshot {
   /** The latest period end over the subscription's items, or null when it has none. */
   readonly currentPeriodEnd: number | null;
   readonly cancelAtPeriodEnd: boolean;
+  /**
+   * Stripe's `cancel_at`: when the subscription is set to end, in seconds since the epoch, or null when no end is set. A cancellation made in the customer portal
+   * sets this and leaves `cancelAtPeriodEnd` false, so read this field, not the flag, to know that a subscription will end. Absent is read as null.
+   */
+  readonly cancelAt?: number | null;
+  /** Stripe's `canceled_at`: when the customer or the application asked to cancel, in seconds since the epoch, or null. Absent is read as null. */
+  readonly canceledAt?: number | null;
   /** When the trial ends or ended, in seconds since the epoch, or null when the subscription has no trial. Absent is read as null. */
   readonly trialEnd?: number | null;
   /** When Stripe created the subscription, in seconds since the epoch. Absent is read as unknown. */
@@ -60,6 +67,10 @@ export interface StoredSubscription {
   readonly priceIds: readonly string[];
   readonly currentPeriodEnd: Date | null;
   readonly cancelAtPeriodEnd: boolean;
+  /** When the subscription is set to end (see `SubscriptionSnapshot.cancelAt`); null when no end is set, or for a state stored before the kit kept it. */
+  readonly cancelAt: Date | null;
+  /** When cancellation was asked for (see `SubscriptionSnapshot.canceledAt`); null when it was not, or for a state stored before the kit kept it. */
+  readonly canceledAt: Date | null;
   readonly trialEnd: Date | null;
   readonly items: readonly SubscriptionItem[];
   readonly pauseCollection: { readonly behavior: string; readonly resumesAt: Date | null } | null;
