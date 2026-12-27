@@ -276,6 +276,7 @@ export interface UserClaimsRefreshInput extends ClaimsConfigInput {
  * configuration as the hook (`claimName`, `activeStatuses`, `plans`, `pausedCollection`), so that both give the same claim. Use it for each user after the hook is added
  * to a project that already has subscribers, or after one of those options was changed. The other claims are kept, nothing is written when the claims already match,
  * and nothing when the result would exceed 1000 bytes. With `oldClaimName` the same write removes that claim. The result says what happened, so that a loop over users can count it.
+ * It reads only the stored subscriptions: a user with none stored loses any value under `claimName`, so load existing subscriptions first.
  * A user whose subscriptions cannot all be read (more than 10,000) is left unchanged and reported as `subscriptions_truncated`. A failed read or write throws; nothing is
  * changed by a failed read. A user id that is not a non-empty string throws a TypeError.
  */

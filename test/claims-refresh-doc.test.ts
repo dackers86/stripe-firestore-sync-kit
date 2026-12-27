@@ -37,6 +37,18 @@ describe('the page on setting claims for existing subscribers', () => {
     expect(section).toContain('Nothing is written when the claims already match');
   });
 
+  it('says to load the stored subscriptions first, and that any value under claimName is removed', () => {
+    expect(section).toContain('Load the subscriptions first');
+    expect(section).toContain('(installation-guide.md#moving-existing-customers)');
+    expect(section).toContain('Then try the function on a few known subscribers');
+    expect(section).toContain('A user with nothing stored loses the claim');
+    expect(section).toContain('Any value under `claimName` is removed, whoever set it');
+    expect(section).toContain(
+      "import { createSubscriptionClaims, createUserClaimsRefresh, } from '@dacks_developer/stripe-firestore-sync-kit/lib';",
+    );
+    expect(section).not.toContain('loses the claim the kit set earlier');
+  });
+
   it('is named in the concept page and the changelog', () => {
     expect(concept).toContain('`createUserClaimsRefresh`');
     expect(concept).toContain('no subscription write');
