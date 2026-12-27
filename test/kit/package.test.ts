@@ -33,7 +33,7 @@ describe('the package of the function kit', () => {
       'kit-<instance>-',
       'kit-stripe-createCheckoutSession',
       'firebase deploy --only functions:<instance>',
-      'npm update <package> --save',
+      'npm install <package>@next --save',
       'firebase functions:kits:uninstall --instance <instance>',
       'firebase functions:kits:uninstall --kit <kit>',
       'firebase functions:secrets:destroy kit-<instance>-STRIPE_API_KEY',
