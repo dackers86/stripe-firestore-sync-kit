@@ -25,6 +25,9 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
         marks.set(snapshot.id, randomUUID());
         docs.set(snapshot.id, {
           uid: snapshot.uid,
+          ...(snapshot.movedFrom !== undefined && snapshot.movedFrom.length > 0
+            ? { movedFrom: [...snapshot.movedFrom] }
+            : {}),
           customerId: snapshot.customerId,
           status: snapshot.status,
           priceIds: [...snapshot.priceIds],
@@ -66,8 +69,22 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
     storedUser(id) {
       const doc = docs.get(id);
       return Promise.resolve(
-        doc === undefined ? undefined : { uid: doc.uid, customerId: doc.customerId },
+        doc === undefined
+          ? undefined
+          : {
+              uid: doc.uid,
+              customerId: doc.customerId,
+              ...(doc.movedFrom === undefined ? {} : { movedFrom: doc.movedFrom }),
+            },
       );
+    },
+    settleMoved(id, uids) {
+      const doc = docs.get(id);
+      if (doc?.movedFrom === undefined) return Promise.resolve();
+      const { movedFrom, ...rest } = doc;
+      const left = movedFrom.filter((uid) => !uids.includes(uid));
+      docs.set(id, left.length === 0 ? rest : { ...rest, movedFrom: left });
+      return Promise.resolve();
     },
     listForUser(uid, limit) {
       const own = [...docs.entries()].filter(([, doc]) => doc.uid === uid);

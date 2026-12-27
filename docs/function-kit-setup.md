@@ -20,7 +20,7 @@ In a script or a CI job, where nobody can answer a prompt, add `--force`, which 
 firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next --force --no-configure
 ```
 
-`--no-configure` does not ask for the region, so set `FUNCTION_DEFAULT_REGION` in the instance's `.env.local` (step 4 below) before you deploy. `--force` also accepts the confirmation for a package that is not one of Firebase's own kits, so check the package name before you run it.
+`--no-configure` does not ask for the region, so set `FUNCTION_DEFAULT_REGION` in the instance's `.env` file (step 4 below) before you deploy. `--force` also accepts the confirmation for a package that is not one of Firebase's own kits, so check the package name before you run it.
 
 To try a change that is not released, write the installable folder from a clone of this repository instead, and install it with `--no-audit --no-fund`:
 
@@ -54,7 +54,7 @@ To try a change that is not released, write the installable folder from a clone 
 }
 ```
 
-4. Write the text settings in `function-kits/stripe/config-stripe/.env.local`. The emulator writes any missing defaults into the same file:
+4. Write the text settings in `function-kits/stripe/config-stripe/.env`. Deploy reads this file; the emulator reads it too, and it writes any missing defaults into `.env.local`, which deploy does not read:
 
 ```text
 SUBSCRIPTION_PRICE_IDS=price_REPLACE_ME
@@ -83,7 +83,7 @@ Settings and secrets are read when a request arrives. A missing or wrong value m
 
 ## Region
 
-The kit sets no region of its own. Its functions take the region from the `FUNCTION_DEFAULT_REGION` setting of the instance: an install by name asks for it, and the folder of the steps above reads it from `.env.local`. To change it, edit that value and deploy again; see [the region section of the kit page](function-kit.md#region).
+The kit sets no region of its own. Its functions take the region from the `FUNCTION_DEFAULT_REGION` setting of the instance: an install by name asks for it, and the folder of the steps above reads it from the `.env` file. To change it, edit that value and deploy again; see [the region section of the kit page](function-kit.md#region).
 
 ## App Check and the cap on instances
 
@@ -95,7 +95,8 @@ To turn it on:
 
 1. Set up [App Check](https://firebase.google.com/docs/app-check) in your app and release that version, so that its calls carry a token. Calls from versions without it will be refused.
 2. Check that your users' calls arrive with valid tokens ([monitor requests](https://firebase.google.com/docs/app-check/monitor-functions-metrics)).
-3. Set `ENFORCE_APP_CHECK=on` in the instance's settings and deploy the functions again.
+3. Set `ENFORCE_APP_CHECK=on` in the instance's `.env` file (step 4 of the setup) and deploy the functions again.
+4. Check the refusal: after the deploy, call `createCheckoutSession` from a program with no App Check token. It should answer `unauthenticated`. A call with a valid token should still work.
 
 With it on, both callable functions answer `unauthenticated` to a call whose token is missing or not verified ([App Check for Cloud Functions](https://firebase.google.com/docs/app-check/cloud-functions)). The kit reads the setting on each call; only `on` turns it on.
 
