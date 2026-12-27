@@ -1,6 +1,6 @@
 # Installation and configuration guide
 
-This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It works with test and live keys, and the mode comes from the key. The sections below use test mode, and each one says where a live key changes the step. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
+This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. Two paths use it: this guide, where you write the functions and name the secrets yourself (for example `STRIPE_KEY`), and the [function kit](function-kit.md), where the package deploys its own functions with the names `STRIPE_API_KEY` and `STRIPE_WEBHOOK_SECRET`. Use the names of one path throughout and do not mix them. It works with test and live keys, and the mode comes from the key. The sections below use test mode, and each one says where a live key changes the step. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
 
 Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` (in the repository, not in the package) or `scripts/smoke-checkout.mjs` (in the repository, not in the package), are repository files that are not part of the package.
 
@@ -79,6 +79,8 @@ firebase functions:secrets:set STRIPE_KEY
 firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
 firebase functions:secrets:set ERASED_MARK_KEY
 ```
+
+These names are for this path. The function kit stores its secrets under other names (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `ERASED_MARK_KEY`, each prefixed by the instance); follow [its setup page](function-kit-setup.md) for those and do not reuse the commands above.
 
 Bind each secret to the functions that use it with the `secrets` option and call `.value()` only inside the function. After changing a secret, deploy the functions that use it again. [^firebase-config-env] Never put either value in source, in a log, or in a file in the repository.
 
