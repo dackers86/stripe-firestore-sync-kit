@@ -69,6 +69,8 @@ If your app needs one of them, write a handler for it and join it with the kit's
 
 A queued event that uses up its attempts is not retried by the kit; it must be resent.
 
+Stripe Connect is not supported. The kit does not read the `account` field of an event and makes no Connect call, so it cannot tell an event of a connected account from one of your own. Do not add the endpoint to events of connected accounts, and do not expect Connect objects in the records.
+
 ## What the tests cover
 
 Testing covers the unit tests (`npm test`), the emulator tests (`npm run test:emulator`) and an integration run against the Stripe test-mode API (`npm run test:integration`, see `docs/integration-tests.md` (in the repository, not in the package)).
