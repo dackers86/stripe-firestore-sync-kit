@@ -243,27 +243,40 @@ Not verified: whether Stripe copies a subscription's metadata onto its invoices.
 
 ### Moving existing customers
 
-An app that already has Stripe customers and subscribers starts with an empty mapping and no subscription records: a user's first Checkout would make a second customer, and the user's access would not show until Stripe sends the next event for each subscription, which can be a month or a year away. Move them in with a one-off script, in this order, on a test key first:
+An app that already has Stripe customers and subscribers starts with an empty mapping and no subscription records: a user's first Checkout would make a second customer, and the user's access would not show until Stripe sends the next event for each subscription, which can be a month or a year away. Move them in with a one-off script, in this order, on a test key first. Nothing is written for a pair until the checks in step 1 pass:
 
-1. **Seed the mapping.** For each user, record the customer that is theirs with `store.putIfAbsent(uid, customerId)`. The first writer wins and the call answers the id that is recorded, so an answer that differs from yours means the user already has another customer: stop and look at that user.
-2. **Set the user id on the customer.** Put `firebaseUid` in the customer's metadata (see [linking Stripe objects](#linking-stripe-objects-to-a-user)), unless it already names another user: never overwrite it. The sync reads the user id from the subscription, then from its customer.
-3. **Load every subscription of every status.** List the customer's subscriptions with `status: 'all'`, because Stripe's list leaves out canceled subscriptions otherwise ([list subscriptions](https://docs.stripe.com/api/subscriptions/list)), and send each through the subscription handler you already deploy. The handler takes only the subscription id from the event and fetches the state from Stripe, so a small event that names the id is enough. The claims hook, if you pass one, runs for each write. Running the script again changes nothing, and a newer stored state is kept.
+1. **Check before you write.** For each pair, skip a user who was erased, retrieve the customer and look at it first. Stop, and write nothing for this pair, if the customer is deleted, if its metadata `firebaseUid` already names another user, or if `store.get(uid)` already records another customer for the user. Look at that user by hand.
+2. **Seed the mapping.** Only then record the customer with `store.putIfAbsent(uid, customerId)`. The first writer wins and the call answers the id that is recorded, so an answer that differs from yours means another process got there first: stop.
+3. **Set the user id on the customer.** Put `firebaseUid` in the customer's metadata (see [linking Stripe objects](#linking-stripe-objects-to-a-user)) when it has none. The sync reads the user id from the subscription, then from its customer.
+4. **Load every subscription of every status.** List the customer's subscriptions with `status: 'all'`, because Stripe's list leaves out canceled subscriptions otherwise ([list subscriptions](https://docs.stripe.com/api/subscriptions/list)), and send each through the subscription handler you already deploy. The handler takes only the subscription id from the event and fetches the state from Stripe, so a small event that names the id is enough. The claims hook, if you pass one, runs for each write. Running the script again changes nothing, and a newer stored state is kept.
+
+A stopped pair leaves no mapping and no metadata behind, so you can fix your records and run the script again. The mapping is first-writer-wins: if a wrong one was made earlier, remove it with `store.remove(uid)` (the kit's stores both have it; Stripe is not touched), then run the script again with the right customer.
 
 Take the pairs of user and customer from your own records. **Never match a user to a customer by email address alone:** an address is not proof of who owns the account, and a wrong match gives a stranger's subscription to a user. The kit does not look customers up for you.
 
 ```js
 // A one-off script. `pairs` comes from your own records: [{ uid, customerId }].
-// `store` is your customer store, `stripe` the Stripe client and `handlers` the registry your webhook already uses.
+// `store` is your customer store, `erased` your erased-user store, `stripe` the Stripe client
+// and `handlers` the registry your webhook already uses.
 const counts = { moved: 0, stopped: 0, subscriptions: 0 };
 for (const { uid, customerId } of pairs) {
-  if ((await store.putIfAbsent(uid, customerId)) !== customerId) {
-    counts.stopped += 1; // the user already has another customer
+  if (await erased.isErased(uid)) {
+    counts.stopped += 1; // an erased user is not brought back
     continue;
   }
   const customer = await stripe.customers.retrieve(customerId);
-  const named = customer.metadata?.firebaseUid;
-  if (named !== undefined && named !== uid) {
-    counts.stopped += 1; // the customer already names another user
+  const named = customer.deleted === true ? undefined : customer.metadata?.firebaseUid;
+  const recorded = await store.get(uid);
+  if (
+    customer.deleted === true || // the customer is gone
+    (named !== undefined && named !== uid) || // the customer names another user
+    (recorded !== undefined && recorded !== customerId) // the user has another customer
+  ) {
+    counts.stopped += 1; // nothing has been written for this pair
+    continue;
+  }
+  if ((await store.putIfAbsent(uid, customerId)) !== customerId) {
+    counts.stopped += 1; // another process recorded a different customer first
     continue;
   }
   if (named === undefined) {
@@ -287,7 +300,7 @@ for (const { uid, customerId } of pairs) {
 console.log(counts); // numbers only: do not log user or customer ids
 ```
 
-Pass the erased-user store to the handlers as always, so that a user who was erased is not brought back. Check one user in the Firebase console before you run the whole list. Finding the customer of a user automatically is a separate design, not part of the kit.
+Pass the same erased-user store to the handlers as always. Check one user in the Firebase console before you run the whole list. Finding the customer of a user automatically is a separate design, not part of the kit.
 
 ## 4. Firestore rules and the time-to-live policy
 
