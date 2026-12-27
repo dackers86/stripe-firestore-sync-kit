@@ -63,6 +63,7 @@
     "firestore.rules",
     "firestore.catalogue-display.rules",
     "docs/installation-guide.md",
+    "docs/first-payment-test-mode.md",
     "docs/features.md",
     "docs/client-readable-catalogue.md",
     "docs/user-erasure.md",
