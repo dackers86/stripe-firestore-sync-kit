@@ -53,6 +53,8 @@ export interface SubscriptionSource {
 /** What is stored for a subscription. */
 export interface StoredSubscription {
   readonly uid: string;
+  /** The users the subscription left whose `afterWrite` run is not done; absent when none waits. */
+  readonly movedFrom?: readonly string[];
   readonly customerId: string;
   readonly status: string;
   readonly priceIds: readonly string[];
@@ -102,7 +104,11 @@ export interface SubscriptionStore {
    * state and orders nothing.
    */
   upsert(
-    snapshot: SubscriptionSnapshot & { readonly uid: string },
+    snapshot: SubscriptionSnapshot & {
+      readonly uid: string;
+      /** The users the subscription left whose `afterWrite` run is not done. The write replaces the stored list with this one; none or empty stores none. */
+      readonly movedFrom?: readonly string[];
+    },
     fetchedAtMs: number,
     expected: string,
   ): Promise<WriteResult>;
@@ -110,10 +116,22 @@ export interface SubscriptionStore {
    * Optional. The user id and customer id stored for the subscription, or undefined when nothing is stored. When the fetched subscription has no
    * user id (its customer was deleted, or the user id was removed from it), the sync keeps the stored user id for the same customer, so that a
    * cancellation still reaches the user. A store without this read behaves as before: such a subscription is skipped as `no_uid`.
+   * `movedFrom` is there only while a user the subscription left still waits for its `afterWrite` run (see `settleMoved`).
    */
-  storedUser?(
-    subscriptionId: string,
-  ): Promise<{ readonly uid: string; readonly customerId: string } | undefined>;
+  storedUser?(subscriptionId: string): Promise<
+    | {
+        readonly uid: string;
+        readonly customerId: string;
+        readonly movedFrom?: readonly string[];
+      }
+    | undefined
+  >;
+  /**
+   * Optional, and only with `storedUser`. Takes `uids` out of the `movedFrom` list of the stored subscription, once the `afterWrite` run for each
+   * of them has succeeded. It changes nothing else and leaves the revision as it is. Without it the store keeps no list, and the sync tries the
+   * user a subscription left once, as it did before.
+   */
+  settleMoved?(subscriptionId: string, uids: readonly string[]): Promise<void>;
   /** Reads at most `limit` stored subscriptions of the user, in no particular order. */
   listForUser(uid: string, limit: number): Promise<UserSubscriptions>;
 }

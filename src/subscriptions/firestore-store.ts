@@ -30,6 +30,13 @@ export interface FirestoreSubscriptionStoreOptions {
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 
+/** The user ids of a stored `movedFrom` list; anything else reads as an empty list. */
+function movedFromOf(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((uid): uid is string => typeof uid === 'string' && uid !== '')
+    : [];
+}
+
 /** Reads a stored time that may be a date, a Firestore timestamp (which has `toMillis`) or a number of milliseconds. */
 function millisOf(value: unknown): number {
   if (value instanceof Date) return value.getTime();
@@ -83,9 +90,25 @@ export function createFirestoreSubscriptionStore(
         const data = current.exists ? current.data() : undefined;
         const uid = data?.['uid'];
         const customerId = data?.['customerId'];
-        return typeof uid === 'string' && uid !== '' && typeof customerId === 'string'
-          ? { uid, customerId }
-          : undefined;
+        if (typeof uid !== 'string' || uid === '' || typeof customerId !== 'string')
+          return undefined;
+        const movedFrom = movedFromOf(data?.['movedFrom']);
+        return movedFrom.length === 0 ? { uid, customerId } : { uid, customerId, movedFrom };
+      });
+    },
+    settleMoved(subscriptionId, uids) {
+      const ref = db.collection(collection).doc(subscriptionId);
+      return db.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        const data = current.exists ? current.data() : undefined;
+        if (data === undefined) return;
+        const waiting = movedFromOf(data['movedFrom']);
+        if (waiting.length === 0) return;
+        const rest = { ...data };
+        delete rest['movedFrom'];
+        const left = waiting.filter((uid) => !uids.includes(uid));
+        // the revision stays as it is: only the list changes
+        transaction.set(ref, left.length === 0 ? rest : { ...rest, movedFrom: left });
       });
     },
     async listForUser(uid, limit) {
@@ -123,6 +146,9 @@ export function createFirestoreSubscriptionStore(
         if (result === 'written') {
           transaction.set(ref, {
             uid: snapshot.uid,
+            ...(snapshot.movedFrom !== undefined && snapshot.movedFrom.length > 0
+              ? { movedFrom: [...snapshot.movedFrom] }
+              : {}),
             customerId: snapshot.customerId,
             status: snapshot.status,
             priceIds: [...snapshot.priceIds],
