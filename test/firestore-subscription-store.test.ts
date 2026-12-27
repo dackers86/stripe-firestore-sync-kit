@@ -30,6 +30,8 @@ describe('createFirestoreSubscriptionStore', () => {
       priceIds: ['price_test_1'],
       currentPeriodEnd: new Date(1_800_000_000_000),
       cancelAtPeriodEnd: false,
+      cancelAt: null,
+      canceledAt: null,
       trialEnd: null,
       created: null,
       items: [],
@@ -93,6 +95,18 @@ describe('createFirestoreSubscriptionStore', () => {
     expect(db.docs.get(PATH)?.['trialEnd']).toEqual(new Date(1_800_000_000_000));
     await upsert(store, snap({ trialEnd: null }), 2000);
     expect(db.docs.get(PATH)?.['trialEnd']).toBeNull();
+  });
+
+  it('stores cancel_at and canceled_at as dates when there are some, and null when there are none', async () => {
+    const db = createFakeFirestore();
+    const store = createFirestoreSubscriptionStore(db);
+    await upsert(store, snap({ cancelAt: 1_801_010_611, canceledAt: 1_798_332_233 }), 1000);
+    expect(db.docs.get(PATH)?.['cancelAt']).toEqual(new Date(1_801_010_611_000));
+    expect(db.docs.get(PATH)?.['canceledAt']).toEqual(new Date(1_798_332_233_000));
+    expect(db.docs.get(PATH)?.['cancelAtPeriodEnd']).toBe(false);
+    await upsert(store, snap({ cancelAt: null, canceledAt: null }), 2000);
+    expect(db.docs.get(PATH)?.['cancelAt']).toBeNull();
+    expect(db.docs.get(PATH)?.['canceledAt']).toBeNull();
   });
 
   it('accepts one of two writes made from the same revision, whichever commits first', async () => {

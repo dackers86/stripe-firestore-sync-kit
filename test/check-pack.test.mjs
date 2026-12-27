@@ -37,6 +37,7 @@ const good = [
   'dist/main.d.ts',
   'dist/main.d.cts',
   'docs/installation-guide.md',
+  'docs/first-payment-test-mode.md',
   'docs/features.md',
   'docs/client-readable-catalogue.md',
   'docs/user-erasure.md',

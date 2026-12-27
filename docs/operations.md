@@ -47,6 +47,11 @@ const report = await check(); // { checked, gone, unchecked, ended, changed, fai
 - **The guards on ending apply to each run on its own.** A run that covers part of the mappings checks `maxGone` and "no user was found alive" against its own part only, so a part in which every user looks gone ends nothing. To end billing, run with the same `startAfter` and `maxMappings` as the run whose report you reviewed: a user you reviewed who is outside the part counts as `changed` and is left alone.
 - **It is safe to run again.** A user whose mapping was removed is not listed again. The user ids in `gone` are for your own code: do not write them to a log.
 
+### What to do with the lists of gone ids
+
+- **`gone` from the deleted-users check** lists user ids that Auth says are gone. They are for your own review, not for a log. Read them, check each one, and pass only the ones you reviewed to `endBilling`, as above. Leave the others: the next run lists them again until their mapping is removed.
+- **`reconciled.goneIds` from the catalogue reconcile** lists product and price ids that your store holds as active and that Stripe no longer has (a delete whose event was missed). They stay active in your store, and the kit does not change them. For each id, check in the Stripe Dashboard that it is archived or deleted, then mark or remove it in your own catalogue store.
+
 ## Order of stored state
 
 Stripe does not deliver events in the order they were made ([event ordering](https://docs.stripe.com/webhooks)), so a handler fetches the object from Stripe for each event, and the store decides whether that fetch may be written.
@@ -60,6 +65,8 @@ Stripe does not deliver events in the order they were made ([event ordering](htt
 **Invoices** follow the same rule, the upcoming preview under `upcoming_<subscription id>` too. When Stripe has no next invoice, the preview is removed on the same rule, so a preview written after that fetch began stays, and a preview fetched before the removal does not bring it back. A `paid` or `void` invoice replaces an unfinished one whatever the revision and is never replaced by one; between two final states the revision decides.
 
 **Refund and dispute flags**, on a payment or an invoice document, have one revision for the refund fields and one for the dispute status, so a refund, a dispute and the write of the payment or invoice itself do not disturb each other. The handler first reads the charge or dispute to learn the document, then reads the revisions and asks Stripe again, and writes what that second answer says. These fields have no final state: a refund can fail and a dispute can change, so the revision always decides. Flags that only go up (`disputed`) need no revision.
+
+**A flag that waits for its payment document.** A refund or dispute event for a payment with no document answers `500`, so that Stripe delivers it again. Stripe retries for up to three days in live mode, and three times over a few hours in a sandbox ([webhooks](https://docs.stripe.com/webhooks)), and the kit waits up to a week from the charge. So when the document is still missing after Stripe's last try, the plain endpoint has recorded nothing and the flag is not set. Stripe still lists that event as undelivered for 30 days ([undelivered events](https://docs.stripe.com/webhooks/process-undelivered-events)): once the payment document exists, run `createBackfill` (see "Recover missed events" above) and the same event sets the flag. An event older than 30 days cannot be listed; for that payment, read the refunds and the disputes from Stripe with your own script and set the flags. The queued endpoint keeps the record `queued` while the job waits, and a scheduled `createQueuedEventReplay` puts it back on the queue until the week is over.
 
 **Bursts for one record can answer 500.** An attempt is lost when another writer changes the record during its fetch, so many events for one record at the same moment can use up all five attempts. That delivery answers 500 with `WriteConflictError` and records nothing for the event: it relies on Stripe delivering it again. Stripe says it retries for up to three days with an exponential back off in live mode, and three times over a few hours in a sandbox ([automatic retries](https://docs.stripe.com/webhooks)). With the queued flow Stripe has already been answered, and the job is retried as your task queue is set up (see below for a job that runs out of attempts). If Stripe's retries run out, a subscription record is repaired as below; another record is written by the next event for it.
 
@@ -102,6 +109,19 @@ Each trial claim now has an id. Checkout writes it into the metadata of the sess
 - **Breaking, custom trial stores:** `claim(uid, priceId, claimId)` records the id, and `release` is replaced by `releaseClaim(uid, priceId, claimId)`, which frees the claim only when the stored id equals the one given, and with `undefined` only a claim stored without an id. The kit refuses a store without `releaseClaim`. A store that ignores the id keeps the earlier fault.
 - **Claims stored before the upgrade** have no id and need no migration. A session without a claim id, made before the upgrade or replacing such a session, can free them. No session that carries an id can, and a session without one frees no claim made after the upgrade. So only a claim from before the upgrade can still be freed by a repeat delivery for another earlier session of the same user and price.
 - Deploy all functions that use the trial store together. An instance of an earlier version frees a claim by user and price alone.
+
+## Upgrade and roll back
+
+Upgrade one version at a time, and read what changed before you deploy:
+
+1. Read the changelog in the repository (not in the package) from your version to the new one. A changelog entry marked "Breaking" says what to change before or with the deploy; the trial claim change is in [the upgrade note above](#upgrade-note-trial-claims).
+2. Update the package. For a kit installed by name, see [updating](function-kit.md#updating) on the function kit page; for a library in your own functions, install the version you have checked with `npm install <package>@<version> --save`.
+3. Deploy every function that writes the same records together. An instance of an earlier version may order its writes by its own clock and ignore revisions, so the ordering rule holds only once no earlier instance is left. Check in the changelog which versions use revisions.
+4. Check the webhook endpoint in the Stripe Dashboard: its recent deliveries should answer `200`.
+
+No stored record carries a format version. Stored documents need no migration. No list of versions that are safe to go back to exists, so before a rollback, read the breaking entries of the changelog between the two versions.
+
+To roll back, deploy the earlier source with the Firebase CLI as usual. The records the later version wrote stay in Firestore. Deploy every function that uses the trial store together, because an earlier version frees a trial claim by user and price alone.
 
 ## Watch upstream changes
 

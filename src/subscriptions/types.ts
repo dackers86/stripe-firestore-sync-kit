@@ -21,6 +21,13 @@ export interface SubscriptionSnapshot {
   /** The latest period end over the subscription's items, or null when it has none. */
   readonly currentPeriodEnd: number | null;
   readonly cancelAtPeriodEnd: boolean;
+  /**
+   * Stripe's `cancel_at`: when the subscription is set to end, in seconds since the epoch, or null when no end is set. A cancellation made in the customer portal
+   * sets this and leaves `cancelAtPeriodEnd` false, so read this field, not the flag, to know that a subscription will end. Absent is read as null.
+   */
+  readonly cancelAt?: number | null;
+  /** Stripe's `canceled_at`: when the customer or the application asked to cancel, in seconds since the epoch, or null. Absent is read as null. */
+  readonly canceledAt?: number | null;
   /** When the trial ends or ended, in seconds since the epoch, or null when the subscription has no trial. Absent is read as null. */
   readonly trialEnd?: number | null;
   /** When Stripe created the subscription, in seconds since the epoch. Absent is read as unknown. */
@@ -53,11 +60,17 @@ export interface SubscriptionSource {
 /** What is stored for a subscription. */
 export interface StoredSubscription {
   readonly uid: string;
+  /** The users the subscription left whose `afterWrite` run is not done; absent when none waits. */
+  readonly movedFrom?: readonly string[];
   readonly customerId: string;
   readonly status: string;
   readonly priceIds: readonly string[];
   readonly currentPeriodEnd: Date | null;
   readonly cancelAtPeriodEnd: boolean;
+  /** When the subscription is set to end (see `SubscriptionSnapshot.cancelAt`); null when no end is set, or for a state stored before the kit kept it. */
+  readonly cancelAt: Date | null;
+  /** When cancellation was asked for (see `SubscriptionSnapshot.canceledAt`); null when it was not, or for a state stored before the kit kept it. */
+  readonly canceledAt: Date | null;
   readonly trialEnd: Date | null;
   readonly items: readonly SubscriptionItem[];
   readonly pauseCollection: { readonly behavior: string; readonly resumesAt: Date | null } | null;
@@ -102,7 +115,11 @@ export interface SubscriptionStore {
    * state and orders nothing.
    */
   upsert(
-    snapshot: SubscriptionSnapshot & { readonly uid: string },
+    snapshot: SubscriptionSnapshot & {
+      readonly uid: string;
+      /** The users the subscription left whose `afterWrite` run is not done. The write replaces the stored list with this one; none or empty stores none. */
+      readonly movedFrom?: readonly string[];
+    },
     fetchedAtMs: number,
     expected: string,
   ): Promise<WriteResult>;
@@ -110,10 +127,22 @@ export interface SubscriptionStore {
    * Optional. The user id and customer id stored for the subscription, or undefined when nothing is stored. When the fetched subscription has no
    * user id (its customer was deleted, or the user id was removed from it), the sync keeps the stored user id for the same customer, so that a
    * cancellation still reaches the user. A store without this read behaves as before: such a subscription is skipped as `no_uid`.
+   * `movedFrom` is there only while a user the subscription left still waits for its `afterWrite` run (see `settleMoved`).
    */
-  storedUser?(
-    subscriptionId: string,
-  ): Promise<{ readonly uid: string; readonly customerId: string } | undefined>;
+  storedUser?(subscriptionId: string): Promise<
+    | {
+        readonly uid: string;
+        readonly customerId: string;
+        readonly movedFrom?: readonly string[];
+      }
+    | undefined
+  >;
+  /**
+   * Optional, and only with `storedUser`. Takes `uids` out of the `movedFrom` list of the stored subscription, once the `afterWrite` run for each
+   * of them has succeeded. It changes nothing else and leaves the revision as it is. Without it the store keeps no list, and the sync tries the
+   * user a subscription left once, as it did before.
+   */
+  settleMoved?(subscriptionId: string, uids: readonly string[]): Promise<void>;
   /** Reads at most `limit` stored subscriptions of the user, in no particular order. */
   listForUser(uid: string, limit: number): Promise<UserSubscriptions>;
 }

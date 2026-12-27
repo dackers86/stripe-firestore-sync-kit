@@ -8,14 +8,53 @@ Use one Firebase project for test and another for live, each with its own Stripe
 
 The kit does not enforce this. It refuses events and objects whose mode differs from the key it was given, and nothing more.
 
+## Settings for test and live projects
+
+Each project has its own settings and secrets. The kit reads its text settings from the instance's `.env` file, which for the function kit is `function-kits/stripe/config-stripe/.env` (see [the settings of the function kit](function-kit.md#settings)). Firebase also reads a file named for the project id, `.env.<project-id>`, in the same folder, so one folder can hold both sets:
+
+- `.env` for the settings every project shares, or none at all;
+- `.env.<test-project-id>` with the test price ids, page addresses and portal configuration of the test project;
+- `.env.<live-project-id>` with the live price ids, page addresses and portal configuration of the live project.
+
+Deploy to one project at a time, and name it on the command, so that the right file is read and the right project receives the functions:
+
+```sh
+firebase deploy --only functions:stripe --project <test-project-id>
+firebase deploy --only functions:stripe --project <live-project-id>
+```
+
+The Stripe key and the webhook signing secret are not in these files. Set the test key only in the test project and the live key only in the live project, each as a function secret. `.env.local` is read by the emulator only; deploy does not read it, so do not keep a project's settings there.
+
 ## Moving a project from a test key to a live key
 
 The stored mapping from a user to a Stripe customer does not say which mode its customer was made in. A test customer id is not found by a live key, so after a key is swapped inside one project, Checkout, both sheets and the portal answer `upstream_error` for every user who already has a mapping. Use a new Firebase project for live ([Separate projects](#separate-projects)). If you must keep one project:
 
 1. Stop the checkout, sheet and portal functions, or take the app's purchase buttons away, so that nothing writes while you work.
-2. Export what you want to keep, then delete the test-mode records the kit wrote: every collection in the list under [Uninstall and clean up](operations.md#uninstall-and-clean-up), but keep `stripeErasedUsers`, so that an erased user stays erased. Users keep their Firebase accounts; each user gets a live customer at their first checkout.
-3. Replace the key and the webhook signing secrets with the live ones, and add the live webhook endpoint.
-4. Deploy, then try one purchase with a card you own.
+2. Disable the test-mode webhook endpoint in the Stripe Dashboard (test mode, Developers, Webhooks), before you delete anything. While it is enabled, a test event still reaches your function and writes records and claims again.
+3. Export what you want to keep, then delete the test-mode records the kit wrote: every collection in the list under [Uninstall and clean up](operations.md#uninstall-and-clean-up), but keep `stripeErasedUsers`, so that an erased user stays erased. Users keep their Firebase accounts; each user gets a live customer at their first checkout.
+4. Remove the kit's paid claim from every user. The collections do not hold it: the claim lives in the user's Firebase Auth record, and a user who got it in test mode would keep paid access in live mode without having paid. Remove only the claim the kit sets (`claimName` of `createSubscriptionClaims`, `subscription` by default) and keep every other claim, because setting custom claims replaces the whole set ([custom claims](https://firebase.google.com/docs/auth/admin/custom-claims), read 27 Dec 2026). With the Admin SDK, in a script you run once:
+
+   ```js
+   import { getAuth } from 'firebase-admin/auth';
+
+   const auth = getAuth();
+   const CLAIM = 'subscription'; // your claimName
+   let pageToken;
+   do {
+     const page = await auth.listUsers(1000, pageToken);
+     for (const user of page.users) {
+       const { [CLAIM]: removed, ...rest } = user.customClaims ?? {};
+       if (removed === undefined) continue;
+       await auth.setCustomUserClaims(user.uid, Object.keys(rest).length === 0 ? null : rest);
+     }
+     pageToken = page.pageToken;
+   } while (pageToken);
+   ```
+
+   A user who is signed in keeps the old claim in their ID token until the token is refreshed, which happens within an hour, or at once when the app calls `getIdToken(true)` or the user signs in again. Rules and functions that read the claim from the token see the old value until then.
+
+5. Replace the key and the webhook signing secrets with the live ones, and add the live webhook endpoint.
+6. Deploy, then try one purchase with a card you own.
 
 A user who paid in test mode has nothing to carry over: the records of a test payment are not a live payment, and the kit does not move them.
 
@@ -88,7 +127,10 @@ An event recorded as `skipped`, for example for a missing user id, is not run ag
 
 - Create the time-to-live policy for `expiresAt` on each event collection you use; see section 4 of the [deployment checklist](deployment-checklist.md). It removes event records only.
 - Firestore can take daily and weekly backups, kept for up to 14 weeks, and a restore writes to a new database; a backup does not include time-to-live policies, so create them again ([backups](https://firebase.google.com/docs/firestore/backups)). Point-in-time recovery reaches back up to 7 days ([point-in-time recovery](https://firebase.google.com/docs/firestore/pitr)).
-- After a restore, records are as old as the copy. Bring them up to date with a backfill, as far back as Stripe still lists events.
+- After a restore, records are as old as the copy. Bring them up to date in this order:
+  1. **Repeat the erasures first.** A user erased after the backup comes back with their records, and the restored copy has no erased mark for them, so a backfill would write their records again. The kit keeps no list of erased ids, by design: take the ids from your own deletion log, run `createUserErasure` again for each, and only then continue.
+  2. **Then run the backfill with `undeliveredOnly: false` and `since` set to the time of the backup** (seconds since the epoch). The default lists only events that Stripe counts as undelivered; the events the restore rolled back were delivered, so the default skips exactly the ones you need. With `undeliveredOnly: false` every event of your types since `since` is listed, an event the copy already holds is skipped as a duplicate, and the others are handled. See "Recover missed events" in [operations.md](operations.md).
+  3. **Know the limit.** Stripe lists events of the last 30 days only ([list events](https://docs.stripe.com/api/events/list)), and the backfill never reaches further back. When the backup is older than 30 days, the gap before that is not recovered by an event: read the objects again from Stripe with your own script, or restore a newer copy.
 
 The kit does not back anything up or restore it, and a restore of its records has not been tried.
 

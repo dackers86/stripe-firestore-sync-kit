@@ -1,6 +1,6 @@
 # Installation and configuration guide
 
-This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. It works with test and live keys, and the mode comes from the key. The sections below use test mode, and each one says where a live key changes the step. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
+This guide sets the kit up in a Firebase project against Stripe in test mode. The kit is a package of functions that your own Firebase functions call; it deploys nothing by itself. Two paths use it: this guide, where you write the functions and name the secrets yourself (for example `STRIPE_KEY`), and the [function kit](function-kit.md), where the package deploys its own functions with the names `STRIPE_API_KEY` and `STRIPE_WEBHOOK_SECRET`. Use the names of one path throughout and do not mix them. It works with test and live keys, and the mode comes from the key. The sections below use test mode, and each one says where a live key changes the step. The wiring example in section 5 is type-checked by the repository's sample check, and nothing in the repository deploys it.
 
 Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` (in the repository, not in the package) or `scripts/smoke-checkout.mjs` (in the repository, not in the package), are repository files that are not part of the package.
 
@@ -41,7 +41,7 @@ The published package carries an `npm-shrinkwrap.json`, which pins the exact ver
 ## 1. Stripe Dashboard
 
 1. Switch the Dashboard to the sandbox (test mode) and find the test secret key on the API keys page (https://dashboard.stripe.com/apikeys). Keys in a sandbox start with `sk_test_`. [^stripe-keys]
-2. Create the webhook endpoint (see step 3) and note its signing secret, which starts with `whsec_`. A signing secret belongs to one endpoint, not to the account.
+2. Create the webhook endpoint (see step 3) and note its signing secret, which starts with `whsec_`. A signing secret belongs to one endpoint, not to the account. With the function kit, the endpoint can only be created after the first deploy: see [first deploy](function-kit-setup.md#first-deploy).
 3. For `invoice.upcoming`: Stripe sends it a number of days before a renewal that is set under **Upcoming renewal events** in the billing settings. The documentation names the setting and gives no default number of days. It is not sent for invoices that are sent by email (`collection_method=send_invoice`). [^stripe-sub-webhooks]
 4. For entitlements and the catalogue: create the products, prices and, if you use them, entitlement features in the sandbox. The kit only reads them.
 
@@ -80,6 +80,8 @@ firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
 firebase functions:secrets:set ERASED_MARK_KEY
 ```
 
+These names are for this path. The function kit stores its secrets under other names (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `ERASED_MARK_KEY`, each prefixed by the instance); follow [its setup page](function-kit-setup.md) for those and do not reuse the commands above.
+
 Bind each secret to the functions that use it with the `secrets` option and call `.value()` only inside the function. After changing a secret, deploy the functions that use it again. [^firebase-config-env] Never put either value in source, in a log, or in a file in the repository.
 
 **A Stripe client you build yourself must carry its mode.** Build clients with the kit's factories (`createStripeClient` and the other `create...StripeClient` functions): they set the mode from the key. A client that names no mode counts as test mode. It refuses live-mode events and answers (the webhook answers 400 `live_event_refused`, and Checkout, the portal and the payment sheets refuse a live answer with `live_mode_refused`). But it accepts test-mode events and answers even when the key behind it is live. So do not use a client without a mode with a live key.
@@ -96,17 +98,17 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 
 **Events to enable.** Enable exactly the types of the parts you use. The webhook records any other type as skipped.
 
-| Part                                              | Event types                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Payments (`createPaymentHandlers`)                | `payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.payment_failed`, `payment_intent.canceled`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`                                                                                                                                                                                                                                                                                                                     |
-| Checkout sessions (`createSessionHandlers`)       | `checkout.session.expired`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Refund and dispute flags (`createFlagHandlers`)   | `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, and with a Stripe client that can fetch a refund (`createFlagStripeClient` can) `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`                                                                                                                                                                                                                                                                                            |
-| Subscription sync (`createSubscriptionHandlers`)  | `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `customer.subscription.trial_will_end`, `customer.subscription.pending_update_applied`, `customer.subscription.pending_update_expired`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalization_failed`, `invoice.finalized`                                                                                                                                                   |
-| Invoices (`createInvoiceHandlers`)                | `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required`, `invoice.voided`, `invoice.marked_uncollectible`, `invoice.upcoming`                                                                                                                                                                                                                                                                                                                                                                                     |
-| Entitlements (`createEntitlementHandlers`)        | `entitlements.active_entitlement_summary.updated`, `customer.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Catalogue (`createCatalogueHandlers`)             | `product.created`, `product.updated`, `product.deleted`, `price.created`, `price.updated`, `price.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Customer records and tax IDs                      | `createCustomerRecordHandlers({ stripe: createCustomerRecordsStripeClient(key), customers: createFirestoreCustomerRecordStore(db) })` added to the registry; the tax ID events are handled when the Stripe client has `taxIds.list`, which `createCustomerRecordsStripeClient` does; the customer events then also list the tax IDs and write them with the customer fields (a failed list call answers 500 with nothing written), and a tax ID event writes only to a customer record that already exists (otherwise it is skipped as `unknown_customer`) | you add it |
-| Customer records (`createCustomerRecordHandlers`) | `customer.created`, `customer.updated`, `customer.deleted`, `customer.tax_id.created`, `customer.tax_id.updated`, `customer.tax_id.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Part                                              | Event types                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payments (`createPaymentHandlers`)                | `payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.payment_failed`, `payment_intent.canceled`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`                                                                                                                                                                                                                                                                                                                                 |
+| Checkout sessions (`createSessionHandlers`)       | `checkout.session.expired`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Refund and dispute flags (`createFlagHandlers`)   | `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, and with a Stripe client that can fetch a refund (`createFlagStripeClient` can) `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`                                                                                                                                                                                                                                                                                                        |
+| Subscription sync (`createSubscriptionHandlers`)  | `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `customer.subscription.trial_will_end`, `customer.subscription.pending_update_applied`, `customer.subscription.pending_update_expired`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalization_failed`, `invoice.finalized`                                                                                                                                                               |
+| Invoices (`createInvoiceHandlers`)                | `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required`, `invoice.voided`, `invoice.marked_uncollectible`, `invoice.upcoming`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Entitlements (`createEntitlementHandlers`)        | `entitlements.active_entitlement_summary.updated`, `customer.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Catalogue (`createCatalogueHandlers`)             | `product.created`, `product.updated`, `product.deleted`, `price.created`, `price.updated`, `price.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Customer records and tax IDs                      | You add it: `createCustomerRecordHandlers({ stripe: createCustomerRecordsStripeClient(key), customers: createFirestoreCustomerRecordStore(db) })` added to the registry; the tax ID events are handled when the Stripe client has `taxIds.list`, which `createCustomerRecordsStripeClient` does; the customer events then also list the tax IDs and write them with the customer fields (a failed list call answers 500 with nothing written), and a tax ID event writes only to a customer record that already exists (otherwise it is skipped as `unknown_customer`) |
+| Customer records (`createCustomerRecordHandlers`) | `customer.created`, `customer.updated`, `customer.deleted`, `customer.tax_id.created`, `customer.tax_id.updated`, `customer.tax_id.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 **Entitlements and a deleted customer.** Stripe says deleting a customer cancels its subscriptions ([delete a customer](https://docs.stripe.com/api/customers/delete)). The entitlement handlers then empty the features stored for that customer, in every record that names it (up to 10,000; with more the delivery fails), and mark each `customerDeleted`, so add `customer.deleted` to the webhook endpoint. Records written before this are emptied only when such an event, or a summary event for the customer, arrives: for a customer deleted earlier, resend the event or empty the record yourself.
 
@@ -239,6 +241,76 @@ Objects created outside the kit, for example in the Stripe Dashboard, need `fire
 
 Not verified: whether Stripe copies a subscription's metadata onto its invoices. The kit reads only the subscription metadata that is present on the invoice, and it does not check that copy.
 
+### Moving existing customers
+
+An app that already has Stripe customers and subscribers starts with an empty mapping and no subscription records: a user's first Checkout would make a second customer, and the user's access would not show until Stripe sends the next event for each subscription, which can be a month or a year away. Move them in with a one-off script, in this order, on a test key first. Nothing is written for a pair until the checks in step 1 pass:
+
+1. **Check before you write.** For each pair, skip a user who was erased, retrieve the customer and look at it first. Stop, and write nothing for this pair, if the customer is deleted, if its metadata `firebaseUid` already names another user, or if `store.get(uid)` already records another customer for the user. Look at that user by hand.
+2. **Seed the mapping.** Only then record the customer with `store.putIfAbsent(uid, customerId)`. The first writer wins and the call answers the id that is recorded, so an answer that differs from yours means another process got there first: stop.
+3. **Set the user id on the customer.** Put `firebaseUid` in the customer's metadata (see [linking Stripe objects](#linking-stripe-objects-to-a-user)) when it has none. The sync reads the user id from the subscription, then from its customer.
+4. **Load every subscription of every status.** List the customer's subscriptions with `status: 'all'`, because Stripe's list leaves out canceled subscriptions otherwise ([list subscriptions](https://docs.stripe.com/api/subscriptions/list)), and send each through the subscription handler you already deploy. The handler takes only the subscription id from the event and fetches the state from Stripe, so a small event that names the id is enough. The claims hook, if you pass one, runs for each write. Running the script again changes nothing, and a newer stored state is kept.
+
+A stopped pair leaves no mapping and no metadata behind, so you can fix your records and run the script again.
+
+**If a wrong link was made earlier** (a user was linked to a customer that belongs to someone else), the mapping is only one of the places that name the user. The customer's metadata, the stored subscription records and the user's claims name them too, so undo all of them, in this order:
+
+1. Remove the mapping with `store.remove(uid)`. Both kit stores have it, and Stripe is not touched.
+2. Set `firebaseUid` on the wrong customer to the user who really owns it. Do the same on any of its subscriptions whose own metadata names the wrong user, because the subscription's metadata is read before the customer's. Do not just clear it: when a subscription has no user id, the sync keeps the user already stored for the same customer, so the old record would stay.
+3. Send each subscription of that customer through the subscription handler again (the loop in step 4). The stored record moves to the real owner, and the claims hook, if you pass one, runs for the real owner and for the user it left, so the wrong user's access is worked out again.
+4. Run the script again for the first user with the right customer.
+
+If the customer belongs to no user of yours, the kit has no step that deletes a stored subscription record or a claim. Remove that user's subscription document and claim by hand, in the Firebase console or with the Admin SDK.
+
+Take the pairs of user and customer from your own records. **Never match a user to a customer by email address alone:** an address is not proof of who owns the account, and a wrong match gives a stranger's subscription to a user. The kit does not look customers up for you.
+
+```js
+// A one-off script. `pairs` comes from your own records: [{ uid, customerId }].
+// `store` is your customer store, `erased` your erased-user store, `stripe` the Stripe client
+// and `handlers` the registry your webhook already uses.
+const counts = { moved: 0, stopped: 0, subscriptions: 0 };
+for (const { uid, customerId } of pairs) {
+  if (await erased.isErased(uid)) {
+    counts.stopped += 1; // an erased user is not brought back
+    continue;
+  }
+  const customer = await stripe.customers.retrieve(customerId);
+  const named = customer.deleted === true ? undefined : customer.metadata?.firebaseUid;
+  const recorded = await store.get(uid);
+  if (
+    customer.deleted === true || // the customer is gone
+    (named !== undefined && named !== uid) || // the customer names another user
+    (recorded !== undefined && recorded !== customerId) // the user has another customer
+  ) {
+    counts.stopped += 1; // nothing has been written for this pair
+    continue;
+  }
+  if ((await store.putIfAbsent(uid, customerId)) !== customerId) {
+    counts.stopped += 1; // another process recorded a different customer first
+    continue;
+  }
+  if (named === undefined) {
+    await stripe.customers.update(customerId, { metadata: { firebaseUid: uid } });
+  }
+  for await (const subscription of stripe.subscriptions.list({
+    customer: customerId,
+    status: 'all',
+    limit: 100,
+  })) {
+    await handlers['customer.subscription.updated']({
+      id: `evt_move_${subscription.id}`,
+      type: 'customer.subscription.updated',
+      livemode: subscription.livemode,
+      data: { object: { id: subscription.id } },
+    });
+    counts.subscriptions += 1;
+  }
+  counts.moved += 1;
+}
+console.log(counts); // numbers only: do not log user or customer ids
+```
+
+Pass the same erased-user store to the handlers as always. Check one user in the Firebase console before you run the whole list. Finding the customer of a user automatically is a separate design, not part of the kit.
+
 ## 4. Firestore rules and the time-to-live policy
 
 Copy the entries of `firestore.rules` (shipped with the package) into your rules and deploy them. [^firestore-rules] A signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing; the event records and the customer mapping are closed to clients; everything else is denied. The kit writes with the Admin SDK, which bypasses the rules. The collections `stripeCheckoutSessions`, `stripeEntitlements`, `stripeProducts` and `stripePrices` fall under the final deny.
@@ -270,6 +342,7 @@ import {
   createInvoiceHandlers,
   createWebhookFunction,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+import { info } from 'firebase-functions/logger';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -297,6 +370,9 @@ export const stripeWebhook = onRequest(
     return createWebhookFunction({
       endpointSecret: () => webhookSecret.value(),
       store: createFirestoreEventStore(db),
+      log: (entry) => {
+        info(entry);
+      },
       handlers,
     })(req, res);
   },
@@ -305,7 +381,7 @@ export const stripeWebhook = onRequest(
 
 The checkout function calls `createCheckoutSession` with the signed-in user's id from the platform's verified auth context, never from the request data. The Auth trigger and the optional parts follow in step 6.
 
-**Checkout function sample.** The function below takes the user id from the verified sign-in and the price, a return url and the user's own cancel url from the request. It answers each refusal of `createCheckoutSession` with a Firebase error code, and on success it returns only the Checkout url. The function does no rate limiting.
+**Checkout function sample.** The function below takes the user id from the verified sign-in and the price, a return url and the user's own cancel url from the request. It answers each refusal of `createCheckoutSession` with a Firebase error code, and on success it returns only the Checkout url. The function does no rate limiting. It passes `erased`, the store of erased users, so that a user who was erased and still holds a sign-in token is refused with `user_erased` (see [a sign-in token from before the erasure](user-erasure.md#a-sign-in-token-from-before-the-erasure)); the function lists the erasure key in its `secrets`.
 
 ```ts
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
@@ -315,11 +391,13 @@ import { getFirestore } from 'firebase-admin/firestore';
 import {
   createCheckoutSession,
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createStripeClient,
   type CheckoutErrorCode,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // the same secret the erasure and the webhook function use
 
 initializeApp();
 
@@ -344,7 +422,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   upstream_rejected: 'failed-precondition',
 };
 
-export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) => {
+export const createCheckout = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as {
     priceId?: unknown;
     successUrl?: unknown;
@@ -353,6 +431,7 @@ export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) =
   const checkout = createCheckoutSession({
     stripe: createStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     prices: { price_REPLACE_ME: 'subscription' },
     successUrls: ['https://app.example.com/checkout/done'],
     cancelUrls: ['https://app.example.com/checkout/cancel'],
@@ -394,19 +473,22 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createPortalSession,
   createPortalStripeClient,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // the same secret the erasure and the webhook function use
 
 initializeApp();
 
-export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
+export const openPortal = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as { returnUrl?: unknown } | null;
   const portal = createPortalSession({
     stripe: createPortalStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     returnUrls: ['https://app.example.com/account'],
   });
   const result = await portal({ uid: request.auth?.uid, returnUrl: data?.returnUrl });
@@ -417,7 +499,7 @@ export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
 
 The session link is short-lived: send the user to it at once, and do not store or log it. The function does no rate limiting.
 
-The trigger functions are imported from `firebase-functions/identity`, the path in the code sample of Firebase's Authentication triggers page; its text calls the same subpackage `firebase-functions/v2/identity`, so use the path that matches your `firebase-functions` version. The kit itself imports nothing from `firebase-functions`.
+The trigger functions are imported from `firebase-functions/identity`, the path in the code sample of Firebase's Authentication triggers page; its text calls the same subpackage `firebase-functions/v2/identity`, so use the path that matches your `firebase-functions` version. The library entry imports nothing from `firebase-functions`; the installed function kit does, for its parameters, triggers and logger.
 
 **The Auth user-created trigger is in Preview** in Firebase: no service level and no deprecation policy, delivery at least once, no event for a first sign-in with a custom token, and a failed invocation is not retried unless retry is enabled. The checkout function creates the customer when it is missing, so nothing depends on the trigger. [^firebase-auth-events] The user-deleted trigger is in Preview too, and it does matter for billing: **turn retry on for it** (`onUserDeleted({ retry: true }, ...)`, the `retry` option of a 2nd gen function as Firebase's retries page shows it for another trigger). [^firebase-function-retries] Without retry, one failed run (Stripe or the store unavailable at that moment) drops the event, and the deleted user stays billed, because nothing else cancels their subscriptions: the Auth user is gone, but the mapping and the subscriptions stay. The same happens when a fault lasts longer than the retry window, and when many users are deleted at once with the Admin SDK (`deleteUsers`), which does not fire the trigger: those users' mappings stay and their billing goes on until you end it by hand. Delete users one at a time if the trigger should fire for each. The kit's handler first expires the open Checkout Sessions of the user's customer and cancels its subscription schedules and subscriptions at once, with no final invoice and no refund. **This cannot be undone**; `cancelSubscriptions: false` leaves Stripe as it is, and the user then goes on being billed. It then removes the customer mapping, and leaves payment, invoice, subscription and entitlement records and the Stripe customer. [^firebase-manage-users] See [Customer on user creation](../okf/concepts/auth-customer.md).
 
@@ -572,12 +654,12 @@ The request carries `uid` (from the verified auth context, with the same rule as
 
 ### Subscription sync (`createSubscriptionHandlers`)
 
-| Option       | Label               | Description                                                                                                                                                                                                                                                                                        | Validation                                                           |
-| ------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `source`     | Subscription source | From `createStripeSubscriptionSource(secretKey)`.                                                                                                                                                                                                                                                  | not checked when created; a publishable or malformed key throws      |
-| `store`      | Subscription store  | Newer state is kept against older.                                                                                                                                                                                                                                                                 | not checked when created                                             |
-| `unlinked`   | Unlinked store      | Where a subscription with no user id is kept until its customer is linked (`createFirestoreUnlinkedStore(db)`); pair it with `createUnlinkedAttachHandlers` on `customer.created` and `customer.updated`.                                                                                          | optional, must provide `put`, `listForCustomer`, `list` and `remove` |
-| `afterWrite` | After write         | Called after the store accepted a state, for example the claims hook. When a subscription moves to another user, it also runs for the user it left; if that run fails, Stripe's second delivery repeats the hook for the new user only. A failure answers 500 and Stripe delivers the event again. | optional                                                             |
+| Option       | Label               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Validation                                                           |
+| ------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `source`     | Subscription source | From `createStripeSubscriptionSource(secretKey)`.                                                                                                                                                                                                                                                                                                                                                                                                           | not checked when created; a publishable or malformed key throws      |
+| `store`      | Subscription store  | Newer state is kept against older.                                                                                                                                                                                                                                                                                                                                                                                                                          | not checked when created                                             |
+| `unlinked`   | Unlinked store      | Where a subscription with no user id is kept until its customer is linked (`createFirestoreUnlinkedStore(db)`); pair it with `createUnlinkedAttachHandlers` on `customer.created` and `customer.updated`.                                                                                                                                                                                                                                                   | optional, must provide `put`, `listForCustomer`, `list` and `remove` |
+| `afterWrite` | After write         | Called after the store accepted a state, for example the claims hook. When a subscription moves to another user, it also runs for the user it left; if that run fails, the stored subscription keeps that user in `movedFrom`, and each delivery again repeats the hook for the new user and for that user until it succeeds (a custom store without `settleMoved` tries the user it left once). A failure answers 500 and Stripe delivers the event again. | optional                                                             |
 
 ### Claims (`createSubscriptionClaims`)
 

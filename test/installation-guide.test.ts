@@ -692,3 +692,35 @@ describe('the installation guide matches the code', () => {
     ).toBe(false);
   });
 });
+
+/** The table blocks of a Markdown text: each one as the rows of its lines that start with a pipe. */
+function tableBlocks(text: string): string[][] {
+  const blocks: string[][] = [];
+  let current: string[] = [];
+  for (const line of text.split('\n')) {
+    if (line.startsWith('|')) {
+      current.push(line);
+    } else if (current.length > 0) {
+      blocks.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) blocks.push(current);
+  return blocks;
+}
+
+/** The number of cells of a table row, without the outer pipes. */
+const cellCount = (line: string): number => line.split('|').length - 2;
+
+describe('the tables of the installation guide', () => {
+  it('gives no table row more cells than its header, since the renderer drops the extra cells', () => {
+    const blocks = tableBlocks(guide);
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) {
+      const width = cellCount(block[0] ?? '');
+      for (const line of block) {
+        expect(cellCount(line), line.slice(0, 80)).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+});

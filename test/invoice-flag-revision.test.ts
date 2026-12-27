@@ -174,6 +174,8 @@ describe.each(['payment', 'invoice'] as const)(
 
     // A handler reads once to learn the payment and once for each document it tries to write: the payment's, then, there being none, the invoice's.
     const reads = kind === 'payment' ? 2 : 3;
+    // A dispute handler reads the dispute, then its charge (for the payment's age), then once for each document it tries to write.
+    const disputeReads = reads + 1;
 
     /** Runs `later` while the last of those fetches, the one that is written, is on its way back. */
     function overtake(w: ReturnType<typeof world>, later: () => Promise<unknown>, left = reads) {
@@ -205,10 +207,14 @@ describe.each(['payment', 'invoice'] as const)(
     it('keeps the newer dispute status', async () => {
       const w = world();
       await w.dispute(0);
-      overtake(w, async () => {
-        w.stripe.set({ dispute: 'won' });
-        await w.dispute(0);
-      });
+      overtake(
+        w,
+        async () => {
+          w.stripe.set({ dispute: 'won' });
+          await w.dispute(0);
+        },
+        disputeReads,
+      );
       await w.dispute(HOUR);
       expect(w.stored()).toMatchObject({ disputed: true, disputeStatus: 'won' });
     });
@@ -225,10 +231,10 @@ describe.each(['payment', 'invoice'] as const)(
 
     it('does not make a dispute write fetch again because a refund was written meanwhile', async () => {
       const w = world();
-      overtake(w, () => w.refund(0) ?? Promise.resolve());
+      overtake(w, () => w.refund(0) ?? Promise.resolve(), disputeReads);
       await w.dispute(0);
       expect(w.stored()).toMatchObject({ disputed: true, amountRefunded: 40 });
-      expect(w.stripe.fetches()).toBe(2 * reads); // neither started over
+      expect(w.stripe.fetches()).toBe(disputeReads + reads); // neither started over
     });
   },
 );
