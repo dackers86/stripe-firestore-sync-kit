@@ -251,7 +251,11 @@ const catalogueStripeClient = createCatalogueStripeClient(process.env['STRIPE_KE
     expect(mod['result']).toBeDefined();
   },
   'docs/mobile-payment-sheet.md#0': async () => {
-    const mod = await load('docs/mobile-payment-sheet.md#0', '', 'export { paymentSheet };');
+    const mod = await load(
+      'docs/mobile-payment-sheet.md#0',
+      given(['createMemoryErasedStore'], 'const erased = createMemoryErasedStore();'),
+      'export { paymentSheet };',
+    );
     const sheet = mod['paymentSheet'] as (r: unknown) => Promise<{ ok: boolean }>;
     expect((await sheet({ uid: 'sample_sheet', priceId: 'price_123' })).ok).toBe(true);
   },
@@ -271,9 +275,10 @@ const paymentSheet = async () => ({ ok: true as const, clientSecret: 'a', epheme
     const mod = await load(
       'docs/mobile-payment-sheet.md#2',
       given(
-        ['createFirestoreCustomerStore'],
+        ['createFirestoreCustomerStore', 'createMemoryErasedStore'],
         `const db = getFirestore();
-const customerStore = createFirestoreCustomerStore(db);`,
+const customerStore = createFirestoreCustomerStore(db);
+const erased = createMemoryErasedStore();`,
       ),
       'export { subscriptionSheet };',
     );
