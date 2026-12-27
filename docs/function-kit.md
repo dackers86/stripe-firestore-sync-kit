@@ -57,7 +57,7 @@ Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a too
 }
 ```
 
-5. Write the settings in `function-kits/stripe/config-stripe/.env.local`. The emulator writes any missing defaults into the same file:
+5. Write the settings in `function-kits/stripe/config-stripe/.env`. Deploy reads this file; the emulator reads it too, and it writes any missing defaults into `.env.local`, which deploy does not read:
 
 ```text
 SUBSCRIPTION_PRICE_IDS=price_REPLACE_ME

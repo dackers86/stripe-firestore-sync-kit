@@ -72,7 +72,7 @@ Stripe does not guarantee the order of events and may send one more than once.[^
 
 ## Refund and dispute flags
 
-`createFlagHandlers({ stripe, flags })` sets flags on the payment document and decides nothing about money. `refund.created` and `refund.updated` set the same refund flags as `refund.failed` and `charge.refund.updated`: the event names the refund, and the flags and the amount are written from its charge as Stripe says it now, so a failed or reduced refund brings them back down and a repeat delivery changes nothing. A refund or dispute whose payment document is not written yet waits for it, and is skipped once the charge is a week old (a dispute: once the dispute is). The week is counted from the charge's creation, not from the PaymentIntent's, which for an invoice is set when the invoice is finalised, well before the payment.
+`createFlagHandlers({ stripe, flags })` sets flags on the payment document and decides nothing about money. `refund.created` and `refund.updated` set the same refund flags as `refund.failed` and `charge.refund.updated`: the event names the refund, and the flags and the amount are written from its charge as Stripe says it now, so a failed or reduced refund brings them back down and a repeat delivery changes nothing. A refund or dispute whose payment document is not written yet waits for it, and is skipped once the charge is a week old, for a dispute too, which reads the charge to count from it and not from when the dispute was opened. The week is counted from the charge's creation, not from the PaymentIntent's, which for an invoice is set when the invoice is finalised, well before the payment.
 
 | Field | Meaning |
 | --- | --- |
