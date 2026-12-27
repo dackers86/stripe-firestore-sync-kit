@@ -47,6 +47,8 @@ npm install @dacks_developer/stripe-firestore-sync-kit@next
 
 It brings `firebase-admin`, `firebase-functions` and `stripe` 23.4.0 or later below 24 as dependencies. The full setup is in the [installation guide](docs/installation-guide.md). To try a change that is not released, see "Try a change in your own project" in [CONTRIBUTING.md](https://github.com/dackers86/stripe-firestore-sync-kit/blob/main/CONTRIBUTING.md).
 
+To see one payment reach Firestore in test mode, follow [first payment in test mode](docs/first-payment-test-mode.md).
+
 ## Usage
 
 With the library, your own functions wire the parts. A webhook that keeps invoices in sync:

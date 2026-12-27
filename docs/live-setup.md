@@ -8,6 +8,23 @@ Use one Firebase project for test and another for live, each with its own Stripe
 
 The kit does not enforce this. It refuses events and objects whose mode differs from the key it was given, and nothing more.
 
+## Settings for test and live projects
+
+Each project has its own settings and secrets. The kit reads its text settings from the instance's `.env` file, which for the function kit is `function-kits/stripe/config-stripe/.env` (see [the settings of the function kit](function-kit.md#settings)). Firebase also reads a file named for the project id, `.env.<project-id>`, in the same folder, so one folder can hold both sets:
+
+- `.env` for the settings every project shares, or none at all;
+- `.env.<test-project-id>` with the test price ids, page addresses and portal configuration of the test project;
+- `.env.<live-project-id>` with the live price ids, page addresses and portal configuration of the live project.
+
+Deploy to one project at a time, and name it on the command, so that the right file is read and the right project receives the functions:
+
+```sh
+firebase deploy --only functions:stripe --project <test-project-id>
+firebase deploy --only functions:stripe --project <live-project-id>
+```
+
+The Stripe key and the webhook signing secret are not in these files. Set the test key only in the test project and the live key only in the live project, each as a function secret. `.env.local` is read by the emulator only; deploy does not read it, so do not keep a project's settings there.
+
 ## Moving a project from a test key to a live key
 
 The stored mapping from a user to a Stripe customer does not say which mode its customer was made in. A test customer id is not found by a live key, so after a key is swapped inside one project, Checkout, both sheets and the portal answer `upstream_error` for every user who already has a mapping. Use a new Firebase project for live ([Separate projects](#separate-projects)). If you must keep one project:
