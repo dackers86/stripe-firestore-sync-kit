@@ -41,7 +41,7 @@ The published package carries an `npm-shrinkwrap.json`, which pins the exact ver
 ## 1. Stripe Dashboard
 
 1. Switch the Dashboard to the sandbox (test mode) and find the test secret key on the API keys page (https://dashboard.stripe.com/apikeys). Keys in a sandbox start with `sk_test_`. [^stripe-keys]
-2. Create the webhook endpoint (see step 3) and note its signing secret, which starts with `whsec_`. A signing secret belongs to one endpoint, not to the account.
+2. Create the webhook endpoint (see step 3) and note its signing secret, which starts with `whsec_`. A signing secret belongs to one endpoint, not to the account. With the function kit, the endpoint can only be created after the first deploy: see [first deploy](function-kit-setup.md#first-deploy).
 3. For `invoice.upcoming`: Stripe sends it a number of days before a renewal that is set under **Upcoming renewal events** in the billing settings. The documentation names the setting and gives no default number of days. It is not sent for invoices that are sent by email (`collection_method=send_invoice`). [^stripe-sub-webhooks]
 4. For entitlements and the catalogue: create the products, prices and, if you use them, entitlement features in the sandbox. The kit only reads them.
 
@@ -105,7 +105,7 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 | Invoices (`createInvoiceHandlers`)                | `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required`, `invoice.voided`, `invoice.marked_uncollectible`, `invoice.upcoming`                                                                                                                                                                                                                                                                                                                                                                                     |
 | Entitlements (`createEntitlementHandlers`)        | `entitlements.active_entitlement_summary.updated`, `customer.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Catalogue (`createCatalogueHandlers`)             | `product.created`, `product.updated`, `product.deleted`, `price.created`, `price.updated`, `price.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Customer records and tax IDs                      | `createCustomerRecordHandlers({ stripe: createCustomerRecordsStripeClient(key), customers: createFirestoreCustomerRecordStore(db) })` added to the registry; the tax ID events are handled when the Stripe client has `taxIds.list`, which `createCustomerRecordsStripeClient` does; the customer events then also list the tax IDs and write them with the customer fields (a failed list call answers 500 with nothing written), and a tax ID event writes only to a customer record that already exists (otherwise it is skipped as `unknown_customer`) | you add it |
+| Customer records and tax IDs (you add it)         | `createCustomerRecordHandlers({ stripe: createCustomerRecordsStripeClient(key), customers: createFirestoreCustomerRecordStore(db) })` added to the registry; the tax ID events are handled when the Stripe client has `taxIds.list`, which `createCustomerRecordsStripeClient` does; the customer events then also list the tax IDs and write them with the customer fields (a failed list call answers 500 with nothing written), and a tax ID event writes only to a customer record that already exists (otherwise it is skipped as `unknown_customer`) |
 | Customer records (`createCustomerRecordHandlers`) | `customer.created`, `customer.updated`, `customer.deleted`, `customer.tax_id.created`, `customer.tax_id.updated`, `customer.tax_id.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 **Entitlements and a deleted customer.** Stripe says deleting a customer cancels its subscriptions ([delete a customer](https://docs.stripe.com/api/customers/delete)). The entitlement handlers then empty the features stored for that customer, in every record that names it (up to 10,000; with more the delivery fails), and mark each `customerDeleted`, so add `customer.deleted` to the webhook endpoint. Records written before this are emptied only when such an event, or a summary event for the customer, arrives: for a customer deleted earlier, resend the event or empty the record yourself.
@@ -270,6 +270,7 @@ import {
   createInvoiceHandlers,
   createWebhookFunction,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+import { info } from 'firebase-functions/logger';
 
 const stripeKey = defineSecret('STRIPE_KEY');
 const webhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
@@ -297,6 +298,9 @@ export const stripeWebhook = onRequest(
     return createWebhookFunction({
       endpointSecret: () => webhookSecret.value(),
       store: createFirestoreEventStore(db),
+      log: (entry) => {
+        info(entry);
+      },
       handlers,
     })(req, res);
   },
@@ -417,7 +421,7 @@ export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
 
 The session link is short-lived: send the user to it at once, and do not store or log it. The function does no rate limiting.
 
-The trigger functions are imported from `firebase-functions/identity`, the path in the code sample of Firebase's Authentication triggers page; its text calls the same subpackage `firebase-functions/v2/identity`, so use the path that matches your `firebase-functions` version. The kit itself imports nothing from `firebase-functions`.
+The trigger functions are imported from `firebase-functions/identity`, the path in the code sample of Firebase's Authentication triggers page; its text calls the same subpackage `firebase-functions/v2/identity`, so use the path that matches your `firebase-functions` version. The library entry imports nothing from `firebase-functions`; the installed function kit does, for its parameters, triggers and logger.
 
 **The Auth user-created trigger is in Preview** in Firebase: no service level and no deprecation policy, delivery at least once, no event for a first sign-in with a custom token, and a failed invocation is not retried unless retry is enabled. The checkout function creates the customer when it is missing, so nothing depends on the trigger. [^firebase-auth-events] The user-deleted trigger is in Preview too, and it does matter for billing: **turn retry on for it** (`onUserDeleted({ retry: true }, ...)`, the `retry` option of a 2nd gen function as Firebase's retries page shows it for another trigger). [^firebase-function-retries] Without retry, one failed run (Stripe or the store unavailable at that moment) drops the event, and the deleted user stays billed, because nothing else cancels their subscriptions: the Auth user is gone, but the mapping and the subscriptions stay. The same happens when a fault lasts longer than the retry window, and when many users are deleted at once with the Admin SDK (`deleteUsers`), which does not fire the trigger: those users' mappings stay and their billing goes on until you end it by hand. Delete users one at a time if the trigger should fire for each. The kit's handler first expires the open Checkout Sessions of the user's customer and cancels its subscription schedules and subscriptions at once, with no final invoice and no refund. **This cannot be undone**; `cancelSubscriptions: false` leaves Stripe as it is, and the user then goes on being billed. It then removes the customer mapping, and leaves payment, invoice, subscription and entitlement records and the Stripe customer. [^firebase-manage-users] See [Customer on user creation](../okf/concepts/auth-customer.md).
 

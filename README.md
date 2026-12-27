@@ -54,6 +54,7 @@ With the library, your own functions wire the parts. A webhook that keeps invoic
 ```ts
 import { onRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
+import { info } from 'firebase-functions/logger';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
@@ -77,6 +78,9 @@ export const stripeWebhook = onRequest(
     const db = getFirestore();
     return createWebhookFunction({
       endpointSecret: () => webhookSecret.value(),
+      log: (entry) => {
+        info(entry);
+      },
       store: createFirestoreEventStore(db),
       handlers: createInvoiceHandlers({
         erased: createFirestoreErasedStore(db, { key: erasedKey.value() }),

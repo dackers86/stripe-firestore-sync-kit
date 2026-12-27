@@ -13,6 +13,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The webhook samples in the README and the installation guide pass a `log` that writes the kit's entries with the Firebase logger, so a wrong or rolled signing secret leaves a `no_match` line. The function kit page has one table of the settings, with each default checked against the source by a test. The setup page gives the order of the first deploy, which creates the webhook endpoint after the first deploy and sets the signing secret after that. The uninstall playbook, the installation guide and the troubleshooting page are corrected on the `expiresAt` of unlinked subscriptions, the imports of the function kit and the mode of a refused event (#815).
+
 - The troubleshooting page and the portal and Checkout concept pages say that `upstream_error` covers any other fault, and that a Stripe refusal (a 400, 401 or 403 answer) is `upstream_rejected`. The price check comment names `upstream_rejected` for a metered price (#768).
 - The guide, the live setup page and the Checkout concept page name `upstream_rejected` where Stripe refuses a request (a missing key permission, a customer without a valid address, a metered price sent to Checkout), and say where to call `assertSupportedPrices`: from a deploy check or a scheduled job, never while a module loads (#768).
 - A project can now name `firestore.catalogue-display.rules` through the package, as it can `firestore.rules` (#789). The file was shipped but missing from the package's `exports`, so a lookup by package path was refused. A test now checks that every rules file in the package is listed.
