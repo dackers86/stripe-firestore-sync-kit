@@ -114,7 +114,7 @@ Each trial claim now has an id. Checkout writes it into the metadata of the sess
 
 Upgrade one version at a time, and read what changed before you deploy:
 
-1. Read the [changelog](../CHANGELOG.md) from your version to the new one. Entries that say breaking change what to change before or with the deploy; the trial claim change is in [the upgrade note above](#upgrade-note-trial-claims).
+1. Read the changelog in the repository (not in the package) from your version to the new one. Entries that say breaking change what to change before or with the deploy; the trial claim change is in [the upgrade note above](#upgrade-note-trial-claims).
 2. Update the package. For a kit installed by name, see [updating](function-kit.md#updating) on the function kit page; for a library in your own functions, install the version you have checked with `npm install <package>@<version> --save`.
 3. Deploy every function that writes the same records together. An instance of an earlier version does not check the revisions of a record, so the ordering rule holds only once no earlier instance is left.
 4. Check the webhook endpoint in the Stripe Dashboard: its recent deliveries should answer `200`.
