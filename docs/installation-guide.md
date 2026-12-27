@@ -239,6 +239,54 @@ Objects created outside the kit, for example in the Stripe Dashboard, need `fire
 
 Not verified: whether Stripe copies a subscription's metadata onto its invoices. The kit reads only the subscription metadata that is present on the invoice, and it does not check that copy.
 
+### Moving existing customers
+
+An app that already has Stripe customers and subscribers starts with an empty mapping and no subscription records: a user's first Checkout would make a second customer, and the user's access would not show until Stripe sends the next event for each subscription, which can be a month or a year away. Move them in with a one-off script, in this order, on a test key first:
+
+1. **Seed the mapping.** For each user, record the customer that is theirs with `store.putIfAbsent(uid, customerId)`. The first writer wins and the call answers the id that is recorded, so an answer that differs from yours means the user already has another customer: stop and look at that user.
+2. **Set the user id on the customer.** Put `firebaseUid` in the customer's metadata (see [linking Stripe objects](#linking-stripe-objects-to-a-user)), unless it already names another user: never overwrite it. The sync reads the user id from the subscription, then from its customer.
+3. **Load every subscription of every status.** List the customer's subscriptions with `status: 'all'`, because Stripe's list leaves out canceled subscriptions otherwise ([list subscriptions](https://docs.stripe.com/api/subscriptions/list)), and send each through the subscription handler you already deploy. The handler takes only the subscription id from the event and fetches the state from Stripe, so a small event that names the id is enough. The claims hook, if you pass one, runs for each write. Running the script again changes nothing, and a newer stored state is kept.
+
+Take the pairs of user and customer from your own records. **Never match a user to a customer by email address alone:** an address is not proof of who owns the account, and a wrong match gives a stranger's subscription to a user. The kit does not look customers up for you.
+
+```js
+// A one-off script. `pairs` comes from your own records: [{ uid, customerId }].
+// `store` is your customer store, `stripe` the Stripe client and `handlers` the registry your webhook already uses.
+const counts = { moved: 0, stopped: 0, subscriptions: 0 };
+for (const { uid, customerId } of pairs) {
+  if ((await store.putIfAbsent(uid, customerId)) !== customerId) {
+    counts.stopped += 1; // the user already has another customer
+    continue;
+  }
+  const customer = await stripe.customers.retrieve(customerId);
+  const named = customer.metadata?.firebaseUid;
+  if (named !== undefined && named !== uid) {
+    counts.stopped += 1; // the customer already names another user
+    continue;
+  }
+  if (named === undefined) {
+    await stripe.customers.update(customerId, { metadata: { firebaseUid: uid } });
+  }
+  for await (const subscription of stripe.subscriptions.list({
+    customer: customerId,
+    status: 'all',
+    limit: 100,
+  })) {
+    await handlers['customer.subscription.updated']({
+      id: `evt_move_${subscription.id}`,
+      type: 'customer.subscription.updated',
+      livemode: subscription.livemode,
+      data: { object: { id: subscription.id } },
+    });
+    counts.subscriptions += 1;
+  }
+  counts.moved += 1;
+}
+console.log(counts); // numbers only: do not log user or customer ids
+```
+
+Pass the erased-user store to the handlers as always, so that a user who was erased is not brought back. Check one user in the Firebase console before you run the whole list. Finding the customer of a user automatically is a separate design, not part of the kit.
+
 ## 4. Firestore rules and the time-to-live policy
 
 Copy the entries of `firestore.rules` (shipped with the package) into your rules and deploy them. [^firestore-rules] A signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing; the event records and the customer mapping are closed to clients; everything else is denied. The kit writes with the Admin SDK, which bypasses the rules. The collections `stripeCheckoutSessions`, `stripeEntitlements`, `stripeProducts` and `stripePrices` fall under the final deny.

@@ -13,6 +13,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The installation guide now has a section on moving existing customers (#820): record each user's customer in the mapping, set `firebaseUid` on the customer, then load the subscriptions of every status through the subscription handler, with a one-off script a test runs. It says never to match a user to a customer by email address alone.
 - The troubleshooting page and the portal and Checkout concept pages say that `upstream_error` covers any other fault, and that a Stripe refusal (a 400, 401 or 403 answer) is `upstream_rejected`. The price check comment names `upstream_rejected` for a metered price (#768).
 - The guide, the live setup page and the Checkout concept page name `upstream_rejected` where Stripe refuses a request (a missing key permission, a customer without a valid address, a metered price sent to Checkout), and say where to call `assertSupportedPrices`: from a deploy check or a scheduled job, never while a module loads (#768).
 - A project can now name `firestore.catalogue-display.rules` through the package, as it can `firestore.rules` (#789). The file was shipped but missing from the package's `exports`, so a lookup by package path was refused. A test now checks that every rules file in the package is listed.
