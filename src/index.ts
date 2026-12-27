@@ -263,6 +263,7 @@ export type { SessionHandlersInput } from './payments/session-handlers.js';
 export { createSessionStripeClient } from './payments/session-stripe-client.js';
 export {
   createSubscriptionClaims,
+  createUserClaimsRefresh,
   defineClaimsConfig,
   MAX_CLAIMS_BYTES,
 } from './claims/subscription-claims.js';
@@ -270,6 +271,9 @@ export type {
   ClaimsConfig,
   ClaimsConfigInput,
   ClaimsLogEntry,
+  UserClaimsOutcome,
+  UserClaimsRefreshInput,
+  UserClaimsRefreshResult,
 } from './claims/subscription-claims.js';
 export type { ClaimsAuth } from './claims/types.js';
 export { createFirestoreEntitlementStore } from './entitlements/firestore-entitlement-store.js';

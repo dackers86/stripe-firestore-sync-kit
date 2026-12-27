@@ -141,25 +141,27 @@ export function entitlementFor(
   return true;
 }
 
-/**
- * An optional hook for the subscription sync (`afterWrite`): after the sync has stored a subscription's state, it works out one custom claim for the
- * user from ALL of the user's stored subscriptions (100 are read first, and a user with more gets one read of up to 10,000) and sets it: `true` or a plan name while at least one of them has an entitled
- * status, and removed when none has. A subscription that is incomplete, expired or cancelled therefore never removes an entitlement that another
- * subscription grants, and the result does not depend on the order of the events. It runs only when the sync stored the state, so a stale event that
- * the sync skipped never touches a claim. Claims are read, changed in the one key this hook owns, and written back whole, because Firebase replaces
- * all claims on a write; nothing is written when the claims already match, and nothing when the result would exceed 1000 bytes (logged as
- * `claims_too_large`). After a write the claim is worked out again, up to three times, so that a subscription stored by a write that ran at the same time
- * is not missed. A user with more than 10,000 stored subscriptions is left unchanged (logged as `subscriptions_truncated`). A user that does not exist in
- * Auth is logged as `user_not_found`. Any other failure throws, so the webhook answers 500 and Stripe delivers the event again.
- * Claims reach the client when its ID token is next refreshed.
- */
-export function createSubscriptionClaims(
-  input: ClaimsConfigInput,
-): (subscription: SubscriptionWritten) => Promise<void> {
-  const config = defineClaimsConfig(input);
-  const log = input.log ?? (() => undefined);
+/** What one run of the claim steps for a user did. */
+export type UserClaimsOutcome =
+  'written' | 'unchanged' | 'user_not_found' | 'claims_too_large' | 'subscriptions_truncated';
 
-  /** The claim for the user now, or 'unknown' when the stored subscriptions cannot be trusted to be all of them. */
+export interface UserClaimsRefreshResult {
+  /**
+   * `written`: the claims were changed. `unchanged`: they already matched and nothing was written. `user_not_found`: Auth does not have the user. `claims_too_large`: the
+   * result would be over 1000 bytes, so nothing was written. `subscriptions_truncated`: the user has more stored subscriptions than the largest read, so nothing was changed.
+   */
+  readonly outcome: UserClaimsOutcome;
+  /** True when the old claim named by `oldClaimName` was present and a write removed it. */
+  readonly removedOldClaim: boolean;
+}
+
+/** The steps of the claims hook for one user id, shared by the hook and by `createUserClaimsRefresh`. */
+function claimsRunner(
+  config: ClaimsConfig,
+  log: (entry: ClaimsLogEntry) => void,
+  oldClaimName: string | undefined,
+) {
+  /** The claim for the user now, or UNKNOWN when the stored subscriptions cannot be trusted to be all of them. */
   const wantedFor = async (uid: string): Promise<string | true | undefined | typeof UNKNOWN> => {
     let { subscriptions, truncated } = await config.subscriptions.listForUser(
       uid,
@@ -178,8 +180,11 @@ export function createSubscriptionClaims(
     return entitlementFor(config, subscriptions);
   };
 
-  /** Writes the claim when it differs. Resolves false when the user does not exist in Auth. */
-  const apply = async (uid: string, wanted: string | true | undefined): Promise<boolean> => {
+  /** Writes the claims when they differ. */
+  const apply = async (
+    uid: string,
+    wanted: string | true | undefined,
+  ): Promise<{ outcome: UserClaimsOutcome; removedOldClaim: boolean }> => {
     let current: Readonly<Record<string, unknown>>;
     try {
       current = (await config.auth.getUser(uid)).customClaims ?? {};
@@ -190,31 +195,110 @@ export function createSubscriptionClaims(
         (error as { code?: unknown }).code === 'auth/user-not-found'
       ) {
         log({ code: 'user_not_found' });
-        return false;
+        return { outcome: 'user_not_found', removedOldClaim: false };
       }
       throw error;
     }
-    if (current[config.claimName] === wanted) return true;
-    const others = Object.entries(current).filter(([key]) => key !== config.claimName);
+    const hasOld = oldClaimName !== undefined && oldClaimName in current;
+    if (current[config.claimName] === wanted && !hasOld) {
+      return { outcome: 'unchanged', removedOldClaim: false };
+    }
+    const others = Object.entries(current).filter(
+      ([key]) => key !== config.claimName && key !== oldClaimName,
+    );
     const next: Record<string, unknown> = Object.fromEntries(
       wanted === undefined ? others : [...others, [config.claimName, wanted]],
     );
     if (Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_CLAIMS_BYTES) {
       log({ code: 'claims_too_large' });
-      return true;
+      return { outcome: 'claims_too_large', removedOldClaim: false };
     }
     await config.auth.setCustomUserClaims(uid, Object.keys(next).length === 0 ? null : next);
-    return true;
+    return { outcome: 'written', removedOldClaim: hasOld };
   };
 
-  return async (subscription) => {
-    const uid = subscription.uid;
+  return async (uid: string): Promise<UserClaimsRefreshResult> => {
     let wanted = await wantedFor(uid);
+    if (wanted === UNKNOWN) return { outcome: 'subscriptions_truncated', removedOldClaim: false };
+    let result: UserClaimsRefreshResult = { outcome: 'unchanged', removedOldClaim: false };
     for (let pass = 0; pass < MAX_PASSES && wanted !== UNKNOWN; pass += 1) {
-      if (!(await apply(uid, wanted))) return;
+      const applied = await apply(uid, wanted);
+      if (applied.outcome === 'user_not_found') return applied;
+      result = {
+        outcome:
+          result.outcome === 'written' || applied.outcome === 'written'
+            ? 'written'
+            : applied.outcome,
+        removedOldClaim: result.removedOldClaim || applied.removedOldClaim,
+      };
       const again = await wantedFor(uid);
-      if (again === wanted) return;
+      if (again === wanted) return result;
       wanted = again;
     }
+    return result;
+  };
+}
+
+/**
+ * An optional hook for the subscription sync (`afterWrite`): after the sync has stored a subscription's state, it works out one custom claim for the
+ * user from ALL of the user's stored subscriptions (100 are read first, and a user with more gets one read of up to 10,000) and sets it: `true` or a plan name while at least one of them has an entitled
+ * status, and removed when none has. A subscription that is incomplete, expired or cancelled therefore never removes an entitlement that another
+ * subscription grants, and the result does not depend on the order of the events. It runs only when the sync stored the state, so a stale event that
+ * the sync skipped never touches a claim. Claims are read, changed in the one key this hook owns, and written back whole, because Firebase replaces
+ * all claims on a write; nothing is written when the claims already match, and nothing when the result would exceed 1000 bytes (logged as
+ * `claims_too_large`). After a write the claim is worked out again, up to three times, so that a subscription stored by a write that ran at the same time
+ * is not missed. A user with more than 10,000 stored subscriptions is left unchanged (logged as `subscriptions_truncated`). A user that does not exist in
+ * Auth is logged as `user_not_found`. Any other failure throws, so the webhook answers 500 and Stripe delivers the event again.
+ * Claims reach the client when its ID token is next refreshed.
+ */
+export function createSubscriptionClaims(
+  input: ClaimsConfigInput,
+): (subscription: SubscriptionWritten) => Promise<void> {
+  const config = defineClaimsConfig(input);
+  const run = claimsRunner(config, input.log ?? (() => undefined), undefined);
+  return async (subscription) => {
+    await run(subscription.uid);
+  };
+}
+
+export interface UserClaimsRefreshInput extends ClaimsConfigInput {
+  /**
+   * A claim name that an earlier configuration used. A run removes it from the user's claims, whatever else it does. Validated like `claimName`: it must also differ from
+   * `claimName`. Absent: no other claim is touched.
+   */
+  readonly oldClaimName?: string;
+}
+
+/**
+ * Works out the claim for ONE user id from the user's stored subscriptions and sets it, with the steps of the claims hook and no subscription write. Give it the same
+ * configuration as the hook (`claimName`, `activeStatuses`, `plans`, `pausedCollection`), so that both give the same claim. Use it for each user after the hook is added
+ * to a project that already has subscribers, or after one of those options was changed. The other claims are kept, nothing is written when the claims already match,
+ * and nothing when the result would exceed 1000 bytes. With `oldClaimName` the same write removes that claim. The result says what happened, so that a loop over users can count it.
+ * A user whose subscriptions cannot all be read (more than 10,000) is left unchanged and reported as `subscriptions_truncated`. A failed read or write throws; nothing is
+ * changed by a failed read. A user id that is not a non-empty string throws a TypeError.
+ */
+export function createUserClaimsRefresh(
+  input: UserClaimsRefreshInput,
+): (uid: string) => Promise<UserClaimsRefreshResult> {
+  const config = defineClaimsConfig(input);
+  const oldClaimName = input.oldClaimName as unknown;
+  if (oldClaimName !== undefined) {
+    if (
+      typeof oldClaimName !== 'string' ||
+      !CLAIM_NAME.test(oldClaimName) ||
+      RESERVED.has(oldClaimName)
+    ) {
+      throw new TypeError('oldClaimName is not a usable claim name');
+    }
+    if (oldClaimName === config.claimName) {
+      throw new TypeError('oldClaimName must differ from claimName');
+    }
+  }
+  const run = claimsRunner(config, input.log ?? (() => undefined), oldClaimName);
+  return (uid) => {
+    if (typeof uid !== 'string' || uid === '') {
+      return Promise.reject(new TypeError('uid must be a non-empty string'));
+    }
+    return run(uid);
   };
 }
