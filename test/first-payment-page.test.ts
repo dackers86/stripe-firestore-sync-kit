@@ -33,7 +33,9 @@ describe('the first-payment page', () => {
     expect(page).toContain('`firebaseUid`');
   });
 
-  it('says that stripe trigger events are skipped with no_user_id', () => {
+  it('says that stripe trigger events are skipped, with the code each handler uses', () => {
+    expect(read('src/subscriptions/sync.ts')).toContain('`no_uid`');
+    expect(page).toContain('`no_uid`');
     expect(page).toContain('`no_user_id`');
     expect(read('src/payments/handlers.ts')).toContain("skipped: 'no_user_id'");
   });
