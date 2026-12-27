@@ -16,7 +16,7 @@ The one-line answer: sign in as a test user, start a Checkout session through th
 
 Call the callable function from your client. Replace `<instance>` with the instance name you chose at install:
 
-```ts
+```js
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
 const createCheckoutSession = httpsCallable(getFunctions(), 'kit-<instance>-createCheckoutSession');
@@ -25,7 +25,7 @@ const { data } = await createCheckoutSession({
   successUrl: 'https://REPLACE_ME.example/done', // must be in CHECKOUT_SUCCESS_URLS
   cancelUrl: 'https://REPLACE_ME.example/cancel', // must be in CHECKOUT_CANCEL_URLS
 });
-window.location.assign((data as { url: string }).url);
+window.location.assign(data.url);
 ```
 
 The function answers with a Checkout page address. A price that is not in the settings, or a page address that is not in the lists, is refused with `failed-precondition`.
