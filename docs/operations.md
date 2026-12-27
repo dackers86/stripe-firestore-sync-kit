@@ -114,12 +114,12 @@ Each trial claim now has an id. Checkout writes it into the metadata of the sess
 
 Upgrade one version at a time, and read what changed before you deploy:
 
-1. Read the changelog in the repository (not in the package) from your version to the new one. Entries that say breaking change what to change before or with the deploy; the trial claim change is in [the upgrade note above](#upgrade-note-trial-claims).
+1. Read the changelog in the repository (not in the package) from your version to the new one. A changelog entry marked "Breaking" says what to change before or with the deploy; the trial claim change is in [the upgrade note above](#upgrade-note-trial-claims).
 2. Update the package. For a kit installed by name, see [updating](function-kit.md#updating) on the function kit page; for a library in your own functions, install the version you have checked with `npm install <package>@<version> --save`.
-3. Deploy every function that writes the same records together. An instance of an earlier version does not check the revisions of a record, so the ordering rule holds only once no earlier instance is left.
+3. Deploy every function that writes the same records together. An instance of an earlier version may order its writes by its own clock and ignore revisions, so the ordering rule holds only once no earlier instance is left. Check in the changelog which versions use revisions.
 4. Check the webhook endpoint in the Stripe Dashboard: its recent deliveries should answer `200`.
 
-No stored record carries a format version, and stored documents need no migration. So no list of versions that are safe to go back to exists: before a rollback, read the breaking entries of the changelog between the two versions.
+No stored record carries a format version. Stored documents need no migration. No list of versions that are safe to go back to exists, so before a rollback, read the breaking entries of the changelog between the two versions.
 
 To roll back, deploy the earlier source with the Firebase CLI as usual. The records the later version wrote stay in Firestore. Deploy every function that uses the trial store together, because an earlier version frees a trial claim by user and price alone.
 
