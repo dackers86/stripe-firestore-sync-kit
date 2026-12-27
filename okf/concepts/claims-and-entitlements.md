@@ -12,6 +12,9 @@ sources:
   - id: stripe-sub-status
     resource: https://docs.stripe.com/api/subscriptions/object
     title: The Subscription object (Stripe API reference)
+  - id: stripe-pause-payment
+    resource: https://docs.stripe.com/billing/subscriptions/pause-payment
+    title: Pause payment collection (Stripe documentation)
   - id: stripe-entitlements
     resource: https://docs.stripe.com/billing/entitlements
     title: Entitlements (Stripe documentation)
@@ -35,6 +38,7 @@ Both parts are optional and do nothing unless they are created and passed in. Ne
 | --- | --- | --- |
 | `claimName` | `subscription` | The one claim the hook owns. Lower case letters, digits and underscores, at most 32, not an OpenID Connect or Firebase reserved name. |
 | `activeStatuses` | `active`, `trialing` | Stripe statuses that count as entitled. Every other status, such as `past_due` or `canceled`, is not entitled. |
+| `pausedCollection` | `entitled` | What a subscription with paused payment collection counts as: `entitled` (it keeps the claim, as before) or `not_entitled` (it does not count). |
 | `plans` | none | Price id to plan name. |
 | `subscriptions` | none | The subscription store that the sync writes to (`createFirestoreSubscriptionStore(db)` or `createMemorySubscriptionStore()`). Its `listForUser` is how the hook reads all of the user's subscriptions. |
 
@@ -44,6 +48,7 @@ Both parts are optional and do nothing unless they are created and passed in. Ne
 - **The 1000 byte limit.** Firebase accepts at most 1000 bytes of custom claims.[^firebase-claims] If the result would be larger, nothing is written and the log line is `claims_too_large`.
 - **A missing user** is logged as `user_not_found` and the event is applied. Any other failure from Auth makes the webhook answer 500, so Stripe delivers the event again and the hook runs again; it is safe to run twice.
 - **All of the user's subscriptions count.** After each stored write the hook reads the user's stored subscriptions (the documents whose `uid` is the user's: 100 are read first, and a user with more gets one read of up to 10,000) and the claim is set while any of them has an entitled status.[^stripe-sub-status] A failed first payment (`incomplete`, later `incomplete_expired`), a cancelled subscription or a subscription that has not been paid therefore never removes an entitlement that another subscription grants, and the result is the same in whatever order the events arrive. The plan name is that of the most recently created entitled subscription whose price is in `plans` (a tie on the creation time goes to the higher subscription id); when none of the entitled subscriptions has a plan the claim is `true`. A subscription stored before the kit kept the creation time counts as the oldest. After it writes the claim the hook works it out again, up to three times in all, so a subscription that another write stored in between is not missed; two writers that run at the same moment can still, rarely, leave the claim of the older read until the next event for the user. A user with more than 10,000 stored subscriptions is left unchanged and logged as `subscriptions_truncated`, and a read of the subscriptions that fails makes the webhook answer 500, so Stripe delivers the event again.
+- **Paused payment collection.** When payment collection of a subscription is paused, Stripe leaves its status as it was, for example `active`, and the customer keeps access unless the application takes it away.[^stripe-pause-payment] By default the hook does the same and keeps the claim. With `pausedCollection: 'not_entitled'` a subscription whose collection is paused (any pause behaviour, with or without a resume time) does not count, so a user whose every entitled subscription is paused has no claim; another subscription of the user that is not paused still grants it. The claim returns when the sync stores the subscription with collection resumed. A custom subscription store tells the hook about a pause with `paused: true` on the subscriptions that `listForUser` returns; a store that leaves the field out is read as not paused, so the hook works as before.
 - **A plan change moves the claim.** When a subscription moves from one price to another, the sync fetches it again, stores the new price ids, and the claim takes the new plan name (`true` when the new price has none). A repeat delivery of the event writes nothing, and a different event that reports the same state writes no claim.[^stripe-sub-status]
 - **When the client sees it.** Claims reach the client when its ID token is next refreshed, at sign-in or when an older token expires, or at once if the client forces a refresh.[^firebase-claims]
 
@@ -61,10 +66,11 @@ The entitlements are stored; they do not set a claim. A claim from entitlements 
 
 ## What the tests cover
 
-With a fake Firebase Auth, a fake Stripe client and a fake Firestore, and, for the entitlement store, on the Firestore emulator. Checked: a paid subscription sets the claim, a cancelled one clears it, a trial counts, other claims are kept, the 1000 byte limit, a repeat, an out of order delivery, a failing Auth call followed by a retry, and the same for entitlements. Not verified: the Firebase Auth emulator, a real Firebase project, and a live Stripe account. The Stripe page that describes the entitlement summary object does not exist at the address tried, so the summary's fields come from the example in the guide.
+With a fake Firebase Auth, a fake Stripe client and a fake Firestore, and, for the entitlement store, on the Firestore emulator. Checked: a paid subscription sets the claim, a cancelled one clears it, a trial counts, a paused collection keeps or removes the claim as configured, other claims are kept, the 1000 byte limit, a repeat, an out of order delivery, a failing Auth call followed by a retry, and the same for entitlements. Not verified: the Firebase Auth emulator, a real Firebase project, and a live Stripe account. The Stripe page that describes the entitlement summary object does not exist at the address tried, so the summary's fields come from the example in the guide.
 
 [^firebase-claims]: Control access with custom claims (Firebase documentation, read 20 Nov 2026).
 [^stripe-sub-status]: The Subscription object, status values (Stripe API reference, read 22 Nov 2026). The page gives `incomplete`, `incomplete_expired`, `trialing`, `active`, `past_due`, `canceled`, `unpaid` and `paused`, and says a first invoice that is not paid within 23 hours moves the subscription to `incomplete_expired`.
+[^stripe-pause-payment]: Pause payment collection (Stripe documentation, read 27 Dec 2026). The page lists the behaviours `keep_as_draft`, `mark_uncollectible` and `void`, says that the subscription's status remains unchanged, and says that the customer retains access to the service during the pause.
 [^stripe-entitlements]: Entitlements (Stripe documentation, read 20 Nov 2026).
 [^stripe-active-entitlement]: List active entitlements (Stripe API reference, read 20 Nov 2026).
 [^stripe-event-types]: Types of events (Stripe API reference, read 20 Nov 2026).
