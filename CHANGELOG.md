@@ -13,6 +13,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A dispute for a payment with no stored document now waits for it for a week counted from the charge, as a refund does (#821). It was counted from when the dispute was opened, so a dispute on an older payment was held for longer than a refund on the same payment. The handler reads the dispute's charge to do this, one more read when the dispute names its payment.
 - A subscription that moves to another user now keeps the user it left until that user's `afterWrite` run has succeeded (#825). Before, a failed run for the old user was not repeated when Stripe delivered the event again, so the old user could keep a claim for a subscription they no longer had. The stored subscription has a `movedFrom` list while a user waits, and the stores have an optional `settleMoved`; a custom store without it behaves as before.
 - The function kit pages named `.env.local` for the deploy settings, a file the Firebase CLI reads only for the emulator, so a deployed function ran with the defaults and `ENFORCE_APP_CHECK` set there had no effect. They now name the instance's `.env` file, and the App Check step has a check that a call without a token is refused (#812).
 - The troubleshooting page and the portal and Checkout concept pages say that `upstream_error` covers any other fault, and that a Stripe refusal (a 400, 401 or 403 answer) is `upstream_rejected`. The price check comment names `upstream_rejected` for a metered price (#768).
