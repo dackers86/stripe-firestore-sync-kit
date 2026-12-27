@@ -13,6 +13,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The function kit pages named `.env.local` for the deploy settings, a file the Firebase CLI reads only for the emulator, so a deployed function ran with the defaults and `ENFORCE_APP_CHECK` set there had no effect. They now name the instance's `.env` file, and the App Check step has a check that a call without a token is refused (#812).
 - The troubleshooting page and the portal and Checkout concept pages say that `upstream_error` covers any other fault, and that a Stripe refusal (a 400, 401 or 403 answer) is `upstream_rejected`. The price check comment names `upstream_rejected` for a metered price (#768).
 - The guide, the live setup page and the Checkout concept page name `upstream_rejected` where Stripe refuses a request (a missing key permission, a customer without a valid address, a metered price sent to Checkout), and say where to call `assertSupportedPrices`: from a deploy check or a scheduled job, never while a module loads (#768).
 - A project can now name `firestore.catalogue-display.rules` through the package, as it can `firestore.rules` (#789). The file was shipped but missing from the package's `exports`, so a lookup by package path was refused. A test now checks that every rules file in the package is listed.
