@@ -17,9 +17,14 @@ The one-line answer: sign in as a test user, start a Checkout session through th
 Call the callable function from your client. Replace `<instance>` with the instance name you chose at install:
 
 ```js
+import { getApp } from 'firebase/app';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
-const createCheckoutSession = httpsCallable(getFunctions(), 'kit-<instance>-createCheckoutSession');
+// Replace us-central1 with the region you gave the instance, its FUNCTION_DEFAULT_REGION setting.
+const createCheckoutSession = httpsCallable(
+  getFunctions(getApp(), 'us-central1'),
+  'kit-<instance>-createCheckoutSession',
+);
 const { data } = await createCheckoutSession({
   priceId: 'price_REPLACE_ME', // a test-mode price from your settings
   successUrl: 'https://REPLACE_ME.example/done', // must be in CHECKOUT_SUCCESS_URLS
@@ -27,6 +32,8 @@ const { data } = await createCheckoutSession({
 });
 window.location.assign(data.url);
 ```
+
+The client and the functions must use the same region: `getFunctions` takes it as its second argument, as [Firebase's reference](https://firebase.google.com/docs/reference/js/functions) describes. A wrong region is not found by the call, so check it first.
 
 The function answers with a Checkout page address. A price that is not in the settings, or a page address that is not in the lists, is refused with `failed-precondition`.
 
