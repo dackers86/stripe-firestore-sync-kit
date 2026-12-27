@@ -250,7 +250,16 @@ An app that already has Stripe customers and subscribers starts with an empty ma
 3. **Set the user id on the customer.** Put `firebaseUid` in the customer's metadata (see [linking Stripe objects](#linking-stripe-objects-to-a-user)) when it has none. The sync reads the user id from the subscription, then from its customer.
 4. **Load every subscription of every status.** List the customer's subscriptions with `status: 'all'`, because Stripe's list leaves out canceled subscriptions otherwise ([list subscriptions](https://docs.stripe.com/api/subscriptions/list)), and send each through the subscription handler you already deploy. The handler takes only the subscription id from the event and fetches the state from Stripe, so a small event that names the id is enough. The claims hook, if you pass one, runs for each write. Running the script again changes nothing, and a newer stored state is kept.
 
-A stopped pair leaves no mapping and no metadata behind, so you can fix your records and run the script again. The mapping is first-writer-wins: if a wrong one was made earlier, remove it with `store.remove(uid)` (the kit's stores both have it; Stripe is not touched), then run the script again with the right customer.
+A stopped pair leaves no mapping and no metadata behind, so you can fix your records and run the script again.
+
+**If a wrong link was made earlier** (a user was linked to a customer that belongs to someone else), the mapping is only one of the places that name the user. The customer's metadata, the stored subscription records and the user's claims name them too, so undo all of them, in this order:
+
+1. Remove the mapping with `store.remove(uid)`. Both kit stores have it, and Stripe is not touched.
+2. Set `firebaseUid` on the wrong customer to the user who really owns it. Do the same on any of its subscriptions whose own metadata names the wrong user, because the subscription's metadata is read before the customer's. Do not just clear it: when a subscription has no user id, the sync keeps the user already stored for the same customer, so the old record would stay.
+3. Send each subscription of that customer through the subscription handler again (the loop in step 4). The stored record moves to the real owner, and the claims hook, if you pass one, runs for the real owner and for the user it left, so the wrong user's access is worked out again.
+4. Run the script again for the first user with the right customer.
+
+If the customer belongs to no user of yours, the kit has no step that deletes a stored subscription record or a claim. Remove that user's subscription document and claim by hand, in the Firebase console or with the Admin SDK.
 
 Take the pairs of user and customer from your own records. **Never match a user to a customer by email address alone:** an address is not proof of who owns the account, and a wrong match gives a stranger's subscription to a user. The kit does not look customers up for you.
 
