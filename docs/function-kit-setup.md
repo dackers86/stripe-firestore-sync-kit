@@ -85,7 +85,7 @@ Settings and secrets are read when a request arrives. A missing or wrong value m
 
 The webhook endpoint needs the address of the deployed function, and the function needs the endpoint's signing secret. So the first deploy goes in this order:
 
-1. Write the settings in the instance's `.env` file (step 4 of the setup) and create the secrets (step 5). Create each secret before the first deploy: a deploy that finds no secret of that name creates an empty one, which has no value to read. The endpoint does not exist yet, so give `STRIPE_WEBHOOK_SECRET` a placeholder of the right shape, `whsec_PLACEHOLDER`. The kit answers `misconfigured` for any other shape.
+1. Write the settings in the instance's `.env` file (step 4 of the setup) and create the secrets (step 5). Create each secret before the first deploy: a deploy that finds no secret of that name creates an empty one, which has no value to read. The endpoint does not exist yet, so give `STRIPE_WEBHOOK_SECRET` a placeholder of the right shape, `whsec_REPLACE_ME`. The kit answers `misconfigured` for any other shape.
 2. Deploy the instance: `firebase deploy --only functions:<instance>`.
 3. Create the webhook endpoint in Stripe at the address of `kit-<instance>-stripeWebhook`, with the event types of the [installation guide](installation-guide.md#3-the-webhook-endpoint), and copy its signing secret, which starts with `whsec_`.
 4. Replace the value of `STRIPE_WEBHOOK_SECRET` with that secret: `firebase functions:secrets:set` for a name of your own, or a new version of the secret for a `kit-<instance>-` name, without a trailing line break. Then deploy the instance again, because a changed secret reaches the functions only on a deploy.
