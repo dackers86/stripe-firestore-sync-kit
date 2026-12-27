@@ -17,6 +17,7 @@ import { evaluateOtherWorkflow } from './workflow-guard.mjs';
 /** The documents that are packed: the installation guide and every page that the packaged documents link to, followed transitively. */
 const DOCUMENTS = [
   'docs/installation-guide.md',
+  'docs/first-payment-test-mode.md',
   'docs/features.md',
   'docs/client-readable-catalogue.md',
   'docs/user-erasure.md',
