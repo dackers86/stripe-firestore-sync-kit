@@ -62,6 +62,6 @@ Use a Checkout run as in the steps above instead. `stripe trigger` is useful onl
 
 ## What this page does not cover
 
-- The emulator run of the [test app](../test-app/README.md) and the [quickstart](quickstart.md).
+- The emulator run of the test app and the quickstart, which are in the repository and not in the package.
 - Refunds, disputes and the billing portal. The [installation guide](installation-guide.md) covers them.
 - Live mode. Do not start it with a live key until the test run has passed and the App Check setting is on (see [the App Check section](function-kit-setup.md#app-check-and-the-cap-on-instances)).
