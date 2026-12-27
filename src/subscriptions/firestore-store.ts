@@ -132,6 +132,9 @@ export function createFirestoreSubscriptionStore(
               ? priceIds.filter((p): p is string => typeof p === 'string')
               : [],
             createdMs: millisOf(data['created']),
+            ...(typeof data['pauseCollection'] === 'object' && data['pauseCollection'] !== null
+              ? { paused: true }
+              : {}),
           },
         ];
       });

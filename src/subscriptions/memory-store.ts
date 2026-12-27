@@ -96,6 +96,7 @@ export function createMemorySubscriptionStore(): MemorySubscriptionStore {
           status: doc.status,
           priceIds: doc.priceIds,
           createdMs: doc.created?.getTime() ?? 0,
+          ...(doc.pauseCollection === null ? {} : { paused: true }),
         })),
         truncated: own.length > limit,
       });
