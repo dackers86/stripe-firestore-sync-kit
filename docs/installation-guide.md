@@ -305,7 +305,7 @@ export const stripeWebhook = onRequest(
 
 The checkout function calls `createCheckoutSession` with the signed-in user's id from the platform's verified auth context, never from the request data. The Auth trigger and the optional parts follow in step 6.
 
-**Checkout function sample.** The function below takes the user id from the verified sign-in and the price, a return url and the user's own cancel url from the request. It answers each refusal of `createCheckoutSession` with a Firebase error code, and on success it returns only the Checkout url. The function does no rate limiting.
+**Checkout function sample.** The function below takes the user id from the verified sign-in and the price, a return url and the user's own cancel url from the request. It answers each refusal of `createCheckoutSession` with a Firebase error code, and on success it returns only the Checkout url. The function does no rate limiting. It passes `erased`, the store of erased users, so that a user who was erased and still holds a sign-in token is refused with `user_erased` (see [a sign-in token from before the erasure](user-erasure.md#a-sign-in-token-from-before-the-erasure)); the function lists the erasure key in its `secrets`.
 
 ```ts
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
@@ -315,11 +315,13 @@ import { getFirestore } from 'firebase-admin/firestore';
 import {
   createCheckoutSession,
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createStripeClient,
   type CheckoutErrorCode,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // the same secret the erasure and the webhook function use
 
 initializeApp();
 
@@ -344,7 +346,7 @@ const ANSWER: Record<CheckoutErrorCode, FunctionsCode> = {
   upstream_rejected: 'failed-precondition',
 };
 
-export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) => {
+export const createCheckout = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as {
     priceId?: unknown;
     successUrl?: unknown;
@@ -353,6 +355,7 @@ export const createCheckout = onCall({ secrets: [stripeKey] }, async (request) =
   const checkout = createCheckoutSession({
     stripe: createStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     prices: { price_REPLACE_ME: 'subscription' },
     successUrls: ['https://app.example.com/checkout/done'],
     cancelUrls: ['https://app.example.com/checkout/cancel'],
@@ -394,19 +397,22 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   createFirestoreCustomerStore,
+  createFirestoreErasedStore,
   createPortalSession,
   createPortalStripeClient,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // the same secret the erasure and the webhook function use
 
 initializeApp();
 
-export const openPortal = onCall({ secrets: [stripeKey] }, async (request) => {
+export const openPortal = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
   const data = request.data as { returnUrl?: unknown } | null;
   const portal = createPortalSession({
     stripe: createPortalStripeClient(stripeKey.value()),
     store: createFirestoreCustomerStore(getFirestore()),
+    erased: createFirestoreErasedStore(getFirestore(), { key: erasedKey.value() }),
     returnUrls: ['https://app.example.com/account'],
   });
   const result = await portal({ uid: request.auth?.uid, returnUrl: data?.returnUrl });

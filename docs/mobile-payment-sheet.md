@@ -14,6 +14,7 @@ import {
 const paymentSheet = createPaymentSheet({
   stripe: createPaymentSheetStripeClient(process.env.STRIPE_TEST_SECRET_KEY),
   store: createMemoryCustomerStore(),
+  erased, // the store of erased users, as in the erasure page: it refuses an erased user's old sign-in token
   prices: { price_123: 'payment' }, // the price allowlist, as for Checkout
   quantities: { price_123: 1 }, // optional: chosen by the server
 });
@@ -92,6 +93,7 @@ import {
 const subscriptionSheet = createSubscriptionSheet({
   stripe: createSubscriptionSheetStripeClient(process.env.STRIPE_TEST_SECRET_KEY),
   store: customerStore, // the same customer store as Checkout and the payment sheet
+  erased, // the same erased-user store as Checkout
   prices: { price_456: 'subscription' }, // the same allowlist; only subscription-mode entries are used here
   quantities: { price_456: 1 }, // optional
   trialDays: { price_456: 14 }, // optional: a trial from 1 to 730 days, given once per user and price
