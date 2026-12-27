@@ -57,7 +57,7 @@ Keep the `.npmrc`: a later plain `npm install` in this folder, such as one a too
 }
 ```
 
-5. Write the settings in `function-kits/stripe/config-stripe/.env.local`. The emulator writes any missing defaults into the same file:
+5. Write the settings in `function-kits/stripe/config-stripe/.env`. Deploy reads this file; the emulator reads it too, and it writes any missing defaults into `.env.local`, which deploy does not read:
 
 ```text
 SUBSCRIPTION_PRICE_IDS=price_REPLACE_ME
@@ -154,7 +154,7 @@ A kit instance deploys its functions with the prefix `kit-<instance>-`. For an i
 
 Read the changelog of the new version first.
 
-- A kit installed by name: in `function-kits/<kit>/source` run `npm outdated` to see the newer version, `npm update <package> --save` to take it (for a new major version, `npm update <package>@latest --save`), then deploy the instance again with `firebase deploy --only functions:<instance>` ([updating a kit](https://firebase.google.com/docs/extensions/migration-best-practices)).
+- A kit installed by name: in `function-kits/<kit>/source` run `npm outdated` to see the newer version, `npm install <package>@next --save` to take the newest release on the next tag (or `npm install <package>@<version> --save` for a set version; `npm update <package>@latest` is refused by npm with `EUPDATEARGS`), then deploy the instance again with `firebase deploy --only functions:<instance>` ([updating a kit](https://firebase.google.com/docs/extensions/migration-best-practices)).
 - A kit installed from a folder that `npm run kit:bundle` wrote: write a new folder with the new version of the repository, install it as above and deploy the instance again.
 
 The settings of the instance stay in its config folder.

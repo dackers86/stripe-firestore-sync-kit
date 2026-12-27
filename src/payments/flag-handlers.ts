@@ -261,15 +261,18 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     if ('skipped' in first) return first;
     const { dispute } = first;
     let paymentId: string | null = dispute.payment_intent;
-    if (paymentId === null && CHARGE_ID.test(dispute.charge)) {
+    // The week is counted from the charge, as for a refund: a dispute is opened after the payment, so counting from the dispute would hold an old payment for longer.
+    let paidAt = dispute.created;
+    if (CHARGE_ID.test(dispute.charge)) {
       const charge = await input.stripe.charges.retrieve(dispute.charge);
       const chargeRefused = modeRefusal(charge.livemode, mode);
       if (chargeRefused !== undefined) return { skipped: chargeRefused };
-      paymentId = charge.payment_intent;
+      paidAt = charge.created;
+      paymentId ??= charge.payment_intent;
     }
     if (typeof paymentId !== 'string' || !PAYMENT_ID.test(paymentId))
       return { skipped: 'no_payment_id' };
-    return flag(paymentId, dispute.created, async () => {
+    return flag(paymentId, paidAt, async () => {
       const again = await readDispute(id);
       return 'skipped' in again ? again : again.flags;
     });
