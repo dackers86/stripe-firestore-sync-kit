@@ -117,7 +117,7 @@ describe('a subscription that moves to another user', () => {
     expect(users.get('user_b')).toEqual({});
   });
 
-  it('does not repeat the hook for the old user when its run failed and the event is delivered again', async () => {
+  it('repeats the hook for the old user when its run failed, until it succeeds once', async () => {
     const { state, hooked, run } = setup();
     await run();
     state.current = snapshot({ uid: 'user_b' });
@@ -128,7 +128,83 @@ describe('a subscription that moves to another user', () => {
     };
     await expect(run(failing)).rejects.toThrow('auth down');
     hooked.length = 0;
-    await run(failing);
+    await expect(run(failing)).rejects.toThrow('auth down');
     expect(hooked).toEqual(['user_b']);
+    hooked.length = 0;
+    await run();
+    expect(hooked).toEqual(['user_b', 'user_a']);
+    hooked.length = 0;
+    await run();
+    expect(hooked).toEqual(['user_b']);
+  });
+
+  it('repeats both hooks when the run for the new user failed first', async () => {
+    const { state, hooked, run } = setup();
+    await run();
+    hooked.length = 0;
+    state.current = snapshot({ uid: 'user_b' });
+    const failing = (s: SubscriptionWritten) => {
+      if (s.uid === 'user_b') return Promise.reject(new Error('auth down'));
+      hooked.push(s.uid);
+      return Promise.resolve();
+    };
+    await expect(run(failing)).rejects.toThrow('auth down');
+    expect(hooked).toEqual([]);
+    await run();
+    expect(hooked).toEqual(['user_b', 'user_a']);
+  });
+
+  it('keeps every user it left while their runs fail, and drops the one it comes back to', async () => {
+    const { state, hooked, run } = setup();
+    await run();
+    const failingFor =
+      (...uids: string[]) =>
+      (s: SubscriptionWritten) => {
+        if (uids.includes(s.uid)) return Promise.reject(new Error('auth down'));
+        hooked.push(s.uid);
+        return Promise.resolve();
+      };
+    state.current = snapshot({ uid: 'user_b' });
+    await expect(run(failingFor('user_a'))).rejects.toThrow('auth down');
+    state.current = snapshot({ uid: 'user_c' });
+    await expect(run(failingFor('user_a', 'user_b'))).rejects.toThrow('auth down');
+    hooked.length = 0;
+    await run();
+    expect(hooked).toEqual(['user_c', 'user_a', 'user_b']);
+    hooked.length = 0;
+    state.current = snapshot({ uid: 'user_a' });
+    await expect(run(failingFor('user_c'))).rejects.toThrow('auth down');
+    hooked.length = 0;
+    await run();
+    expect(hooked).toEqual(['user_a', 'user_c']);
+  });
+
+  it('does not run the hook for an erased user, and does not keep waiting for it', async () => {
+    const { state, hooked, erased, run } = setup();
+    await run();
+    state.current = snapshot({ uid: 'user_b' });
+    await erased.mark('user_a');
+    const failing = (s: SubscriptionWritten) => {
+      if (s.uid === 'user_b') return Promise.reject(new Error('auth down'));
+      hooked.push(s.uid);
+      return Promise.resolve();
+    };
+    await expect(run(failing, true)).rejects.toThrow('auth down');
+    hooked.length = 0;
+    await run(undefined, true);
+    expect(hooked).toEqual(['user_b']);
+    hooked.length = 0;
+    await run(undefined, true);
+    expect(hooked).toEqual(['user_b']);
+  });
+
+  it('keeps the earlier behaviour for a store that cannot keep the mark: one try for the user it left', async () => {
+    const plain = setup({ hideStoredUser: true });
+    await plain.run();
+    plain.state.current = snapshot({ uid: 'user_b' });
+    plain.hooked.length = 0;
+    await plain.run();
+    await plain.run();
+    expect(plain.hooked).toEqual(['user_b', 'user_b']);
   });
 });
