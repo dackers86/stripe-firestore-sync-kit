@@ -505,7 +505,7 @@ The trigger functions are imported from `firebase-functions/identity`, the path 
 
 **Refunds and disputes do not change access.** The kit writes the refund and dispute fields on the payment or invoice record (`refunded`, `amountRefunded`, `fullyRefunded`, `disputed` and the dispute status). It changes no access: payment status, subscription records and entitlements follow only what Stripe reports. Your app must remove access itself, using these fields, when a refund or dispute should end a purchase. Stripe's [refunds](https://docs.stripe.com/refunds) reference describes the refund and dispute events; it does not say how an app should treat access.
 
-**Claims.** The hook sets one custom claim per user, `subscription` by default, to `true` or a plan name when the subscription status is in `activeStatuses`, and removes it otherwise. It keeps the user's other claims and refuses to write more than 1000 bytes in total. [^firebase-claims]
+**Claims.** The hook sets one custom claim per user, `subscription` by default, to `true` or a plan name when the subscription status is in `activeStatuses`, and removes it otherwise. It keeps the user's other claims and refuses to write more than 1000 bytes in total. [^firebase-claims] A subscription whose payment collection is paused keeps its status in Stripe, so by default it keeps the claim; set `pausedCollection` to `not_entitled` to remove the claim while collection is paused, and the claim returns when collection resumes. [^stripe-pause-payment]
 
 ## 7. Parameters
 
@@ -663,13 +663,14 @@ The request carries `uid` (from the verified auth context, with the same rule as
 
 ### Claims (`createSubscriptionClaims`)
 
-| Option           | Label              | Description                                                                                                                                | Validation                                                                                                              | Default              |
-| ---------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `auth`           | Firebase Auth      | The `Auth` of `firebase-admin`.                                                                                                            | must provide `getUser` and `setCustomUserClaims`                                                                        | none                 |
-| `subscriptions`  | Subscription store | The store the sync writes to (`createFirestoreSubscriptionStore(db)`); the claim is worked out from all of the user's subscriptions in it. | must provide `listForUser`                                                                                              | none                 |
-| `claimName`      | Claim name         | The one claim this hook owns.                                                                                                              | lower case letter first, then up to 31 lower case letters, digits or `_`; not a name OpenID Connect or Firebase reserve | `subscription`       |
-| `activeStatuses` | Active statuses    | Stripe statuses that count as entitled.                                                                                                    | non-empty list of words of 1 to 30 lower case letters or `_`                                                            | `active`, `trialing` |
-| `plans`          | Plans              | Price id to plan name; the claim holds the plan name instead of `true`.                                                                    | price ids as above; names 1 to 40 characters of `A-Za-z0-9_.-`                                                          | none                 |
+| Option             | Label              | Description                                                                                                                                | Validation                                                                                                              | Default              |
+| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `auth`             | Firebase Auth      | The `Auth` of `firebase-admin`.                                                                                                            | must provide `getUser` and `setCustomUserClaims`                                                                        | none                 |
+| `subscriptions`    | Subscription store | The store the sync writes to (`createFirestoreSubscriptionStore(db)`); the claim is worked out from all of the user's subscriptions in it. | must provide `listForUser`                                                                                              | none                 |
+| `claimName`        | Claim name         | The one claim this hook owns.                                                                                                              | lower case letter first, then up to 31 lower case letters, digits or `_`; not a name OpenID Connect or Firebase reserve | `subscription`       |
+| `activeStatuses`   | Active statuses    | Stripe statuses that count as entitled.                                                                                                    | non-empty list of words of 1 to 30 lower case letters or `_`                                                            | `active`, `trialing` |
+| `pausedCollection` | Paused collection  | What a subscription with paused payment collection counts as. Stripe leaves its status as it was, so by default it keeps the claim.        | `entitled` or `not_entitled`                                                                                            | `entitled`           |
+| `plans`            | Plans              | Price id to plan name; the claim holds the plan name instead of `true`.                                                                    | price ids as above; names 1 to 40 characters of `A-Za-z0-9_.-`                                                          | none                 |
 
 ### Entitlements, invoices, payments, sessions, flags, catalogue handlers
 
@@ -861,6 +862,8 @@ It prints the type, the time received, `expiresAt` and the outcome `skipped`, an
 [^firebase-function-retries]: Retry asynchronous functions (Cloud Functions for Firebase documentation, read 25 Dec 2026): `retry: true` in the options of a 2nd gen function. The page's example is a Firestore trigger; it does not mention Authentication triggers.
 
 [^firebase-claims]: Control access with custom claims (Firebase documentation, read 20 Nov 2026).
+
+[^stripe-pause-payment]: Pause payment collection (Stripe documentation, read 27 Dec 2026). The page says that the subscription's status remains unchanged, and that the customer retains access to the service during the pause.
 
 [^firebase-task-functions]: Enqueue functions with Cloud Tasks (Cloud Functions for Firebase documentation, read 20 Nov 2026).
 

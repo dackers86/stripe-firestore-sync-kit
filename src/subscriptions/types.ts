@@ -92,6 +92,11 @@ export interface UserSubscription {
   readonly status: string;
   readonly priceIds: readonly string[];
   readonly createdMs: number;
+  /**
+   * True when payment collection of the subscription is paused (Stripe's `pause_collection`, whatever its behaviour). Its status stays as it was, for example `active`.
+   * Absent is read as not paused, so a store that does not give it keeps working.
+   */
+  readonly paused?: boolean;
 }
 
 /** The stored subscriptions of one user. `truncated` is true when the user has more than the `limit` that was asked for; `subscriptions` then holds `limit` of them. */

@@ -6,6 +6,7 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- `createSubscriptionClaims` takes `pausedCollection` (#766): `entitled` (the default, behaviour unchanged) or `not_entitled`, so that a subscription with paused payment collection does not keep the access claim. Stripe leaves the status as it was while collection is paused. The subscription stores tell the hook about a pause with `paused` on what `listForUser` returns; a custom store that leaves it out is read as not paused.
 - The features page says that Stripe Connect events are not supported (the kit does not read the `account` field and makes no Connect call), and says not to add the endpoint to the events of connected accounts.
 - The operations page has an upgrade and rollback section, with the steps for each version and what a rollback leaves behind, and a section on the gone ids the deleted-users check and the catalogue reconcile report. The live setup page explains settings for separate test and live projects, with the `.env.<project-id>` files and the `--project` flag (#833).
 - New page [first payment in test mode](docs/first-payment-test-mode.md) (#832): from a deployed kit to one payment stored in Firestore, with a test card, and why `stripe trigger` events store nothing. The README links to it, and a test checks the page against the source.

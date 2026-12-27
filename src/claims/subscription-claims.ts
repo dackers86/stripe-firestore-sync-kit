@@ -19,6 +19,11 @@ export interface ClaimsConfigInput {
   readonly claimName?: string;
   /** Stripe statuses that count as entitled. Default `active` and `trialing`. */
   readonly activeStatuses?: readonly string[];
+  /**
+   * What a subscription with paused payment collection (`pause_collection`) counts as. Stripe keeps its status as it was, for example `active`, so by default
+   * (`entitled`) it keeps the claim. With `not_entitled` it does not count, and a user whose every entitled subscription is paused has no claim. Default `entitled`.
+   */
+  readonly pausedCollection?: 'entitled' | 'not_entitled';
   /** Price id to plan name. When a price matches, the claim holds the plan name instead of `true`. */
   readonly plans?: Readonly<Record<string, string>>;
   readonly log?: (entry: ClaimsLogEntry) => void;
@@ -29,6 +34,7 @@ export interface ClaimsConfig {
   readonly subscriptions: Pick<SubscriptionStore, 'listForUser'>;
   readonly claimName: string;
   readonly activeStatuses: readonly string[];
+  readonly pausedCollection: 'entitled' | 'not_entitled';
   readonly plans: Readonly<Record<string, string>>;
 }
 
@@ -87,26 +93,43 @@ export function defineClaimsConfig(input: ClaimsConfigInput): ClaimsConfig {
   if (activeStatuses.length === 0 || activeStatuses.some((s) => !/^[a-z_]{1,30}$/.test(s))) {
     throw new TypeError('activeStatuses must be a list of Stripe status words');
   }
+  const pausedCollection: unknown = input.pausedCollection ?? 'entitled';
+  if (pausedCollection !== 'entitled' && pausedCollection !== 'not_entitled') {
+    throw new TypeError("pausedCollection must be 'entitled' or 'not_entitled'");
+  }
   const plans = input.plans ?? {};
   for (const [price, plan] of Object.entries(plans)) {
     if (!/^price_[A-Za-z0-9_]{1,200}$/.test(price) || !PLAN_NAME.test(plan)) {
       throw new TypeError('plans must map price ids to short plan names');
     }
   }
-  return { auth: input.auth, subscriptions: input.subscriptions, claimName, activeStatuses, plans };
+  return {
+    auth: input.auth,
+    subscriptions: input.subscriptions,
+    claimName,
+    activeStatuses,
+    pausedCollection,
+    plans,
+  };
 }
 
 /**
  * What the claim should be for a user's stored subscriptions: undefined when none is entitled, else the plan name of the most recently created entitled
  * subscription whose prices map to a plan (a tie on the creation time goes to the higher subscription id), else `true`. The result does not depend on the
- * order of the list, so it does not depend on the order in which events arrived.
+ * order of the list, so it does not depend on the order in which events arrived. With `pausedCollection: 'not_entitled'` a subscription whose payment
+ * collection is paused does not count, whatever its status.
  */
 export function entitlementFor(
-  config: Pick<ClaimsConfig, 'activeStatuses' | 'plans'>,
+  config: Pick<ClaimsConfig, 'activeStatuses' | 'plans'> &
+    Partial<Pick<ClaimsConfig, 'pausedCollection'>>,
   subscriptions: readonly UserSubscription[],
 ): string | true | undefined {
   const entitled = subscriptions
-    .filter((s) => config.activeStatuses.includes(s.status))
+    .filter(
+      (s) =>
+        config.activeStatuses.includes(s.status) &&
+        !(config.pausedCollection === 'not_entitled' && s.paused === true),
+    )
     .sort((a, b) => b.createdMs - a.createdMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   if (entitled.length === 0) return undefined;
   for (const subscription of entitled) {
