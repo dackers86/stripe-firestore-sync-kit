@@ -13,6 +13,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The live setup page now says how to move a project from a test key to a live key without leaving users with paid access (#810): disable the test webhook endpoint first, then remove only the kit's claim from every user and keep their other claims, and note that a signed-in user keeps the old claim until the token is refreshed. A test holds the page to this and runs the sample script.
 - The pasted checkout, portal and payment sheet samples now pass `erased` (#809), as the erasure page says. Before, a user who was erased and still held a sign-in token could be sent to Checkout or the portal from a sample taken as it was. A test holds these samples to it.
 - A dispute for a payment with no stored document now waits for it for a week counted from the charge, as a refund does (#821). It was counted from when the dispute was opened, so a dispute on an older payment was held for longer than a refund on the same payment. The handler reads the dispute's charge to do this, one more read when the dispute names its payment.
 - A subscription that moves to another user now keeps the user it left until that user's `afterWrite` run has succeeded (#825). Before, a failed run for the old user was not repeated when Stripe delivered the event again, so the old user could keep a claim for a subscription they no longer had. The stored subscription has a `movedFrom` list while a user waits, and the stores have an optional `settleMoved`; a custom store without it behaves as before.
