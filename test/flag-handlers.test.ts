@@ -196,7 +196,11 @@ describe('charge.refunded', () => {
     const old = intent({ created: NOW_S - 8 * 24 * 3600 });
     const opened = dispute({ created: NOW_S - 8 * 24 * 3600 });
     const { send, events, logs } = setup(
-      { intents: { pi_test_0001: old }, disputes: { dp_test_0001: opened } },
+      {
+        intents: { pi_test_0001: old },
+        charges: { ch_test_0001: charge({ created: NOW_S - 8 * 24 * 3600 }) },
+        disputes: { dp_test_0001: opened },
+      },
       false,
     );
     expect(
@@ -246,7 +250,7 @@ describe('charge.dispute.created', () => {
     const { send, db, calls } = setup();
     const r = await send('evt_test_d1', 'charge.dispute.created', { id: 'dp_test_0001' });
     expect(r.body).toEqual({ received: true, outcome: 'applied' });
-    expect(calls).toEqual(['dispute:dp_test_0001', 'dispute:dp_test_0001']);
+    expect(calls).toEqual(['dispute:dp_test_0001', 'charge:ch_test_0001', 'dispute:dp_test_0001']);
     expect(db.docs.get(DOC)).toEqual({ ...PAYMENT, disputed: true });
   });
 
