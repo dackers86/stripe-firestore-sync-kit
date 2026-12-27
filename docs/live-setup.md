@@ -88,7 +88,10 @@ An event recorded as `skipped`, for example for a missing user id, is not run ag
 
 - Create the time-to-live policy for `expiresAt` on each event collection you use; see section 4 of the [deployment checklist](deployment-checklist.md). It removes event records only.
 - Firestore can take daily and weekly backups, kept for up to 14 weeks, and a restore writes to a new database; a backup does not include time-to-live policies, so create them again ([backups](https://firebase.google.com/docs/firestore/backups)). Point-in-time recovery reaches back up to 7 days ([point-in-time recovery](https://firebase.google.com/docs/firestore/pitr)).
-- After a restore, records are as old as the copy. Bring them up to date with a backfill, as far back as Stripe still lists events.
+- After a restore, records are as old as the copy. Bring them up to date in this order:
+  1. **Repeat the erasures first.** A user erased after the backup comes back with their records, and the restored copy has no erased mark for them, so a backfill would write their records again. The kit keeps no list of erased ids, by design: take the ids from your own deletion log, run `createUserErasure` again for each, and only then continue.
+  2. **Then run the backfill with `undeliveredOnly: false` and `since` set to the time of the backup** (seconds since the epoch). The default lists only events that Stripe counts as undelivered; the events the restore rolled back were delivered, so the default skips exactly the ones you need. With `undeliveredOnly: false` every event of your types since `since` is listed, an event the copy already holds is skipped as a duplicate, and the others are handled. See "Recover missed events" in [operations.md](operations.md).
+  3. **Know the limit.** Stripe lists events of the last 30 days only ([list events](https://docs.stripe.com/api/events/list)), and the backfill never reaches further back. When the backup is older than 30 days, the gap before that is not recovered by an event: read the objects again from Stripe with your own script, or restore a newer copy.
 
 The kit does not back anything up or restore it, and a restore of its records has not been tried.
 
