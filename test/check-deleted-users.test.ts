@@ -446,3 +446,76 @@ describe('a customer store that ignores startAfter', () => {
     ).rejects.toThrow(/startAfter/);
   });
 });
+
+describe('a customer store that is written by hand', () => {
+  /** A store that lists the given mappings in the order given, from after the cursor `startAfter`, in the byte order of the cursors. */
+  const storeOf = (cursors: readonly (string | undefined)[]) => {
+    const inner = createMemoryCustomerStore();
+    return {
+      ...inner,
+      // eslint-disable-next-line @typescript-eslint/require-await -- an async generator is the shape of the listing
+      async *listMappings(options?: { readonly startAfter?: string }) {
+        const from = options?.startAfter === undefined ? -1 : cursors.indexOf(options.startAfter);
+        for (const [n, cursor] of cursors.entries()) {
+          if (n > from)
+            yield { uid: uidOf(n + 1), customerId: customerOf(n + 1), cursor } as {
+              uid: string;
+              customerId: string;
+              cursor: string;
+            };
+        }
+      },
+    };
+  };
+
+  it('fails the run with a clear message when a mapping has no cursor', async () => {
+    const { auth } = authWith(new Set());
+    const store = storeOf([undefined, undefined, undefined]);
+    await expect(createDeletedUsersCheck({ store, auth })({ maxMappings: 2 })).rejects.toThrow(
+      /cursor/,
+    );
+    await expect(
+      createDeletedUsersCheck({ store: storeOf([7 as unknown as string]), auth })(),
+    ).rejects.toThrow(/cursor/);
+  });
+
+  it('follows the byte order of the store for ids above the basic plane, without a false failure', async () => {
+    // U+FF5E comes before U+10000 by bytes, but after it in JavaScript's string order.
+    const cursors = ['a\uFF5E', 'a\u{10000}', 'a\u{1F600}'];
+    const { auth, batches } = authWith(new Set());
+    const store = storeOf(cursors);
+    const check = createDeletedUsersCheck({ store, auth });
+    const first = await check({ maxMappings: 1 });
+    expect(first.next).toBe('a\uFF5E');
+    const second = await check({ maxMappings: 1, startAfter: first.next ?? '' });
+    expect(second.next).toBe('a\u{10000}');
+    const third = await check({ startAfter: second.next ?? '' });
+    expect(third).toMatchObject({ checked: 1, next: null });
+    expect(batches.flat()).toEqual([uidOf(1), uidOf(2), uidOf(3)]);
+  });
+
+  it('still fails when the store lists from before the cursor', async () => {
+    const { auth } = authWith(new Set());
+    const store = {
+      ...storeOf(['a\uFF5E', 'a\u{10000}']),
+      listMappings: () => storeOf(['a\uFF5E', 'a\u{10000}']).listMappings(),
+    };
+    await expect(
+      createDeletedUsersCheck({ store, auth })({ startAfter: 'a\u{10000}' }),
+    ).rejects.toThrow(/startAfter/);
+  });
+});
+
+describe('the memory customer store lists ids above the basic plane in byte order', () => {
+  it('lists, and resumes after a cursor, in the order Firestore gives document ids', async () => {
+    const store = createMemoryCustomerStore();
+    const ids = ['a\u{1F600}', 'a\uFF5E', 'a\u{10000}'];
+    for (const [n, id] of ids.entries()) await store.putIfAbsent(id, customerOf(n + 1));
+    const listed: string[] = [];
+    for await (const m of store.listMappings()) listed.push(m.uid);
+    expect(listed).toEqual(['a\uFF5E', 'a\u{10000}', 'a\u{1F600}']);
+    const after: string[] = [];
+    for await (const m of store.listMappings({ startAfter: 'a\uFF5E' })) after.push(m.uid);
+    expect(after).toEqual(['a\u{10000}', 'a\u{1F600}']);
+  });
+});

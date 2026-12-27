@@ -1,5 +1,6 @@
 import type { ListableCustomerStore, RemovableCustomerStore } from '../checkout/types.js';
 import type { BillingStripeClient } from '../erasure/types.js';
+import { compareByBytes } from '../checkout/cursor-order.js';
 import { isUserId } from '../user-id.js';
 import { createCustomerOnUserDeleted } from './customer-on-user-deleted.js';
 
@@ -46,7 +47,7 @@ export interface CheckDeletedUsersOptions {
 
 /** Which part of the mappings one run covers; with neither field the run reads them all. */
 export interface DeletedUsersRun {
-  /** Read only the mappings whose user id comes after this one: the `next` of the run before. */
+  /** Read only the mappings that come after this cursor: the `next` of an earlier run, kept as it is (it belongs to the store: the Firestore store's is a document id, not a user id). */
   readonly startAfter?: string;
   /** Read at most this many mappings (a whole number from 1 to 10000000). A run that stops there returns `next`. */
   readonly maxMappings?: number;
@@ -224,7 +225,11 @@ export function createDeletedUsersCheck(
     let next: string | null = null;
     let last: string | undefined;
     for await (const mapping of list(after === undefined ? undefined : { startAfter: after })) {
-      if (after !== undefined && mapping.cursor <= after)
+      if (typeof mapping.cursor !== 'string' || mapping.cursor === '')
+        throw new TypeError(
+          'the store must give each mapping a cursor: a string that is not empty',
+        );
+      if (after !== undefined && compareByBytes(mapping.cursor, after) <= 0)
         throw new Error(
           'the store did not start after startAfter: its listMappings must accept it',
         );

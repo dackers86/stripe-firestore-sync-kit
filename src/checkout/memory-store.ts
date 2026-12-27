@@ -1,4 +1,5 @@
 import type { ListableCustomerStore, RemovableCustomerStore } from './types.js';
+import { compareByBytes } from './cursor-order.js';
 
 /** An in-memory customer store for tests and local runs. The first customer written for a user id is kept. */
 export function createMemoryCustomerStore(): RemovableCustomerStore & ListableCustomerStore {
@@ -20,9 +21,9 @@ export function createMemoryCustomerStore(): RemovableCustomerStore & ListableCu
     async *listMappings(options) {
       const after = options?.startAfter;
       for (const [uid, customerId] of [...customers.entries()].sort(([x], [y]) =>
-        x < y ? -1 : x > y ? 1 : 0,
+        compareByBytes(x, y),
       )) {
-        if (after !== undefined && uid <= after) continue;
+        if (after !== undefined && compareByBytes(uid, after) <= 0) continue;
         yield { uid, customerId, cursor: uid };
       }
     },
