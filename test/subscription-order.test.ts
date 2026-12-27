@@ -28,6 +28,8 @@ describe('createMemorySubscriptionStore', () => {
       priceIds: ['price_test_1'],
       currentPeriodEnd: new Date(1_800_000_000_000),
       cancelAtPeriodEnd: false,
+      cancelAt: null,
+      canceledAt: null,
       trialEnd: null,
       created: null,
       items: [],

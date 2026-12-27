@@ -80,3 +80,20 @@ describe('the Firestore document', () => {
     expect(db.docs.get('stripeSubscriptions/sub_test_1')).not.toHaveProperty('movedFrom');
   });
 });
+
+describe('the memory store keeps when a subscription is set to end', () => {
+  it('stores cancel_at and canceled_at as dates, and null when they are absent', async () => {
+    const store = createMemorySubscriptionStore();
+    await store.upsert(
+      snap({ cancelAt: 1_801_010_611, canceledAt: 1_798_332_233 }),
+      1000,
+      await store.revision('sub_test_1'),
+    );
+    expect(store.get('sub_test_1')?.cancelAt).toEqual(new Date(1_801_010_611_000));
+    expect(store.get('sub_test_1')?.canceledAt).toEqual(new Date(1_798_332_233_000));
+    expect(store.get('sub_test_1')?.cancelAtPeriodEnd).toBe(false);
+    await store.upsert(snap(), 2000, await store.revision('sub_test_1'));
+    expect(store.get('sub_test_1')?.cancelAt).toBeNull();
+    expect(store.get('sub_test_1')?.canceledAt).toBeNull();
+  });
+});
