@@ -26,6 +26,53 @@ A run can be limited to a window with `since` and `until` (seconds since the epo
 
 Run it on demand or from a scheduled function. Events older than 30 days cannot be listed. By default the run lists only events that Stripe still counts as undelivered, which does not reliably include an event made while an endpoint was disabled, deleted or not subscribed to its type. After an endpoint was off, was replaced, or had event types added, run it with `undeliveredOnly: false`: it lists every event of those types from the last 30 days, and an event recorded before is skipped. Checked on 22 Dec 2026 in a Stripe test account, with one new customer event per try: with the endpoint deleted, or not subscribed to the event type, the event was not listed (one try each); with the endpoint disabled it was listed in two of six tries; with an enabled endpoint that did not answer it was listed. Live mode was not checked. The listing itself is tested with a fake Events API and on the Firestore emulator, not against a real Stripe sandbox. See `okf/concepts/backfill.md` (in the repository, not in the package).
 
+## Set claims for existing subscribers
+
+The claims hook runs only when a subscription is written. When it is added to a project that already has subscribers, or when `claimName`, `plans`, `activeStatuses` or `pausedCollection` is changed, each user keeps the old claim (or none) until the next event of one of their subscriptions. `createUserClaimsRefresh` works out the claim for one user id from the user's stored subscriptions and sets it, with the steps of the hook and no subscription write. Run it once for each user after the change.
+
+**Load the subscriptions first.** The function reads only the subscriptions in the store. Before the loop, load all existing subscriptions into the store (see [moving existing customers](installation-guide.md#moving-existing-customers) in the installation guide). Then try the function on a few known subscribers and look at their claims. Only then run the loop. A user with nothing stored loses the claim, and that includes a value the app set itself under `claimName`.
+
+```js
+import { getAuth } from 'firebase-admin/auth';
+import {
+  createSubscriptionClaims,
+  createUserClaimsRefresh,
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
+
+const config = {
+  auth: getAuth(),
+  subscriptions: subscriptionStore,
+  plans,
+  pausedCollection: 'not_entitled',
+};
+const hook = createSubscriptionClaims(config); // passed to createSubscriptionHandlers as afterWrite
+const refresh = createUserClaimsRefresh({ ...config, oldClaimName: 'premium' }); // oldClaimName is optional
+
+const counts = {};
+let pageToken;
+do {
+  const page = await getAuth().listUsers(1000, pageToken);
+  for (const user of page.users) {
+    try {
+      const { outcome } = await refresh(user.uid);
+      counts[outcome] = (counts[outcome] ?? 0) + 1;
+    } catch {
+      counts.failed = (counts.failed ?? 0) + 1;
+    }
+  }
+  pageToken = page.pageToken;
+} while (pageToken);
+console.log(counts); // written, unchanged, user_not_found, claims_too_large, subscriptions_truncated, failed
+```
+
+- **Use the same configuration as the hook.** Build one object for both, as above. A refresh with another `plans`, `activeStatuses` or `pausedCollection` sets a claim that the hook then changes at the next event of the user.
+- **Other claims are kept.** The claims are read, only the claim the kit owns (and `oldClaimName`) is changed, and all are written back. Nothing is written when the claims already match, so the loop can be run again.
+- **An old claim name is removed in the same write.** `oldClaimName` is checked like `claimName`: it must be a usable claim name, it may not be a name that OpenID Connect or Firebase reserve, and it may not be the current `claimName`. The result says `removedOldClaim` when it was there. The old claim counted towards the limit of 1000 bytes of claims, so removing it makes room.
+- **The result says what happened.** `written`, `unchanged`, `user_not_found` (Auth does not have the user; with an Identity Platform tenant, use the Auth of the tenant), `claims_too_large` (nothing is written when the result would exceed 1000 bytes) and `subscriptions_truncated` (a user with more than 10,000 stored subscriptions is left unchanged).
+- **A failed read or write throws.** Nothing is changed by a failed read. Count the failures, as above, and run the loop again for the rest: a run is safe to repeat.
+- **A user with no stored subscription** gets no claim. Any value under `claimName` is removed, whoever set it.
+- **Do not write the user ids to a log.** Keep the counts only. Listing users is [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/manage-users#list_all_users) work that this function does not do for you.
+
 ## Find deleted users that are still billed
 
 A user-deleted event that is dropped (no retry on the trigger, a fault longer than the retry window) and a bulk `deleteUsers` (which fires no event) leave the user's customer mapping and Stripe subscriptions in place, so the deleted user goes on being billed. `createDeletedUsersCheck` finds them. Run it from trusted server code, for example a scheduled function or a script:
