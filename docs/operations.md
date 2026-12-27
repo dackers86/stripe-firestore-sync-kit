@@ -30,8 +30,14 @@ Run it on demand or from a scheduled function. Events older than 30 days cannot 
 
 The claims hook runs only when a subscription is written. When it is added to a project that already has subscribers, or when `claimName`, `plans`, `activeStatuses` or `pausedCollection` is changed, each user keeps the old claim (or none) until the next event of one of their subscriptions. `createUserClaimsRefresh` works out the claim for one user id from the user's stored subscriptions and sets it, with the steps of the hook and no subscription write. Run it once for each user after the change.
 
+**Load the subscriptions first.** The function reads only the subscriptions in the store. Before the loop, load all existing subscriptions into the store (see [moving existing customers](installation-guide.md#moving-existing-customers) in the installation guide). Then try the function on a few known subscribers and look at their claims. Only then run the loop. A user with nothing stored loses the claim, and that includes a value the app set itself under `claimName`.
+
 ```js
 import { getAuth } from 'firebase-admin/auth';
+import {
+  createSubscriptionClaims,
+  createUserClaimsRefresh,
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 
 const config = {
   auth: getAuth(),
@@ -64,7 +70,7 @@ console.log(counts); // written, unchanged, user_not_found, claims_too_large, su
 - **An old claim name is removed in the same write.** `oldClaimName` is checked like `claimName`: it must be a usable claim name, it may not be a name that OpenID Connect or Firebase reserve, and it may not be the current `claimName`. The result says `removedOldClaim` when it was there. The old claim counted towards the limit of 1000 bytes of claims, so removing it makes room.
 - **The result says what happened.** `written`, `unchanged`, `user_not_found` (Auth does not have the user; with an Identity Platform tenant, use the Auth of the tenant), `claims_too_large` (nothing is written when the result would exceed 1000 bytes) and `subscriptions_truncated` (a user with more than 10,000 stored subscriptions is left unchanged).
 - **A failed read or write throws.** Nothing is changed by a failed read. Count the failures, as above, and run the loop again for the rest: a run is safe to repeat.
-- **A user with no subscription** gets no claim, and loses the claim the kit set earlier.
+- **A user with no stored subscription** gets no claim. Any value under `claimName` is removed, whoever set it.
 - **Do not write the user ids to a log.** Keep the counts only. Listing users is [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/manage-users#list_all_users) work that this function does not do for you.
 
 ## Find deleted users that are still billed
