@@ -199,8 +199,10 @@ function claimsRunner(
       }
       throw error;
     }
-    const hasOld = oldClaimName !== undefined && oldClaimName in current;
-    if (current[config.claimName] === wanted && !hasOld) {
+    const own = (key: string) => Object.hasOwn(current, key);
+    const hasOld = oldClaimName !== undefined && own(oldClaimName);
+    const present = own(config.claimName) ? current[config.claimName] : undefined;
+    if (present === wanted && !hasOld) {
       return { outcome: 'unchanged', removedOldClaim: false };
     }
     const others = Object.entries(current).filter(

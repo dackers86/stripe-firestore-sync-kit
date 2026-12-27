@@ -148,6 +148,18 @@ describe('removing an old claim name', () => {
     expect(t.writes).toEqual([['user_1', null]]);
   });
 
+  it('does not read an inherited property as an old claim: a user with no claims stays unchanged', async () => {
+    const t = setup({ user_1: {} }, { oldClaimName: 'constructor' });
+    expect(await t.refresh('user_1')).toEqual({ outcome: 'unchanged', removedOldClaim: false });
+    expect(t.writes).toEqual([]);
+  });
+
+  it('does not read an inherited property as the claim itself: a user with no claims stays unchanged', async () => {
+    const t = setup({ user_1: {} }, { claimName: 'constructor' });
+    expect(await t.refresh('user_1')).toEqual({ outcome: 'unchanged', removedOldClaim: false });
+    expect(t.writes).toEqual([]);
+  });
+
   it('refuses an old claim name that equals the claim name, is reserved or is not a claim name', () => {
     const auth: ClaimsAuth = {
       getUser: () => Promise.resolve({ customClaims: {} }),
