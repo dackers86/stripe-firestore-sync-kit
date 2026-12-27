@@ -56,7 +56,7 @@ If the document is missing, check the webhook endpoint in the Stripe Dashboard: 
 
 ## Why `stripe trigger` does not store anything
 
-The Stripe CLI command `stripe trigger` creates objects that the kit did not create, so they carry no `firebaseUid` in their metadata. The kit answers `200` for them and stores nothing, with the skip code `no_user_id`. A new user can see a success answer and an empty database.
+The Stripe CLI command `stripe trigger` creates objects that the kit did not create, so they carry no `firebaseUid` in their metadata. The kit answers `200` for them and stores nothing. A payment event is skipped with the code `no_user_id`; a subscription event is skipped with `no_uid`. A new user can see a success answer and an empty database.
 
 Use a Checkout run as in the steps above instead. `stripe trigger` is useful only to check the signature and the webhook address, not to test a sync.
 
