@@ -20,7 +20,7 @@ In a script or a CI job, where nobody can answer a prompt, add `--force`, which 
 firebase functions:kits:install --package @dacks_developer/stripe-firestore-sync-kit@next --force --no-configure
 ```
 
-`--no-configure` does not ask for the region, so set `FUNCTION_DEFAULT_REGION` in the instance's `.env.local` (step 4 below) before you deploy. `--force` also accepts the confirmation for a package that is not one of Firebase's own kits, so check the package name before you run it.
+`--no-configure` does not ask for the region, so set `FUNCTION_DEFAULT_REGION` in the instance's `.env` file (step 4 below) before you deploy. `--force` also accepts the confirmation for a package that is not one of Firebase's own kits, so check the package name before you run it.
 
 To try a change that is not released, write the installable folder from a clone of this repository instead, and install it with `--no-audit --no-fund`:
 
@@ -54,7 +54,7 @@ To try a change that is not released, write the installable folder from a clone 
 }
 ```
 
-4. Write the text settings in `function-kits/stripe/config-stripe/.env.local`. The emulator writes any missing defaults into the same file:
+4. Write the text settings in `function-kits/stripe/config-stripe/.env`. Deploy reads this file; the emulator reads it too, and it writes any missing defaults into `.env.local`, which deploy does not read:
 
 ```text
 SUBSCRIPTION_PRICE_IDS=price_REPLACE_ME
@@ -81,9 +81,19 @@ ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 
 Settings and secrets are read when a request arrives. A missing or wrong value makes the function answer `misconfigured` without saying which setting. Look in the log of the function: its `misconfigured` entry names the setting, never its value.
 
+## First deploy
+
+The webhook endpoint needs the address of the deployed function, and the function needs the endpoint's signing secret. So the first deploy goes in this order:
+
+1. Write the settings in the instance's `.env` file (step 4 of the setup) and create the secrets (step 5). Create each secret before the first deploy: a deploy that finds no secret of that name creates an empty one, which has no value to read. The endpoint does not exist yet, so give `STRIPE_WEBHOOK_SECRET` a placeholder of the right shape, `whsec_REPLACE_ME`. The kit answers `misconfigured` for any other shape.
+2. Deploy the instance: `firebase deploy --only functions:<instance>`.
+3. Create the webhook endpoint in Stripe at the address of `kit-<instance>-stripeWebhook`, with the event types of the [installation guide](installation-guide.md#3-the-webhook-endpoint), and copy its signing secret, which starts with `whsec_`.
+4. Replace the value of `STRIPE_WEBHOOK_SECRET` with that secret: `firebase functions:secrets:set` for a name of your own, or a new version of the secret for a `kit-<instance>-` name, without a trailing line break. Then deploy the instance again, because a changed secret reaches the functions only on a deploy.
+5. Send the events that arrived while the placeholder was in place again: resend the failed deliveries from the Stripe Dashboard, or run the backfill of the installation guide for that period.
+
 ## Region
 
-The kit sets no region of its own. Its functions take the region from the `FUNCTION_DEFAULT_REGION` setting of the instance: an install by name asks for it, and the folder of the steps above reads it from `.env.local`. To change it, edit that value and deploy again; see [the region section of the kit page](function-kit.md#region).
+The kit sets no region of its own. Its functions take the region from the `FUNCTION_DEFAULT_REGION` setting of the instance: an install by name asks for it, and the folder of the steps above reads it from the `.env` file. To change it, edit that value and deploy again; see [the region section of the kit page](function-kit.md#region).
 
 ## App Check and the cap on instances
 
@@ -95,7 +105,8 @@ To turn it on:
 
 1. Set up [App Check](https://firebase.google.com/docs/app-check) in your app and release that version, so that its calls carry a token. Calls from versions without it will be refused.
 2. Check that your users' calls arrive with valid tokens ([monitor requests](https://firebase.google.com/docs/app-check/monitor-functions-metrics)).
-3. Set `ENFORCE_APP_CHECK=on` in the instance's settings and deploy the functions again.
+3. Set `ENFORCE_APP_CHECK=on` in the instance's `.env` file (step 4 of the setup) and deploy the functions again.
+4. Check the refusal: after the deploy, call `createCheckoutSession` from a program with no App Check token. It should answer `unauthenticated`. A call with a valid token should still work.
 
 With it on, both callable functions answer `unauthenticated` to a call whose token is missing or not verified ([App Check for Cloud Functions](https://firebase.google.com/docs/app-check/cloud-functions)). The kit reads the setting on each call; only `on` turns it on.
 

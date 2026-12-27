@@ -30,6 +30,8 @@ describe('toSnapshot', () => {
       priceIds: ['price_test_1'],
       currentPeriodEnd: 1_800_000_000,
       cancelAtPeriodEnd: false,
+      cancelAt: null,
+      canceledAt: null,
       items: [{ priceId: 'price_test_1', quantity: null }],
       pauseCollection: null,
       requiresAttention: null,
@@ -37,6 +39,20 @@ describe('toSnapshot', () => {
       created: null,
       livemode: false,
     });
+  });
+
+  it('keeps cancel_at and canceled_at when the flag stays false, as after a cancellation in the customer portal', () => {
+    const snapshot = toSnapshot(
+      sub({ cancel_at_period_end: false, cancel_at: 1_801_010_611, canceled_at: 1_798_332_233 }),
+    );
+    expect(snapshot.cancelAtPeriodEnd).toBe(false);
+    expect(snapshot.cancelAt).toBe(1_801_010_611);
+    expect(snapshot.canceledAt).toBe(1_798_332_233);
+  });
+
+  it('reads an absent or null cancel_at and canceled_at as null', () => {
+    expect(toSnapshot(sub({ cancel_at: null, canceled_at: null })).cancelAt).toBeNull();
+    expect(toSnapshot(sub()).canceledAt).toBeNull();
   });
 
   it('takes the latest period end over several items and null when there are none', () => {
