@@ -6,6 +6,7 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- `createCheckoutSession` and `createEmbeddedCheckoutSession` take an optional `customerEmail` function (#870): it gets the user id and answers the email for a customer the kit is about to create, which Stripe then prefills in Checkout. Without it nothing changes. An answer that is not an email address, or a function that fails, answers `upstream_error` before Stripe is called, and an email is never used to find or link a customer.
 - `createCheckoutConfirmation` (#869), optional: a success page passes its session id, the function refuses it unless it belongs to the signed-in user's customer, and stores the subscription the session made without waiting for the webhook. See "Confirm the session yourself" in the installation guide.
 - The function kit has two checkout switches, `AUTOMATIC_TAX` and `ALLOW_PROMOTION_CODES` (both `off` by default): `on` turns on Stripe's automatic tax, or the promotion code field, for every price of the checkout function. Any other value makes the checkout function answer `misconfigured`, and the function kit page lists both settings.
 - The refusal `already_subscribed` of Checkout carries the status of the held subscription (#876): `status` in the library result and `details.status` in the error of the checkout function, so an app can tell a healthy subscription from a failing payment. The payment sheet's refusal does not carry it yet.
