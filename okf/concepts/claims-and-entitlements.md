@@ -24,6 +24,9 @@ sources:
   - id: stripe-event-types
     resource: https://docs.stripe.com/api/events/types
     title: Types of events (Stripe API reference)
+  - id: stripe-ach-subscriptions
+    resource: https://docs.stripe.com/billing/subscriptions/ach-debit
+    title: ACH Direct Debit subscriptions (Stripe documentation)
 tags: [subscriptions, entitlements, firebase-auth, firestore]
 ---
 # Claims and entitlements
@@ -53,6 +56,8 @@ Both parts are optional and do nothing unless they are created and passed in. Ne
 - **Existing subscribers and an old claim name.** The hook runs only when a subscription is written, so users that existed before it was added, or before a change of `claimName`, `plans`, `activeStatuses` or `pausedCollection`, keep their old claim until their next event. `createUserClaimsRefresh` (the same config, plus an optional `oldClaimName`) works out and sets the claim for one user id with the hook's steps and no subscription write, and removes the old claim in the same write. It answers `written`, `unchanged`, `user_not_found`, `claims_too_large` or `subscriptions_truncated`, plus `removedOldClaim`, and it throws on a failed read or write. There is no runner that lists the users: the operations page shows a loop over the users.
 - **When the client sees it.** Claims reach the client when its ID token is next refreshed, at sign-in or when an older token expires, or at once if the client forces a refresh.[^firebase-claims]
 
+**A bank debit.** With a bank debit such as ACH or SEPA, a subscription can become `active` while its first payment is still processing, so the claim is set before the money has arrived.[^stripe-ach-subscriptions] If the payment fails, the status changes to the one chosen in the account's automatic collection settings, the sync stores it and the claim follows. An app that must wait for the money checks the payment record as well.
+
 ## Entitlements
 
 `createEntitlementHandlers({ stripe, entitlements })` handles `customer.deleted` (see below) and `entitlements.active_entitlement_summary.updated`, which Stripe sends when a customer's entitlements change.[^stripe-entitlements][^stripe-event-types] The event carries the customer's summary, but at most ten entitlements, and the guide recommends persisting entitlements and listing them again to reconcile.[^stripe-entitlements] The handler therefore treats the event as a notice only: it fetches the customer, which gives the Firebase user id the checkout function wrote into its metadata, and lists the customer's active entitlements, a hundred at a time up to 200.[^stripe-active-entitlement]
@@ -72,6 +77,7 @@ With a fake Firebase Auth, a fake Stripe client and a fake Firestore, and, for t
 [^firebase-claims]: Control access with custom claims (Firebase documentation, read 20 Nov 2026).
 [^stripe-sub-status]: The Subscription object, status values (Stripe API reference, read 22 Nov 2026). The page gives `incomplete`, `incomplete_expired`, `trialing`, `active`, `past_due`, `canceled`, `unpaid` and `paused`, and says a first invoice that is not paid within 23 hours moves the subscription to `incomplete_expired`.
 [^stripe-pause-payment]: Pause payment collection (Stripe documentation, read 27 Dec 2026). The page lists the behaviours `keep_as_draft`, `mark_uncollectible` and `void`, says that the subscription's status remains unchanged, and says that the customer retains access to the service during the pause.
+[^stripe-ach-subscriptions]: ACH Direct Debit subscriptions (Stripe documentation, read 28 Dec 2026). The SEPA Direct Debit page has the same statement.
 [^stripe-entitlements]: Entitlements (Stripe documentation, read 20 Nov 2026).
 [^stripe-active-entitlement]: List active entitlements (Stripe API reference, read 20 Nov 2026).
 [^stripe-event-types]: Types of events (Stripe API reference, read 20 Nov 2026).
