@@ -124,6 +124,7 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
           if (options.failList) throw options.failList;
           return sessions
             .filter((s) => s.customer === params.customer)
+            .filter((s) => params.created === undefined || s.created >= params.created.gte)
             .map(answer)
             .reverse();
         },
