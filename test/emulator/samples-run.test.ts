@@ -162,6 +162,12 @@ const RUNS: Record<SampleId, () => Promise<void>> = {
     const mod = await load('docs/installation-guide.md#4');
     await expect(call(mod, 'openPortal', {})).rejects.toMatchObject({ message: 'no_customer' });
   },
+  'docs/installation-guide.md#5': async () => {
+    const mod = await load('docs/installation-guide.md#5');
+    await expect(call(mod, 'confirmCheckout', { sessionId: 'cs_test_1' })).rejects.toMatchObject({
+      message: 'session_not_found',
+    });
+  },
   'examples/checkout-and-portal/index.ts': async () => {
     const mod = await load('examples/checkout-and-portal/index.ts');
     await webhook(mod);
