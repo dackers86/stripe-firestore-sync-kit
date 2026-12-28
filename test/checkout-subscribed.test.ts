@@ -41,6 +41,7 @@ describe('Checkout refuses a second subscription to the same price', () => {
     expect(await t.checkout({ uid: 'user_1', priceId: SUB })).toEqual({
       ok: false,
       code: 'already_subscribed',
+      status: 'active',
     });
     expect(t.sessionCalls).toHaveLength(0);
     expect(await t.trials.claim('user_1', SUB, 'claim_test')).toBe(true); // the refusal did not claim the trial
@@ -52,6 +53,25 @@ describe('Checkout refuses a second subscription to the same price', () => {
       const t = await setup({ subscriptions: [{ status }] });
       expect((await t.checkout({ uid: 'user_1', priceId: SUB })).ok, status).toBe(false);
     }
+  });
+
+  it('says which status the held subscription has, so an app can tell a healthy one from a failing payment', async () => {
+    for (const status of ['active', 'trialing', 'past_due', 'unpaid', 'paused']) {
+      const t = await setup({ subscriptions: [{ status }] });
+      expect(await t.checkout({ uid: 'user_1', priceId: SUB }), status).toEqual({
+        ok: false,
+        code: 'already_subscribed',
+        status,
+      });
+    }
+  });
+
+  it('adds no status to a refusal of another kind', async () => {
+    const t = await setup({ subscriptions: [{ status: 'incomplete' }] });
+    expect(await t.checkout({ uid: 'user_1', priceId: SUB })).toEqual({
+      ok: false,
+      code: 'payment_pending',
+    });
   });
 
   it('answers payment_pending while a subscription waits for its first payment', async () => {
@@ -115,6 +135,7 @@ describe('Checkout refuses a second subscription to the same price', () => {
     expect(await t.checkout({ uid: 'user_1', priceId: 'price_fromCatalogue' })).toEqual({
       ok: false,
       code: 'already_subscribed',
+      status: 'trialing',
     });
     expect(logs).toEqual([{ code: 'already_subscribed' }]);
   });

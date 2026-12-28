@@ -164,7 +164,7 @@ describe('one payable Checkout session per user and subscription price', () => {
       await t.buy();
       expect(t.fake.pay('cs_test_fake1', status)).toBe(true);
       t.later(3_600_000);
-      expect(await t.buy(), status).toEqual({ ok: false, code: 'already_subscribed' });
+      expect(await t.buy(), status).toEqual({ ok: false, code: 'already_subscribed', status });
       expect(t.fake.sessions).toHaveLength(1);
     }
   });
@@ -228,7 +228,7 @@ describe('one payable Checkout session per user and subscription price', () => {
 
   it('refuses when that session was already paid', async () => {
     const t = losingTheAnswer((id) => t.fake.pay(id));
-    expect(await t.buy()).toEqual({ ok: false, code: 'already_subscribed' });
+    expect(await t.buy()).toEqual({ ok: false, code: 'already_subscribed', status: 'active' });
   });
 
   it('hands out nothing when that session is gone', async () => {
