@@ -7,7 +7,7 @@ import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createMemoryErasedStore } from '../src/erasure/erased-memory-store.js';
 import { createSubscriptionHandlers } from '../src/subscriptions/sync.js';
 import type { SubscriptionSnapshot } from '../src/subscriptions/types.js';
-import { setup, snap } from './support/unlinked-setup.js';
+import { setup, snap, subEvent } from './support/unlinked-setup.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const guide = readFileSync(resolve(root, 'docs/installation-guide.md'), 'utf8');
@@ -218,6 +218,60 @@ describe('the guide section on moving existing customers', () => {
     expect(counts).toEqual({ moved: 1, stopped: 0, subscriptions: 1 });
     expect(await store.get('user_wrong')).toBe('cus_test_2');
     expect(w.t.store.get('sub_test_2')?.uid).toBe('user_wrong');
+  });
+
+  it('tells the script to use the plain Stripe client with the pinned version, and says why the kit client does not work', () => {
+    expect(text).toContain(
+      'const stripe = new Stripe(testSecretKey, { apiVersion: STRIPE_API_VERSION });',
+    );
+    expect(text).toContain("The kit's own client (`createStripeClient`) does not work here");
+    expect(text).toContain('answers only whether the customer is deleted');
+    expect(text).toContain('if the customer comes back without a metadata object');
+  });
+
+  it('stops a pair whose customer comes back without a metadata object, and writes nothing', async () => {
+    const w = world([snap({ id: 'sub_test_1', customerId: 'cus_test_1' })], {
+      cus_test_1: undefined,
+    });
+    (w.stripe.customers as { retrieve: unknown }).retrieve = (id: string) =>
+      Promise.resolve({ id });
+    const store = createMemoryCustomerStore();
+    const counts = await runWith([{ uid: 'user_1', customerId: 'cus_test_1' }], {
+      store,
+      erased: createMemoryErasedStore(),
+      stripe: w.stripe,
+      handlers: w.t.sub,
+    });
+    expect(counts).toEqual({ moved: 0, stopped: 1, subscriptions: 0 });
+    expect(await store.get('user_1')).toBeUndefined();
+    expect(w.updates).toEqual([]);
+    expect(w.t.store.size()).toBe(0);
+  });
+
+  it('for a customer of no user: clearing the id comes first, because a deleted record is written again while Stripe still names the user', async () => {
+    expect(text).toContain('If the customer belongs to no user of yours');
+    expect(text).toContain('Clear `firebaseUid` on the customer and on each of its subscriptions');
+    expect(text).toContain('with an empty string as the value');
+    expect(text).toContain('https://docs.stripe.com/metadata');
+    expect(text).toContain('Delete every stored subscription document of that customer');
+    expect(text).toContain('`customerId` equal to the customer id');
+    expect(text).toContain("Remove only the kit's claim from the wrong user");
+    expect(text).toContain('Do step 1 first');
+    const sub = snap({ id: 'sub_test_1', customerId: 'cus_test_1' });
+
+    // documents deleted, Stripe still names the user: the next event brings the record back
+    const stillNamed = setup();
+    stillNamed.stripe.set(sub.id, sub);
+    stillNamed.links.set('cus_test_1', 'user_wrong');
+    await stillNamed.sub['customer.subscription.updated'](subEvent());
+    expect(stillNamed.store.get('sub_test_1')).toMatchObject({ uid: 'user_wrong' });
+
+    // documents deleted and the id cleared: the next event stores nothing
+    const cleared = setup();
+    cleared.stripe.set(sub.id, sub);
+    await cleared.sub['customer.subscription.updated'](subEvent());
+    expect(cleared.store.size()).toBe(0);
+    expect(cleared.hooked).toEqual([]);
   });
 
   it('is safe to run again: nothing changes the second time', async () => {
