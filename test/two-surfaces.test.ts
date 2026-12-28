@@ -235,9 +235,8 @@ describe('the payment sheet first, then Checkout', () => {
     await t.app();
     const [paid] = t.fake.subscriptions;
     if (paid !== undefined) paid.status = 'active';
-    for (const call of [t.web, t.app]) {
-      expect(await call()).toEqual({ ok: false, code: 'already_subscribed' });
-    }
+    expect(await t.web()).toEqual({ ok: false, code: 'already_subscribed', status: 'active' });
+    expect(await t.app()).toEqual({ ok: false, code: 'already_subscribed' });
   });
 });
 
