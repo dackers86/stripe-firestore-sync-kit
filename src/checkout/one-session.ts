@@ -59,7 +59,11 @@ export type OneSessionOutcome =
       readonly session: Pick<CheckoutSessionSummary, 'url' | 'client_secret' | 'livemode'>;
       readonly reused: boolean;
     }
-  | { readonly refused: Refusal };
+  | {
+      readonly refused: Refusal;
+      /** With `already_subscribed`, when the subscription is known: its Stripe status (`active`, `past_due`, `incomplete`, ...). */
+      readonly status?: string;
+    };
 
 type Refusal = 'already_subscribed' | 'payment_pending' | 'session_conflict';
 
@@ -87,6 +91,13 @@ function paid({ sessions, subscriptions }: Snapshot): boolean {
   );
 }
 
+/** The Stripe status of the subscription the user holds: a held one, else `incomplete` for a completed session still being processed. */
+function heldStatus({ subscriptions }: Snapshot): string {
+  return (
+    subscriptions.find((subscription) => HELD.has(subscription.status))?.status ?? 'incomplete'
+  );
+}
+
 /**
  * True while a subscription of the price waits for its first payment and no completed session made it: the payment sheet's, which the
  * buyer can still pay until Stripe expires it after 23 hours. Checkout does not sell beside it.
@@ -103,8 +114,9 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   const withoutCard = trial?.withoutCard;
   // a trial without a card is another request than the same trial with one: its open session is not handed out again
   const request = hash(withoutCard === undefined ? input.params : [input.params, withoutCard]);
-  const refused = (code: Refusal): OneSessionOutcome => ({
+  const refused = (code: Refusal, status?: string): OneSessionOutcome => ({
     refused: code,
+    ...(status === undefined ? {} : { status }),
   });
 
   const look = async (): Promise<Snapshot> => {
@@ -136,7 +148,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
 
   const empty: Snapshot = { sessions: [], subscriptions: [] };
   const first = input.newCustomer ? empty : await look();
-  if (paid(first)) return refused('already_subscribed');
+  if (paid(first)) return refused('already_subscribed', heldStatus(first));
   if (pending(first)) return refused('payment_pending');
 
   const open = openOf(first);
@@ -254,7 +266,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       }
       await giveBackCarried();
       await giveBackOwn();
-      if (paid(snapshot)) return refused('already_subscribed');
+      if (paid(snapshot)) return refused('already_subscribed', heldStatus(snapshot));
       if (pending(snapshot)) return refused('payment_pending');
       throw error;
     }
@@ -264,7 +276,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
     const mine = after.sessions.find((session) => session.id === created?.id);
     if (paid(after) || mine?.status === 'complete') {
       if (mine?.status === 'open') await close(mine.id);
-      return refused('already_subscribed');
+      return refused('already_subscribed', paid(after) ? heldStatus(after) : undefined);
     }
     if (pending(after)) {
       // the payment sheet made its subscription while this session was being made: this session is withdrawn

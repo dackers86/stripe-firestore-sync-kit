@@ -95,6 +95,23 @@ describe('the checkout callable of the kit', () => {
     expect(JSON.stringify(failing.logs)).not.toContain('MARKER');
   });
 
+  it('answers already_subscribed with the status of the held subscription in the error details', async () => {
+    stub();
+    for (const status of ['active', 'past_due']) {
+      const held = setup({ subscriptions: [{ status }] });
+      const answer = await refusal(
+        answerCheckout(request({ priceId: 'price_monthly' }), held.deps),
+      );
+      expect(answer, status).toEqual(['failed-precondition', 'already_subscribed', { status }]);
+    }
+  });
+
+  it('adds no details to a refusal that is not about a held subscription', async () => {
+    stub();
+    const answer = await refusal(answerCheckout(request({ priceId: 'price_other' }), setup().deps));
+    expect(answer).toEqual(['failed-precondition', 'price_not_allowed', undefined]);
+  });
+
   it('answers a request Stripe refused with failed-precondition and a fixed code', async () => {
     stub();
     const refused = Object.assign(new Error('MARKER4d1e'), {
