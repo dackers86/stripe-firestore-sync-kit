@@ -1,6 +1,8 @@
 /** One document, as the erasure function uses it. A `DocumentReference` of `firebase-admin` fits. */
 export interface ErasureDocumentRef {
   delete(): Promise<unknown>;
+  /** Replaces the given fields of the document. A `DocumentReference` of `firebase-admin` has it; the erasure fails a step that needs it when it is missing. */
+  update?(data: Record<string, unknown>): Promise<unknown>;
   get(): Promise<{ readonly exists: boolean; data(): Record<string, unknown> | undefined }>;
 }
 
@@ -9,7 +11,7 @@ export interface ErasureQuerySnapshot {
 }
 
 /**
- * The Firestore reads and deletes the erasure function makes: documents by id, and the documents of a collection whose field equals a value. The
+ * The Firestore reads and deletes the erasure function makes: documents by id, the documents of a collection whose field equals a value or, for a list, contains it, and an update of one document. The
  * `Firestore` of `firebase-admin` has this shape, so the package never imports `firebase-admin` itself.
  */
 export interface ErasureDatabase {
@@ -17,7 +19,7 @@ export interface ErasureDatabase {
     doc(id: string): ErasureDocumentRef;
     where(
       field: string,
-      op: '==',
+      op: '==' | 'array-contains',
       value: string,
     ): { limit(count: number): { get(): Promise<ErasureQuerySnapshot> } };
   };

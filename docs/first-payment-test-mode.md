@@ -46,7 +46,7 @@ On the Stripe Checkout page, use:
 - any three-digit security code;
 - any name and postcode.
 
-Stripe then sends your browser to the success page. Payment is complete only when the webhook has stored it, so wait a few seconds before you check Firestore.
+Stripe then sends your browser to the success page. Payment is complete only when the webhook has stored it, so wait a few seconds before you check Firestore. In your own app, the success page should wait for the stored document and never give access because it was opened: see [After the redirect](installation-guide.md#after-the-redirect).
 
 ## 3. Read what the kit stored
 

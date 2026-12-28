@@ -103,7 +103,7 @@ The endpoint is an HTTPS function whose url Stripe calls. In the Dashboard, open
 | Payments (`createPaymentHandlers`)                | `payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.payment_failed`, `payment_intent.canceled`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`                                                                                                                                                                                                                                                                                                                                 |
 | Checkout sessions (`createSessionHandlers`)       | `checkout.session.expired`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Refund and dispute flags (`createFlagHandlers`)   | `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, and with a Stripe client that can fetch a refund (`createFlagStripeClient` can) `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`                                                                                                                                                                                                                                                                                                        |
-| Subscription sync (`createSubscriptionHandlers`)  | `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `customer.subscription.trial_will_end`, `customer.subscription.pending_update_applied`, `customer.subscription.pending_update_expired`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalization_failed`, `invoice.finalized`                                                                                                                                                               |
+| Subscription sync (`createSubscriptionHandlers`)  | `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `customer.subscription.trial_will_end`, `customer.subscription.pending_update_applied`, `customer.subscription.pending_update_expired`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalization_failed`, `invoice.finalized`                                                                                                                                 |
 | Invoices (`createInvoiceHandlers`)                | `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.payment_action_required`, `invoice.voided`, `invoice.marked_uncollectible`, `invoice.upcoming`                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Entitlements (`createEntitlementHandlers`)        | `entitlements.active_entitlement_summary.updated`, `customer.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Catalogue (`createCatalogueHandlers`)             | `product.created`, `product.updated`, `product.deleted`, `price.created`, `price.updated`, `price.deleted`                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -245,7 +245,7 @@ Not verified: whether Stripe copies a subscription's metadata onto its invoices.
 
 An app that already has Stripe customers and subscribers starts with an empty mapping and no subscription records: a user's first Checkout would make a second customer, and the user's access would not show until Stripe sends the next event for each subscription, which can be a month or a year away. Move them in with a one-off script, in this order, on a test key first. Nothing is written for a pair until the checks in step 1 pass:
 
-1. **Check before you write.** For each pair, skip a user who was erased, retrieve the customer and look at it first. Stop, and write nothing for this pair, if the customer is deleted, if its metadata `firebaseUid` already names another user, or if `store.get(uid)` already records another customer for the user. Look at that user by hand.
+1. **Check before you write.** For each pair, skip a user who was erased, retrieve the customer and look at it first. Stop, and write nothing for this pair, if the customer is deleted, if the customer comes back without a metadata object, if its metadata `firebaseUid` already names another user, or if `store.get(uid)` already records another customer for the user. Look at that user by hand. Use the plain Stripe library client for these calls, created with the API version the kit pins (`STRIPE_API_VERSION`), as in the first lines of the script. The kit's own client (`createStripeClient`) does not work here: its `customers.retrieve` answers only whether the customer is deleted, so the metadata check could never see another user's id, and it has no `customers.update`.
 2. **Seed the mapping.** Only then record the customer with `store.putIfAbsent(uid, customerId)`. The first writer wins and the call answers the id that is recorded, so an answer that differs from yours means another process got there first: stop.
 3. **Set the user id on the customer.** Put `firebaseUid` in the customer's metadata (see [linking Stripe objects](#linking-stripe-objects-to-a-user)) when it has none. The sync reads the user id from the subscription, then from its customer.
 4. **Load every subscription of every status.** List the customer's subscriptions with `status: 'all'`, because Stripe's list leaves out canceled subscriptions otherwise ([list subscriptions](https://docs.stripe.com/api/subscriptions/list)), and send each through the subscription handler you already deploy. The handler takes only the subscription id from the event and fetches the state from Stripe, so a small event that names the id is enough. The claims hook, if you pass one, runs for each write. Running the script again changes nothing, and a newer stored state is kept.
@@ -259,14 +259,23 @@ A stopped pair leaves no mapping and no metadata behind, so you can fix your rec
 3. Send each subscription of that customer through the subscription handler again (the loop in step 4). The stored record moves to the real owner, and the claims hook, if you pass one, runs for the real owner and for the user it left, so the wrong user's access is worked out again.
 4. Run the script again for the first user with the right customer.
 
-If the customer belongs to no user of yours, the kit has no step that deletes a stored subscription record or a claim. Remove that user's subscription document and claim by hand, in the Firebase console or with the Admin SDK.
+**If the customer belongs to no user of yours**, the kit has no step that deletes a stored subscription record or a claim, and clearing the user id is not enough alone: the wrong `firebaseUid` is still in Stripe, so the next event for the customer's subscriptions would write the record again and bring the access back. For this case only, do these three things in this order:
+
+1. Clear `firebaseUid` on the customer and on each of its subscriptions: send the key with an empty string as the value, which makes Stripe remove it ([Stripe metadata](https://docs.stripe.com/metadata)).
+2. Delete every stored subscription document of that customer, by hand in the Firebase console or with the Admin SDK: query the subscription collection (`stripeSubscriptions`, unless you set another name) for `customerId` equal to the customer id, and delete each document it finds, whoever the document names.
+3. Remove only the kit's claim from the wrong user: read the user's claims, delete the key that `claimName` names, and set the others back, because setting claims replaces them all.
+
+Do step 1 first. A document that is deleted while the metadata still names the user is written again by the next event.
 
 Take the pairs of user and customer from your own records. **Never match a user to a customer by email address alone:** an address is not proof of who owns the account, and a wrong match gives a stranger's subscription to a user. The kit does not look customers up for you.
 
 ```js
 // A one-off script. `pairs` comes from your own records: [{ uid, customerId }].
-// `store` is your customer store, `erased` your erased-user store, `stripe` the Stripe client
-// and `handlers` the registry your webhook already uses.
+// `store` is your customer store, `erased` your erased-user store and `handlers` the registry
+// your webhook already uses. `stripe` is the plain Stripe library client, not the kit's:
+//   import Stripe from 'stripe';
+//   import { STRIPE_API_VERSION } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+//   const stripe = new Stripe(testSecretKey, { apiVersion: STRIPE_API_VERSION });
 const counts = { moved: 0, stopped: 0, subscriptions: 0 };
 for (const { uid, customerId } of pairs) {
   if (await erased.isErased(uid)) {
@@ -274,7 +283,14 @@ for (const { uid, customerId } of pairs) {
     continue;
   }
   const customer = await stripe.customers.retrieve(customerId);
-  const named = customer.deleted === true ? undefined : customer.metadata?.firebaseUid;
+  if (
+    customer.deleted !== true &&
+    (customer.metadata === null || typeof customer.metadata !== 'object')
+  ) {
+    counts.stopped += 1; // no metadata to check: do not write without it
+    continue;
+  }
+  const named = customer.deleted === true ? undefined : customer.metadata.firebaseUid;
   const recorded = await store.get(uid);
   if (
     customer.deleted === true || // the customer is gone
@@ -310,6 +326,14 @@ console.log(counts); // numbers only: do not log user or customer ids
 ```
 
 Pass the same erased-user store to the handlers as always. Check one user in the Firebase console before you run the whole list. Finding the customer of a user automatically is a separate design, not part of the kit.
+
+**Other documents that still name the wrong user.** A user who was linked to the wrong customer can read more than the subscription record: under the rules a signed-in client reads its own invoice and payment documents too, and the entitlements document of the wrong user is stale data that your own server code may still read. After the steps above, check these three collections for the wrong user and the customer:
+
+- **Entitlements** (`stripeEntitlements`, the document of the wrong user). When the customer moves to another user, the kit empties the earlier user's document the next time it applies an entitlements summary for the customer; to make that happen now, send one `entitlements.active_entitlement_summary.updated` event that names the customer to the handler you deploy, as in step 4. If the customer belongs to no user of yours, delete the wrong user's document by hand.
+- **Invoices** (`stripeInvoices`): delete the documents of the wrong user that have the customer's id as `customerId`. A document without `customerId` that you cannot place by its subscription: look at it by hand.
+- **Payments** (`stripePayments`): delete the documents of the wrong user that have the customer's id as `customerId`, and look by hand at any without one.
+
+Deleting a payment or invoice document of the wrong user does not touch Stripe.
 
 ## 4. Firestore rules and the time-to-live policy
 
@@ -581,7 +605,7 @@ Each takes the database and an options object. The collection name must start wi
 
 The request carries `uid` (from the verified auth context; 1 to 128 characters, no control characters, no `/`, not `.`, `..` or `__name__`), `priceId`, and optional `successUrl` and `cancelUrl`. Refusals are `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `already_subscribed`, `url_not_allowed`, `invalid_price_options`, `session_conflict`, `payment_pending`, `user_erased`, `upstream_error`, `live_mode_refused` and `mode_mismatch`. `user_erased` needs the optional `erased` store: see [a sign-in token from before the erasure](user-erasure.md#a-sign-in-token-from-before-the-erasure).
 
-**One payable session per user and subscription price.** For a subscription price the function reads the user's sessions and subscriptions in Stripe before it makes a session ([list sessions](https://docs.stripe.com/api/checkout/sessions/list), [expire a session](https://docs.stripe.com/api/checkout/sessions/expire), read 26 Nov 2026). An open session for the same request is handed out again. An open session for another request (other return urls or other settings) is expired and replaced, and takes its trial with it. While an open session of the price is less than a minute old and is not the single one asked for, nothing is expired and nothing is handed out: the answer is `session_conflict`. The app should then wait a short while and call again (after a minute the older session is replaced); it should not treat the answer as a failed purchase. A user who holds the subscription, or whose payment for it is still processing, gets `already_subscribed`. Calls that arrive together get the one same session or a refusal. If Stripe cannot be read or a session cannot be expired, the answer is `upstream_error` and no new session is handed out. A session that was made just before such a failed read is left open and is not handed out; the next call finds it. Every page of both lists is read, and a customer with 10,000 or more of either is refused with `upstream_error`. The Stripe client needs `checkout.sessions.list`, `expire` and `update`, and a new session takes about a second longer.
+**One payable session per user and subscription price.** For a subscription price the function reads the user's sessions and subscriptions in Stripe before it makes a session ([list sessions](https://docs.stripe.com/api/checkout/sessions/list), [expire a session](https://docs.stripe.com/api/checkout/sessions/expire), read 26 Nov 2026). An open session for the same request is handed out again. An open session for another request (other return urls or other settings) is expired and replaced, and takes its trial with it. While an open session of the price is less than a minute old and is not the single one asked for, nothing is expired and nothing is handed out: the answer is `session_conflict`. The app should then wait a short while and call again (after a minute the older session is replaced); it should not treat the answer as a failed purchase. A user who holds the subscription, or whose payment for it is still processing, gets `already_subscribed`. Calls that arrive together get the one same session or a refusal. If Stripe cannot be read or a session cannot be expired, the answer is `upstream_error` and no new session is handed out. A session that was made just before such a failed read is left open and is not handed out; the next call finds it. Every page of both lists is read. The sessions are those of the last 48 hours only: a session can be paid for 24 hours at most, so an older one is expired or complete, and a complete one shows in the subscriptions. A customer with 10,000 or more subscriptions to the price, or as many sessions in two days, is refused with `upstream_error`. The Stripe client needs `checkout.sessions.list`, `expire` and `update`, and a new session takes about a second longer.
 
 The one-minute rule compares the clock of your function with the time Stripe stamps on a session. A wrong clock does not lead to a second payable session. A clock that is behind refuses a changed request (`session_conflict`) for longer, by as long as it is behind. A clock that is ahead by more than a minute replaces a session that was only just handed out, whose page then shows that it expired.
 
@@ -601,6 +625,16 @@ What can still happen, so that a buyer pays twice:
 - A subscription made outside the kit, or by the payment sheet while Stripe's lists do not yet show a session, is not seen.
 - If the sheet takes over the trial of a Checkout session and then cannot expire that session, the trial stays claimed and the buyer's next subscription from the sheet has none.
 - Two different prices of one product are two subscriptions.
+
+### After the redirect
+
+Stripe sends the buyer to the success page once the payment is made. The kit stores the purchase after that, when Stripe's event reaches the webhook, so the stored document can be missing when the page opens. Stripe holds the redirect for up to 10 seconds while your endpoint answers a `checkout.session.completed` event, and says to trigger fulfilment from the landing page as well ([fulfil orders](https://docs.stripe.com/checkout/fulfillment), read 28 Dec 2026).
+
+- **Do not give access because the success page was opened.** Anyone can open its address.
+- **Listen for the stored document.** Listen to the signed-in user's own `stripeSubscriptions` documents (where `uid` is the user) for a subscription, or `stripePayments` documents (where `firebaseUid` is the user) for a one-off payment ([listen to Firestore](https://firebase.google.com/docs/firestore/query-data/listen)). The rules in `firestore.rules` let a user read only their own. Show "confirming your payment" while there is none.
+- **Allow about a minute, then say what is going on.** The kit and Stripe give no fixed time. After about a minute, show that the payment is still being confirmed and that the buyer can come back later. Do not show "payment failed": nothing has failed.
+- **Gate on the document first, then refresh the token.** The claims hook runs after the document is written. When the document appears, call `getIdToken(true)` and read the claim; if it is not there yet, try again a few seconds later. See [Claims](#claims-createsubscriptionclaims).
+- **The session id.** An entry of `successUrls` may hold `{CHECKOUT_SESSION_ID}`, for example `https://app.example/done?session_id={CHECKOUT_SESSION_ID}`; Stripe replaces it with the session id ([custom success page](https://docs.stripe.com/payments/checkout/custom-success-page), read 28 Dec 2026). The request must send the entry exactly as it is listed. The kit does not store sessions and its documents are not keyed by the session id, so use the id to show the buyer their own page, never as proof of payment.
 
 ### Embedded Checkout (`createEmbeddedCheckoutSession`)
 
