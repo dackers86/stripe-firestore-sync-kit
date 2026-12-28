@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createEntitlementHandlers } from '../src/entitlements/handlers.js';
 import { createFirestoreEntitlementStore } from '../src/entitlements/firestore-entitlement-store.js';
@@ -159,5 +160,25 @@ describe('entitlements of a customer that passes to another user', () => {
     await t.run();
     expect(await t.store.clearCustomer('cus_test_1', 7_000)).toBe(2);
     expect(t.db.docs.get('stripeEntitlements/user_2')?.['features']).toEqual([]);
+  });
+});
+
+describe('the repair steps of the installation guide', () => {
+  const guide = readFileSync(new URL('../docs/installation-guide.md', import.meta.url), 'utf8');
+  const paragraph = guide.slice(
+    guide.indexOf('**Other documents that still name the wrong user.**'),
+  );
+
+  it('name the entitlements, invoice and payment documents', () => {
+    for (const name of ['stripeEntitlements', 'stripeInvoices', 'stripePayments']) {
+      expect(paragraph.slice(0, 2500)).toContain(name);
+    }
+  });
+
+  it('do not call the entitlements document readable by a client, which the rules deny', () => {
+    const text = paragraph.slice(0, paragraph.indexOf('- **Entitlements**'));
+    expect(text).toContain('invoice and payment documents');
+    expect(text).not.toMatch(/entitlements,? invoice/);
+    expect(guide).toContain('The collections `stripeCheckoutSessions`, `stripeEntitlements`');
   });
 });
