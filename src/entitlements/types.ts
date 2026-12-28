@@ -54,4 +54,24 @@ export interface EntitlementStore {
    * never answer after emptying only some.
    */
   clearCustomer(customerId: string, observedAt: number): Promise<number>;
+  /**
+   * Optional. The records of users other than `exceptUid` that still name the customer, each with its revision, for a customer that has passed to
+   * another user. Read them before the customer's entitlements are fetched and give each revision to `release`. A record already released
+   * for this customer is not listed. A store without this and `release` keeps the old behaviour: the earlier user's record stays as it was.
+   */
+  holdersOf?(
+    customerId: string,
+    exceptUid: string,
+  ): Promise<readonly { readonly uid: string; readonly revision: string }[]>;
+  /**
+   * Optional. Empties the features of the record of `uid`, marks it `customerMoved` and gives it a new revision, only when it still names `customerId`
+   * and still has the revision `expected` that `holdersOf` gave. Else it answers `conflict` and writes nothing, so that a write made after that read
+   * (for example because the customer passed back to this user) is never emptied by an older one. A later write for the user lifts the mark.
+   */
+  release?(
+    uid: string,
+    customerId: string,
+    expected: string,
+    observedAt: number,
+  ): Promise<'released' | 'conflict'>;
 }
