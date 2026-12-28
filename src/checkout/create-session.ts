@@ -131,6 +131,14 @@ export interface CheckoutConfigInput {
    * config is defined.
    */
   readonly options?: Readonly<Record<string, CheckoutPriceOptions>>;
+  /**
+   * Optional. Named groups of subscription prices, for example a monthly and a yearly price of one product: each group is a list of two or more
+   * price ids, and a price is in one group at most. A subscription to any price of a group that the user holds, or whose first payment is being
+   * processed, refuses a checkout for every other price of the group with `already_subscribed`, and a checkout for one price expires an open
+   * session of another price of its group, so only one of them can be paid. A price outside every group behaves as before. The group names are
+   * labels for the config and are never sent to Stripe. This does not change a setting of the Stripe account.
+   */
+  readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
   /** Required when any price sets `trialDays`: remembers which user has had the trial of which price. */
   readonly trials?: TrialStore;
   /** The clock in milliseconds, and the pause between two reads of Stripe. Tests replace them. */
@@ -272,6 +280,40 @@ export function checkedQuantities(value: unknown): Readonly<Record<string, numbe
     out[priceId] = quantity;
   }
   return out;
+}
+
+export function checkedPriceGroups(
+  value: unknown,
+): Readonly<Record<string, readonly string[]>> | undefined {
+  if (value === undefined) return undefined;
+  const fail = (): never => {
+    throw new TypeError(
+      'priceGroups must map a name to two or more different price ids, and a price may be in one group only',
+    );
+  };
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail();
+  const out: Record<string, readonly string[]> = {};
+  const seen = new Set<string>();
+  for (const [name, ids] of Object.entries(value)) {
+    if (name === '' || !Array.isArray(ids) || ids.length < 2) return fail();
+    const group: string[] = [];
+    for (const id of ids as unknown[]) {
+      if (typeof id !== 'string' || !PRICE_ID.test(id) || seen.has(id)) return fail();
+      seen.add(id);
+      group.push(id);
+    }
+    out[name] = group;
+  }
+  return out;
+}
+
+/** The other prices of the group the price is in, or none. */
+export function groupmates(
+  groups: Readonly<Record<string, readonly string[]>> | undefined,
+  priceId: string,
+): readonly string[] {
+  const group = Object.values(groups ?? {}).find((ids) => ids.includes(priceId));
+  return group === undefined ? [] : group.filter((id) => id !== priceId);
 }
 
 const OPTION_NAMES = new Set([
@@ -479,6 +521,7 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
   if (input.customerEmail !== undefined && typeof input.customerEmail !== 'function')
     throw new TypeError('customerEmail must be a function');
   const quantities = checkedQuantities(input.quantities);
+  const priceGroups = checkedPriceGroups(input.priceGroups);
   const taxRates = checkedTaxRates(input.taxRates, options);
   for (const [priceId, { adjustableQuantity: limits }] of Object.entries(options ?? {})) {
     if (limits === undefined) continue;
@@ -492,6 +535,7 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
     ...(customerMetadata === undefined ? {} : { customerMetadata }),
     ...(options === undefined ? {} : { options }),
     ...(quantities === undefined ? {} : { quantities }),
+    ...(priceGroups === undefined ? {} : { priceGroups }),
     ...(taxRates === undefined ? {} : { taxRates }),
     prices,
   };
@@ -856,6 +900,7 @@ function sessionSeller(
             newCustomer: created,
             uid,
             priceId,
+            groupmates: groupmates(config.priceGroups, priceId),
             params,
             trial:
               days === undefined || trials === undefined

@@ -74,6 +74,14 @@ export type {
   CheckoutRequest,
   CheckoutResult,
 } from './checkout/create-session.js';
+export { createCheckoutConfirmation } from './checkout/confirm-session.js';
+export type {
+  ConfirmCheckoutErrorCode,
+  ConfirmCheckoutLogEntry,
+  ConfirmCheckoutOptions,
+  ConfirmCheckoutRequest,
+  ConfirmCheckoutResult,
+} from './checkout/confirm-session.js';
 export { createMemoryCustomerStore } from './checkout/memory-store.js';
 export { assertSupportedPrices, UnsupportedPriceError } from './checkout/price-support.js';
 export type { PriceSupportClient, UnsupportedPriceCode } from './checkout/price-support.js';

@@ -22,6 +22,8 @@ export interface RawSettings {
   readonly CHECKOUT_CANCEL_URLS: string;
   readonly PORTAL_RETURN_URLS: string;
   readonly PORTAL_CONFIGURATION_ID: string;
+  readonly AUTOMATIC_TAX: string;
+  readonly ALLOW_PROMOTION_CODES: string;
   readonly EVENT_RETENTION_DAYS: number;
 }
 
@@ -107,7 +109,10 @@ function pages(raw: Partial<RawSettings>, setting: keyof RawSettings): string[] 
   return urls;
 }
 
-type CallableRaw = Omit<RawSettings, 'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY'>;
+type CallableRaw = Omit<
+  RawSettings,
+  'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY' | 'AUTOMATIC_TAX' | 'ALLOW_PROMOTION_CODES'
+>;
 
 function apiKeyOf(raw: Partial<RawSettings>): string {
   const apiKey = text(raw, 'STRIPE_API_KEY');
@@ -141,6 +146,31 @@ export function parseWebhookSettings(raw: WebhookRaw): WebhookSettings {
   const erasedMarkKey = text(raw, 'ERASED_MARK_KEY');
   check('ERASED_MARK_KEY', () => createFirestoreErasedStore(database, { key: erasedMarkKey }));
   return { apiKey, webhookSecret, erasedMarkKey, eventRetentionDays };
+}
+
+/** The two switches of checkout: each is on or off. The portal and the webhook do not read them. */
+export interface CheckoutOptions {
+  readonly automaticTax: boolean;
+  readonly allowPromotionCodes: boolean;
+}
+
+function switchOn(
+  raw: Partial<RawSettings>,
+  setting: 'AUTOMATIC_TAX' | 'ALLOW_PROMOTION_CODES',
+): boolean {
+  const value = text(raw, setting);
+  if (value !== 'on' && value !== 'off' && value !== '') throw new KitSettingError(setting);
+  return value === 'on';
+}
+
+/** Checks the two checkout switches; an unset one reads as off, and any value other than on or off is refused. */
+export function parseCheckoutOptions(
+  raw: Pick<RawSettings, 'AUTOMATIC_TAX' | 'ALLOW_PROMOTION_CODES'>,
+): CheckoutOptions {
+  return {
+    automaticTax: switchOn(raw, 'AUTOMATIC_TAX'),
+    allowPromotionCodes: switchOn(raw, 'ALLOW_PROMOTION_CODES'),
+  };
 }
 
 const INSTANCES = /^[1-9][0-9]{0,2}$/;

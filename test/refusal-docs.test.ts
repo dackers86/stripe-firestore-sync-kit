@@ -40,10 +40,11 @@ describe('the pages say what an app needs to know about checkout', () => {
     );
   });
 
-  it('the function kit page says its checkout has no tax, promotion, trial or discount settings', () => {
+  it('the function kit setup page says its checkout has switches for tax and promotion codes, and no trial or discount setting', () => {
     const page = read('docs/function-kit-setup.md');
     expect(page).toContain(
-      "The kit's checkout has no settings for automatic tax, promotion codes, a trial or a discount",
+      "The kit's checkout has two switches, for automatic tax and promotion codes",
     );
+    expect(page).toContain('and no settings for a trial or a discount');
   });
 });

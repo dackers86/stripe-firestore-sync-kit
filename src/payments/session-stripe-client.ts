@@ -4,6 +4,9 @@ import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type { SessionStripeClient } from './types.js';
 
+const idOf = (value: string | { readonly id: string } | null): string | null =>
+  typeof value === 'object' && value !== null ? value.id : value;
+
 /**
  * The Stripe client for the Checkout session handlers. A secret or restricted key of test or live mode is accepted and sets the
  * client's `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here:
@@ -32,6 +35,8 @@ export function createSessionStripeClient(
             created: session.created,
             expires_at: session.expires_at,
             metadata: session.metadata,
+            customer: idOf(session.customer),
+            subscription: idOf(session.subscription),
           };
         },
       },
