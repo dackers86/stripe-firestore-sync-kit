@@ -35,7 +35,7 @@ window.location.assign(data.url);
 
 The client and the functions must use the same region: `getFunctions` takes it as its second argument, as [Firebase's reference](https://firebase.google.com/docs/reference/js/functions) describes. A wrong region is not found by the call, so check it first.
 
-The function answers with a Checkout page address. A price that is not in the settings, or a page address that is not in the lists, is refused with `failed-precondition`.
+The function answers with a Checkout page address. A price that is not in the settings is refused with `failed-precondition`, and a page address that is not in the lists with `invalid-argument`.
 
 ## 2. Pay with the test card
 
@@ -46,7 +46,7 @@ On the Stripe Checkout page, use:
 - any three-digit security code;
 - any name and postcode.
 
-Stripe then sends your browser to the success page. Payment is complete only when the webhook has stored it, so wait a few seconds before you check Firestore.
+Stripe then sends your browser to the success page. Payment is complete only when the webhook has stored it, so wait a few seconds before you check Firestore. In your own app, the success page should wait for the stored document and never give access because it was opened: see [After the redirect](installation-guide.md#after-the-redirect).
 
 ## 3. Read what the kit stored
 

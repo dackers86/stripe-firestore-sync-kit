@@ -713,3 +713,39 @@ describe('createUserErasure: a user with many customers', () => {
     expect([...s.db.docs.keys()].filter((k) => k.includes('many'))).toHaveLength(15_003);
   });
 });
+
+describe('createUserErasure: the users a subscription moved from', () => {
+  it("takes the erased user's id out of the list of another user's subscription, and keeps the others", async () => {
+    const s = await setup();
+    s.db.put('stripeSubscriptions/sub_moved', {
+      uid: OTHER,
+      customerId: OTHER_CUSTOMER,
+      status: 'active',
+      movedFrom: [UID, 'uid-fake-003'],
+    });
+    s.db.put('stripeSubscriptions/sub_only', {
+      uid: OTHER,
+      customerId: OTHER_CUSTOMER,
+      status: 'active',
+      movedFrom: [UID],
+    });
+    await s.erase(event(UID));
+    expect(s.db.docs.get('stripeSubscriptions/sub_moved')).toMatchObject({
+      uid: OTHER,
+      movedFrom: ['uid-fake-003'],
+    });
+    expect(s.db.docs.get('stripeSubscriptions/sub_only')?.['movedFrom']).toEqual([]);
+    expect(JSON.stringify([...s.db.docs.values()])).not.toContain(UID);
+  });
+
+  it('leaves a list that does not name the erased user alone', async () => {
+    const s = await setup();
+    s.db.put('stripeSubscriptions/sub_moved', {
+      uid: OTHER,
+      status: 'active',
+      movedFrom: ['uid-fake-003'],
+    });
+    await s.erase(event(UID));
+    expect(s.db.docs.get('stripeSubscriptions/sub_moved')?.['movedFrom']).toEqual(['uid-fake-003']);
+  });
+});
