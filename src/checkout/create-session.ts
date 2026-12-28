@@ -40,9 +40,14 @@ export type CheckoutErrorCode =
   | 'live_mode_refused'
   | 'mode_mismatch';
 
+/**
+ * With `already_subscribed`, the Stripe status of the subscription the user holds (`active`, `trialing`, `past_due`, `unpaid`, `paused`, or
+ * `incomplete` while a completed session is still being processed), so an app can tell "you have it" from "fix your payment". Absent when the
+ * status is not known. It is one of Stripe's fixed status words, never a value from the request.
+ */
 export type CheckoutResult =
   | { readonly ok: true; readonly url: string }
-  | { readonly ok: false; readonly code: CheckoutErrorCode };
+  | { readonly ok: false; readonly code: CheckoutErrorCode; readonly status?: string };
 
 /**
  * A log line: a fixed code and, on success, the mode; on a failed Stripe call also the class and code of the error as plain tokens.
@@ -167,7 +172,7 @@ export interface EmbeddedCheckoutRequest {
 
 export type EmbeddedCheckoutResult =
   | { readonly ok: true; readonly clientSecret: string }
-  | { readonly ok: false; readonly code: CheckoutErrorCode };
+  | { readonly ok: false; readonly code: CheckoutErrorCode; readonly status?: string };
 
 /**
  * What the caller supplies. `uid` is the id of the signed-in user as the platform verified it (for a callable function,
@@ -744,9 +749,10 @@ function sessionSeller(
   const refuse = (
     code: CheckoutErrorCode,
     error?: unknown,
-  ): { readonly ok: false; readonly code: CheckoutErrorCode } => {
+    status?: string,
+  ): { readonly ok: false; readonly code: CheckoutErrorCode; readonly status?: string } => {
     say({ code, ...(error === undefined ? {} : faultEntry(error)) });
-    return { ok: false, code };
+    return { ok: false, code, ...(status === undefined ? {} : { status }) };
   };
 
   return async (
@@ -877,7 +883,7 @@ function sessionSeller(
         if (replacement === undefined) throw error;
         sold = await sell(replacement); // once: a second failure is answered as it is
       }
-      if ('refused' in sold) return refuse(sold.refused);
+      if ('refused' in sold) return refuse(sold.refused, undefined, sold.status);
       const { session, reused } = sold;
       const refused = answerRefusal(session.livemode, stripeMode);
       if (refused !== undefined) return refuse(refused); // fail closed: only the exact mode of the key

@@ -93,7 +93,7 @@ const session = (
 describe('the free trial claim of a call whose session was not made', () => {
   it('is released when Stripe rejects the request and the user turns out to hold the price', async () => {
     const t = setup(rejected, () => ({ subscriptions: [{ id: 'sub_1', status: 'active' }] }));
-    expect(await t.run()).toEqual({ refused: 'already_subscribed' });
+    expect(await t.run()).toEqual({ refused: 'already_subscribed', status: 'active' });
     expect(t.released).toEqual(t.claimed);
     expect(t.released).toHaveLength(1);
   });
@@ -115,7 +115,7 @@ describe('the free trial claim of a call whose session was not made', () => {
 
   it('is kept when the key is in use: the other call may still make the session', async () => {
     const t = setup(conflict, () => ({ subscriptions: [{ id: 'sub_1', status: 'active' }] }));
-    expect(await t.run()).toEqual({ refused: 'already_subscribed' });
+    expect(await t.run()).toEqual({ refused: 'already_subscribed', status: 'active' });
     expect(t.released).toEqual([]);
   });
 
@@ -135,7 +135,7 @@ describe('the free trial claim of a call whose session was not made', () => {
 
   it('is kept when Stripe may have made the session: a lost connection is not a refusal', async () => {
     const t = setup(lost, () => ({ subscriptions: [{ id: 'sub_1', status: 'active' }] }));
-    expect(await t.run()).toEqual({ refused: 'already_subscribed' });
+    expect(await t.run()).toEqual({ refused: 'already_subscribed', status: 'active' });
     expect(t.claimed).toHaveLength(1);
     expect(t.released).toEqual([]);
   });

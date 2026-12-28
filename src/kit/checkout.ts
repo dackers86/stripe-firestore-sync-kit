@@ -63,6 +63,11 @@ export async function answerCheckout(
     successUrl: data['successUrl'],
     cancelUrl: data['cancelUrl'],
   });
-  if (!result.ok) throw new HttpsError(ANSWER[result.code], result.code);
+  if (!result.ok)
+    throw new HttpsError(
+      ANSWER[result.code],
+      result.code,
+      result.status === undefined ? undefined : { status: result.status },
+    );
   return { url: result.url };
 }
