@@ -11,6 +11,7 @@ import {
   expireRecorded,
   ifOwned,
   madeFor,
+  owned,
   recordingSessions,
   runCustomerStore,
 } from './own.js';
@@ -112,8 +113,10 @@ describe.skipIf(key === undefined)(
       cleanup.add('delete customer', () =>
         ifOwned(stripe.customers, customer.id, (one) => stripe.customers.del(one)),
       );
-      const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: customer.id });
-      await stripe.customers.update(customer.id, {
+      const method = await stripe.paymentMethods.attach('pm_card_visa', {
+        customer: await owned(stripe.customers, customer.id),
+      });
+      await stripe.customers.update(await owned(stripe.customers, customer.id), {
         invoice_settings: { default_payment_method: method.id },
       });
       return customer.id;
