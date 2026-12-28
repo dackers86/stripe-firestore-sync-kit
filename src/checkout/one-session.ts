@@ -38,6 +38,8 @@ export interface OneSessionInput {
   readonly newCustomer: boolean;
   readonly uid: string;
   readonly priceId: string;
+  /** The other prices of the group this price is in (see `priceGroups`): what the user holds of them counts as holding this price. */
+  readonly groupmates?: readonly string[];
   /** The session to make, without any trial. */
   readonly params: CheckoutSessionParams;
   /** The trial of the price, when the config has one. */
@@ -68,7 +70,7 @@ export type OneSessionOutcome =
 type Refusal = 'already_subscribed' | 'payment_pending' | 'session_conflict';
 
 interface Snapshot {
-  /** The sessions the kit made for this price, in any status. */
+  /** The sessions the kit made for this price or another price of its group, in any status. */
   readonly sessions: readonly CheckoutSessionSummary[];
   readonly subscriptions: readonly { readonly id: string; readonly status: string }[];
 }
@@ -119,17 +121,22 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
     ...(status === undefined ? {} : { status }),
   });
 
+  /** The price and the other prices of its group: the user holds the price when they hold any of these. */
+  const group = [priceId, ...(input.groupmates ?? [])];
   const look = async (): Promise<Snapshot> => {
-    const [sessions, subscriptions] = await Promise.all([
+    const [sessions, ...lists] = await Promise.all([
       stripe.checkout.sessions.list({
         customer,
         created: { gte: Math.floor(input.now() / 1000) - SESSION_LOOKBACK_SECONDS },
       }),
-      stripe.subscriptions.list({ customer, price: priceId }),
+      ...group.map((price) => stripe.subscriptions.list({ customer, price })),
     ]);
+    const known = new Set<string>();
     return {
-      sessions: sessions.filter((session) => session.metadata?.['kitPriceId'] === priceId),
-      subscriptions,
+      sessions: sessions.filter((session) =>
+        group.includes(session.metadata?.['kitPriceId'] ?? ''),
+      ),
+      subscriptions: lists.flat().filter((s) => !known.has(s.id) && known.add(s.id)),
     };
   };
 
@@ -167,7 +174,11 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
     for (const session of open) {
       if (session === same) continue;
       // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
-      if (session.metadata?.['trialPriceId'] !== undefined && same === undefined) {
+      if (
+        session.metadata?.['kitPriceId'] === priceId &&
+        session.metadata['trialPriceId'] !== undefined &&
+        same === undefined
+      ) {
         // only the price mark is cleared: the claim id stays readable, for a repeat of this call
         const entry = { id: session.id, mark: session.metadata['trialPriceId'], closed: false };
         await stripe.checkout.sessions.update(session.id, { metadata: { trialPriceId: '' } });

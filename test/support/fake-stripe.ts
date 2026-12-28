@@ -6,7 +6,12 @@ export interface FakeStripeOptions {
   /** Make `checkout.sessions.create` reject with this error. */
   readonly failSession?: Error;
   /** The subscriptions the fake customer holds, by status; `subscriptions.list` answers them. */
-  readonly subscriptions?: readonly { readonly status: string; readonly id?: string }[];
+  readonly subscriptions?: readonly {
+    readonly status: string;
+    readonly id?: string;
+    /** The price of the subscription: `subscriptions.list` answers it only for that price. Without it, for every price. */
+    readonly price?: string;
+  }[];
   /** Make `checkout.sessions.list` or `checkout.sessions.expire` reject with this error. */
   readonly failList?: Error;
   readonly failExpire?: Error;
@@ -59,6 +64,7 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
     id: s.id ?? `sub_held${String(i + 1)}`,
     status: s.status,
   }));
+  const priceOf = new Map((options.subscriptions ?? []).map((s, i) => [i, s.price] as const));
   const byKey = new Map<string, string>();
   const bySessionKey = new Map<string, { params: string; session: FakeSession }>();
   let next = 1;
@@ -70,7 +76,9 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
         subscriptionCalls.push({ customer: params.customer, price: params.price });
         await pause('subscriptions.list');
         if (options.failSubscriptions) throw options.failSubscriptions;
-        return subscriptions.map((s) => ({ ...s }));
+        return subscriptions
+          .filter((_, i) => priceOf.get(i) === undefined || priceOf.get(i) === params.price)
+          .map((s) => ({ ...s }));
       },
     },
     customers: {
