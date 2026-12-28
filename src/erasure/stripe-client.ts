@@ -34,6 +34,14 @@ export function createErasureStripeClient(
         const customer = await stripe.customers.retrieve(id);
         return { deleted: 'deleted' in customer && customer.deleted };
       },
+      async findByFirebaseUid(uid: string) {
+        // Stripe's search syntax: a quoted value, with a backslash before a quote or a backslash inside it
+        const value = uid.replace(/[\\"]/g, '\\$&');
+        const found = await everyPage(
+          stripe.customers.search({ query: `metadata["firebaseUid"]:"${value}"`, limit: 100 }),
+        );
+        return found.map((customer) => ({ id: customer.id }));
+      },
     },
     checkout: { sessions: { list: sessions.list, expire: sessions.expire } },
     subscriptionSchedules: {

@@ -127,4 +127,28 @@ describe('createErasureStripeClient: the calls that end billing', () => {
     expect(await client.customers.retrieve('cus_2')).toEqual({ deleted: true });
     await expect(client.customers.retrieve('cus_3')).rejects.toThrow('No such customer');
   });
+
+  it('searches the customers by the user id in the metadata, all pages, and answers ids only', async () => {
+    const search = list([
+      { id: 'cus_1', email: 'x' },
+      { id: 'cus_2', email: 'y' },
+    ]);
+    sdk.resources['customers'] = { search };
+    const client = createErasureStripeClient(TEST_KEY);
+    expect(await client.customers.findByFirebaseUid?.('user-1')).toEqual([
+      { id: 'cus_1' },
+      { id: 'cus_2' },
+    ]);
+    expect(search).toHaveBeenCalledWith({ query: 'metadata["firebaseUid"]:"user-1"', limit: 100 });
+  });
+
+  it('puts a backslash before a quote or a backslash in the user id, so the user id cannot change the query', async () => {
+    const search = list([]);
+    sdk.resources['customers'] = { search };
+    await createErasureStripeClient(TEST_KEY).customers.findByFirebaseUid?.('a"b\\c" OR x:"y');
+    expect(search).toHaveBeenCalledWith({
+      query: 'metadata["firebaseUid"]:"a\\"b\\\\c\\" OR x:\\"y"',
+      limit: 100,
+    });
+  });
 });
