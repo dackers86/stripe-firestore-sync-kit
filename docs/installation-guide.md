@@ -311,7 +311,7 @@ console.log(counts); // numbers only: do not log user or customer ids
 
 Pass the same erased-user store to the handlers as always. Check one user in the Firebase console before you run the whole list. Finding the customer of a user automatically is a separate design, not part of the kit.
 
-**Other documents that still name the wrong user.** A user who was linked to the wrong customer can read more than the subscription record: under the rules a signed-in client reads its own entitlements, invoice and payment documents too. After the steps above, check these three collections for the wrong user and the customer:
+**Other documents that still name the wrong user.** A user who was linked to the wrong customer can read more than the subscription record: under the rules a signed-in client reads its own invoice and payment documents too, and the entitlements document of the wrong user is stale data that your own server code may still read. After the steps above, check these three collections for the wrong user and the customer:
 
 - **Entitlements** (`stripeEntitlements`, the document of the wrong user). When the customer moves to another user, the kit empties the earlier user's document the next time it applies an entitlements summary for the customer; to make that happen now, send one `entitlements.active_entitlement_summary.updated` event that names the customer to the handler you deploy, as in step 4. If the customer belongs to no user of yours, delete the wrong user's document by hand.
 - **Invoices** (`stripeInvoices`): delete the documents of the wrong user that have the customer's id as `customerId`. A document without `customerId` that you cannot place by its subscription: look at it by hand.
