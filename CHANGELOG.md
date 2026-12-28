@@ -6,6 +6,7 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- The troubleshooting page says what to show for each Checkout refusal (#864), the installation guide says that access can start before a bank debit has settled (#865) and who owns the buyer's email (#866), and the function kit page says that the kit's checkout has no tax, promotion code, trial or discount settings (#867).
 - The installation guide says that a purchase stays on the user id it was made with (#875): a purchase made as a guest stays on the guest id when the user later ends up with another id, and moving it is the app's own step.
 - `createSubscriptionHandlers` also handles `checkout.session.completed` (#862): for a session in subscription mode it fetches the subscription the session names and stores it before the endpoint answers, so the usual purchase is stored when the buyer reaches the success page. A session in another mode is skipped with `not_a_subscription`. Join the registry with the payment handlers through `composeHandlers`, and enable `checkout.session.completed` on the endpoint.
 - The installation guide has an "After the redirect" section (#860): do not give access because the success page was opened, listen to the user's own subscription or payment documents, allow about a minute, refresh the token after the document shows, and put `{CHECKOUT_SESSION_ID}` in a success url entry. The first payment page and the Checkout concept page point to it.
