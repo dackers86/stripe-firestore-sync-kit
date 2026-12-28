@@ -113,8 +113,14 @@ export interface StripeClient {
         readonly client_secret?: string | null;
         readonly livemode: boolean;
       }>;
-      /** All sessions of a customer, in any status, every page. Needed to sell a subscription. */
-      list(params: { readonly customer: string }): Promise<readonly CheckoutSessionSummary[]>;
+      /**
+       * The sessions of a customer, in any status, every page; with `created`, only those made at or after that time (whole seconds).
+       * Needed to sell a subscription.
+       */
+      list(params: {
+        readonly customer: string;
+        readonly created?: { readonly gte: number };
+      }): Promise<readonly CheckoutSessionSummary[]>;
       /** Expires an open session; rejects for any other. Needed to sell a subscription. */
       expire(id: string): Promise<unknown>;
       /** Changes the metadata of a session; an empty value removes a key. Needed to sell a subscription. */

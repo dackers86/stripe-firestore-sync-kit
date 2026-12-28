@@ -81,14 +81,16 @@ const subscriptionEvent = (id: string, type: string, status = 'active') => ({
 });
 
 describe('subscription sync', () => {
-  it('handles the subscription and invoice events and no others', () => {
+  it('handles the subscription and invoice events and a completed subscription session, and no others', () => {
     const { source } = fakeSource(() => Promise.resolve(null));
     const handlers = createSubscriptionHandlers({
       erased: false,
       source,
       store: createMemorySubscriptionStore(),
     });
-    expect(Object.keys(handlers).sort()).toEqual([...SUBSCRIPTION_EVENT_TYPES].sort());
+    expect(Object.keys(handlers).sort()).toEqual(
+      [...SUBSCRIPTION_EVENT_TYPES, 'checkout.session.completed'].sort(),
+    );
   });
 
   it('writes the state fetched from Stripe, not the state the event body claims', async () => {

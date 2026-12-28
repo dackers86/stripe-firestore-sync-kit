@@ -9,6 +9,9 @@ sources:
   - id: stripe-sub-webhooks
     resource: https://docs.stripe.com/billing/subscriptions/webhooks
     title: Using webhooks with subscriptions (Stripe documentation)
+  - id: stripe-fulfillment
+    resource: https://docs.stripe.com/checkout/fulfillment
+    title: Fulfil orders (Stripe documentation)
   - id: stripe-event-types
     resource: https://docs.stripe.com/api/events/types
     title: Types of events (Stripe API reference)
@@ -75,7 +78,7 @@ The webhook handler takes one handler per event type, so a kit that handles paym
 handlers: composeHandlers(paymentHandlers, subscriptionHandlers)
 ```
 
-where `subscriptionHandlers` is the result of `createSubscriptionHandlers`. The sync handles `customer.subscription.*`, `invoice.paid` and `invoice.payment_failed`; it does not handle `checkout.session.completed`, because the new subscription arrives as `customer.subscription.created`. When another part of the kit handles the same invoice types, `composeHandlers` runs each handler in turn and records the event once; if one fails, the others still run, then the event answers 500 and Stripe sends it again. The sync is safe to run twice: it fetches the current state and a second write of the same fetch leaves the same document. See [Webhook handler](/concepts/webhook-handler.md).
+where `subscriptionHandlers` is the result of `createSubscriptionHandlers`. The sync handles `customer.subscription.*`, `invoice.paid` and `invoice.payment_failed`, and a `checkout.session.completed` event for a session in subscription mode: it fetches the subscription the session names and stores it before the endpoint answers, so the usual purchase is stored by the time the buyer reaches the success page (Stripe holds the redirect for up to 10 seconds while the endpoint answers this event[^stripe-fulfillment]). A session in any other mode is skipped with `not_a_subscription`, and the new subscription still arrives as `customer.subscription.created`, so the second write finds the same state. With a queued endpoint the event is answered before the worker runs it, so Stripe's hold does not cover the sync there. Pass the registry through `composeHandlers` together with the payment handlers, which handle the same event type; a registry that is merged with a spread instead of `composeHandlers` keeps only the last handler of this type. When another part of the kit handles the same invoice types, `composeHandlers` runs each handler in turn and records the event once; if one fails, the others still run, then the event answers 500 and Stripe sends it again. The sync is safe to run twice: it fetches the current state and a second write of the same fetch leaves the same document. See [Webhook handler](/concepts/webhook-handler.md).
 
 A subscription that is skipped (no subscription id, not found, another mode, no user id) is recorded as skipped with a fixed code: `no_subscription`, `not_found`, `live_refused`, `mode_mismatch` or `no_uid`. The attach handlers skip with `no_customer_id`, `no_unlinked` (the customer has none) or `still_unlinked` (it has some, and none could be attached).
 
@@ -89,6 +92,7 @@ Verified with the Firestore emulator (see [Run the tests](/playbooks/run-the-tes
 
 Not verified: real Stripe subscription events, a real Firestore database, or the security rules deployed to one (the rules are checked on the emulator; see [Security rules](/concepts/security-rules.md)). The pages read do not state how `expand` works on the retrieve call, so the `expand` of the customer is checked only against the object reference.[^stripe-sub-retrieve]
 
+[^stripe-fulfillment]: Fulfil orders (Stripe documentation, read 28 Dec 2026).
 [^stripe-sub-webhooks]: Using webhooks with subscriptions (Stripe documentation, read 19 Nov 2026).
 [^stripe-sub-object]: The Subscription object (Stripe API reference, read 19 Nov 2026).
 [^stripe-attention]: Subscriptions that require attention (Stripe documentation, read 23 Dec 2026).
