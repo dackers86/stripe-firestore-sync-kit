@@ -61,6 +61,7 @@ describe('the page on moving a project from a test key to a live key', () => {
       },
     };
     await (runInNewContext(`(async () => {\n${code}\n})()`, {
+      initializeApp: () => undefined,
       getAuth: () => auth,
     }) as Promise<void>);
     expect([...set.entries()]).toEqual([
