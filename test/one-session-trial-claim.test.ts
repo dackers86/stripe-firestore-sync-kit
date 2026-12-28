@@ -70,6 +70,7 @@ function setup(
 }
 
 const conflict = Object.assign(new Error('key in use'), { statusCode: 409 });
+const rejected = Object.assign(new Error('bad request'), { statusCode: 400 });
 const lost = Object.assign(new Error('connection lost'), { type: 'StripeConnectionError' });
 
 const session = (
@@ -90,26 +91,32 @@ const session = (
 });
 
 describe('the free trial claim of a call whose session was not made', () => {
-  it('is released when Stripe refuses the key and the user turns out to hold the price', async () => {
-    const t = setup(conflict, () => ({ subscriptions: [{ id: 'sub_1', status: 'active' }] }));
+  it('is released when Stripe rejects the request and the user turns out to hold the price', async () => {
+    const t = setup(rejected, () => ({ subscriptions: [{ id: 'sub_1', status: 'active' }] }));
     expect(await t.run()).toEqual({ refused: 'already_subscribed' });
     expect(t.released).toEqual(t.claimed);
     expect(t.released).toHaveLength(1);
   });
 
-  it('is released when Stripe refuses the key and a payment is waiting', async () => {
-    const t = setup(conflict, () => ({ subscriptions: [{ id: 'sub_1', status: 'incomplete' }] }));
+  it('is released when Stripe rejects the request and a payment is waiting', async () => {
+    const t = setup(rejected, () => ({ subscriptions: [{ id: 'sub_1', status: 'incomplete' }] }));
     expect(await t.run()).toEqual({ refused: 'payment_pending' });
     expect(t.released).toEqual(t.claimed);
   });
 
   it('is released when the session handed out carries the claim of another call', async () => {
-    const t = setup(conflict, (params) => ({
+    const t = setup(rejected, (params) => ({
       sessions: [session(params, { trialPriceId: PRICE, trialClaimId: 'claim_of_another_call' })],
     }));
     expect(await t.run()).toMatchObject({ reused: true });
     expect(t.released).toEqual(t.claimed);
     expect(t.released).toHaveLength(1);
+  });
+
+  it('is kept when the key is in use: the other call may still make the session', async () => {
+    const t = setup(conflict, () => ({ subscriptions: [{ id: 'sub_1', status: 'active' }] }));
+    expect(await t.run()).toEqual({ refused: 'already_subscribed' });
+    expect(t.released).toEqual([]);
   });
 
   it('is kept when the session handed out carries this very claim', async () => {

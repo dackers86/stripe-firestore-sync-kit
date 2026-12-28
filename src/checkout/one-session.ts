@@ -229,10 +229,10 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       // Stripe refuses a key that another request is using right now: that request may have made the session.
       const snapshot = await look();
       const [winner] = openOf(snapshot);
-      // This call's own claim goes back when Stripe refused the request (a key in use is a refusal too) and no session carries the claim. After
-      // any other failure Stripe may have made the session, which would then carry the claim: it is kept, so that no second trial can follow.
-      const refusedRequest =
-        isRejectedByStripe(error) || (error as { statusCode?: unknown } | null)?.statusCode === 409;
+      // This call's own claim goes back when Stripe rejected the request and no session carries the claim. After any other failure, a key in use
+      // included, Stripe may have made the session or the other call may still make it, and it would carry the claim: it is kept, so that no second
+      // trial can follow.
+      const refusedRequest = isRejectedByStripe(error);
       const giveBackOwn = async (): Promise<void> => {
         const carried = snapshot.sessions.some((s) => s.metadata?.['trialClaimId'] === ownId);
         if (claimed && refusedRequest && !carried)
