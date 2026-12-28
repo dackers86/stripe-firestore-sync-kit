@@ -19,6 +19,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The troubleshooting page explains what to do when one refused customer creation blocks a user's first checkout (#856): Stripe repeats the saved answer for the fixed key for about a day, so look the customer up by its `firebaseUid` metadata or create it, then record it with `putIfAbsent`. The key is unchanged.
 - The resumable deleted-users check now fails with a clear message when a store gives a mapping no string `cursor`, and compares cursors in the byte order Firestore uses, so ids outside the basic plane no longer fail by mistake (#808). The memory store lists in that order too. The `startAfter` comment and the operations page now call it the cursor of an earlier run, kept as it is.
 - The installation guide now has a section on moving existing customers (#820): record each user's customer in the mapping, set `firebaseUid` on the customer, then load the subscriptions of every status through the subscription handler, with a one-off script a test runs. It says never to match a user to a customer by email address alone.
 - The operations page now says what happens to a refund or dispute flag when the payment document does not arrive before Stripe stops retrying (#829): on the plain endpoint nothing is recorded and the flag is not set, a backfill after the document exists sets it, and the queued endpoint keeps waiting for the week. Before, the page said only that the event waits for a week.
