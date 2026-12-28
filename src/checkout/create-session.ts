@@ -18,7 +18,7 @@ import { MAX_LIFETIME_MINUTES, MIN_LIFETIME_MINUTES, sessionExpiry } from './ses
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
-import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
+import { faultEntry, isIdempotencyConflict, isRejectedByStripe } from '../stripe-fault.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
 export type CheckoutErrorCode =
@@ -588,6 +588,8 @@ export interface CustomerDeps {
   readonly store: CustomerStore;
   readonly customerMetadata?: CustomerMetadata;
   readonly customerEmail?: CustomerEmail;
+  /** The erased-user store: a user it marks is never linked to a customer found in Stripe. */
+  readonly erased?: ErasedUserStore | false;
 }
 
 /** What Stripe takes as an email address: one `@` between text, a dot in the domain, no space or control character, at most 512 characters. */
@@ -648,8 +650,47 @@ export async function ensureCustomer(
     return { customerId: recorded, created: recorded === created.id };
   } catch (error) {
     const winner = await deps.store.get(uid);
-    if (winner === undefined) throw error;
-    return { customerId: winner, created: false };
+    if (winner !== undefined) return { customerId: winner, created: false };
+    const found = isIdempotencyConflict(error) ? await findOwnCustomer(deps, uid) : undefined;
+    if (found === undefined) throw error;
+    return { customerId: await deps.store.putIfAbsent(uid, found), created: false };
+  }
+}
+
+/** A value inside single quotes in a Stripe search query. */
+function quoted(value: string): string {
+  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+}
+
+/**
+ * The customer this kit made for a user, found by the metadata it puts on every customer it makes (`firebaseUid` and the configured
+ * `customerMetadata`), never by an email address. Used only when Stripe refused to make the customer again because the key was used before with
+ * other parameters, for example another email. It answers a customer only when all of these hold; otherwise undefined and the refusal stays:
+ * the user is not erased, the client can search, the search worked and found exactly one customer whose metadata is exactly the expected
+ * metadata (no more results, no other match), and Stripe still holds that customer (a search can lag behind a deletion).
+ */
+async function findOwnCustomer(deps: CustomerDeps, uid: string): Promise<string | undefined> {
+  const customersApi = deps.stripe.customers;
+  if (customersApi.search === undefined || customersApi.retrieve === undefined) return undefined;
+  const expected: Record<string, string> = { ...deps.customerMetadata, firebaseUid: uid };
+  try {
+    if (await isErased(deps.erased, uid)) return undefined;
+    const query = Object.entries(expected)
+      .map(([key, value]) => `metadata[${quoted(key)}]:${quoted(value)}`)
+      .join(' AND ');
+    const { customers, hasMore } = await customersApi.search({ query, limit: 10 });
+    if (hasMore) return undefined;
+    // Stripe's search can be looser than an exact match (letter case), so the metadata is compared again
+    const same = customers.filter((c) => {
+      const have = c.metadata ?? {};
+      return Object.entries(expected).every(([key, value]) => have[key] === value);
+    });
+    const [only] = same;
+    if (same.length !== 1 || only === undefined) return undefined;
+    const { deleted } = await customersApi.retrieve(only.id);
+    return deleted ? undefined : only.id;
+  } catch {
+    return undefined;
   }
 }
 

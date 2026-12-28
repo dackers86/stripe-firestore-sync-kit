@@ -106,6 +106,17 @@ export interface StripeClient {
     ): Promise<{ readonly id: string }>;
     /** Optional. Used to confirm that a stored customer was deleted before it is replaced. */
     retrieve?(id: string): Promise<{ readonly deleted: boolean }>;
+    /**
+     * Optional. Searches customers by metadata (Stripe's search API). Used only to find the customer the kit itself made for a user when Stripe refuses
+     * to make it again; without it, that refusal stays. Resolves at most `limit` customers and whether there are more.
+     */
+    search?(params: { readonly query: string; readonly limit: number }): Promise<{
+      readonly customers: readonly {
+        readonly id: string;
+        readonly metadata: Readonly<Record<string, string>> | null;
+      }[];
+      readonly hasMore: boolean;
+    }>;
   };
   readonly checkout: {
     readonly sessions: {
