@@ -3,6 +3,7 @@
  * same price. An open session of the kit for the price is expired, which Stripe documents as no longer payable; a completed one means the
  * price is bought. Whatever cannot be read or expired rejects, and the sheet then hands out nothing.
  */
+import { SESSION_LOOKBACK_SECONDS } from '../checkout/one-session.js';
 import type { SubscriptionSheetStripeClient } from './subscription-types.js';
 
 /** A subscription in one of these states is no purchase any more. */
@@ -14,6 +15,8 @@ export interface CloseCheckoutInput {
   readonly priceId: string;
   /** True when the sheet is about to make a subscription with the price's trial: a trial of an expired session then stays claimed. */
   readonly takeTrial: boolean;
+  /** The clock, in milliseconds; the sessions of the last two days are read. */
+  readonly now?: () => number;
 }
 
 export type CloseCheckoutOutcome =
@@ -30,9 +33,12 @@ export type CloseCheckoutOutcome =
 export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseCheckoutOutcome> {
   const { stripe, customer, priceId } = input;
   const sessions = async () =>
-    (await stripe.checkout.sessions.list({ customer })).filter(
-      (session) => session.metadata?.['kitPriceId'] === priceId,
-    );
+    (
+      await stripe.checkout.sessions.list({
+        customer,
+        created: { gte: Math.floor((input.now ?? Date.now)() / 1000) - SESSION_LOOKBACK_SECONDS },
+      })
+    ).filter((session) => session.metadata?.['kitPriceId'] === priceId);
   // The sessions are read first: a payment that completes between the two reads shows as a completed session without its subscription.
   const found = await sessions();
   const subscriptions = await stripe.subscriptions.list({ customer, price: priceId });

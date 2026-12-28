@@ -51,7 +51,9 @@ function deletedIdOf(event: WebhookEvent): unknown {
  * function wrote into its metadata) and the customer's active entitlements from Stripe again, and stores the lookup keys, so the event body
  * never decides what a user may use. A revoked entitlement is simply missing from the list. A customer with no user id, an object
  * of another mode and a customer that is not the one the event named are skipped with a code and nothing is written. A deleted
- * customer has the features of its stored records emptied.
+ * customer has the features of its stored records emptied. When a customer has passed to another user, the stored record of the earlier user is
+ * emptied (and marked `customerMoved`) after the new user's record is written, if the store has `holdersOf` and `release`, and only if it was not
+ * written again since it was read.
  */
 export function createEntitlementHandlers(
   input: EntitlementHandlersInput,
@@ -98,7 +100,10 @@ export function createEntitlementHandlers(
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     // The list is the state: it is fetched after the record's revision is read, and written only on that revision, else fetched again.
+    let holders: readonly { readonly uid: string; readonly revision: string }[] = [];
     const written = await retryOnConflict(async () => {
+      // The other users' records that still name the customer, with their revisions, are read before the fetch like the user's own.
+      holders = (await input.entitlements.holdersOf?.(id, uid)) ?? [];
       const revision = await input.entitlements.revision(uid);
       const observedAt = now();
       const active = await orGone(() => input.stripe.entitlements.listActive(id));
@@ -114,10 +119,24 @@ export function createEntitlementHandlers(
         : state;
     });
     if (written === undefined) return { skipped: 'customer_gone' };
-    if (written.features.length > 0) {
+    if (written.features.length > 0 || holders.length > 0) {
       // The customer may have been deleted since it was read, and the deletion handled before there was a record: look once more.
       const later = await orGone(() => input.stripe.customers.retrieve(id));
-      if (later === undefined || (later.deleted === true && later.id === id)) await empty(id);
+      if (later === undefined || (later.deleted === true && later.id === id)) {
+        await empty(id);
+      } else if (
+        holders.length > 0 &&
+        later.deleted !== true &&
+        later.id === id &&
+        (later.metadata as Partial<Record<string, string>> | null | undefined)?.['firebaseUid'] ===
+          uid
+      ) {
+        // The customer still names this user, so the earlier users' records of it grant nothing. Each is emptied only on the revision read
+        // before the fetch: a record written since (the customer passed back to that user) is left to the event that wrote it.
+        for (const holder of holders) {
+          await input.entitlements.release?.(holder.uid, id, holder.revision, written.observedAt);
+        }
+      }
     }
     return undefined;
   };
