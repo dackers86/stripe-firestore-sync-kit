@@ -130,8 +130,8 @@ describe('createErasureStripeClient: the calls that end billing', () => {
 
   it('searches the customers by the user id in the metadata, all pages, and answers ids only', async () => {
     const search = list([
-      { id: 'cus_1', email: 'x' },
-      { id: 'cus_2', email: 'y' },
+      { id: 'cus_1', email: 'x', metadata: { firebaseUid: 'user-1' } },
+      { id: 'cus_2', email: 'y', metadata: { firebaseUid: 'user-1' } },
     ]);
     sdk.resources['customers'] = { search };
     const client = createErasureStripeClient(TEST_KEY);
@@ -140,6 +140,21 @@ describe('createErasureStripeClient: the calls that end billing', () => {
       { id: 'cus_2' },
     ]);
     expect(search).toHaveBeenCalledWith({ query: 'metadata["firebaseUid"]:"user-1"', limit: 100 });
+  });
+
+  it('keeps only customers whose metadata is exactly the user id, because the search ignores case', async () => {
+    sdk.resources['customers'] = {
+      search: list([
+        { id: 'cus_exact1', metadata: { firebaseUid: 'AbC1' } },
+        { id: 'cus_case1', metadata: { firebaseUid: 'abc1' } },
+        { id: 'cus_words1', metadata: { firebaseUid: 'AbC1 extra' } },
+        { id: 'cus_none1', metadata: {} },
+        { id: 'cus_nometa1' },
+      ]),
+    };
+    expect(await createErasureStripeClient(TEST_KEY).customers.findByFirebaseUid?.('AbC1')).toEqual(
+      [{ id: 'cus_exact1' }],
+    );
   });
 
   it('puts a backslash before a quote or a backslash in the user id, so the user id cannot change the query', async () => {

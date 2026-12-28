@@ -40,7 +40,13 @@ export function createErasureStripeClient(
         const found = await everyPage(
           stripe.customers.search({ query: `metadata["firebaseUid"]:"${value}"`, limit: 100 }),
         );
-        return found.map((customer) => ({ id: customer.id }));
+        // Stripe's `:` match is not exact (it ignores case), and user ids are case sensitive, so only a customer whose metadata is exactly the user id counts
+        return found
+          .filter((customer) => {
+            const metadata = customer.metadata as unknown as Record<string, string> | undefined;
+            return metadata?.['firebaseUid'] === uid;
+          })
+          .map((customer) => ({ id: customer.id }));
       },
     },
     checkout: { sessions: { list: sessions.list, expire: sessions.expire } },
