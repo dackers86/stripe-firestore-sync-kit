@@ -33,11 +33,14 @@ The claims hook runs only when a subscription is written. When it is added to a 
 **Load the subscriptions first.** The function reads only the subscriptions in the store. Before the loop, load all existing subscriptions into the store (see [moving existing customers](installation-guide.md#moving-existing-customers) in the installation guide). Then try the function on a few known subscribers and look at their claims. Only then run the loop. A user with nothing stored loses the claim, and that includes a value the app set itself under `claimName`.
 
 ```js
+import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import {
   createSubscriptionClaims,
   createUserClaimsRefresh,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+
+initializeApp();
 
 const config = {
   auth: getAuth(),
@@ -78,8 +81,10 @@ console.log(counts); // written, unchanged, user_not_found, claims_too_large, su
 A user-deleted event that is dropped (no retry on the trigger, a fault longer than the retry window) and a bulk `deleteUsers` (which fires no event) leave the user's customer mapping and Stripe subscriptions in place, so the deleted user goes on being billed. `createDeletedUsersCheck` finds them. Run it from trusted server code, for example a scheduled function or a script:
 
 ```js
+import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
+initializeApp();
 const check = createDeletedUsersCheck({ store: customerStore, auth: getAuth() });
 const report = await check(); // { checked, gone, unchecked, ended, changed, failed, stopped, next }
 ```

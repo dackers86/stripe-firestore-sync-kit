@@ -35,8 +35,10 @@ The stored mapping from a user to a Stripe customer does not say which mode its 
 4. Remove the kit's paid claim from every user. The collections do not hold it: the claim lives in the user's Firebase Auth record, and a user who got it in test mode would keep paid access in live mode without having paid. Remove only the claim the kit sets (`claimName` of `createSubscriptionClaims`, `subscription` by default) and keep every other claim, because setting custom claims replaces the whole set ([custom claims](https://firebase.google.com/docs/auth/admin/custom-claims), read 27 Dec 2026). With the Admin SDK, in a script you run once:
 
    ```js
+   import { initializeApp } from 'firebase-admin/app';
    import { getAuth } from 'firebase-admin/auth';
 
+   initializeApp();
    const auth = getAuth();
    const CLAIM = 'subscription'; // your claimName
    let pageToken;
