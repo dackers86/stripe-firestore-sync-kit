@@ -212,6 +212,29 @@ export function createUserErasure(
     throw new Error('too many rounds');
   }
 
+  /** Takes the value out of the list field of every document that has it in the list, a page at a time. The documents stay. */
+  async function dropFromLists(collection: string, field: string, value: string): Promise<void> {
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      const page = await database
+        .collection(collection)
+        .where(field, 'array-contains', value)
+        .limit(PAGE)
+        .get();
+      if (page.docs.length === 0) return;
+      await Promise.all(
+        page.docs.map((doc) => {
+          const list: unknown = doc.data()[field];
+          const kept = Array.isArray(list) ? list.filter((item: unknown) => item !== value) : [];
+          const ref = database.collection(collection).doc(doc.id);
+          const update = ref.update?.bind(ref);
+          if (update === undefined) throw new TypeError('the database cannot update a document');
+          return update({ [field]: kept });
+        }),
+      );
+    }
+    throw new Error('too many rounds');
+  }
+
   return async (event) => {
     const uid: unknown = (event as UserErasureEvent | null | undefined)?.data?.uid;
     // Erasure asks less of an id than the rest of the kit does: a record stored under an older, looser rule must still be erasable. The records are found
@@ -340,6 +363,8 @@ export function createUserErasure(
     });
     await attempt('subscriptions', async () => {
       removed.subscriptions += await removeWhere(names.subscriptions, 'uid', uid);
+      // another user's subscription that this user left keeps the id in its `movedFrom` list until a hook settles it
+      await dropFromLists(names.subscriptions, 'movedFrom', uid);
     });
     await attempt('payments', async () => {
       removed.payments += await removeWhere(names.payments, 'firebaseUid', uid);

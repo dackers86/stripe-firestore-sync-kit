@@ -21,6 +21,13 @@ const YOUNG_MS = 60_000;
 const POLLS = 3;
 const POLL_MS = 300;
 
+/**
+ * How far back the sessions of a customer are read, in seconds. A session can be paid for 24 hours at most, so an older one is expired or
+ * complete, and a complete one shows in the subscriptions of the customer. Reading no further keeps a call's cost the same for a user
+ * with a long history.
+ */
+export const SESSION_LOOKBACK_SECONDS = 48 * 3600;
+
 const hash = (value: unknown): string =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -102,7 +109,10 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
 
   const look = async (): Promise<Snapshot> => {
     const [sessions, subscriptions] = await Promise.all([
-      stripe.checkout.sessions.list({ customer }),
+      stripe.checkout.sessions.list({
+        customer,
+        created: { gte: Math.floor(input.now() / 1000) - SESSION_LOOKBACK_SECONDS },
+      }),
       stripe.subscriptions.list({ customer, price: priceId }),
     ]);
     return {

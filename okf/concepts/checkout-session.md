@@ -24,6 +24,9 @@ sources:
   - id: stripe-free-trials
     resource: https://docs.stripe.com/payments/checkout/free-trials
     title: Configure free trials for Checkout (Stripe documentation)
+  - id: stripe-success-page
+    resource: https://docs.stripe.com/payments/checkout/custom-success-page
+    title: Custom success page (Stripe documentation)
 tags: [checkout, security]
 ---
 # Checkout session
@@ -34,7 +37,7 @@ tags: [checkout, security]
 
 1. The user id must be present (1 to 128 characters, no control or invisible characters, no `/`, not `.`, `..` or `__name__`: the one rule of `src/user-id.ts`, so ids that identity providers produce, such as `auth0|123`, work; `/` is refused because it is not valid in a Firestore document id, which the portal, the payment sheets, the Auth triggers, erasure and every webhook handler also use, so checkout never creates a record for an id that another part would skip). In a callable function it comes from the platform's verified auth context, never from the request data.
 2. The price id must be on the allowlist in the config, or, when a synced catalogue is passed in (see [Product and price catalogue](/concepts/catalogue.md)), a price the catalogue sells. The allowlist also fixes the mode: a price is sold in `payment` or `subscription` mode, and the caller cannot change that. For a price sold from the catalogue the mode follows the price type.[^stripe-checkout-create]
-3. The success and cancel urls must be exact entries of their allowlists (the first entry is the default). There is no prefix or pattern matching, so a lookalike host, a trailing slash or a query string is refused.
+3. The success and cancel urls must be exact entries of their allowlists (the first entry is the default). There is no prefix or pattern matching, so a lookalike host, a trailing slash or a query string that is not in the entry is refused. An entry may hold a query string itself, and `{CHECKOUT_SESSION_ID}` in it is replaced by Stripe with the session id; the request has to send the entry exactly as listed.[^stripe-success-page]
 4. Only then does the function touch the customer store and Stripe. It looks up the Stripe customer for the user id; if there is none it creates one, with the user id in the customer metadata and an idempotency key made from a hash of the user id (Stripe advises against personal identifiers in keys), and records the mapping (the first writer wins). The mapping can be kept in Firestore: `createFirestoreCustomerStore(db)` keeps one document per user in `stripeCustomers`, keyed by a hash of the user id because a user id may hold characters that a document id cannot, with the user id, the customer id and the time recorded. Its `putIfAbsent` runs in one transaction that creates the document only when there is none, so two first checkouts for one user at the same time end with one customer, the first writer's, and both answer it. A second checkout, also from a restarted function, finds the stored customer and creates none. The mapping is for the server only: no client rule reads it (see [Security rules](/concepts/security-rules.md)). The in-memory store remains for tests and local runs, and the Firestore store is off unless it is passed in. Stripe does not save the result of a request that conflicts with one still running under the same key, so a concurrent first call can be refused although the other call worked: the function then looks the stored customer up again before it answers an error.[^stripe-idempotency] The kit trusts this mapping, not anything the caller sends.
 5. It creates a hosted Checkout Session for the quantity that the config gives the price, one unless it says otherwise (see [Quantity and price types](#quantity-and-price-types)), with the user id in the session metadata and in the payment or subscription metadata, so later events carry it.[^stripe-checkout-create]
 6. It returns `{ ok: true, url }` and nothing else. The url must be an https url, and a session whose mode differs from the key's mode is refused.
@@ -121,6 +124,7 @@ Not verified: the webhook with real subscription events, a real Firestore databa
 A Firestore store, App Check, a per-user rate limit, and the callable wrapper are not included.
 
 [^stripe-checkout-create]: Create a Checkout Session (Stripe API reference, read 19 Nov 2026).
+[^stripe-success-page]: Custom success page (Stripe documentation, read 28 Dec 2026).
 [^stripe-tiered-pricing]: Tiered pricing (Stripe documentation, read 22 Nov 2026).
 [^stripe-usage-based]: Usage-based billing (Stripe documentation, read 22 Nov 2026).
 [^stripe-idempotency]: Idempotent requests (Stripe API reference, read 19 Nov 2026).

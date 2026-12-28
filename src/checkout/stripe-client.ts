@@ -26,8 +26,16 @@ export function checkoutSessionCalls(
   stripe: Stripe,
 ): Pick<StripeClient['checkout']['sessions'], 'list' | 'expire' | 'update'> {
   return {
-    list: async ({ customer }) =>
-      (await everyPage(stripe.checkout.sessions.list({ customer, limit: 100 }))).map((s) => ({
+    list: async ({ customer, created }) =>
+      (
+        await everyPage(
+          stripe.checkout.sessions.list({
+            customer,
+            limit: 100,
+            ...(created === undefined ? {} : { created }),
+          }),
+        )
+      ).map((s) => ({
         id: s.id,
         status: s.status,
         url: s.url,

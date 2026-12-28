@@ -271,7 +271,7 @@ export function createSubscriptionSheet(
       if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
 
       // No Checkout Session of the price may stay payable beside the subscription of this sheet.
-      const forPrice = () => ({ stripe: config.stripe, customer: customerId, priceId });
+      const forPrice = () => ({ stripe: config.stripe, customer: customerId, priceId, now });
       const closeBefore = () => {
         const makesNew = !existing.some(
           (s) => s.status === 'incomplete' || s.status === 'trialing',

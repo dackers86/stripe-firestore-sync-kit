@@ -168,6 +168,7 @@ describe('Checkout first, then the payment sheet', () => {
         },
         store: t.store,
         prices: { [PRICE]: 'subscription' },
+        now: () => Date.parse('2026-11-27T12:00:00Z'),
         sleep: () => Promise.resolve(),
       });
       expect(await sheet({ uid: UID, priceId: PRICE }), JSON.stringify(read)).toMatchObject(

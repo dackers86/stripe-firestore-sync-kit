@@ -31,6 +31,13 @@ export function createFakeErasureDb(): FakeErasureDb {
     collection(path: string) {
       return {
         doc: (id: string) => ({
+          update: (data: Record<string, unknown>) => {
+            calls.push(`update ${path}`);
+            const current = docs.get(`${path}/${id}`);
+            if (current === undefined) return Promise.reject(new Error('no document'));
+            docs.set(`${path}/${id}`, { ...current, ...data });
+            return Promise.resolve();
+          },
           delete: () => {
             calls.push(`delete ${path}`);
             const failure = failDelete.get(path);
@@ -44,7 +51,7 @@ export function createFakeErasureDb(): FakeErasureDb {
               data: () => docs.get(`${path}/${id}`),
             }),
         }),
-        where: (field: string, _op: '==', value: string) => ({
+        where: (field: string, op: '==' | 'array-contains', value: string) => ({
           limit: (count: number) => ({
             get: () => {
               calls.push(`query ${path}`);
@@ -52,7 +59,13 @@ export function createFakeErasureDb(): FakeErasureDb {
               if (failure !== undefined) return Promise.reject(failure);
               return Promise.resolve({
                 docs: [...docs.entries()]
-                  .filter(([key, data]) => key.startsWith(`${path}/`) && data[field] === value)
+                  .filter(
+                    ([key, data]) =>
+                      key.startsWith(`${path}/`) &&
+                      (op === 'array-contains'
+                        ? Array.isArray(data[field]) && (data[field] as unknown[]).includes(value)
+                        : data[field] === value),
+                  )
                   .slice(0, count)
                   .map(([key, data]) => ({ id: key.slice(path.length + 1), data: () => data })),
               });
