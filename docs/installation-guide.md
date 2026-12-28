@@ -239,6 +239,8 @@ Each Stripe object that the kit stores for a user carries the user's Firebase Au
 
 Objects created outside the kit, for example in the Stripe Dashboard, need `firebaseUid` set by you: on the object itself, or for a subscription on its customer. The kit does not set it on invoices or on objects it did not create.
 
+**A purchase stays on the user id it was made with.** The kit stores a purchase under the id of the signed-in user at the time of the checkout, and it never moves it to another id. If your app lets a user start as a guest (an anonymous Firebase account) and later end up with a different id, for example by signing in to an account that already exists, the purchase made as a guest stays on the guest id. Whether the id is kept when a guest account is upgraded is described on the [Firebase page for anonymous sign-in](https://firebase.google.com/docs/auth/web/anonymous-auth); the kit does not change it. Moving a purchase to the new id is your own step: see [moving existing customers](#moving-existing-customers).
+
 Not verified: whether Stripe copies a subscription's metadata onto its invoices. The kit reads only the subscription metadata that is present on the invoice, and it does not check that copy.
 
 ### Moving existing customers
