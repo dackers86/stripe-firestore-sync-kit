@@ -35,7 +35,7 @@ window.location.assign(data.url);
 
 The client and the functions must use the same region: `getFunctions` takes it as its second argument, as [Firebase's reference](https://firebase.google.com/docs/reference/js/functions) describes. A wrong region is not found by the call, so check it first.
 
-The function answers with a Checkout page address. A price that is not in the settings, or a page address that is not in the lists, is refused with `failed-precondition`.
+The function answers with a Checkout page address. A price that is not in the settings is refused with `failed-precondition`, and a page address that is not in the lists with `invalid-argument`.
 
 ## 2. Pay with the test card
 
