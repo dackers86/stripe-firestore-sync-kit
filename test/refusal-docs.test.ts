@@ -26,7 +26,7 @@ describe('the pages say what an app needs to know about checkout', () => {
   it('the guide says who owns the buyer email and never to match by email', () => {
     const guide = read('docs/installation-guide.md');
     expect(guide).toContain(
-      "**The buyer's email.** The kit makes the Stripe customer without an email.",
+      "**The buyer's email.** By default the kit makes the Stripe customer without an email.",
     );
     expect(guide).toContain('Never match a user to a customer by email address');
   });

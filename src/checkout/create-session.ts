@@ -87,6 +87,9 @@ export interface CheckoutPriceOptions {
   readonly discount?: { readonly coupon: string } | { readonly promotionCode: string };
 }
 
+/** The email of a new customer for a user id, or nothing. */
+export type CustomerEmail = (uid: string) => string | undefined | Promise<string | undefined>;
+
 export interface CheckoutConfigInput {
   readonly stripe: StripeClient;
   readonly store: CustomerStore;
@@ -130,6 +133,13 @@ export interface CheckoutConfigInput {
   readonly sleep?: (ms: number) => Promise<void>;
   /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
   readonly customerMetadata?: CustomerMetadata;
+  /**
+   * Optional. Decides the email of a customer this function creates: it gets the user id and answers an email address, or nothing for a customer with
+   * no email (Checkout then asks the buyer). Stripe prefills the address in Checkout. It is asked only when a customer is made, never for one that
+   * exists, and the kit never uses an email to link or find a customer. An answer that is not an email address, or a function that fails, refuses the
+   * sale before Stripe is called.
+   */
+  readonly customerEmail?: CustomerEmail;
   /**
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
@@ -461,6 +471,8 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
   }
   assertErasedStore(input.erased);
   const customerMetadata = checkedCustomerMetadata(input.customerMetadata);
+  if (input.customerEmail !== undefined && typeof input.customerEmail !== 'function')
+    throw new TypeError('customerEmail must be a function');
   const quantities = checkedQuantities(input.quantities);
   const taxRates = checkedTaxRates(input.taxRates, options);
   for (const [priceId, { adjustableQuantity: limits }] of Object.entries(options ?? {})) {
@@ -510,10 +522,38 @@ export interface CustomerDeps {
   readonly stripe: Pick<StripeClient, 'customers'>;
   readonly store: CustomerStore;
   readonly customerMetadata?: CustomerMetadata;
+  readonly customerEmail?: CustomerEmail;
 }
 
-function customerParams(deps: CustomerDeps, uid: string) {
-  return { metadata: { ...deps.customerMetadata, firebaseUid: uid } };
+/** What Stripe takes as an email address: one `@` between text, a dot in the domain, no space or control character, at most 512 characters. */
+const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isEmailAddress(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 512 || !EMAIL_ADDRESS.test(value)) return false;
+  for (let at = 0; at < value.length; at += 1) {
+    const code = value.charCodeAt(at);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/**
+ * The parameters of a new customer. The email, when the function gives one, is checked here, before Stripe is called. A failing function or a value that
+ * is not an email address throws an error that holds neither the value nor the function's message.
+ */
+async function customerParams(deps: CustomerDeps, uid: string) {
+  const metadata = { ...deps.customerMetadata, firebaseUid: uid };
+  if (deps.customerEmail === undefined) return { metadata };
+  let email: unknown;
+  try {
+    email = await deps.customerEmail(uid);
+  } catch {
+    throw new TypeError('customerEmail failed');
+  }
+  if (email === undefined) return { metadata };
+  if (!isEmailAddress(email))
+    throw new TypeError('customerEmail must answer an email address of at most 512 characters');
+  return { metadata, email };
 }
 
 function newCustomerKey(deps: CustomerDeps, uid: string): string {
@@ -534,8 +574,9 @@ export async function ensureCustomer(
 ): Promise<{ readonly customerId: string; readonly created: boolean }> {
   const known = await deps.store.get(uid);
   if (known !== undefined) return { customerId: known, created: false };
+  const params = await customerParams(deps, uid);
   try {
-    const created = await deps.stripe.customers.create(customerParams(deps, uid), {
+    const created = await deps.stripe.customers.create(params, {
       idempotencyKey: newCustomerKey(deps, uid),
     });
     const recorded = await deps.store.putIfAbsent(uid, created.id);
@@ -568,7 +609,7 @@ export async function replaceDeletedCustomer(
   const { customers } = deps.stripe;
   if (customers.retrieve === undefined || deps.store.replace === undefined) return undefined;
   if (!(await customers.retrieve(oldId)).deleted) return undefined;
-  const created = await customers.create(customerParams(deps, uid), {
+  const created = await customers.create(await customerParams(deps, uid), {
     idempotencyKey: `${newCustomerKey(deps, uid)}-after-${oldId}`,
   });
   const recorded = await deps.store.replace(uid, oldId, created.id);

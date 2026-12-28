@@ -96,7 +96,10 @@ export interface StripeClient {
   };
   readonly customers: {
     create(
-      params: { readonly metadata: Readonly<Record<string, string>> },
+      params: {
+        readonly metadata: Readonly<Record<string, string>>;
+        readonly email?: string;
+      },
       options: { readonly idempotencyKey: string },
     ): Promise<{ readonly id: string }>;
     /** Optional. Used to confirm that a stored customer was deleted before it is replaced. */
