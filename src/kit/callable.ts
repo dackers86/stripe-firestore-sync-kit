@@ -1,7 +1,17 @@
 /** What the callable functions share: the signed-in user first, then App Check, then the settings, each refusal with a fixed code. */
 import { HttpsError } from 'firebase-functions/v2/https';
-import { readAppCheckEnforced, readCallableSettings, readInstanceCap } from './params.js';
-import { KitSettingError, type CallableSettings, type SettingName } from './settings.js';
+import {
+  readAppCheckEnforced,
+  readCallableSettings,
+  readCheckoutOptions,
+  readInstanceCap,
+} from './params.js';
+import {
+  KitSettingError,
+  type CallableSettings,
+  type CheckoutOptions,
+  type SettingName,
+} from './settings.js';
 
 export interface CallableRequest {
   readonly data: unknown;
@@ -53,6 +63,11 @@ export function admit(
 
 export function callableSettings(log: (entry: MisconfiguredEntry) => void): CallableSettings {
   return orMisconfigured(log, readCallableSettings);
+}
+
+/** The checkout switches; only the checkout function asks for them. */
+export function checkoutOptions(log: (entry: MisconfiguredEntry) => void): CheckoutOptions {
+  return orMisconfigured(log, readCheckoutOptions);
 }
 
 /** The request data as an object, or nothing to read from. */

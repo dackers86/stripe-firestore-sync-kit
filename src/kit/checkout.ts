@@ -10,18 +10,34 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import {
   admit,
   callableSettings,
+  checkoutOptions,
   fields,
   type AppCheckEntry,
   type CallableRequest,
   type FunctionsCode,
   type MisconfiguredEntry,
 } from './callable.js';
+import type { CallableSettings, CheckoutOptions } from './settings.js';
 
 export interface CheckoutDeps {
   /** Called only once the user is signed in and the settings are good. */
   readonly database: () => Parameters<typeof createFirestoreCustomerStore>[0];
   readonly checkout: typeof createStripeClient;
   readonly log: (entry: CheckoutLogEntry | MisconfiguredEntry | AppCheckEntry) => void;
+}
+
+type PriceOptions = NonNullable<Parameters<typeof createCheckoutSession>[0]['options']>;
+
+/** The library's per-price options that the two switches set for every price, or none when both are off. */
+function priceOptions(
+  prices: CallableSettings['prices'],
+  switches: CheckoutOptions,
+): PriceOptions | undefined {
+  const own: { automaticTax?: boolean; allowPromotionCodes?: boolean } = {};
+  if (switches.automaticTax) own.automaticTax = true;
+  if (switches.allowPromotionCodes) own.allowPromotionCodes = true;
+  if (Object.keys(own).length === 0) return undefined;
+  return Object.fromEntries(Object.keys(prices).map((priceId) => [priceId, own]));
 }
 
 /** How each refusal of the library is answered. The Record makes the compiler check that every refusal has an answer. */
@@ -48,10 +64,12 @@ export async function answerCheckout(
 ): Promise<{ url: string }> {
   const uid = admit(request, deps.log);
   const settings = callableSettings(deps.log);
+  const options = priceOptions(settings.prices, checkoutOptions(deps.log));
   const checkout = createCheckoutSession({
     stripe: deps.checkout(settings.apiKey),
     store: createFirestoreCustomerStore(deps.database()),
     prices: settings.prices,
+    ...(options === undefined ? {} : { options }),
     successUrls: settings.successUrls,
     cancelUrls: settings.cancelUrls,
     log: deps.log,

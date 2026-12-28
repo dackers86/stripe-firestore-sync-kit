@@ -6,6 +6,7 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- The function kit has two checkout switches, `AUTOMATIC_TAX` and `ALLOW_PROMOTION_CODES` (both `off` by default): `on` turns on Stripe's automatic tax, or the promotion code field, for every price of the checkout function. Any other value makes the checkout function answer `misconfigured`, and the function kit page lists both settings.
 - The refusal `already_subscribed` of Checkout carries the status of the held subscription (#876): `status` in the library result and `details.status` in the error of the checkout function, so an app can tell a healthy subscription from a failing payment. The payment sheet's refusal does not carry it yet.
 - `priceGroups` in the Checkout config (#873): a held subscription to any price of a named group refuses a checkout for another price of the group with `already_subscribed`, and an open session of another price of the group is expired. A price in no group behaves as before. The payment sheet does not use groups yet.
 - The troubleshooting page says what to show for each Checkout refusal (#864), the installation guide says that access can start before a bank debit has settled (#865) and who owns the buyer's email (#866), and the function kit page says that the kit's checkout has no tax, promotion code, trial or discount settings (#867).

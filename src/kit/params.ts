@@ -9,8 +9,10 @@ import {
   checkInstanceCap,
   KitSettingError,
   parseCallableSettings,
+  parseCheckoutOptions,
   parseWebhookSettings,
   type CallableSettings,
+  type CheckoutOptions,
   type WebhookSettings,
   type SettingName,
 } from './settings.js';
@@ -24,6 +26,17 @@ const checkoutSuccessUrls = defineString('CHECKOUT_SUCCESS_URLS', { default: '' 
 const checkoutCancelUrls = defineString('CHECKOUT_CANCEL_URLS', { default: '' });
 const portalReturnUrls = defineString('PORTAL_RETURN_URLS', { default: '' });
 const portalConfigurationId = defineString('PORTAL_CONFIGURATION_ID', { default: '' });
+const automaticTaxSwitch = defineString('AUTOMATIC_TAX', {
+  default: 'off',
+  description: 'Ask Stripe to calculate tax for each checkout session of the kit: on or off.',
+  input: { select: { options: [{ value: 'off' }, { value: 'on' }] } },
+});
+const promotionCodesSwitch = defineString('ALLOW_PROMOTION_CODES', {
+  default: 'off',
+  description:
+    'Let the buyer enter a promotion code in each checkout session of the kit: on or off.',
+  input: { select: { options: [{ value: 'off' }, { value: 'on' }] } },
+});
 const eventRetentionDays = defineInt('EVENT_RETENTION_DAYS', { default: 30 });
 const enforceAppCheck = defineString('ENFORCE_APP_CHECK', {
   default: 'off',
@@ -74,6 +87,14 @@ export function readWebhookSettings(): WebhookSettings {
 /** The checked settings of a callable function: the signing secret is not read. */
 export function readCallableSettings(): CallableSettings {
   return parseCallableSettings(callableValues());
+}
+
+/** The checkout switches: read by the checkout function only. */
+export function readCheckoutOptions(): CheckoutOptions {
+  return parseCheckoutOptions({
+    AUTOMATIC_TAX: read('AUTOMATIC_TAX', automaticTaxSwitch),
+    ALLOW_PROMOTION_CODES: read('ALLOW_PROMOTION_CODES', promotionCodesSwitch),
+  });
 }
 
 /** Whether the callable functions ask for App Check now. */
