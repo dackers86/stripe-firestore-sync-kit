@@ -14,6 +14,7 @@ import type {
 } from './types.js';
 import { answerRefusal, clientMode } from '../mode.js';
 import { oneSession } from './one-session.js';
+import { MAX_LIFETIME_MINUTES, MIN_LIFETIME_MINUTES, sessionExpiry } from './session-expiry.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
@@ -125,6 +126,12 @@ export interface CheckoutConfigInput {
    * for the billing address country. It applies to every session this function creates and is never read from the request. Off when absent.
    */
   readonly taxIdCollection?: 'optional' | 'if_supported';
+  /**
+   * Optional. How long a Checkout session this function creates stays open, in whole minutes from 30 to 1440 (30 minutes to 24 hours, the limits of
+   * Stripe's `expires_at`). Anything else is a `TypeError` when the config is defined. It applies to every session and is never read from the
+   * request. Absent: Stripe's own default, 24 hours.
+   */
+  readonly sessionLifetimeMinutes?: number;
   /**
    * Optional. Options for the sessions of individual prices, keyed by price id (a price from the allowlist or from the catalogue). A price without an
    * entry gets none. An option name the kit does not know (`customerCreation` included) or a value an option does not allow is refused when the
@@ -518,6 +525,15 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
   }
   assertErasedStore(input.erased);
   const customerMetadata = checkedCustomerMetadata(input.customerMetadata);
+  const lifetime: unknown = input.sessionLifetimeMinutes;
+  if (
+    lifetime !== undefined &&
+    (typeof lifetime !== 'number' ||
+      !Number.isInteger(lifetime) ||
+      lifetime < MIN_LIFETIME_MINUTES ||
+      lifetime > MAX_LIFETIME_MINUTES)
+  )
+    throw new TypeError('sessionLifetimeMinutes must be a whole number from 30 to 1440');
   if (input.customerEmail !== undefined && typeof input.customerEmail !== 'function')
     throw new TypeError('customerEmail must be a function');
   const quantities = checkedQuantities(input.quantities);
@@ -913,10 +929,16 @@ function sessionSeller(
                   },
             now: config.now ?? Date.now,
             sleep: config.sleep ?? pause,
+            lifetimeMinutes: config.sessionLifetimeMinutes,
           });
           return outcome;
         }
-        return { session: await config.stripe.checkout.sessions.create(params), reused: false };
+        const { sessionLifetimeMinutes: minutes } = config;
+        const sent =
+          minutes === undefined
+            ? params
+            : { ...params, expires_at: sessionExpiry((config.now ?? Date.now)(), minutes) };
+        return { session: await config.stripe.checkout.sessions.create(sent), reused: false };
       };
       const known = await ensureCustomer(config, uid);
       let sold;

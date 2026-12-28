@@ -7,6 +7,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { isRejectedByStripe } from '../stripe-fault.js';
+import { sessionExpiry } from './session-expiry.js';
 import type { CheckoutSessionParams, CheckoutSessionSummary, StripeClient } from './types.js';
 
 /** A subscription in one of these states is one the user already has. */
@@ -54,6 +55,8 @@ export interface OneSessionInput {
     | undefined;
   readonly now: () => number;
   readonly sleep: (ms: number) => Promise<void>;
+  /** How long the session stays open, in minutes. Not part of the request that decides whether an open session is reused. */
+  readonly lifetimeMinutes?: number | undefined;
 }
 
 export type OneSessionOutcome =
@@ -249,6 +252,10 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
         ? {}
         : { payment_method_collection: 'if_required' as const }),
     };
+    const sent: CheckoutSessionParams =
+      input.lifetimeMinutes === undefined
+        ? params
+        : { ...params, expires_at: sessionExpiry(input.now(), input.lifetimeMinutes) };
     const idempotencyKey = `kit-cs-${hash([
       input.uid,
       params,
@@ -257,7 +264,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       first.subscriptions.map((subscription) => subscription.id).sort(),
     ])}`;
     try {
-      created = await stripe.checkout.sessions.create(params, { idempotencyKey });
+      created = await stripe.checkout.sessions.create(sent, { idempotencyKey });
     } catch (error) {
       // Stripe refuses a key that another request is using right now: that request may have made the session.
       const snapshot = await look();

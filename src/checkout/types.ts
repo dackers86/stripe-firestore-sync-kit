@@ -24,6 +24,8 @@ export interface CheckoutSessionParams {
   /** Embedded Checkout only. */
   readonly ui_mode?: 'embedded_page';
   readonly return_url?: string;
+  /** When the session expires, in seconds since 1970; absent for Stripe's default of 24 hours. */
+  readonly expires_at?: number;
   /** Carries the user id, written by the server only. */
   readonly metadata: Readonly<Record<string, string>>;
   /** Payment mode: the same metadata on the payment, so later events carry the user id. */
