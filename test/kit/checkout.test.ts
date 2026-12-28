@@ -152,3 +152,51 @@ describe('the checkout callable of the kit', () => {
     },
   );
 });
+
+describe('the checkout switches for automatic tax and promotion codes', () => {
+  it('sends neither option when both switches are unset', async () => {
+    stub();
+    const { deps, stripe } = setup();
+    await answerCheckout(request({ priceId: 'price_monthly' }), deps);
+    expect(stripe.sessionCalls[0]).not.toHaveProperty('automatic_tax');
+    expect(stripe.sessionCalls[0]).not.toHaveProperty('allow_promotion_codes');
+  });
+
+  it('asks Stripe for automatic tax on a subscription price when AUTOMATIC_TAX is on', async () => {
+    stub({ AUTOMATIC_TAX: 'on' });
+    const { deps, stripe } = setup();
+    await answerCheckout(request({ priceId: 'price_monthly' }), deps);
+    expect(stripe.sessionCalls[0]).toMatchObject({ automatic_tax: { enabled: true } });
+    expect(stripe.sessionCalls[0]).not.toHaveProperty('allow_promotion_codes');
+  });
+
+  it('asks Stripe for automatic tax on a one-off price too when AUTOMATIC_TAX is on', async () => {
+    stub({ AUTOMATIC_TAX: 'on' });
+    const { deps, stripe } = setup();
+    await answerCheckout(request({ priceId: 'price_once' }), deps);
+    expect(stripe.sessionCalls[0]).toMatchObject({
+      mode: 'payment',
+      automatic_tax: { enabled: true },
+    });
+  });
+
+  it('lets the buyer enter a promotion code when ALLOW_PROMOTION_CODES is on', async () => {
+    stub({ ALLOW_PROMOTION_CODES: 'on' });
+    const { deps, stripe } = setup();
+    await answerCheckout(request({ priceId: 'price_once' }), deps);
+    expect(stripe.sessionCalls[0]).toMatchObject({ allow_promotion_codes: true });
+    expect(stripe.sessionCalls[0]).not.toHaveProperty('automatic_tax');
+  });
+
+  it('refuses another value as misconfigured before any Stripe call, and names the setting only in the log', async () => {
+    stub({ AUTOMATIC_TAX: 'yes' });
+    const { deps, stripe, checkout, logs } = setup();
+    expect(await refusal(answerCheckout(request({ priceId: 'price_once' }), deps))).toEqual([
+      'failed-precondition',
+      'misconfigured',
+      undefined,
+    ]);
+    expect([checkout.mock.calls.length, stripe.sessionCalls.length]).toEqual([0, 0]);
+    expect(logs).toContainEqual({ code: 'misconfigured', setting: 'AUTOMATIC_TAX' });
+  });
+});

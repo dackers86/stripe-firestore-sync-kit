@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   KitSettingError,
   parseCallableSettings,
+  parseCheckoutOptions,
   parseWebhookSettings,
   type RawSettings,
 } from '../../src/kit/settings.js';
@@ -21,6 +22,8 @@ const good: RawSettings = {
   CHECKOUT_CANCEL_URLS: 'https://app.example/cancel',
   PORTAL_RETURN_URLS: 'https://app.example/account',
   PORTAL_CONFIGURATION_ID: '',
+  AUTOMATIC_TAX: 'off',
+  ALLOW_PROMOTION_CODES: 'off',
   EVENT_RETENTION_DAYS: 30,
 };
 
@@ -149,3 +152,39 @@ describe('function kit settings', () => {
     expect(refused({ PAYMENT_PRICE_IDS: 'price_monthly' }).setting).toBe('PAYMENT_PRICE_IDS');
   });
 });
+
+describe('function kit checkout switches', () => {
+  it('reads on and off, and an empty value as off', () => {
+    expect(parseCheckoutOptions({ AUTOMATIC_TAX: 'on', ALLOW_PROMOTION_CODES: 'on' })).toEqual({
+      automaticTax: true,
+      allowPromotionCodes: true,
+    });
+    expect(parseCheckoutOptions({ AUTOMATIC_TAX: 'off', ALLOW_PROMOTION_CODES: '' })).toEqual({
+      automaticTax: false,
+      allowPromotionCodes: false,
+    });
+  });
+
+  it.each(['yes', 'ON', 'true', ' on', '1', 'enabled'])('refuses %j for automatic tax', (value) => {
+    expectRefusal(refusedCheckout({ AUTOMATIC_TAX: value }), 'AUTOMATIC_TAX');
+  });
+
+  it.each(['yes', 'Off', 'false', '0'])('refuses %j for promotion codes', (value) => {
+    expectRefusal(refusedCheckout({ ALLOW_PROMOTION_CODES: value }), 'ALLOW_PROMOTION_CODES');
+  });
+
+  it('refuses a value that is not text, and names the setting', () => {
+    expectRefusal(refusedCheckout({ AUTOMATIC_TAX: undefined }), 'AUTOMATIC_TAX');
+  });
+});
+
+function refusedCheckout(change: Record<string, unknown>): KitSettingError {
+  try {
+    parseCheckoutOptions(
+      Object.assign({ AUTOMATIC_TAX: 'off', ALLOW_PROMOTION_CODES: 'off' }, change),
+    );
+  } catch (error) {
+    return error as KitSettingError;
+  }
+  throw new Error('the switch was accepted');
+}
