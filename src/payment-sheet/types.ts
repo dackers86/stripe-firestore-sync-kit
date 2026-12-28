@@ -36,6 +36,14 @@ export interface PaymentSheetStripeClient {
     ): Promise<{ readonly id: string }>;
     /** Optional. Says whether Stripe reports the customer as deleted; without it a deleted customer is not replaced. */
     retrieve?(id: string): Promise<{ readonly deleted: boolean }>;
+    /** Optional. Finds the customer the kit made for a user by its metadata when Stripe refuses to make it again; without it that refusal stays. */
+    search?(params: { readonly query: string; readonly limit: number }): Promise<{
+      readonly customers: readonly {
+        readonly id: string;
+        readonly metadata: Readonly<Record<string, string>> | null;
+      }[];
+      readonly hasMore: boolean;
+    }>;
   };
   readonly prices: {
     /** Resolves null when Stripe has no such price. */

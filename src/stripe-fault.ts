@@ -13,6 +13,19 @@ export function isRejectedByStripe(error: unknown): boolean {
   return e.statusCode === 400 || e.statusCode === 401 || e.statusCode === 403;
 }
 
+/**
+ * Whether Stripe refused a request because its idempotency key was used before with other parameters (a 400 `idempotency_error`). Nothing else
+ * counts: a lost connection, a rate limit or a key that is still in use by a running request are not this.
+ */
+export function isIdempotencyConflict(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const e = error as { statusCode?: unknown; type?: unknown; raw?: { type?: unknown } };
+  return (
+    e.statusCode === 400 &&
+    (e.type === 'StripeIdempotencyError' || e.raw?.type === 'idempotency_error')
+  );
+}
+
 /** The log fields for a failed call: the class of the error and its code, both only when they are short plain tokens, never the message. */
 export function faultEntry(error: unknown): { errorClass: string; errorCode?: string } {
   return { errorClass: errorClassOf(error), ...errorCodeEntry(error) };

@@ -74,6 +74,13 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
     customers: {
       create: (params, options) => stripe.customers.create(params, options),
       retrieve: async (id) => ({ deleted: (await stripe.customers.retrieve(id)).deleted === true }),
+      search: async (params) => {
+        const found = await stripe.customers.search(params);
+        return {
+          customers: found.data.map((c) => ({ id: c.id, metadata: c.metadata })),
+          hasMore: found.has_more,
+        };
+      },
     },
     checkout: {
       sessions: {
