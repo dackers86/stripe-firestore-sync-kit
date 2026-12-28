@@ -71,6 +71,11 @@ export interface ErasureStripeClient {
   readonly customers: {
     del(id: string): Promise<{ readonly id?: string; readonly deleted?: boolean }>;
     retrieve?: BillingStripeClient['customers']['retrieve'];
+    /**
+     * Optional. The ids of the customers whose `firebaseUid` metadata is the user id, all pages. The erasure uses it to find a customer that was made but
+     * never got a mapping. Stripe's search can be a minute behind, so a customer made in the last minute may not be found yet.
+     */
+    findByFirebaseUid?(uid: string): Promise<readonly { readonly id: string }[]>;
   };
   readonly checkout?: BillingStripeClient['checkout'];
   readonly subscriptionSchedules?: BillingStripeClient['subscriptionSchedules'];

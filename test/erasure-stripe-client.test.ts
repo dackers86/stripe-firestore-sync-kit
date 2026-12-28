@@ -127,4 +127,43 @@ describe('createErasureStripeClient: the calls that end billing', () => {
     expect(await client.customers.retrieve('cus_2')).toEqual({ deleted: true });
     await expect(client.customers.retrieve('cus_3')).rejects.toThrow('No such customer');
   });
+
+  it('searches the customers by the user id in the metadata, all pages, and answers ids only', async () => {
+    const search = list([
+      { id: 'cus_1', email: 'x', metadata: { firebaseUid: 'user-1' } },
+      { id: 'cus_2', email: 'y', metadata: { firebaseUid: 'user-1' } },
+    ]);
+    sdk.resources['customers'] = { search };
+    const client = createErasureStripeClient(TEST_KEY);
+    expect(await client.customers.findByFirebaseUid?.('user-1')).toEqual([
+      { id: 'cus_1' },
+      { id: 'cus_2' },
+    ]);
+    expect(search).toHaveBeenCalledWith({ query: 'metadata["firebaseUid"]:"user-1"', limit: 100 });
+  });
+
+  it('keeps only customers whose metadata is exactly the user id, because the search ignores case', async () => {
+    sdk.resources['customers'] = {
+      search: list([
+        { id: 'cus_exact1', metadata: { firebaseUid: 'AbC1' } },
+        { id: 'cus_case1', metadata: { firebaseUid: 'abc1' } },
+        { id: 'cus_words1', metadata: { firebaseUid: 'AbC1 extra' } },
+        { id: 'cus_none1', metadata: {} },
+        { id: 'cus_nometa1' },
+      ]),
+    };
+    expect(await createErasureStripeClient(TEST_KEY).customers.findByFirebaseUid?.('AbC1')).toEqual(
+      [{ id: 'cus_exact1' }],
+    );
+  });
+
+  it('puts a backslash before a quote or a backslash in the user id, so the user id cannot change the query', async () => {
+    const search = list([]);
+    sdk.resources['customers'] = { search };
+    await createErasureStripeClient(TEST_KEY).customers.findByFirebaseUid?.('a"b\\c" OR x:"y');
+    expect(search).toHaveBeenCalledWith({
+      query: 'metadata["firebaseUid"]:"a\\"b\\\\c\\" OR x:\\"y"',
+      limit: 100,
+    });
+  });
 });

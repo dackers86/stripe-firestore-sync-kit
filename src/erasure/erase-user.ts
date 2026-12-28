@@ -290,6 +290,10 @@ export function createUserErasure(
         .get();
       if (records.docs.length > MAX_DISCOVERED) throw new Error('too many customer records');
       for (const doc of records.docs) if (isCustomerId(doc.id)) customers.add(doc.id);
+      // A customer made without a mapping (the write was lost) names the user in its metadata: Stripe's own search finds it, and the metadata is the
+      // proof, as the customer record's `firebaseUid` is. A client without the search skips this.
+      const found = await stripe?.customers?.findByFirebaseUid?.(uid);
+      for (const customer of found ?? []) if (isCustomerId(customer.id)) customers.add(customer.id);
       const claimed = new Set<string>();
       const subscriptions = await database
         .collection(names.subscriptions)

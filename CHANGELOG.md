@@ -23,6 +23,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The erasure also finds a customer that was made but never got a mapping (#874): it searches Stripe for customers whose `firebaseUid` metadata is the user id, and ends their billing like the mapped customer's. A search that fails stops the run before anything is removed.
 - The troubleshooting page explains what to do when one refused customer creation blocks a user's first checkout (#856): Stripe repeats the saved answer for the fixed key for about a day, so look the customer up by its `firebaseUid` metadata or create it, then record it with `putIfAbsent`. The key is unchanged.
 - Three pages now match the code (#850): the settings table of the function kit says that all three page lists are required (an empty one makes both callable functions answer `misconfigured`), the first payment page names `invalid-argument` for a page address that is not in the lists, and the scripts in the live setup and operations pages call `initializeApp()` before `getAuth()`.
 - Checkout gives back the free trial claim of a call that gave up early (#854): when Stripe rejects the request and the user holds the price, has a payment waiting, or another call's session is handed out. The claim is kept when that session carries the same claim id, and after any other failure, a key in use included, where Stripe may have made the session, so that no second trial can follow.
