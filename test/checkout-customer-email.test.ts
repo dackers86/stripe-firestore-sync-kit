@@ -167,6 +167,17 @@ describe('customerEmail: the email of a new customer', () => {
   });
 });
 
+describe('a changed email never makes a second customer', () => {
+  it('sends the same idempotency key whatever the email, so one user can have one customer only', async () => {
+    const first = setup(() => 'first.fake@example.test');
+    await first.checkout({ uid: UID, priceId: PAY });
+    const other = setup(() => 'other.fake@example.test');
+    await other.checkout({ uid: UID, priceId: PAY });
+    expect(first.customerCalls[0]?.idempotencyKey).toBe(other.customerCalls[0]?.idempotencyKey);
+    expect(first.customerCalls[0]?.idempotencyKey).toBe(customerIdempotencyKey(UID));
+  });
+});
+
 describe('the installation guide on customerEmail', () => {
   const guide = readFileSync('docs/installation-guide.md', 'utf8');
 
@@ -174,5 +185,11 @@ describe('the installation guide on customerEmail', () => {
     expect(guide).toMatch(/^\| `customerEmail`/m);
     expect(guide).toContain('before Stripe is called');
     expect(guide).toContain('The kit never uses an email to find or link a customer.');
+  });
+
+  it('says what happens when the email changes for a user whose stored customer is missing', () => {
+    expect(guide).toContain('Keep the email of a user the same');
+    expect(guide).toContain('about 24 hours');
+    expect(guide).toContain('`upstream_rejected`');
   });
 });
