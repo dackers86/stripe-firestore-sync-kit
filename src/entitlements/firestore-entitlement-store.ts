@@ -72,10 +72,56 @@ export function createFirestoreEntitlementStore(
             features: [...state.features],
             revision: randomUUID(),
             ...(removed && { customerDeleted: false }),
+            ...(current?.['customerMoved'] === true && { customerMoved: false }),
           },
           { merge: true },
         );
         return 'written';
+      });
+    },
+    async holdersOf(customerId: string, exceptUid: string) {
+      if (!CUSTOMER_ID.test(customerId)) throw new TypeError('not a customer id');
+      if (!isUserId(exceptUid)) throw new TypeError('not a user id');
+      const found = await db
+        .collection(collection)
+        .where('customerId', '==', customerId)
+        .limit(MAX_RECORDS + 1)
+        .get();
+      if (found.docs.length > MAX_RECORDS) {
+        throw new Error('too many records name the customer to read them all');
+      }
+      const holders: { uid: string; revision: string }[] = [];
+      for (const { id } of found.docs) {
+        if (id === exceptUid || !isUserId(id)) continue;
+        const data = await db.runTransaction(async (transaction) =>
+          (await transaction.get(db.collection(collection).doc(id))).data(),
+        );
+        // a record emptied for this customer already, or moved on to another, has nothing left to release
+        if (data?.['customerId'] !== customerId || data['customerMoved'] === true) continue;
+        holders.push({ uid: id, revision: revisionOfData(data) });
+      }
+      return holders;
+    },
+    async release(uid: string, customerId: string, expected: string, observedAt: number) {
+      if (!CUSTOMER_ID.test(customerId)) throw new TypeError('not a customer id');
+      const ref = refOf(uid);
+      return db.runTransaction(async (transaction) => {
+        const current = (await transaction.get(ref)).data();
+        if (current?.['customerId'] !== customerId) return 'conflict';
+        if (revisionOfData(current) !== expected) return 'conflict';
+        const seen = current['observedAt'];
+        transaction.set(
+          ref,
+          {
+            features: [],
+            truncated: false,
+            customerMoved: true,
+            revision: randomUUID(),
+            observedAt: typeof seen === 'number' && seen > observedAt ? seen : observedAt,
+          },
+          { merge: true },
+        );
+        return 'released';
       });
     },
     async clearCustomer(customerId: string, observedAt: number) {
