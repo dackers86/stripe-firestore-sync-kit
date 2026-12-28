@@ -68,6 +68,9 @@ function rig(
   };
 }
 
+/** How many delivery orders are replayed at the same time. */
+const ORDERS_AT_ONCE = 12;
+
 const permutations = <T>(items: readonly T[]): T[][] =>
   items.length <= 1
     ? [[...items]]
@@ -89,13 +92,19 @@ describe('golden events replayed on the Firestore emulator', () => {
   });
 
   it('in every one of the 120 delivery orders the stored state ends right (Stripe is in its final state when each is handled)', async () => {
-    for (const order of permutations(LIFECYCLE.map(([type]) => type))) {
+    // Each order has its own collections, so the orders are replayed in groups at the same time: one after the other they take about as long as the time limit.
+    const orders = permutations(LIFECYCLE.map(([type]) => type));
+    const replay = async (order: readonly (typeof LIFECYCLE)[number][0][]) => {
       const r = rig(() => Promise.resolve(STATE('canceled')));
       for (const type of order) expect((await r.deliver(golden(type))).status).toBe(200);
       const stored = await r.stored();
       expect(stored?.['status'], order.join(' > ')).toBe('canceled');
       expect(stored?.['uid']).toBe('user_test_1');
       expect(await r.recorded()).toBe(LIFECYCLE.length);
+    };
+    expect(orders).toHaveLength(120);
+    for (let from = 0; from < orders.length; from += ORDERS_AT_ONCE) {
+      await Promise.all(orders.slice(from, from + ORDERS_AT_ONCE).map(replay));
     }
   });
 
