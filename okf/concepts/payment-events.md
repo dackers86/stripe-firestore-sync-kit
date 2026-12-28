@@ -97,7 +97,7 @@ Stripe sends `checkout.session.async_payment_succeeded` when a delayed payment m
 
 ## Wiring it with other handlers
 
-`checkout.session.completed` is also a subscription event. Pass both registries through `composeHandlers(paymentHandlers, subscriptionHandlers)`: the payment handler skips a session that is not in payment mode and the other handler does its own part, and the event is recorded once. See [Webhook handler](/concepts/webhook-handler.md).
+`checkout.session.completed` is also a subscription event: the subscription sync fetches and stores the subscription of a session in subscription mode. Pass both registries through `composeHandlers(paymentHandlers, subscriptionHandlers)`: the payment handler skips a session that is not in payment mode and the other handler does its own part, and the event is recorded once. See [Webhook handler](/concepts/webhook-handler.md).
 
 ## Skipped events
 

@@ -28,6 +28,13 @@ export const SUBSCRIPTION_EVENT_TYPES = [
   'invoice.finalized',
 ] as const;
 
+/**
+ * The Checkout event that also syncs a subscription: a completed session in subscription mode names its subscription, which is then fetched and
+ * stored before the endpoint answers. Stripe holds the buyer's redirect while the endpoint answers this event, so the usual case is stored by the
+ * time the success page opens. A session in any other mode is skipped with `not_a_subscription`.
+ */
+export const SUBSCRIPTION_SESSION_EVENT = 'checkout.session.completed';
+
 export interface SubscriptionSyncLog {
   /** `written`, `conflict` (the record changed during the fetch, which is made again), `skipped_terminal`, `no_subscription`, `not_found`, `live_refused`, `mode_mismatch`, `no_uid` or `user_erased`. */
   readonly code: string;
@@ -107,7 +114,9 @@ export function subscriptionIdOf(event: WebhookEvent): string | undefined {
   if (object === undefined) return undefined;
   let candidate: string | undefined;
   if (event.type.startsWith('customer.subscription.')) candidate = idOf(object);
-  else candidate = idOf(subscriptionRefOfInvoice(object)); // current shape, else the older top-level field
+  else if (event.type === SUBSCRIPTION_SESSION_EVENT) {
+    candidate = object['mode'] === 'subscription' ? idOf(object['subscription']) : undefined;
+  } else candidate = idOf(subscriptionRefOfInvoice(object)); // current shape, else the older top-level field
   return candidate !== undefined && SUBSCRIPTION_ID.test(candidate) ? candidate : undefined;
 }
 
@@ -234,7 +243,10 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
  */
 export function createSubscriptionHandlers(
   options: SubscriptionSyncOptions,
-): Record<(typeof SUBSCRIPTION_EVENT_TYPES)[number], EventHandler> {
+): Record<
+  (typeof SUBSCRIPTION_EVENT_TYPES)[number] | typeof SUBSCRIPTION_SESSION_EVENT,
+  EventHandler
+> {
   assertErasedChoice(options.erased);
   assertSubscriptionStore(options.store);
   assertUnlinkedRevision(options.unlinked);
@@ -255,7 +267,12 @@ export function createSubscriptionHandlers(
       return { skipped: code };
     }
   };
+  const onSession: EventHandler = (event) =>
+    objectOf(event)?.['mode'] === 'subscription'
+      ? handle(event)
+      : Promise.resolve({ skipped: 'not_a_subscription' });
   return withModeOnHandlers(clientMode(options.source), {
+    [SUBSCRIPTION_SESSION_EVENT]: onSession,
     'customer.subscription.created': handle,
     'customer.subscription.updated': handle,
     'customer.subscription.deleted': handle,
