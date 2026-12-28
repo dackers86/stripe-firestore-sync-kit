@@ -61,7 +61,7 @@ Limits: records do not say their mode, so test and live need separate Firebase p
 
 Controls in the function kit: `ENFORCE_APP_CHECK` makes the checkout and portal functions require App Check ([App Check for functions](https://firebase.google.com/docs/app-check/cloud-functions)), and `CALLABLE_MAX_INSTANCES` caps their instances (10 by default).
 
-Limits: App Check is **off by default**; turn it on before going live. App Check is not a limit per user, and the kit limits no calls per user. Where sign-in is open or anonymous, one person can make many users, each with a customer in Stripe. Apps that use the library add their own limits.
+Limits: App Check is **off by default**; turn it on before going live. App Check is not a limit per user, and the kit limits no calls per user. A checkout for a subscription price reads the customer's sessions of the last 48 hours and its subscriptions to the price, in pages of 100, so a call costs more Stripe requests for a user with many recent sessions; many calls at once share the account's request limit with the webhook. Where sign-in is open or anonymous, one person can make many users, each with a customer in Stripe. Apps that use the library add their own limits.
 
 ### A deleted or erased user
 

@@ -6,6 +6,7 @@
  * older. Whatever cannot be read or expired ends in a refusal, never in a second payable session.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { isRejectedByStripe } from '../stripe-fault.js';
 import type { CheckoutSessionParams, CheckoutSessionSummary, StripeClient } from './types.js';
 
 /** A subscription in one of these states is one the user already has. */
@@ -19,6 +20,13 @@ const YOUNG_MS = 60_000;
 /** How often, and how long apart, a call whose trial claim was refused looks for the session of the call that holds it. */
 const POLLS = 3;
 const POLL_MS = 300;
+
+/**
+ * How far back the sessions of a customer are read, in seconds. A session can be paid for 24 hours at most, so an older one is expired or
+ * complete, and a complete one shows in the subscriptions of the customer. Reading no further keeps a call's cost the same for a user
+ * with a long history.
+ */
+export const SESSION_LOOKBACK_SECONDS = 48 * 3600;
 
 const hash = (value: unknown): string =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -101,7 +109,10 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
 
   const look = async (): Promise<Snapshot> => {
     const [sessions, subscriptions] = await Promise.all([
-      stripe.checkout.sessions.list({ customer }),
+      stripe.checkout.sessions.list({
+        customer,
+        created: { gte: Math.floor(input.now() / 1000) - SESSION_LOOKBACK_SECONDS },
+      }),
       stripe.subscriptions.list({ customer, price: priceId }),
     ]);
     return {
@@ -228,9 +239,21 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       // Stripe refuses a key that another request is using right now: that request may have made the session.
       const snapshot = await look();
       const [winner] = openOf(snapshot);
-      if (winner?.metadata?.['kitRequest'] === request && !paid(snapshot) && !pending(snapshot))
+      // This call's own claim goes back when Stripe rejected the request and no session carries the claim. After any other failure, a key in use
+      // included, Stripe may have made the session or the other call may still make it, and it would carry the claim: it is kept, so that no second
+      // trial can follow.
+      const refusedRequest = isRejectedByStripe(error);
+      const giveBackOwn = async (): Promise<void> => {
+        const carried = snapshot.sessions.some((s) => s.metadata?.['trialClaimId'] === ownId);
+        if (claimed && refusedRequest && !carried)
+          await trial?.release(ownId).catch(() => undefined);
+      };
+      if (winner?.metadata?.['kitRequest'] === request && !paid(snapshot) && !pending(snapshot)) {
+        await giveBackOwn();
         return { session: winner, reused: true };
+      }
       await giveBackCarried();
+      await giveBackOwn();
       if (paid(snapshot)) return refused('already_subscribed');
       if (pending(snapshot)) return refused('payment_pending');
       throw error;

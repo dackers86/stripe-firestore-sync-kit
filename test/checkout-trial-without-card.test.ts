@@ -74,6 +74,7 @@ describe('trial without a card', () => {
           stripe: fake.client,
           store,
           trials,
+          now: () => 3_600_000, // an hour after the fake made the first session
           sleep: () => Promise.resolve(),
           options: {
             [SUB]: { trialDays: 7, ...(withoutCard ? { trialWithoutCard: 'cancel' } : {}) },
