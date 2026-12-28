@@ -187,6 +187,10 @@ export interface SessionObject {
   /** The time the session expires, in seconds since the epoch. */
   readonly expires_at: number;
   readonly metadata: Readonly<Record<string, string>> | null;
+  /** The id of the session's customer, when it has one. */
+  readonly customer?: string | null;
+  /** The id of the subscription the session made, when it made one. */
+  readonly subscription?: string | null;
 }
 
 /** What is kept about one Checkout Session that expired. Identifiers, the mode and times only: no email, address or event body. */

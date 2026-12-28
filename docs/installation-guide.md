@@ -60,7 +60,7 @@ Give a key only the rows of the parts you use. A function that uses several part
 | Subscription sheet: `createSubscriptionSheetStripeClient`                          | `customers.create`, `customers.retrieve` for a deleted customer, `prices.retrieve`, `ephemeralKeys.create`, `subscriptions.list`, `subscriptions.retrieve`, `subscriptions.create`, `checkout.sessions.list`, `checkout.sessions.expire`, `checkout.sessions.update` | Customers write; Prices read; Ephemeral keys write; Subscriptions write; Checkout Sessions write                             | Not verified |
 | Subscription sync: `createStripeSubscriptionSource`                                | `subscriptions.retrieve`, with the customer expanded                                                                                                                                                                                                                 | Subscriptions read; Customers read                                                                                           | Not verified |
 | Payments: `createPaymentStripeClient`                                              | `paymentIntents.retrieve`, and `checkout.sessions.retrieve` for an order with nothing to pay                                                                                                                                                                         | PaymentIntents read, Checkout Sessions read                                                                                  | Not verified |
-| Checkout session events: `createSessionStripeClient`                               | `checkout.sessions.retrieve`                                                                                                                                                                                                                                         | Checkout Sessions read                                                                                                       | Not verified |
+| Checkout session events and confirmation: `createSessionStripeClient`              | `checkout.sessions.retrieve`                                                                                                                                                                                                                                         | Checkout Sessions read                                                                                                       | Not verified |
 | Refunds and disputes: `createFlagStripeClient`                                     | `charges.retrieve`, `refunds.retrieve`, `disputes.retrieve`, `invoicePayments.list`, and the payment and invoice reads of the two rows for them                                                                                                                      | Charges read; Refunds read; Disputes read; Invoices read; PaymentIntents read                                                | Not verified |
 | Invoices: `createInvoiceStripeClient`                                              | `invoices.retrieve`, `invoices.createPreview`                                                                                                                                                                                                                        | Invoices write if you subscribe to `invoice.upcoming` (the preview sends data), else Invoices read                           | Not verified |
 | Entitlements: `createEntitlementsStripeClient`                                     | `customers.retrieve`, `entitlements.activeEntitlements.list`                                                                                                                                                                                                         | Customers read; Entitlements read                                                                                            | Not verified |
@@ -537,7 +537,7 @@ The trigger functions are imported from `firebase-functions/identity`, the path 
 
 Every default and range below is the value in the code. A bad value throws a `TypeError` or `RangeError` when the part is created; the messages never contain a secret. A name column in code font is the option's name. `now`, where a part takes it, is a clock that tests replace.
 
-These take a `log` option: `createWebhookHandler`, `createWebhookFunction`, `createEventProcessor`, `createQueuedWebhookHandler`, `createEventWorker`, `createQueuedEventReplay`, `createCheckoutSession`, `createEmbeddedCheckoutSession`, `createPortalSession`, `createPaymentSheet`, `createSubscriptionSheet`, `createCustomerOnUserCreated`, `createCustomerOnUserDeleted`, `createDeletedUsersCheck`, `createSubscriptionHandlers`, `createUnlinkedAttachHandlers`, `attachUnlinkedSubscriptions`, `createSubscriptionClaims`, `createUserClaimsRefresh` and `createUserErasure`. No other part takes one: in particular the invoice, payment, session, refund and dispute, entitlement, catalogue and customer record handler factories have none, and what they skip is logged by the webhook handler or the worker. A `log` function receives fixed codes, the Stripe event id and type, and for a subscription its Stripe subscription id. It never receives a key, a secret or personal data. Keep the logs access-controlled, because the ids identify Stripe objects. The functions that check a configuration (`defineCheckoutConfig` and the other `define...Config` functions) accept the same option as the part they check.
+These take a `log` option: `createWebhookHandler`, `createWebhookFunction`, `createEventProcessor`, `createQueuedWebhookHandler`, `createEventWorker`, `createQueuedEventReplay`, `createCheckoutSession`, `createEmbeddedCheckoutSession`, `createCheckoutConfirmation`, `createPortalSession`, `createPaymentSheet`, `createSubscriptionSheet`, `createCustomerOnUserCreated`, `createCustomerOnUserDeleted`, `createDeletedUsersCheck`, `createSubscriptionHandlers`, `createUnlinkedAttachHandlers`, `attachUnlinkedSubscriptions`, `createSubscriptionClaims`, `createUserClaimsRefresh` and `createUserErasure`. No other part takes one: in particular the invoice, payment, session, refund and dispute, entitlement, catalogue and customer record handler factories have none, and what they skip is logged by the webhook handler or the worker. A `log` function receives fixed codes, the Stripe event id and type, and for a subscription its Stripe subscription id. It never receives a key, a secret or personal data. Keep the logs access-controlled, because the ids identify Stripe objects. The functions that check a configuration (`defineCheckoutConfig` and the other `define...Config` functions) accept the same option as the part they check.
 
 ### Queued webhook (`createQueuedWebhookHandler` and `createEventWorker`)
 
@@ -638,7 +638,73 @@ Stripe sends the buyer to the success page once the payment is made. The kit sto
 - **Listen for the stored document.** Listen to the signed-in user's own `stripeSubscriptions` documents (where `uid` is the user) for a subscription, or `stripePayments` documents (where `firebaseUid` is the user) for a one-off payment ([listen to Firestore](https://firebase.google.com/docs/firestore/query-data/listen)). The rules in `firestore.rules` let a user read only their own. Show "confirming your payment" while there is none.
 - **Allow about a minute, then say what is going on.** The kit and Stripe give no fixed time. After about a minute, show that the payment is still being confirmed and that the buyer can come back later. Do not show "payment failed": nothing has failed.
 - **Gate on the document first, then refresh the token.** The claims hook runs after the document is written. When the document appears, call `getIdToken(true)` and read the claim; if it is not there yet, try again a few seconds later. See [Claims](#claims-createsubscriptionclaims).
-- **The session id.** An entry of `successUrls` may hold `{CHECKOUT_SESSION_ID}`, for example `https://app.example/done?session_id={CHECKOUT_SESSION_ID}`; Stripe replaces it with the session id ([custom success page](https://docs.stripe.com/payments/checkout/custom-success-page), read 28 Dec 2026). The request must send the entry exactly as it is listed. The kit does not store sessions and its documents are not keyed by the session id, so use the id to show the buyer their own page, never as proof of payment.
+- **The session id.** An entry of `successUrls` may hold `{CHECKOUT_SESSION_ID}`, for example `https://app.example/done?session_id={CHECKOUT_SESSION_ID}`; Stripe replaces it with the session id ([custom success page](https://docs.stripe.com/payments/checkout/custom-success-page), read 28 Dec 2026). The request must send the entry exactly as it is listed. The kit does not store sessions and its documents are not keyed by the session id, so use the id to show the buyer their own page, never as proof of payment. To store a new subscription without waiting for the event, see the next part.
+
+#### Confirm the session yourself (optional)
+
+Use `createCheckoutConfirmation` when the success page should not have to wait for the webhook, for example when the app unlocks something as soon as the buyer is back. It takes the session id from your success page, reads the session from Stripe, and stores the subscription that session made by the same steps as a webhook event, `afterWrite` included. When it answers `ok`, the document is stored and the claims hook has run, so call `getIdToken(true)` then. Keep the webhook: it is still what records renewals, failed payments and cancellations, and purchases whose buyer never returns. Apps that do not create this function are not changed by it, and the function kit does not deploy it.
+
+Wrap it in your own callable function. Give `sync` the same `source`, `store`, `erased` and `afterWrite` that your webhook gives `createSubscriptionHandlers`:
+
+```ts
+import { getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { defineSecret } from 'firebase-functions/params';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import {
+  createCheckoutConfirmation,
+  createFirestoreCustomerStore,
+  createFirestoreErasedStore,
+  createFirestoreSubscriptionStore,
+  createSessionStripeClient,
+  createStripeSubscriptionSource,
+  createSubscriptionClaims,
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
+
+const stripeKey = defineSecret('STRIPE_KEY');
+const erasedKey = defineSecret('ERASED_MARK_KEY'); // the same secret the erasure and the webhook function use
+
+export const confirmCheckout = onCall({ secrets: [stripeKey, erasedKey] }, async (request) => {
+  if (getApps().length === 0) initializeApp();
+  const db = getFirestore();
+  const subscriptions = createFirestoreSubscriptionStore(db);
+  const confirm = createCheckoutConfirmation({
+    stripe: createSessionStripeClient(stripeKey.value()),
+    customers: createFirestoreCustomerStore(db),
+    sync: {
+      source: createStripeSubscriptionSource(stripeKey.value()),
+      store: subscriptions,
+      erased: createFirestoreErasedStore(db, { key: erasedKey.value() }),
+      afterWrite: createSubscriptionClaims({ auth: getAuth(), subscriptions }),
+    },
+  });
+  const result = await confirm({
+    uid: request.auth?.uid,
+    sessionId: request.data?.sessionId,
+  });
+  if (!result.ok) {
+    throw new HttpsError(
+      result.code === 'unauthenticated' ? 'unauthenticated' : 'failed-precondition',
+      result.code,
+    );
+  }
+  return { confirmed: true };
+});
+```
+
+The user id comes from the verified sign-in. The session must belong to the customer mapped to that user id; an email address is never used, and a session of another customer gets `session_not_found`, as a session that does not exist does. The function does no rate limiting: apply your own, and [App Check](https://firebase.google.com/docs/app-check/cloud-functions) if you use it.
+
+| Refusal                                                   | What it means                                                                 | What the app does                                   |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------- |
+| `unauthenticated`, `user_erased`                          | Nobody is signed in, or the user was erased.                                  | Send to sign-in.                                    |
+| `invalid_request`, `session_not_found`                    | No session id, or no such session for this user.                              | Show the account page; do not say a payment failed. |
+| `session_not_complete`                                    | The session is open or expired.                                               | Offer to start checkout again.                      |
+| `not_a_subscription`                                      | A one-time payment, or a session with no subscription.                        | Listen for the `stripePayments` document.           |
+| `not_synced`, `upstream_error`                            | The subscription could not be stored now.                                     | Keep listening; try again later.                    |
+| `upstream_rejected`, `live_mode_refused`, `mode_mismatch` | The key lacks a permission, is revoked, or does not match the session's mode. | Fix the configuration.                              |
+
+The key needs Checkout Sessions read and Subscriptions read, plus what your claims hook and source already use.
 
 ### Embedded Checkout (`createEmbeddedCheckoutSession`)
 
