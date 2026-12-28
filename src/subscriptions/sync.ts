@@ -215,7 +215,9 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
   if (before !== undefined && before.uid !== stored.uid) waiting.add(before.uid);
   waiting.delete(stored.uid);
   const left = [...waiting].slice(-MOVED_FROM_LIMIT);
-  const keeps = options.store.settleMoved !== undefined;
+  // The list is kept only while a hook can settle it: with no hook nothing would ever remove it, and the user the subscription moved to could read
+  // the id of the user it left. A write with no list also clears a list stored earlier.
+  const keeps = options.store.settleMoved !== undefined && options.afterWrite !== undefined;
   const result = await options.store.upsert(
     keeps && left.length > 0 ? { ...stored, movedFrom: left } : stored,
     fetchedAtMs,
@@ -228,6 +230,14 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     // a subscription that moved to another user no longer counts for the user it left: that user's access is worked out again too
     for (const uid of left) {
       if (!(await isErased(options.erased, uid))) await options.afterWrite({ ...stored, uid });
+      await options.store.settleMoved?.(subscriptionId, [uid]);
+    }
+  } else if (result === 'skipped_terminal' && options.afterWrite !== undefined && keeps) {
+    // nothing is written for a final state, but the users that still wait on the stored record are worked out and settled, so that the list does not stay
+    for (const uid of before?.movedFrom ?? []) {
+      if (uid !== stored.uid && !(await isErased(options.erased, uid))) {
+        await options.afterWrite({ ...stored, uid });
+      }
       await options.store.settleMoved?.(subscriptionId, [uid]);
     }
   }
