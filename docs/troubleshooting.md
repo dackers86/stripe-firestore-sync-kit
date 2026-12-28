@@ -87,6 +87,14 @@ Both functions return an `ok: false` result with one of these codes. Nothing is 
 
 **A customer deleted in the Stripe Dashboard.** The checkout function replaces the stored customer when Stripe confirms that it was deleted ([customers](https://docs.stripe.com/api/customers/delete)) and then makes the session. This needs a store with `replace` and a client with `customers.retrieve`; the kit's stores and `createStripeClient` have both. The payment sheet and subscription sheet functions replace it in the same way, with their own Stripe clients. The portal function does not make a customer: it answers `no_customer` for a deleted one, and works again after a checkout or a payment sheet call by that user. Do not only remove the mapping: for at least 24 hours Stripe can answer the next customer creation with the deleted customer again, because it has the same idempotency key ([idempotent requests](https://docs.stripe.com/api/idempotent_requests)). An `upstream_error` for a customer that was not deleted can mean that the key is of the other mode than the one the customer was made in.
 
+**One user keeps getting `upstream_error` on the first checkout, and the Stripe test-mode log shows a `500` on creating a customer.** The kit creates a user's customer with an idempotency key made from the user id, so every caller asks for the same customer. Stripe saves the first answer for a key and gives it again, `500` errors included, and removes a key after at least 24 hours ([idempotent requests](https://docs.stripe.com/api/idempotent_requests)). So a single `500` can make every later try of that one user fail until the key is gone, about a day. The key is not changed, because it is what keeps two calls from making two customers. For one user, do this by hand, in test mode first:
+
+1. Look for a customer that already carries the user: search Stripe's customers for `metadata['firebaseUid']:'<the user id>'` ([search customers](https://docs.stripe.com/api/customers/search)). Search can be up to a minute behind, so a customer made a moment ago may not show. Never match a customer by email address.
+2. If there is none, create one yourself with the same `firebaseUid` metadata and no idempotency key of the kit's.
+3. Record it with `store.putIfAbsent(uid, customerId)` on the customer store you pass to the functions. The answer is the id that is recorded: if it is not yours, another call got there first, so use that one and delete nothing else without checking it.
+
+The next checkout of that user then finds the stored customer and does not create one.
+
 ## Payment sheet answers
 
 The payment sheet functions return the same `ok: false` shape. Source lines are in `src/payment-sheet/`.
