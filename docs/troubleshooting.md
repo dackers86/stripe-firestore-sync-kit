@@ -85,7 +85,7 @@ Both functions return an `ok: false` result with one of these codes. Nothing is 
 | `upstream_error`        | both     | Any other fault, such as Stripe unavailable, a timeout or a server error, or a session url that is not `https`.                                                          | Retry. If it repeats, check the Stripe status and the test-mode key.               |
 | `upstream_rejected`     | both     | Stripe refused the request itself (a 400, 401 or 403 answer). Retrying cannot fix it.                                                                                    | Check the key, its permissions and the request.                                    |
 
-**What to show for each refusal.** `already_subscribed` is the answer for a user who is paying and for one whose payment is failing or paused, and it does not carry the status. Read the status from the user's own document in `stripeSubscriptions` (the rules let a user read their own) and show:
+**What to show for each refusal.** `already_subscribed` is the answer for a user who is paying and for one whose payment is failing or paused, and it carries the status of the held subscription: in the function's error `details.status` (`active`, `trialing`, `past_due`, `unpaid`, `paused`, or `incomplete` while a completed session is still being processed), and in `status` of a library result. The status is missing when the kit could not tell which subscription is held; then read it from the user's own document in `stripeSubscriptions` (the rules let a user read their own). Show:
 
 - `active` or `trialing`: the subscription, and no second checkout.
 - `past_due` or `unpaid`: that the payment needs attention, with a button that opens the billing portal (`createPortalSession`).

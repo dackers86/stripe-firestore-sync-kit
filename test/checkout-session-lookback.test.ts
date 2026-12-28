@@ -73,7 +73,7 @@ describe('a subscription checkout reads only the recent sessions of the customer
     const first = await t.buy();
     expect(await t.buy()).toEqual(first);
     expect(t.fake.pay('cs_test_fake1', 'incomplete')).toBe(true);
-    expect(await t.buy()).toEqual({ ok: false, code: 'already_subscribed' });
+    expect(await t.buy()).toEqual({ ok: false, code: 'already_subscribed', status: 'incomplete' });
   });
 
   it('still refuses with payment_pending while a subscription waits for its first payment', async () => {

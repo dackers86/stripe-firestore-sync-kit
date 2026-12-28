@@ -141,7 +141,7 @@ describe('checkout reads past the first page of Stripe', () => {
     });
     api.subscriptions.push(...others('sub', 130), { id: 'sub_late', status: 'incomplete' });
     api.requests.length = 0;
-    expect(await buy()).toEqual({ ok: false, code: 'already_subscribed' });
+    expect(await buy()).toEqual({ ok: false, code: 'already_subscribed', status: 'incomplete' });
     expect(pagesOf('/v1/checkout/sessions')).toBe(2);
     expect(pagesOf('/v1/subscriptions')).toBe(2);
     expect(writes()).toEqual([]);
