@@ -85,7 +85,23 @@ Both functions return an `ok: false` result with one of these codes. Nothing is 
 | `upstream_error`        | both     | Any other fault, such as Stripe unavailable, a timeout or a server error, or a session url that is not `https`.                                                          | Retry. If it repeats, check the Stripe status and the test-mode key.               |
 | `upstream_rejected`     | both     | Stripe refused the request itself (a 400, 401 or 403 answer). Retrying cannot fix it.                                                                                    | Check the key, its permissions and the request.                                    |
 
+**What to show for each refusal.** `already_subscribed` is the answer for a user who is paying and for one whose payment is failing or paused, and it does not carry the status. Read the status from the user's own document in `stripeSubscriptions` (the rules let a user read their own) and show:
+
+- `active` or `trialing`: the subscription, and no second checkout.
+- `past_due` or `unpaid`: that the payment needs attention, with a button that opens the billing portal (`createPortalSession`).
+- `paused`: that the subscription is paused, with the portal.
+- `session_conflict` and `upstream_error`: nothing is wrong with the purchase; wait a short while and try again.
+- `payment_pending`: that the payment is still being confirmed, and wait. It lasts until the payment is made, or up to 23 hours.
+
 **A customer deleted in the Stripe Dashboard.** The checkout function replaces the stored customer when Stripe confirms that it was deleted ([customers](https://docs.stripe.com/api/customers/delete)) and then makes the session. This needs a store with `replace` and a client with `customers.retrieve`; the kit's stores and `createStripeClient` have both. The payment sheet and subscription sheet functions replace it in the same way, with their own Stripe clients. The portal function does not make a customer: it answers `no_customer` for a deleted one, and works again after a checkout or a payment sheet call by that user. Do not only remove the mapping: for at least 24 hours Stripe can answer the next customer creation with the deleted customer again, because it has the same idempotency key ([idempotent requests](https://docs.stripe.com/api/idempotent_requests)). An `upstream_error` for a customer that was not deleted can mean that the key is of the other mode than the one the customer was made in.
+
+**One user keeps getting `upstream_error` on the first checkout, and the Stripe test-mode log shows a `500` on creating a customer.** The kit creates a user's customer with an idempotency key made from the user id, so every caller asks for the same customer. Stripe saves the first answer for a key and gives it again, `500` errors included, and removes a key after at least 24 hours ([idempotent requests](https://docs.stripe.com/api/idempotent_requests)). So a single `500` can make every later try of that one user fail until the key is gone, about a day. The key is not changed, because it is what keeps two calls from making two customers. For one user, do this by hand, in test mode first:
+
+1. Look for a customer that already carries the user: search Stripe's customers for `metadata['firebaseUid']:'<the user id>'` ([search customers](https://docs.stripe.com/api/customers/search)). Search can be up to a minute behind, so a customer made a moment ago may not show. Never match a customer by email address.
+2. If there is none, create one yourself with the same `firebaseUid` metadata and no idempotency key of the kit's.
+3. Record it with `store.putIfAbsent(uid, customerId)` on the customer store you pass to the functions. The answer is the id that is recorded: if it is not yours, another call got there first, so use that one and delete nothing else without checking it.
+
+The next checkout of that user then finds the stored customer and does not create one.
 
 ## Payment sheet answers
 
