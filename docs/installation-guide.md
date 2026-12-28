@@ -626,6 +626,16 @@ What can still happen, so that a buyer pays twice:
 - If the sheet takes over the trial of a Checkout session and then cannot expire that session, the trial stays claimed and the buyer's next subscription from the sheet has none.
 - Two different prices of one product are two subscriptions.
 
+### After the redirect
+
+Stripe sends the buyer to the success page once the payment is made. The kit stores the purchase after that, when Stripe's event reaches the webhook, so the stored document can be missing when the page opens. Stripe holds the redirect for up to 10 seconds while your endpoint answers a `checkout.session.completed` event, and says to trigger fulfilment from the landing page as well ([fulfil orders](https://docs.stripe.com/checkout/fulfillment), read 28 Dec 2026).
+
+- **Do not give access because the success page was opened.** Anyone can open its address.
+- **Listen for the stored document.** Listen to the signed-in user's own `stripeSubscriptions` documents (where `uid` is the user) for a subscription, or `stripePayments` documents (where `firebaseUid` is the user) for a one-off payment ([listen to Firestore](https://firebase.google.com/docs/firestore/query-data/listen)). The rules in `firestore.rules` let a user read only their own. Show "confirming your payment" while there is none.
+- **Allow about a minute, then say what is going on.** The kit and Stripe give no fixed time. After about a minute, show that the payment is still being confirmed and that the buyer can come back later. Do not show "payment failed": nothing has failed.
+- **Gate on the document first, then refresh the token.** The claims hook runs after the document is written. When the document appears, call `getIdToken(true)` and read the claim; if it is not there yet, try again a few seconds later. See [Claims](#claims-createsubscriptionclaims).
+- **The session id.** An entry of `successUrls` may hold `{CHECKOUT_SESSION_ID}`, for example `https://app.example/done?session_id={CHECKOUT_SESSION_ID}`; Stripe replaces it with the session id ([custom success page](https://docs.stripe.com/payments/checkout/custom-success-page), read 28 Dec 2026). The request must send the entry exactly as it is listed. The kit does not store sessions and its documents are not keyed by the session id, so use the id to show the buyer their own page, never as proof of payment.
+
 ### Embedded Checkout (`createEmbeddedCheckoutSession`)
 
 For Checkout's [embedded form](https://docs.stripe.com/checkout/embedded/quickstart) in your own page, in place of the hosted page. It takes the Checkout parameters above, with `returnUrls` in place of `successUrls` and `cancelUrls`: the urls Stripe may return the customer to, exact matches only, the first is the default, and `{CHECKOUT_SESSION_ID}` may be part of one. The function takes `uid`, `priceId` and an optional `returnUrl`, and answers `{ ok: true, clientSecret }` or the same refusal codes. Give the client secret only to the signed-in user's page, and do not log or store it. The installed kit's `createCheckoutSession` function answers the hosted page only: wrap this one in your own callable function, with your own sign-in and App Check checks.
