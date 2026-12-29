@@ -16,10 +16,10 @@ export interface FunctionResponse {
 
 export interface WebhookFunctionOptions extends Omit<WebhookConfigInput, 'endpointSecret'> {
   /**
-   * The endpoint signing secret, or a function that returns it. Pass a function so the value is read when a request arrives:
+   * The endpoint signing secret or a list of them, or a function that returns it. Pass a function so the value is read when a request arrives:
    * a secret parameter has no value while the function is being configured, for example `() => stripeWebhookSecret.value()`.
    */
-  readonly endpointSecret: string | (() => string);
+  readonly endpointSecret: string | readonly string[] | (() => string | readonly string[]);
 }
 
 /**

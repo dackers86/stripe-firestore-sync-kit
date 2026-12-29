@@ -10,8 +10,8 @@ import type { EventQueue, QueuedEvent } from './queue.js';
 import type { StripeKeyMode } from '../api-key.js';
 
 export interface QueuedWebhookInput {
-  /** The endpoint signing secret (`whsec_...`), supplied from a secret parameter at run time. */
-  readonly endpointSecret: string;
+  /** The endpoint signing secret (`whsec_...`), or a list of up to five while one endpoint is replaced by another. Supplied from a secret parameter at run time. */
+  readonly endpointSecret: string | readonly string[];
   readonly ledger: EventLedger;
   readonly queue: EventQueue;
   /** Seconds between the signing time and now that are still accepted. 1 to 3600, default 300. */
