@@ -66,7 +66,8 @@ describe.skipIf(key === undefined)(
     function kitMade(uid: string, store: ReturnType<typeof runCustomerStore>): void {
       cleanup.add('delete customer made by the kit', async () => {
         const id = await store.get(uid);
-        if (id === undefined) return;
+        // a test may have deleted it already, and a deleted customer has nothing left to claim
+        if (id === undefined || (await stripe.customers.retrieve(id)).deleted === true) return;
         await claim(stripe.customers, id, madeFor(uid));
         await ifOwned(stripe.customers, id, (one) => stripe.customers.del(one));
       });
@@ -123,6 +124,8 @@ describe.skipIf(key === undefined)(
     }
 
     describe('session lifetime (expires_at)', () => {
+      // a subscription's time is fixed for each ten-minute window of the idempotency key, counted from the window's end,
+      // and held 10 minutes and the margin under 24 hours; a one-off payment's time counts from the call
       const cases: readonly [string, () => string, number][] = [
         ['one-off, shortest', () => oneOff, 30],
         ['one-off, longest', () => oneOff, 1440],
@@ -141,9 +144,10 @@ describe.skipIf(key === undefined)(
           const session = await t.theSession();
           const seconds = session.expires_at - session.created;
           // the kit keeps 30 seconds inside Stripe's limits; the call itself takes a few seconds at most
-          const wanted = Math.min(Math.max(minutes * 60, 1830), 86_370);
+          const windowed = price() === monthlyA ? 600 : 0;
+          const wanted = Math.min(Math.max(minutes * 60, 1830), 86_370 - windowed);
           expect(seconds).toBeGreaterThanOrEqual(wanted - 30);
-          expect(seconds).toBeLessThanOrEqual(wanted + 5);
+          expect(seconds).toBeLessThanOrEqual(wanted + windowed + 5);
           expect(session.status).toBe('open');
         },
         120_000,
@@ -204,7 +208,7 @@ describe.skipIf(key === undefined)(
         expect('deleted' in customer ? undefined : customer.email).toBeNull();
       }, 120_000);
 
-      it('a lost mapping with another email: the same Stripe key is refused, and no second customer is made', async () => {
+      it('a lost mapping with another email links the same customer again and keeps its email', async () => {
         const first = checkoutFor('emailgap', { customerEmail: () => `first.${tag}@example.test` });
         expect((await first.buy(oneOff)).ok).toBe(true);
         const original = await first.store.get(first.uid);
@@ -219,9 +223,13 @@ describe.skipIf(key === undefined)(
           first.store,
         );
         const answer = await again.buy(oneOff);
-        // what happens is recorded, not assumed: Stripe refuses the reused key (a 400), and the kit answers `upstream_rejected`
-        expect(answer).toEqual({ ok: false, code: 'upstream_rejected' });
-        expect(await first.store.get(first.uid)).toBeUndefined();
+        // the create request carries no email, so Stripe replays its first answer for the key
+        expect(answer.ok).toBe(true);
+        expect(await first.store.get(first.uid)).toBe(original);
+        const customer = await stripe.customers.retrieve(original ?? '');
+        expect('deleted' in customer ? undefined : customer.email).toBe(
+          `first.${tag}@example.test`,
+        );
       }, 120_000);
     });
 
