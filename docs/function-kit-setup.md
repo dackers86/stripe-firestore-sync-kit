@@ -83,7 +83,7 @@ Settings and secrets are read when a request arrives. A missing or wrong value m
 
 ## One Stripe account for each Firebase project
 
-Use one Stripe account (or sandbox) for each Firebase project. Stripe sends every event of an account to every endpoint on it, and a user id is the same kind of value in every app, so two deployments on one account can store each other's subscriptions. To share an account anyway, set the same `customerMetadata` on the customer functions and the subscription sync: a subscription whose customer lacks those entries is skipped as `not_own_customer`. Add the metadata to existing customers in Stripe before you switch it on, because customers made earlier lack it. See the [deployment checklist](deployment-checklist.md).
+Use one Stripe account (or sandbox) for each Firebase project. Stripe sends every event of an account to every endpoint on it, and a user id is the same kind of value in every app, so two deployments on one account can store each other's subscriptions. The function kit has no setting that tells the apps apart: sharing an account is possible only with the library functions, whose `customerMetadata` setting is described in the installation guide, so give each function kit its own account.
 
 ## First deploy
 
