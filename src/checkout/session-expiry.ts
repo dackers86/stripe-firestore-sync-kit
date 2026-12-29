@@ -14,8 +14,9 @@ export function sessionExpiry(nowMs: number, minutes: number): number {
 
 /**
  * The `expires_at` of a session made under an idempotency key that holds for one window: the same for every second of the window, so that a
- * second call with the same key sends the same body. It counts from the end of the window, so the session lives at least `minutes` (with the margin
- * of the two limits of Stripe kept at every second of the window) and up to one window longer.
+ * second call with the same key sends the same body. It counts from the end of the window, so the session lives at least `minutes` and up to one window longer
+ * (with the margin of the two limits of Stripe kept at every second of the window; a setting near 24 hours is held under that limit, so it
+ * can be up to about one window shorter).
  */
 export function windowedSessionExpiry(nowMs: number, minutes: number, windowMs: number): number {
   const windowSeconds = windowMs / 1000;

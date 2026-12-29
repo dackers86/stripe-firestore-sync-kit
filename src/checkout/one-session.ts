@@ -252,17 +252,18 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
         ? {}
         : { payment_method_collection: 'if_required' as const }),
     };
+    const nowMs = input.now();
     const sent: CheckoutSessionParams =
       input.lifetimeMinutes === undefined
         ? params
         : {
             ...params,
-            expires_at: windowedSessionExpiry(input.now(), input.lifetimeMinutes, WINDOW_MS),
+            expires_at: windowedSessionExpiry(nowMs, input.lifetimeMinutes, WINDOW_MS),
           };
     const idempotencyKey = `kit-cs-${hash([
       input.uid,
       params,
-      Math.floor(input.now() / WINDOW_MS),
+      Math.floor(nowMs / WINDOW_MS),
       first.sessions.map((session) => session.id).sort(),
       first.subscriptions.map((subscription) => subscription.id).sort(),
     ])}`;
