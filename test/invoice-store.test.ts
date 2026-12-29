@@ -17,6 +17,42 @@ const STATE: InvoiceState = {
   observedAt: 1_000,
 };
 
+describe('createFirestoreInvoiceStore: keepPaymentAction', () => {
+  const OPEN: InvoiceState = { ...STATE, status: 'open', amountPaid: 0 };
+
+  it('keeps the stored flag, and never stores the instruction itself', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreInvoiceStore(db);
+    await apply(store, 'in_test_1', { ...OPEN, paymentActionRequired: true });
+    await apply(store, 'in_test_1', {
+      ...OPEN,
+      amountDue: 2500,
+      observedAt: 2_000,
+      keepPaymentAction: true,
+    });
+    const doc = db.docs.get('stripeInvoices/in_test_1');
+    expect(doc).toMatchObject({ amountDue: 2500, paymentActionRequired: true });
+    expect(doc).not.toHaveProperty('keepPaymentAction');
+  });
+
+  it('stores the given flag when nothing is stored yet, and without the instruction', async () => {
+    const db = createFakePaymentDb();
+    await apply(createFirestoreInvoiceStore(db), 'in_test_1', {
+      ...OPEN,
+      keepPaymentAction: true,
+    });
+    expect(db.docs.get('stripeInvoices/in_test_1')).toMatchObject({ paymentActionRequired: false });
+  });
+
+  it('writes the given flag when the instruction is not set', async () => {
+    const db = createFakePaymentDb();
+    const store = createFirestoreInvoiceStore(db);
+    await apply(store, 'in_test_1', { ...OPEN, paymentActionRequired: true });
+    await apply(store, 'in_test_1', { ...OPEN, observedAt: 2_000 });
+    expect(db.docs.get('stripeInvoices/in_test_1')).toMatchObject({ paymentActionRequired: false });
+  });
+});
+
 describe('createFirestoreInvoiceStore', () => {
   it('writes the invoice under its id and answers written', async () => {
     const db = createFakePaymentDb();
