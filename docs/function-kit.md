@@ -144,6 +144,12 @@ The function kit has no erasure function and no user-deleted trigger. Erasing a 
 
 **Refunds and disputes do not change access.** The kit writes the refund and dispute fields on the payment or invoice record (`refunded`, `amountRefunded`, `fullyRefunded`, `disputed` and the dispute status). It changes no access: payment status, subscription records and entitlements follow only what Stripe reports. Your app must remove access itself, using these fields, when a refund or dispute should end a purchase. Stripe's [refunds](https://docs.stripe.com/refunds) reference describes the refund and dispute events; it does not say how an app should treat access.
 
+## Missed events
+
+The kit has no backfill, and deploys no scheduled function. A webhook delivery that fails is retried by Stripe for up to three days in live mode, and three times over a few hours in a sandbox ([webhooks](https://docs.stripe.com/webhooks)). After Stripe's last retry the kit does not recover the event, so a failure during an outage longer than that stays missed unless you recover it. Stripe still lists the event as undelivered for 30 days ([undelivered events](https://docs.stripe.com/webhooks/process-undelivered-events)), so a scheduled function of your own can recover it.
+
+The example in `examples/scheduled-backfill/index.ts` (in the repository, not in the package) is one to copy. Its function `recoverMissedEvents` runs every six hours through the same handlers as the webhook, and logs how many events it listed, applied and failed. Keep its handler list the same as the webhook's, give it the same secrets, and check the `failed` count after an outage. The steps and the limits are in "Recover missed events" in [operations.md](operations.md).
+
 ## Logs
 
 The kit logs fixed codes and the Stripe event id and type, and the subscription id on subscription lines. It never logs a key, a secret, a signature, a request body or personal data. Those ids identify Stripe objects, so keep the function logs access-controlled.
