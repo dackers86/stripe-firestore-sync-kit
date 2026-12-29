@@ -68,4 +68,37 @@ describe('a subscription on an account that two apps share', () => {
     const w = world({ app: 'a' }, { firebaseUid: 'x' });
     await expect(w.run()).rejects.toThrow(TypeError);
   });
+
+  it('skips a deleted customer that this deployment never stored, and keeps one it already stores', async () => {
+    const store = createMemorySubscriptionStore();
+    const hooked: string[] = [];
+    const deleted = {
+      ...retrieved(null),
+      customer: { id: 'cus_test_1', deleted: true },
+    } as RetrievedSubscription;
+    const source = createSubscriptionSource({
+      subscriptions: { retrieve: () => Promise.resolve(deleted) },
+    });
+    const own = createSubscriptionSource({
+      subscriptions: { retrieve: () => Promise.resolve(retrieved({ app: 'a' })) },
+    });
+    const options = {
+      erased: false as const,
+      store,
+      customerMetadata: { app: 'a' },
+      afterWrite: (s: { uid: string }) => {
+        hooked.push(s.uid);
+        return Promise.resolve();
+      },
+    };
+    expect(await syncSubscription({ ...options, source }, 'sub_test_0001')).toBe(
+      'not_own_customer',
+    );
+    expect(hooked).toEqual([]);
+    expect(await syncSubscription({ ...options, source: own }, 'sub_test_0001')).toBe('written');
+    hooked.length = 0;
+    expect(await syncSubscription({ ...options, source }, 'sub_test_0001')).not.toBe(
+      'not_own_customer',
+    );
+  });
 });

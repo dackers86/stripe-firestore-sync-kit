@@ -184,10 +184,16 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     return code; // nothing is written or removed for an object of another mode
   }
   const required = Object.entries(options.customerMetadata ?? {});
+  // A deleted customer carries no metadata to check, so only a subscription this deployment already stores for that customer is let through.
+  const heldBefore =
+    required.length > 0 && snapshot.customerDeleted === true
+      ? (await options.store.storedUser?.(subscriptionId))?.customerId === snapshot.customerId
+      : true;
   if (
     required.length > 0 &&
-    snapshot.customerDeleted !== true &&
-    required.some(([key, value]) => snapshot.customerMetadata?.[key] !== value)
+    (snapshot.customerDeleted === true
+      ? !heldBefore
+      : required.some(([key, value]) => snapshot.customerMetadata?.[key] !== value))
   ) {
     // another app's customer on a shared account: nothing is stored, kept or run for it
     log({ code: 'not_own_customer', subscriptionId });
