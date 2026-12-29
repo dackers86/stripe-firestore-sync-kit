@@ -93,6 +93,16 @@ function attentionOf(details: RetrievedSubscription['collection_details']) {
   };
 }
 
+/** The text values of a metadata object, as a plain copy. */
+function textEntries(metadata: Readonly<Record<string, unknown>> | null | undefined) {
+  return Object.fromEntries(
+    Object.entries(metadata ?? {}).filter(([, value]) => typeof value === 'string') as [
+      string,
+      string,
+    ][],
+  );
+}
+
 /** Reduces a fetched subscription to the fields the kit keeps. The user id is read from the subscription's metadata, then from its customer's. */
 export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSnapshot {
   const customer = subscription.customer;
@@ -108,6 +118,9 @@ export function toSnapshot(subscription: RetrievedSubscription): SubscriptionSna
     customerId,
     uid: isUserId(candidate) ? candidate : undefined,
     ...(typeof customer !== 'string' && customer.deleted === true ? { customerDeleted: true } : {}),
+    ...(typeof customer !== 'string' && customer.deleted !== true && customer.metadata
+      ? { customerMetadata: textEntries(customer.metadata) }
+      : {}),
     status: subscription.status,
     priceIds: subscription.items.data.flatMap((item) =>
       item.price === null ? [] : [item.price.id],

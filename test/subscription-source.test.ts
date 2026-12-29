@@ -25,6 +25,7 @@ describe('toSnapshot', () => {
     expect(toSnapshot(sub())).toEqual({
       id: 'sub_test_1',
       customerId: 'cus_test_1',
+      customerMetadata: {},
       uid: 'user_1',
       status: 'active',
       priceIds: ['price_test_1'],
