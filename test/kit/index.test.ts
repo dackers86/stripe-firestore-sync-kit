@@ -187,4 +187,44 @@ describe('what a deployment of the kit is told', () => {
       vi.unstubAllEnvs();
     },
   );
+
+  it.each([undefined, '', 'off', 'yes', 'true', '1', 'ON please'])(
+    'adds no scheduled backfill, and so no Cloud Scheduler job, when ENABLE_SCHEDULED_BACKFILL is %j',
+    async (value) => {
+      vi.resetModules();
+      if (value === undefined)
+        vi.stubEnv('ENABLE_SCHEDULED_BACKFILL', undefined as unknown as string);
+      else vi.stubEnv('ENABLE_SCHEDULED_BACKFILL', value);
+      const entry = await import('../../src/kit/index.js');
+      expect(entry.recoverMissedEvents).toBeUndefined();
+      const deployed = Object.entries(entry)
+        .filter(([, fn]) => (fn as { __endpoint?: unknown } | undefined)?.__endpoint !== undefined)
+        .map(([name]) => name)
+        .sort();
+      expect(deployed).toEqual(['createCheckoutSession', 'createPortalSession', 'stripeWebhook']);
+      vi.unstubAllEnvs();
+    },
+  );
+
+  it.each(['on', ' ON '])(
+    'adds the scheduled backfill, every six hours on one instance with the webhook secrets, when ENABLE_SCHEDULED_BACKFILL is %j',
+    async (value) => {
+      vi.resetModules();
+      vi.stubEnv('ENABLE_SCHEDULED_BACKFILL', value);
+      const entry = await import('../../src/kit/index.js');
+      const endpoint = entry.recoverMissedEvents as unknown as {
+        __endpoint: {
+          scheduleTrigger?: { schedule?: string };
+          secretEnvironmentVariables?: { key: string }[];
+          maxInstances?: unknown;
+        };
+      };
+      expect(endpoint.__endpoint.scheduleTrigger?.schedule).toBe('every 6 hours');
+      expect(endpoint.__endpoint.maxInstances).toBe(1);
+      expect(
+        endpoint.__endpoint.secretEnvironmentVariables?.map((secret) => secret.key).sort(),
+      ).toEqual(['ERASED_MARK_KEY', 'STRIPE_API_KEY', 'STRIPE_WEBHOOK_SECRET']);
+      vi.unstubAllEnvs();
+    },
+  );
 });

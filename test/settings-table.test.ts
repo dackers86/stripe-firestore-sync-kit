@@ -21,6 +21,7 @@ const outsideParams = new Set([
   'FUNCTION_DEFAULT_REGION',
   'WEBHOOK_MAX_INSTANCES',
   'ENABLE_CONFIRM_CHECKOUT',
+  'ENABLE_SCHEDULED_BACKFILL',
 ]);
 
 const section = page.slice(page.indexOf('## Settings'), page.indexOf('## App Check and the cap'));

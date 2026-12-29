@@ -52,6 +52,7 @@ describe('the webhook function of the kit', () => {
       'confirmCheckoutSession',
       'createCheckoutSession',
       'createPortalSession',
+      'recoverMissedEvents',
       'stripeWebhook',
     ]);
     const endpoint = (entry.stripeWebhook as unknown as { __endpoint: Record<string, unknown> })

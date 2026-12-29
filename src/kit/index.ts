@@ -3,12 +3,15 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { error, info, warn } from 'firebase-functions/logger';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import {
   createPortalStripeClient,
   createSessionStripeClient,
   createStripeClient,
+  createStripeEventsApi,
   createStripeSubscriptionSource,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+import { runBackfill } from './backfill.js';
 import { answerCheckout } from './checkout.js';
 import { answerConfirm } from './confirm.js';
 import { answerPortal } from './portal.js';
@@ -18,7 +21,7 @@ import {
   stripeApiKey,
   stripeWebhookSecret,
 } from './params.js';
-import { confirmCheckoutEnabled, webhookInstanceCap } from './settings.js';
+import { backfillEnabled, confirmCheckoutEnabled, webhookInstanceCap } from './settings.js';
 import { severityOf } from './severity.js';
 import { answerWebhook } from './webhook.js';
 
@@ -63,6 +66,9 @@ export const stripeWebhook = onRequest(
       log: write,
     }),
 );
+
+/** The time limit of the scheduled backfill, in seconds: the most a scheduled function may run. */
+const BACKFILL_TIMEOUT_SECONDS = 540;
 
 /** The time limit of the callables, in seconds. Each Stripe try is limited to 10 seconds; the platform default is not left to chance. */
 const CALLABLE_TIMEOUT_SECONDS = 60;
@@ -114,5 +120,22 @@ export const confirmCheckoutSession = confirmCheckoutEnabled(process.env['ENABLE
           subscriptions: createStripeSubscriptionSource,
           log: write,
         }),
+    )
+  : undefined;
+
+/**
+ * The optional scheduled backfill, which recovers the events that Stripe still lists as undelivered. It is off unless `ENABLE_SCHEDULED_BACKFILL`
+ * is `on` in the instance's `.env` file when the deploy loads this entry. Off, this export is empty: the deploy creates no function and no
+ * Cloud Scheduler job for it. On, it runs every six hours, on one instance, with the webhook's three secrets.
+ */
+export const recoverMissedEvents = backfillEnabled(process.env['ENABLE_SCHEDULED_BACKFILL'])
+  ? onSchedule(
+      {
+        schedule: 'every 6 hours',
+        secrets: [stripeApiKey, stripeWebhookSecret, erasedMarkKey],
+        timeoutSeconds: BACKFILL_TIMEOUT_SECONDS,
+        maxInstances: 1,
+      },
+      () => runBackfill({ database, events: createStripeEventsApi, log: write }),
     )
   : undefined;
