@@ -8,6 +8,8 @@ import { runDoctor } from '../scripts/doctor.mjs';
 // @ts-expect-error -- a plain script with no type declarations
 import { run as smokeCheckout } from '../scripts/smoke-checkout.mjs';
 // @ts-expect-error -- a plain script with no type declarations
+import { run as checkWebhookEndpoint } from '../scripts/check-webhook-endpoint.mjs';
+// @ts-expect-error -- a plain script with no type declarations
 import { checkPrerequisites } from '../scripts/test-integration.mjs';
 import { integrationKey } from './integration/support.js';
 
@@ -64,6 +66,29 @@ describe('what writes to Stripe takes a test-mode secret key only', () => {
   });
 });
 
+describe('the endpoint check reads with a restricted key only', () => {
+  it.each([fake('sk', 'live'), fake('sk', 'test'), 'rk_test_short', ''])(
+    'refuses %#, before any request',
+    async (key) => {
+      const fetched = vi.fn();
+      const result = await (
+        checkWebhookEndpoint as (
+          args: string[],
+          env: object,
+          fetcher: object,
+        ) => Promise<{ code: number; lines: string[] }>
+      )(
+        ['--parts', 'createPaymentHandlers', '--url', 'https://example.com/hook'],
+        { STRIPE_WEBHOOK_CHECK_KEY: key },
+        fetched,
+      );
+      expect(result.code).toBe(2);
+      expect(result.lines.join(' ')).not.toContain(key === '' ? 'sk_' : key);
+      expect(fetched).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('the setup check', () => {
   it.each([
     [fake('sk', 'live'), 'FAIL api_key', 'live-mode key'],
@@ -105,10 +130,11 @@ describe('the scripts and checks of the repository', () => {
     (name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
   );
 
-  it('only the two guarded commands can reach Stripe: a new one must be added here with its refusal', () => {
+  it('only the three guarded commands can reach Stripe: a new one must be added here with its refusal', () => {
     const reaches =
       /new Stripe\(|import\(\s*'stripe'\s*\)|from 'stripe'|api\.stripe\.com|(?:spawn|spawnSync|execFile|execFileSync)\(\s*'stripe'|create\w*StripeClient\(/;
     expect(scripts.filter((name) => reaches.test(read(`scripts/${name}`)))).toEqual([
+      'check-webhook-endpoint.mjs',
       'smoke-checkout.mjs',
       'test-integration.mjs',
     ]);

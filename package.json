@@ -86,6 +86,7 @@
     "test:emulator": "node scripts/test-emulator.mjs",
     "examples:run": "node scripts/test-emulator.mjs --examples",
     "doctor": "node scripts/doctor.mjs",
+    "webhook:check": "node scripts/check-webhook-endpoint.mjs",
     "test:integration": "node scripts/test-integration.mjs",
     "test:integration:cleanup": "node scripts/test-integration.mjs --cleanup",
     "build": "tsup",
