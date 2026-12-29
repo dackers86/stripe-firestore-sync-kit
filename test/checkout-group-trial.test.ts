@@ -31,8 +31,7 @@ async function setup(over: { priceGroups?: typeof GROUPS; trials?: TrialStore } 
     sleep: () => Promise.resolve(),
     ...(over.priceGroups === undefined ? {} : { priceGroups: over.priceGroups }),
   });
-  const trialOfLast = () =>
-    fake.sessionCalls.at(-1)?.subscription_data?.trial_period_days;
+  const trialOfLast = () => fake.sessionCalls.at(-1)?.subscription_data?.trial_period_days;
   return { fake, trials, buy: (priceId: string) => checkout({ uid: UID, priceId }), trialOfLast };
 }
 
