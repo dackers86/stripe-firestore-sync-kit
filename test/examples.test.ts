@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as checkoutAndPortal from '../examples/checkout-and-portal/index.js';
 import * as entitlementClaims from '../examples/entitlement-claims/index.js';
+import * as scheduledBackfill from '../examples/scheduled-backfill/index.js';
 
 // The examples are type-checked and imported by this test, so they cannot drift from the kit's exports without failing the checks.
 
 const EXAMPLE_FILES = [
   '../examples/checkout-and-portal/index.ts',
   '../examples/entitlement-claims/index.ts',
+  '../examples/scheduled-backfill/index.ts',
 ];
 
 describe('checkout and portal example', () => {
@@ -53,6 +55,12 @@ describe('entitlement claims example', () => {
   it('exports the webhook function and the claim reader', () => {
     expect(typeof entitlementClaims.stripeWebhook).toBe('function');
     expect(typeof entitlementClaims.readAccess).toBe('function');
+  });
+});
+
+describe('scheduled backfill example', () => {
+  it('exports the scheduled function that recovers missed events', () => {
+    expect(typeof scheduledBackfill.recoverMissedEvents).toBe('function');
   });
 });
 
