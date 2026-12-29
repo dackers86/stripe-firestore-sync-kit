@@ -1,7 +1,7 @@
 // The entry of the function kit: the functions an installed kit deploys. Nothing is read and no app is started while it loads.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { info } from 'firebase-functions/logger';
+import { error, info, warn } from 'firebase-functions/logger';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import {
   createPortalStripeClient,
@@ -15,6 +15,7 @@ import {
   stripeApiKey,
   stripeWebhookSecret,
 } from './params.js';
+import { severityOf } from './severity.js';
 import { answerWebhook } from './webhook.js';
 
 /** The name firebase-admin gives the app that `initializeApp()` starts without a name. */
@@ -29,6 +30,14 @@ function database() {
   return getFirestore();
 }
 
+/** Writes an entry at the severity of its code: failures as errors, refusals as warnings, the rest as info. */
+function write(entry: { readonly code?: unknown }): void {
+  const severity = severityOf(entry);
+  if (severity === 'error') error(entry);
+  else if (severity === 'warn') warn(entry);
+  else info(entry);
+}
+
 /** The time limit of the webhook function, in seconds. Each Stripe call in a handler is limited to 10 seconds a try, so one call and its retries end inside it. */
 const WEBHOOK_TIMEOUT_SECONDS = 60;
 
@@ -40,9 +49,7 @@ export const stripeWebhook = onRequest(
   (request, response) =>
     answerWebhook(request, response, {
       database,
-      log: (entry) => {
-        info(entry);
-      },
+      log: write,
     }),
 );
 
@@ -59,9 +66,7 @@ export const createCheckoutSession = onCall(
     answerCheckout(request, {
       database,
       checkout: createStripeClient,
-      log: (entry) => {
-        info(entry);
-      },
+      log: write,
     }),
 );
 
@@ -75,8 +80,6 @@ export const createPortalSession = onCall(
     answerPortal(request, {
       database,
       portal: createPortalStripeClient,
-      log: (entry) => {
-        info(entry);
-      },
+      log: write,
     }),
 );

@@ -114,6 +114,15 @@ Watch the function logs ([logs](https://firebase.google.com/docs/functions/writi
 
 Stripe shows each delivery as delivered, pending or failed in the Dashboard ([manage webhook endpoints](https://docs.stripe.com/events/manage-webhook-endpoints)). The meaning of each code is in [troubleshooting.md](troubleshooting.md).
 
+The function kit writes each entry at the severity of its code, so a filter on severity finds them without one filter per code: `processing_failed`, `misconfigured`, `enqueue_failed`, `replay_failed`, `replay_given_up`, `upstream_error` and `upstream_rejected` are errors; refusals such as `no_match`, `live_event_refused`, `api_version_mismatch` and `mode_mismatch` are warnings (anyone can send a request to the public endpoint, so a refusal never counts as an error); everything else, including `applied` and the normal answers to a request, stays at info. An example filter for the logs explorer:
+
+```
+resource.type="cloud_run_revision"
+severity>=ERROR
+```
+
+and, for the refusals, the same filter with `severity=WARNING`. A queued or other function that you write yourself with the library logs what you pass to its `log` option, at the severity you choose.
+
 The kit does not send alerts or keep metrics, and it replays records that stay queued only when you schedule `createQueuedEventReplay`.
 
 ## Replay events

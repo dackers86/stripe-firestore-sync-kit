@@ -30,12 +30,14 @@ describe('the entry of the kit', () => {
     const apps: { name: string }[] = [];
     const initializeApp = vi.fn(() => apps.push({ name: '[DEFAULT]' }));
     const info = vi.fn();
+    const warn = vi.fn();
+    const error = vi.fn();
     const db = {};
     const answerWebhook = vi.fn<(request: unknown, response: unknown, deps: Deps) => unknown>();
     vi.resetModules();
     vi.doMock('firebase-admin/app', () => ({ getApps: () => apps, initializeApp }));
     vi.doMock('firebase-admin/firestore', () => ({ getFirestore: () => db }));
-    vi.doMock('firebase-functions/logger', () => ({ info }));
+    vi.doMock('firebase-functions/logger', () => ({ info, warn, error }));
     vi.doMock('firebase-functions/v2/https', () => ({
       onRequest: (options: unknown, handler: unknown) =>
         Object.assign(handler as object, { options }),
@@ -59,7 +61,12 @@ describe('the entry of the kit', () => {
     expect(deps.database()).toBe(db);
     expect(initializeApp).toHaveBeenCalledTimes(1);
     deps.log({ code: 'misconfigured' });
-    expect(info).toHaveBeenCalledWith({ code: 'misconfigured' });
+    expect(error).toHaveBeenCalledWith({ code: 'misconfigured' });
+    deps.log({ code: 'no_match' });
+    expect(warn).toHaveBeenCalledWith({ code: 'no_match' });
+    deps.log({ code: 'applied' });
+    expect(info).toHaveBeenCalledWith({ code: 'applied' });
+    expect(info).not.toHaveBeenCalledWith({ code: 'misconfigured' });
     const callable = entry.createCheckoutSession as unknown as ((request: object) => void) & {
       options: Options;
     };
