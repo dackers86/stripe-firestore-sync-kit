@@ -22,4 +22,14 @@ describe('the session client copies out the customer and the subscription as ids
     expect(read).toMatchObject({ customer: customerId, subscription: subscriptionId });
     expect(read).not.toHaveProperty('customer_email');
   });
+
+  it.each([
+    ['pi_1', 'pi_1'],
+    [{ id: 'pi_1' }, 'pi_1'],
+    [null, null],
+  ])('reads the PaymentIntent %o as %o', async (paymentIntent, expected) => {
+    answer.value = { id: 'cs_test_1', payment_intent: paymentIntent };
+    const read = await createSessionStripeClient(TEST_KEY).checkout.sessions.retrieve('cs_test_1');
+    expect(read).toMatchObject({ payment_intent: expected });
+  });
 });

@@ -1,7 +1,8 @@
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
-import { answerRefusal, clientMode } from '../mode.js';
-import type { SessionStripeClient } from '../payments/types.js';
-import { WriteConflictError } from '../retry-on-conflict.js';
+import { answerRefusal, clientMode, modeRefusal } from '../mode.js';
+import { paymentStateOf } from '../payments/payment-state.js';
+import type { PaymentStore, PaymentStripeClient, SessionStripeClient } from '../payments/types.js';
+import { retryOnConflict, WriteConflictError } from '../retry-on-conflict.js';
 import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
 import {
   assertSubscriptionStore,
@@ -36,6 +37,21 @@ export type ConfirmCheckoutResult =
   | { readonly ok: true; readonly subscriptionId: string }
   | { readonly ok: false; readonly code: ConfirmCheckoutErrorCode };
 
+/** The answer when the confirm call also takes one-off payment sessions (the `payments` option): a subscription session or a payment session. */
+export type ConfirmCheckoutOrPaymentResult =
+  | { readonly ok: true; readonly subscriptionId: string }
+  | { readonly ok: true; readonly paymentId: string }
+  | { readonly ok: false; readonly code: ConfirmCheckoutErrorCode };
+
+/** What the confirm call needs to store a one-off payment: the parts the webhook gives `createPaymentHandlers`. */
+export interface ConfirmPaymentOptions {
+  /** From `createPaymentStripeClient(secretKey)`, in the same mode as the session client. */
+  readonly stripe: PaymentStripeClient;
+  readonly payments: PaymentStore;
+  /** The clock, in milliseconds since the epoch. Tests replace it. */
+  readonly now?: () => number;
+}
+
 /** A log line: a fixed code. Never a user id, customer, session or message. */
 export interface ConfirmCheckoutLogEntry {
   readonly code: ConfirmCheckoutErrorCode | 'session_confirmed';
@@ -56,6 +72,11 @@ export interface ConfirmCheckoutOptions {
    */
   readonly sync: SubscriptionSyncOptions;
   readonly log?: (entry: ConfirmCheckoutLogEntry) => void;
+  /**
+   * Optional, and off unless given. With it, a completed payment mode session of the user is stored as the webhook would store its payment, and the
+   * call answers `{ ok: true, paymentId }`. Without it a payment session is answered `not_a_subscription`, as before.
+   */
+  readonly payments?: ConfirmPaymentOptions;
 }
 
 /** What the caller supplies. `uid` is the verified id from the auth context, never from the request data. */
@@ -66,6 +87,7 @@ export interface ConfirmCheckoutRequest {
 
 const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
 const SUBSCRIPTION_ID = /^sub_[A-Za-z0-9_]{1,200}$/;
+const PAYMENT_ID = /^pi_[A-Za-z0-9_]{1,200}$/;
 
 function assertParts(options: ConfirmCheckoutOptions): void {
   const client = options.stripe as { checkout?: { sessions?: { retrieve?: unknown } } } | undefined;
@@ -81,6 +103,19 @@ function assertParts(options: ConfirmCheckoutOptions): void {
   assertErasedChoice(sync.erased);
   assertSubscriptionStore(sync.store);
   assertUnlinkedRevision(sync.unlinked);
+  if (options.payments !== undefined) {
+    const payments = options.payments as {
+      stripe?: { paymentIntents?: { retrieve?: unknown } };
+      payments?: Partial<PaymentStore>;
+    };
+    if (typeof payments.stripe?.paymentIntents?.retrieve !== 'function') {
+      throw new TypeError('payments.stripe must provide paymentIntents.retrieve');
+    }
+    const store = payments.payments;
+    if (typeof store?.revision !== 'function' || typeof store.apply !== 'function') {
+      throw new TypeError('payments.payments must provide revision and apply');
+    }
+  }
 }
 
 /** Whether the stored record of the subscription is for this user and customer, read once; nothing that cannot be read counts as yes. */
@@ -111,10 +146,19 @@ function isMissing(error: unknown): boolean {
  * limiting: the caller applies that, for example per user.
  */
 export function createCheckoutConfirmation(
+  options: ConfirmCheckoutOptions & { readonly payments: ConfirmPaymentOptions },
+): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutOrPaymentResult>;
+export function createCheckoutConfirmation(
   options: ConfirmCheckoutOptions,
-): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutResult> {
+): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutResult>;
+export function createCheckoutConfirmation(
+  options: ConfirmCheckoutOptions,
+): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutOrPaymentResult> {
   assertParts(options);
   const mode = clientMode(options.stripe);
+  if (options.payments !== undefined && clientMode(options.payments.stripe) !== mode) {
+    throw new TypeError('payments.stripe must be in the same mode as stripe');
+  }
 
   const say = (entry: ConfirmCheckoutLogEntry): void => {
     try {
@@ -123,9 +167,50 @@ export function createCheckoutConfirmation(
       /* a failing logger never changes an answer */
     }
   };
-  const refuse = (code: ConfirmCheckoutErrorCode, error?: unknown): ConfirmCheckoutResult => {
+  const refuse = (
+    code: ConfirmCheckoutErrorCode,
+    error?: unknown,
+  ): { readonly ok: false; readonly code: ConfirmCheckoutErrorCode } => {
     say({ code, ...(error === undefined ? {} : faultEntry(error)) });
     return { ok: false, code };
+  };
+
+  /**
+   * Stores the payment of a payment mode session of this user, as a webhook event would: the PaymentIntent is fetched again from Stripe, and
+   * what Stripe says now is written, never what the session says. It must be in the mode of the client, belong to this user and not to an erased one.
+   */
+  const confirmPayment = async (
+    parts: ConfirmPaymentOptions,
+    uid: string,
+    intentId: string | null | undefined,
+  ): Promise<ConfirmCheckoutOrPaymentResult> => {
+    if (typeof intentId !== 'string' || !PAYMENT_ID.test(intentId)) return refuse('not_synced');
+    const now = parts.now ?? Date.now;
+    const attempt = async (): Promise<'conflict' | ConfirmCheckoutErrorCode | undefined> => {
+      const revision = await parts.payments.revision(intentId); // read before the fetch
+      const observedAt = now();
+      const intent = await parts.stripe.paymentIntents.retrieve(intentId);
+      const refused = modeRefusal(intent.livemode, mode);
+      if (refused !== undefined)
+        return refused === 'live_object' ? 'live_mode_refused' : 'mode_mismatch';
+      if (intent.id !== intentId) return 'not_synced';
+      const owner = (intent.metadata as Partial<Record<string, string>> | undefined)?.[
+        'firebaseUid'
+      ];
+      if (owner !== uid) return 'session_not_found';
+      if (await isErased(options.sync.erased, uid)) return 'user_erased';
+      const written = await parts.payments.apply(
+        intentId,
+        paymentStateOf(intent, uid, observedAt),
+        revision,
+      );
+      return written === 'conflict' ? written : undefined;
+    };
+    const problem = await retryOnConflict(attempt);
+    if (problem !== undefined) return refuse(problem);
+    if (await isErased(options.sync.erased, uid)) return refuse('user_erased');
+    say({ code: 'session_confirmed' });
+    return { ok: true, paymentId: intentId };
   };
 
   return async (request) => {
@@ -150,6 +235,9 @@ export function createCheckoutConfirmation(
       const refused = answerRefusal(session.livemode, mode);
       if (refused !== undefined) return refuse(refused);
       if (session.status !== 'complete') return refuse('session_not_complete');
+      if (session.mode === 'payment' && options.payments !== undefined) {
+        return await confirmPayment(options.payments, uid, session.payment_intent);
+      }
       const subscriptionId = session.mode === 'subscription' ? session.subscription : undefined;
       if (typeof subscriptionId !== 'string' || !SUBSCRIPTION_ID.test(subscriptionId)) {
         return refuse('not_a_subscription');
