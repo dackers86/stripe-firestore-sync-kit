@@ -124,12 +124,12 @@ describe('createErasureStripeClient: the calls that end billing', () => {
       );
     sdk.resources['customers'] = { retrieve };
     const client = createErasureStripeClient(TEST_KEY);
-    expect(await client.customers.retrieve('cus_1')).toEqual({ deleted: false });
+    expect(await client.customers.retrieve('cus_1')).toEqual({ deleted: false, metadata: {} });
     expect(await client.customers.retrieve('cus_2')).toEqual({ deleted: true });
     await expect(client.customers.retrieve('cus_3')).rejects.toThrow('No such customer');
   });
 
-  it('searches the customers by the user id in the metadata, all pages, and answers ids only', async () => {
+  it('searches the customers by the user id in the metadata, all pages, and answers ids with their text metadata only', async () => {
     const search = list([
       { id: 'cus_1', email: 'x', metadata: { firebaseUid: 'user-1' } },
       { id: 'cus_2', email: 'y', metadata: { firebaseUid: 'user-1' } },
@@ -137,8 +137,8 @@ describe('createErasureStripeClient: the calls that end billing', () => {
     sdk.resources['customers'] = { search };
     const client = createErasureStripeClient(TEST_KEY);
     expect(await client.customers.findByFirebaseUid?.('user-1')).toEqual([
-      { id: 'cus_1' },
-      { id: 'cus_2' },
+      { id: 'cus_1', metadata: { firebaseUid: 'user-1' } },
+      { id: 'cus_2', metadata: { firebaseUid: 'user-1' } },
     ]);
     expect(search).toHaveBeenCalledWith({ query: 'metadata["firebaseUid"]:"user-1"', limit: 100 });
   });
@@ -154,7 +154,7 @@ describe('createErasureStripeClient: the calls that end billing', () => {
       ]),
     };
     expect(await createErasureStripeClient(TEST_KEY).customers.findByFirebaseUid?.('AbC1')).toEqual(
-      [{ id: 'cus_exact1' }],
+      [{ id: 'cus_exact1', metadata: { firebaseUid: 'AbC1' } }],
     );
   });
 
