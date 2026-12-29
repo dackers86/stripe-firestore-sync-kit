@@ -127,4 +127,28 @@ describe('what a deployment of the kit is told', () => {
     expect(cap(entry.createPortalSession)).toBe('params.CALLABLE_MAX_INSTANCES');
     expect(cap(entry.stripeWebhook)).not.toContain('CALLABLE_MAX_INSTANCES');
   });
+
+  it.each([
+    [undefined, undefined],
+    ['', undefined],
+    ['0', undefined],
+    ['1000', undefined],
+    ['many', undefined],
+    ['2.5', undefined],
+    ['7', 7],
+    [' 25 ', 25],
+    ['999', 999],
+  ])('reads WEBHOOK_MAX_INSTANCES=%j as a cap of %j on the webhook only', async (value, cap) => {
+    vi.resetModules();
+    if (value === undefined) vi.stubEnv('WEBHOOK_MAX_INSTANCES', undefined as unknown as string);
+    else vi.stubEnv('WEBHOOK_MAX_INSTANCES', value);
+    const entry = await import('../../src/kit/index.js');
+    const endpoint = (fn: unknown) =>
+      (fn as { __endpoint: { maxInstances?: unknown } }).__endpoint.maxInstances;
+    // Without a cap the manifest holds firebase-functions' own "not set" marker, never a number.
+    if (cap === undefined) expect(typeof endpoint(entry.stripeWebhook)).not.toBe('number');
+    else expect(endpoint(entry.stripeWebhook)).toBe(cap);
+    expect(String(endpoint(entry.createCheckoutSession))).toBe('params.CALLABLE_MAX_INSTANCES');
+    vi.unstubAllEnvs();
+  });
 });

@@ -182,6 +182,16 @@ export function appCheckEnforced(value: string): boolean {
   return value === 'on';
 }
 
+/**
+ * The cap on the instances of the webhook function, from the environment variable `WEBHOOK_MAX_INSTANCES` that the deploy reads from the
+ * instance's `.env` file. A whole number from 1 to 999 sets it. Unset, empty or anything else leaves it out, so the platform's own limit applies
+ * as before: a wrong value never changes the function and never stops a deploy.
+ */
+export function webhookInstanceCap(value: string | undefined): number | undefined {
+  const text = value?.trim();
+  return text !== undefined && INSTANCES.test(text) ? Number(text) : undefined;
+}
+
 /** Refuses a cap on instances that is set and is not a whole number from 1 to 999. */
 export function checkInstanceCap(value: string | undefined): void {
   if (value !== undefined && !INSTANCES.test(value))

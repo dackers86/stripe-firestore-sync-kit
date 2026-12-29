@@ -15,6 +15,7 @@ import {
   stripeApiKey,
   stripeWebhookSecret,
 } from './params.js';
+import { webhookInstanceCap } from './settings.js';
 import { severityOf } from './severity.js';
 import { answerWebhook } from './webhook.js';
 
@@ -41,10 +42,17 @@ function write(entry: { readonly code?: unknown }): void {
 /** The time limit of the webhook function, in seconds. Each Stripe call in a handler is limited to 10 seconds a try, so one call and its retries end inside it. */
 const WEBHOOK_TIMEOUT_SECONDS = 60;
 
+/**
+ * The optional cap on the webhook's instances. The deploy reads the variable from the instance's `.env` file while it loads this entry (the file
+ * is part of the environment of that step), so the value is read here and not from a parameter: a parameter has no value that leaves a limit out.
+ */
+const webhookMaxInstances = webhookInstanceCap(process.env['WEBHOOK_MAX_INSTANCES']);
+
 export const stripeWebhook = onRequest(
   {
     secrets: [stripeApiKey, stripeWebhookSecret, erasedMarkKey],
     timeoutSeconds: WEBHOOK_TIMEOUT_SECONDS,
+    ...(webhookMaxInstances === undefined ? {} : { maxInstances: webhookMaxInstances }),
   },
   (request, response) =>
     answerWebhook(request, response, {

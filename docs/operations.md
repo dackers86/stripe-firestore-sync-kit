@@ -204,6 +204,10 @@ The kit's own boundaries do not carry that text out. The webhook answers with an
 
 Some functions rethrow a Stripe error to your own code unchanged, for example a sync or a payment-sheet call. Do not log such an error whole, and never log a key. Removing key text from those errors would change the error shape the kit gives its callers, so it is an accepted limit.
 
+## A burst of events from Stripe
+
+A bulk change in Stripe, such as an import or a price change on many subscriptions, arrives as a burst of events. Each event makes at least one Stripe read, and those reads share the rate limit of the account with your checkout ([rate limits](https://docs.stripe.com/rate-limits)). Many webhook instances at once spend that limit faster. With the function kit, `WEBHOOK_MAX_INSTANCES` caps the instances of the webhook function ([manage functions](https://firebase.google.com/docs/functions/manage-functions)). With the cap reached, further requests wait for an instance and a request that waits too long is refused, so Stripe retries the delivery later. A cap too low delays events; a cap too high leaves the burst unlimited. It is not set by default, and the kit then adds no cap of its own.
+
 ## Logs
 
 The kit's logs carry fixed codes (for example `duplicate`, `handler_skipped`, `processing_failed`, `invalid_job`, `replay_enqueued`, or a signature refusal) and the following Stripe identifiers: the event id and the event type on webhook, queued and worker log lines, and the subscription id on subscription sync log lines. Subscription sync also logs how many unlinked subscriptions it kept. The Stripe API version the event carries and the version the kit expects are logged on a version mismatch, and the error class and code of a failure are logged when the error carries them. No key, secret, signature, request body, email, name or card data is logged.
