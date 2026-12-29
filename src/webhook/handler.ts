@@ -281,6 +281,11 @@ function makeProcessor(
     let alsoSkipped: readonly string[] = [];
     try {
       const first = await config.store.runOnce(record, async () => {
+        // A store may run this work again (a Firestore transaction does when the data changed): what an earlier run set must not outlive it.
+        record.outcome = handler === undefined ? 'skipped' : 'applied';
+        delete record.skipCode;
+        skipReason = undefined;
+        alsoSkipped = [];
         const result = handler === undefined ? undefined : await handler(event);
         const read = readHandlerResult(result);
         alsoSkipped = read.also;
