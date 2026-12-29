@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createUserErasure } from '../src/erasure/erase-user.js';
 import type { ErasureStripeClient } from '../src/erasure/types.js';
+import { createCustomerRecordHandlers } from '../src/customers/handlers.js';
+import { createFirestoreCustomerRecordStore } from '../src/customers/firestore-record-store.js';
+import type { EventHandler } from '../src/webhook/handler.js';
+import { createFakePaymentDb } from './support/fake-payment-db.js';
 import { createFakeErasureDb } from './support/fake-erasure-db.js';
 import { createFakeBillingStripe } from './support/fake-billing-stripe.js';
 
@@ -145,5 +149,94 @@ describe('createUserErasure with customerMetadata: two apps share one Stripe acc
     expect(make({ firebaseUid: 'x' })).toThrow(TypeError);
     expect(make({ app: '' })).toThrow(TypeError);
     expect(make('app')).toThrow(TypeError);
+  });
+});
+
+/** Both apps share the Firestore-shaped fake too, as one app's records can hold the other app's customers: the records are written by the real handlers. */
+describe('createUserErasure with customerMetadata: customer records written by the handlers', () => {
+  function withRecords(handlerSetting: Record<string, unknown>) {
+    const a = sharedAccount(both);
+    a.fake.add('subscription', 'sub_a001', 'cus_appa001', 'active');
+    a.fake.add('subscription', 'sub_b001', 'cus_appb001', 'active');
+    const db = createFakePaymentDb();
+    const handlers = createCustomerRecordHandlers({
+      erased: false,
+      stripe: {
+        customers: {
+          retrieve: (id) =>
+            Promise.resolve({
+              id,
+              livemode: false,
+              created: 1_798_765_000,
+              metadata: both[id as keyof typeof both],
+            }),
+        },
+      },
+      customers: createFirestoreCustomerRecordStore(db),
+      ...handlerSetting,
+    });
+    const record = async (id: string) => {
+      const handler = handlers['customer.created'] as EventHandler;
+      await handler({
+        id: `evt_${id}`,
+        type: 'customer.created',
+        livemode: false,
+        data: { object: { id } },
+      });
+    };
+    const retrieve = (id: string) =>
+      Promise.resolve({ deleted: false, metadata: both[id as keyof typeof both] });
+    const client: ErasureStripeClient = {
+      ...a.client,
+      customers: {
+        ...a.client.customers,
+        retrieve,
+        findByFirebaseUid: () => Promise.resolve([]),
+      },
+    };
+    return { a, db, record, client };
+  }
+
+  /** The erasure reads and deletes through its own fake, holding the documents that the handlers wrote. */
+  const erasureDbOf = (written: ReturnType<typeof createFakePaymentDb>) => {
+    const db = createFakeErasureDb();
+    for (const [path, data] of written.docs) db.put(path, data);
+    return db;
+  };
+
+  const erase = (w: ReturnType<typeof withRecords>) =>
+    createUserErasure({
+      erased: false,
+      db: erasureDbOf(w.db),
+      store: createMemoryCustomerStore(),
+      stripe: w.client,
+      customerMetadata: APP_A,
+      deleteStripeCustomer: true,
+    })({ data: { uid: UID } });
+
+  it("keeps the other app's customer when an old record (made before the setting) names it, and counts it", async () => {
+    const w = withRecords({});
+    await w.record('cus_appa001');
+    await w.record('cus_appb001');
+    expect(w.db.docs.get('stripeCustomerRecords/cus_appb001')).toBeDefined();
+    const summary = await erase(w);
+    expect(summary).toMatchObject({
+      subscriptionsCanceled: 1,
+      stripeCustomersDeleted: 1,
+      skippedCustomers: 1,
+    });
+    expect(w.a.fake.status('sub_a001')).toBe('canceled');
+    expect(w.a.fake.status('sub_b001')).toBe('active');
+    expect([...w.a.fake.deleted]).toEqual(['cus_appa001']);
+  });
+
+  it("writes no record for the other app's customer when the handlers have the setting, and erases as before", async () => {
+    const w = withRecords({ customerMetadata: APP_A });
+    await w.record('cus_appa001');
+    await w.record('cus_appb001');
+    expect(w.db.docs.get('stripeCustomerRecords/cus_appb001')).toBeUndefined();
+    const summary = await erase(w);
+    expect(summary).toMatchObject({ subscriptionsCanceled: 1, skippedCustomers: 0 });
+    expect(w.a.fake.status('sub_b001')).toBe('active');
   });
 });

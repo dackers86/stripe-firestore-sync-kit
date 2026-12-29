@@ -123,7 +123,7 @@ describe('createErasureStripeClient: the calls that end billing', () => {
       );
     sdk.resources['customers'] = { retrieve };
     const client = createErasureStripeClient(TEST_KEY);
-    expect(await client.customers.retrieve('cus_1')).toEqual({ deleted: false });
+    expect(await client.customers.retrieve('cus_1')).toEqual({ deleted: false, metadata: {} });
     expect(await client.customers.retrieve('cus_2')).toEqual({ deleted: true });
     await expect(client.customers.retrieve('cus_3')).rejects.toThrow('No such customer');
   });

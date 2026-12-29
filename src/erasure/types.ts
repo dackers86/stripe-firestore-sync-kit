@@ -37,7 +37,11 @@ export interface BillingObject {
  */
 export interface BillingStripeClient {
   readonly customers: {
-    retrieve(id: string): Promise<{ readonly deleted?: boolean }>;
+    /** A customer that Stripe has deleted answers `deleted: true`. For a live customer `metadata` holds its text metadata, which the erasure compares with `customerMetadata`. */
+    retrieve(id: string): Promise<{
+      readonly deleted?: boolean;
+      readonly metadata?: Readonly<Record<string, string>>;
+    }>;
   };
   readonly checkout: {
     readonly sessions: {

@@ -10,6 +10,7 @@ import {
   type BillingEnded,
 } from './end-billing.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
+import { isMissing } from '../catalogue/stripe-client.js';
 import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
 
@@ -301,6 +302,19 @@ export function createUserErasure(
     const skipped = new Set<string>();
     const isCustomerId = (value: unknown): value is string =>
       typeof value === 'string' && CUSTOMER_ID.test(value);
+    /** With `customerMetadata` set, a customer that only a record names is the user's only if Stripe's customer carries every entry; a deleted customer has nothing left to end. */
+    const carriesEntries = async (id: string): Promise<boolean> => {
+      if (customerMetadata === undefined) return true;
+      const retrieve = stripe?.customers?.retrieve;
+      if (retrieve === undefined) return false;
+      try {
+        const found = await retrieve.call(stripe?.customers, id);
+        return found.deleted === true || hasEntries(found.metadata, customerMetadata);
+      } catch (error) {
+        if (isMissing(error)) return false;
+        throw error;
+      }
+    };
     await attempt('discovery', async () => {
       const mapped = await mapping.get(uid);
       if (isCustomerId(mapped)) customers.add(mapped);
@@ -310,7 +324,10 @@ export function createUserErasure(
         .limit(MAX_DISCOVERED + 1)
         .get();
       if (records.docs.length > MAX_DISCOVERED) throw new Error('too many customer records');
-      for (const doc of records.docs) if (isCustomerId(doc.id)) customers.add(doc.id);
+      // A customer record names the user: a record kept from before `customerMetadata` was set may be another app's customer, so with the setting on, Stripe's
+      // own metadata has to confirm it (below).
+      const recorded = new Set<string>();
+      for (const doc of records.docs) if (isCustomerId(doc.id)) recorded.add(doc.id);
       // A customer made without a mapping (the write was lost) names the user in its metadata: Stripe's own search finds it, and the metadata is the
       // proof, as the customer record's `firebaseUid` is. A client without the search skips this.
       // With `customerMetadata` set, the search only proves a customer that carries every entry exactly: another app that shares the account may have a customer
@@ -338,9 +355,14 @@ export function createUserErasure(
         : undefined;
       if (isCustomerId(entitlement?.['customerId'])) claimed.add(entitlement['customerId']);
       for (const id of claimed) {
-        if (customers.has(id)) continue;
+        if (customers.has(id) || recorded.has(id)) continue;
         const record = await database.collection(names.customerRecords).doc(id).get();
-        if (record.exists && record.data()?.['firebaseUid'] === uid) customers.add(id);
+        if (record.exists && record.data()?.['firebaseUid'] === uid) recorded.add(id);
+        else skipped.add(id);
+      }
+      for (const id of recorded) {
+        if (customers.has(id)) continue;
+        if (await carriesEntries(id)) customers.add(id);
         else skipped.add(id);
       }
       for (const id of unmatched) if (!customers.has(id)) skipped.add(id);

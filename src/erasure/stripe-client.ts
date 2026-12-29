@@ -40,8 +40,10 @@ export function createErasureStripeClient(
         }
       },
       async retrieve(id: string) {
-        const customer = await stripe.customers.retrieve(id);
-        return { deleted: 'deleted' in customer && customer.deleted };
+        const customer: { deleted?: unknown; metadata?: unknown } =
+          await stripe.customers.retrieve(id);
+        if (customer.deleted === true) return { deleted: true };
+        return { deleted: false, metadata: textMetadata(customer.metadata) };
       },
       async findByFirebaseUid(uid: string) {
         // Stripe's search syntax: a quoted value, with a backslash before a quote or a backslash inside it
