@@ -25,6 +25,16 @@ describe('compareMain', () => {
     expect(compareMain(three, three)).toEqual([]);
   });
 
+  it('ignores the optional confirm function, which deploys nothing while it is off', () => {
+    const names = [
+      'confirmCheckoutSession',
+      'createCheckoutSession',
+      'createPortalSession',
+      'stripeWebhook',
+    ];
+    expect(compareMain(names, names)).toEqual([]);
+  });
+
   it('rejects a main entry that exports the library or misses a function', () => {
     expect(
       compareMain(

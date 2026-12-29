@@ -5,9 +5,12 @@ import { error, info, warn } from 'firebase-functions/logger';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import {
   createPortalStripeClient,
+  createSessionStripeClient,
   createStripeClient,
+  createStripeSubscriptionSource,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import { answerCheckout } from './checkout.js';
+import { answerConfirm } from './confirm.js';
 import { answerPortal } from './portal.js';
 import {
   callableMaxInstances,
@@ -15,7 +18,7 @@ import {
   stripeApiKey,
   stripeWebhookSecret,
 } from './params.js';
-import { webhookInstanceCap } from './settings.js';
+import { confirmCheckoutEnabled, webhookInstanceCap } from './settings.js';
 import { severityOf } from './severity.js';
 import { answerWebhook } from './webhook.js';
 
@@ -91,3 +94,25 @@ export const createPortalSession = onCall(
       log: write,
     }),
 );
+
+/**
+ * The optional confirm function, which a success page calls to store the subscription of its session at once. It is off unless
+ * `ENABLE_CONFIRM_CHECKOUT` is `on` in the instance's `.env` file when the deploy loads this entry. Off, this export is empty and the deploy
+ * creates no function for it. Like the webhook cap, the value is read from the environment here, because a parameter cannot leave a function out.
+ */
+export const confirmCheckoutSession = confirmCheckoutEnabled(process.env['ENABLE_CONFIRM_CHECKOUT'])
+  ? onCall(
+      {
+        secrets: [stripeApiKey, erasedMarkKey],
+        maxInstances: callableMaxInstances,
+        timeoutSeconds: CALLABLE_TIMEOUT_SECONDS,
+      },
+      (request) =>
+        answerConfirm(request, {
+          database,
+          sessions: createSessionStripeClient,
+          subscriptions: createStripeSubscriptionSource,
+          log: write,
+        }),
+    )
+  : undefined;

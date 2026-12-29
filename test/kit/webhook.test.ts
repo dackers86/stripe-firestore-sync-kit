@@ -47,7 +47,9 @@ const signed = () => {
 describe('the webhook function of the kit', () => {
   it('is exported with exactly the three secrets and no region of its own', async () => {
     const entry = await import('../../src/kit/index.js');
+    // `confirmCheckoutSession` is an empty export unless ENABLE_CONFIRM_CHECKOUT is on: it deploys nothing.
     expect(Object.keys(entry).sort()).toEqual([
+      'confirmCheckoutSession',
       'createCheckoutSession',
       'createPortalSession',
       'stripeWebhook',

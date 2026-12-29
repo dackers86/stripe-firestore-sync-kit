@@ -4,12 +4,14 @@ import {
   readAppCheckEnforced,
   readCallableSettings,
   readCheckoutOptions,
+  readConfirmSettings,
   readInstanceCap,
 } from './params.js';
 import {
   KitSettingError,
   type CallableSettings,
   type CheckoutOptions,
+  type ConfirmSettings,
   type SettingName,
 } from './settings.js';
 
@@ -63,6 +65,11 @@ export function admit(
 
 export function callableSettings(log: (entry: MisconfiguredEntry) => void): CallableSettings {
   return orMisconfigured(log, readCallableSettings);
+}
+
+/** The settings of the optional confirm function. */
+export function confirmSettings(log: (entry: MisconfiguredEntry) => void): ConfirmSettings {
+  return orMisconfigured(log, readConfirmSettings);
 }
 
 /** The checkout switches; only the checkout function asks for them. */

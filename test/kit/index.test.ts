@@ -151,4 +151,40 @@ describe('what a deployment of the kit is told', () => {
     expect(String(endpoint(entry.createCheckoutSession))).toBe('params.CALLABLE_MAX_INSTANCES');
     vi.unstubAllEnvs();
   });
+
+  it.each([undefined, '', 'off', 'yes', 'true', '1', 'ON please'])(
+    'adds no confirm function when ENABLE_CONFIRM_CHECKOUT is %j',
+    async (value) => {
+      vi.resetModules();
+      if (value === undefined)
+        vi.stubEnv('ENABLE_CONFIRM_CHECKOUT', undefined as unknown as string);
+      else vi.stubEnv('ENABLE_CONFIRM_CHECKOUT', value);
+      const entry = await import('../../src/kit/index.js');
+      expect(entry.confirmCheckoutSession).toBeUndefined();
+      // The three functions of every install are the same as before.
+      const deployed = Object.entries(entry)
+        .filter(([, fn]) => (fn as { __endpoint?: unknown } | undefined)?.__endpoint !== undefined)
+        .map(([name]) => name)
+        .sort();
+      expect(deployed).toEqual(['createCheckoutSession', 'createPortalSession', 'stripeWebhook']);
+      vi.unstubAllEnvs();
+    },
+  );
+
+  it.each(['on', ' ON '])(
+    'adds the confirm function, with the API key and the erasure key and no signing secret, when ENABLE_CONFIRM_CHECKOUT is %j',
+    async (value) => {
+      vi.resetModules();
+      vi.stubEnv('ENABLE_CONFIRM_CHECKOUT', value);
+      const entry = await import('../../src/kit/index.js');
+      const endpoint = entry.confirmCheckoutSession as unknown as {
+        __endpoint: { secretEnvironmentVariables?: { key: string }[]; maxInstances?: unknown };
+      };
+      expect(
+        endpoint.__endpoint.secretEnvironmentVariables?.map((secret) => secret.key).sort(),
+      ).toEqual(['ERASED_MARK_KEY', 'STRIPE_API_KEY']);
+      expect(String(endpoint.__endpoint.maxInstances)).toBe('params.CALLABLE_MAX_INSTANCES');
+      vi.unstubAllEnvs();
+    },
+  );
 });

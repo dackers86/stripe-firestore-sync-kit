@@ -10,9 +10,11 @@ import {
   KitSettingError,
   parseCallableSettings,
   parseCheckoutOptions,
+  parseConfirmSettings,
   parseWebhookSettings,
   type CallableSettings,
   type CheckoutOptions,
+  type ConfirmSettings,
   type WebhookSettings,
   type SettingName,
 } from './settings.js';
@@ -81,6 +83,14 @@ export function readWebhookSettings(): WebhookSettings {
     STRIPE_WEBHOOK_SECRET: read('STRIPE_WEBHOOK_SECRET', stripeWebhookSecret),
     ERASED_MARK_KEY: read('ERASED_MARK_KEY', erasedMarkKey),
     EVENT_RETENTION_DAYS: read('EVENT_RETENTION_DAYS', eventRetentionDays),
+  });
+}
+
+/** The checked settings of the optional confirm function: the API key and the erasure key, not the signing secret or any price or page. */
+export function readConfirmSettings(): ConfirmSettings {
+  return parseConfirmSettings({
+    STRIPE_API_KEY: read('STRIPE_API_KEY', stripeApiKey),
+    ERASED_MARK_KEY: read('ERASED_MARK_KEY', erasedMarkKey),
   });
 }
 
