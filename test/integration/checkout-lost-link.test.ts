@@ -1,6 +1,9 @@
 import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createCheckoutSession } from '../../src/checkout/create-session.js';
+import {
+  createCheckoutSession,
+  customerIdempotencyKey,
+} from '../../src/checkout/create-session.js';
 import { STRIPE_API_VERSION, createStripeClient } from '../../src/checkout/stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag } from './support.js';
 import {
@@ -96,17 +99,24 @@ describe.skipIf(key === undefined)(
       await ifOwned(stripe.customers, id, (one) => stripe.customers.del(one));
     }
 
-    /** The first checkout makes the customer; its record is then lost while the customer stays in Stripe. */
+    /**
+     * A customer made under the user's idempotency key with other parameters than the kit sends now (here: with an email), and no stored record of
+     * it. The kit's create then gets an idempotency error from Stripe, which is what makes it search.
+     */
     async function lost(name: string) {
       const first = userWith(name, `first.${tag}@example.test`);
-      expect((await first.buy()).ok).toBe(true);
-      const original = (await first.store.get(first.uid)) ?? '';
-      cleanup.add('delete customer made by the kit', () => removeKitMade(first.uid, original));
-      await first.store.remove(first.uid);
+      const { id: original } = await stripe.customers.create(
+        {
+          email: `first.${tag}@example.test`,
+          metadata: { [TAG_KEY]: tag, firebaseUid: first.uid },
+        },
+        { idempotencyKey: customerIdempotencyKey(first.uid) },
+      );
+      cleanup.add('delete customer made under the key', () => removeKitMade(first.uid, original));
       return { first, original };
     }
 
-    it('links the customer the kit made when exactly one carries its metadata, and makes no second one', async () => {
+    it('links the one customer that carries the kit metadata when Stripe refuses the key, and makes no second one', async () => {
       const { first, original } = await lost('one');
       await waitFor(first.uid, 1);
       const again = userWith('one', `second.${tag}@example.test`, first.store);
