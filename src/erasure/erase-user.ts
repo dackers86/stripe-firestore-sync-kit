@@ -10,7 +10,21 @@ import {
   type BillingEnded,
 } from './end-billing.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
+import { isMissing } from '../catalogue/stripe-client.js';
+import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
+
+/** True when no entry is required, or when the metadata holds every required entry with exactly the same text. */
+function hasEntries(
+  metadata: Readonly<Record<string, string>> | undefined,
+  required: Readonly<Record<string, string>> | undefined,
+): boolean {
+  if (required === undefined) return true;
+  return Object.entries(required).every(
+    ([key, value]) =>
+      metadata !== undefined && Object.hasOwn(metadata, key) && metadata[key] === value,
+  );
+}
 
 /** The collections the erasure removes records from. Each name is a default that the app may have changed when it created the store. */
 export interface ErasureCollections {
@@ -68,6 +82,13 @@ export interface UserErasureOptions {
    * keeps its own records of payments and invoices (see the erasure document). Needs `stripe`.
    */
   readonly deleteStripeCustomer?: boolean;
+  /**
+   * Optional. The same `customerMetadata` that the checkout, payment sheet and Auth functions create customers with. When it is set, a customer found only
+   * by the search of Stripe's customers counts as the user's only if every entry matches exactly, so that an app that shares the Stripe account never ends the
+   * billing of, or deletes, another app's customer for the same user id. A found customer that does not match is left alone and counted in
+   * `skippedCustomers`. A customer that the mapping or a customer record names is still trusted. Set it whenever two apps share one Stripe account.
+   */
+  readonly customerMetadata?: CustomerMetadata;
   readonly log?: (entry: ErasureLogEntry) => void;
 }
 
@@ -174,6 +195,7 @@ export function createUserErasure(
   if (deleteCustomer && typeof stripe?.customers?.del !== 'function') {
     throw new TypeError('deleteStripeCustomer needs a stripe client with customers.del');
   }
+  const customerMetadata = checkedCustomerMetadata(options.customerMetadata);
   const cancelling = cancelsSubscriptions(options.cancelSubscriptions);
   const billing: unknown = options.stripe;
   if (cancelling) assertBillingClient(billing);
@@ -280,6 +302,19 @@ export function createUserErasure(
     const skipped = new Set<string>();
     const isCustomerId = (value: unknown): value is string =>
       typeof value === 'string' && CUSTOMER_ID.test(value);
+    /** With `customerMetadata` set, a customer that only a record names is the user's only if Stripe's customer carries every entry; a deleted customer has nothing left to end. */
+    const carriesEntries = async (id: string): Promise<boolean> => {
+      if (customerMetadata === undefined) return true;
+      const retrieve = stripe?.customers?.retrieve;
+      if (retrieve === undefined) return false;
+      try {
+        const found = await retrieve.call(stripe?.customers, id);
+        return found.deleted === true || hasEntries(found.metadata, customerMetadata);
+      } catch (error) {
+        if (isMissing(error)) return false;
+        throw error;
+      }
+    };
     await attempt('discovery', async () => {
       const mapped = await mapping.get(uid);
       if (isCustomerId(mapped)) customers.add(mapped);
@@ -289,11 +324,21 @@ export function createUserErasure(
         .limit(MAX_DISCOVERED + 1)
         .get();
       if (records.docs.length > MAX_DISCOVERED) throw new Error('too many customer records');
-      for (const doc of records.docs) if (isCustomerId(doc.id)) customers.add(doc.id);
+      // A customer record names the user: a record kept from before `customerMetadata` was set may be another app's customer, so with the setting on, Stripe's
+      // own metadata has to confirm it (below).
+      const recorded = new Set<string>();
+      for (const doc of records.docs) if (isCustomerId(doc.id)) recorded.add(doc.id);
       // A customer made without a mapping (the write was lost) names the user in its metadata: Stripe's own search finds it, and the metadata is the
       // proof, as the customer record's `firebaseUid` is. A client without the search skips this.
+      // With `customerMetadata` set, the search only proves a customer that carries every entry exactly: another app that shares the account may have a customer
+      // for the same user id. A found customer without them is not acted on, and is counted below.
       const found = await stripe?.customers?.findByFirebaseUid?.(uid);
-      for (const customer of found ?? []) if (isCustomerId(customer.id)) customers.add(customer.id);
+      const unmatched = new Set<string>();
+      for (const customer of found ?? []) {
+        if (!isCustomerId(customer.id)) continue;
+        if (hasEntries(customer.metadata, customerMetadata)) customers.add(customer.id);
+        else unmatched.add(customer.id);
+      }
       const claimed = new Set<string>();
       const subscriptions = await database
         .collection(names.subscriptions)
@@ -310,11 +355,17 @@ export function createUserErasure(
         : undefined;
       if (isCustomerId(entitlement?.['customerId'])) claimed.add(entitlement['customerId']);
       for (const id of claimed) {
-        if (customers.has(id)) continue;
+        if (customers.has(id) || recorded.has(id)) continue;
         const record = await database.collection(names.customerRecords).doc(id).get();
-        if (record.exists && record.data()?.['firebaseUid'] === uid) customers.add(id);
+        if (record.exists && record.data()?.['firebaseUid'] === uid) recorded.add(id);
         else skipped.add(id);
       }
+      for (const id of recorded) {
+        if (customers.has(id)) continue;
+        if (await carriesEntries(id)) customers.add(id);
+        else skipped.add(id);
+      }
+      for (const id of unmatched) if (!customers.has(id)) skipped.add(id);
     });
     if (failed.length > 0) {
       say({ code: 'erasure_incomplete', skippedCustomers: skipped.size });
