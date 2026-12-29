@@ -7,7 +7,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { isRejectedByStripe } from '../stripe-fault.js';
-import { sessionExpiry } from './session-expiry.js';
+import { windowedSessionExpiry } from './session-expiry.js';
 import type { CheckoutSessionParams, CheckoutSessionSummary, StripeClient } from './types.js';
 
 /** A subscription in one of these states is one the user already has. */
@@ -255,7 +255,10 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
     const sent: CheckoutSessionParams =
       input.lifetimeMinutes === undefined
         ? params
-        : { ...params, expires_at: sessionExpiry(input.now(), input.lifetimeMinutes) };
+        : {
+            ...params,
+            expires_at: windowedSessionExpiry(input.now(), input.lifetimeMinutes, WINDOW_MS),
+          };
     const idempotencyKey = `kit-cs-${hash([
       input.uid,
       params,

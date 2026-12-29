@@ -6,7 +6,7 @@ import {
   defineCheckoutConfig,
 } from '../src/checkout/create-session.js';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
-import { sessionExpiry } from '../src/checkout/session-expiry.js';
+import { sessionExpiry, windowedSessionExpiry } from '../src/checkout/session-expiry.js';
 import { createFakeStripe } from './support/fake-stripe.js';
 
 const PAY = 'price_fakePayment1';
@@ -47,9 +47,10 @@ describe('sessionLifetimeMinutes: how long a Checkout session stays open', () =>
     const checkout = createCheckoutSession(input);
     expect(await checkout({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
     expect(await checkout({ uid: 'uid-fake-002', priceId: SUB })).toMatchObject({ ok: true });
+    // a one-off is counted from now; a subscription session from the end of the ten-minute window of its idempotency key
     expect(fake.sessionCalls.map((call) => call.expires_at)).toEqual([
       SECONDS + 3600,
-      SECONDS + 3600,
+      SECONDS + 3600 + 600,
     ]);
   });
 
@@ -98,5 +99,77 @@ describe('sessionLifetimeMinutes: how long a Checkout session stays open', () =>
     expect(guide).toMatch(/\| `sessionLifetimeMinutes`/);
     expect(guide).toContain('30 to 1440');
     expect(guide).toContain('A session that is already open keeps the time it was made with');
+  });
+});
+
+describe('sessionLifetimeMinutes with a subscription price: one body for one idempotency key', () => {
+  const TEN_MINUTES = 10 * 60 * 1000;
+
+  /** Two calls of one user at the same moment of the ten-minute window, Stripe's clock a few seconds apart between them. */
+  async function twoCallsAtOnce(minutes: number, secondsApart: number) {
+    let time = Date.parse('2026-12-28T12:00:03Z');
+    const waiting: (() => void)[] = [];
+    let arrived = 0;
+    const fake = createFakeStripe({
+      clock: () => time,
+      pause: async (call) => {
+        if (call !== 'sessions.create') return;
+        arrived += 1;
+        await new Promise<void>((resolve) => waiting.push(resolve));
+      },
+    });
+    const checkout = createCheckoutSession({
+      stripe: fake.client,
+      store: createMemoryCustomerStore(),
+      prices: { [SUB]: 'subscription' },
+      successUrls: ['https://app.example.test/done'],
+      cancelUrls: ['https://app.example.test/cancel'],
+      now: () => time,
+      sleep: () => Promise.resolve(),
+      sessionLifetimeMinutes: minutes,
+    });
+    const first = checkout({ uid: UID, priceId: SUB });
+    while (arrived < 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    time += secondsApart * 1000;
+    const second = checkout({ uid: UID, priceId: SUB });
+    while (arrived < 2) await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const release of waiting) release();
+    return { fake, results: await Promise.all([first, second]) };
+  }
+
+  it.each([30, 60, 1440])(
+    'sends the same expires_at for the same key, whatever the second (%j minutes)',
+    async (minutes) => {
+      const { fake, results } = await twoCallsAtOnce(minutes, 7);
+      expect(fake.sessionKeys[0]).toBe(fake.sessionKeys[1]);
+      expect(fake.sessionCalls[1]?.expires_at).toBe(fake.sessionCalls[0]?.expires_at);
+      expect(results.every((result) => result.ok)).toBe(true);
+      expect(fake.sessions).toHaveLength(1);
+    },
+  );
+
+  it.each([30, 45, 60, 1439, 1440])(
+    'keeps expires_at inside Stripe limits at every second of the window (%j minutes)',
+    (minutes) => {
+      const windowStart = Date.parse('2026-12-28T12:10:00Z');
+      const expiries = new Set<number>();
+      for (let second = 0; second < TEN_MINUTES / 1000; second += 1) {
+        const now = windowStart + second * 1000 + 999;
+        const expiry = windowedSessionExpiry(now, minutes, TEN_MINUTES);
+        expiries.add(expiry);
+        const left = expiry - Math.floor(now / 1000);
+        expect(left).toBeGreaterThanOrEqual(30 * 60 + 30);
+        expect(left).toBeLessThanOrEqual(24 * 60 * 60 - 30);
+        expect(left).toBeGreaterThanOrEqual(Math.min(minutes * 60, 24 * 60 * 60 - 630));
+      }
+      expect(expiries.size).toBe(1);
+    },
+  );
+
+  it('moves to the next value when the next window starts', () => {
+    const start = Date.parse('2026-12-28T12:10:00Z');
+    expect(windowedSessionExpiry(start + TEN_MINUTES, 60, TEN_MINUTES)).toBe(
+      windowedSessionExpiry(start, 60, TEN_MINUTES) + 600,
+    );
   });
 });
