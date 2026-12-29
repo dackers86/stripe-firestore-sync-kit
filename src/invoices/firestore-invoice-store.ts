@@ -52,10 +52,20 @@ export function createFirestoreInvoiceStore(
     async apply(invoiceId, state, expected) {
       const ref = refOf(invoiceId);
       return db.runTransaction(async (transaction) => {
-        const stored = storedOf((await transaction.get(ref)).data());
+        const data = (await transaction.get(ref)).data();
+        const stored = storedOf(data);
         const result = decideRevision(stored, FINAL.has(state.status), expected);
         if (result !== 'written') return result === 'final' ? 'stale' : result;
-        transaction.set(ref, { ...state, revision: randomUUID() }, { merge: true });
+        const { keepPaymentAction, ...fields } = state;
+        // The flag stays as stored when the state says so and a flag is stored; a merge write leaves out a field that is not given.
+        const keep =
+          keepPaymentAction === true && typeof data?.['paymentActionRequired'] === 'boolean';
+        const write = keep
+          ? Object.fromEntries(
+              Object.entries(fields).filter(([k]) => k !== 'paymentActionRequired'),
+            )
+          : fields;
+        transaction.set(ref, { ...write, revision: randomUUID() }, { merge: true });
         return result;
       });
     },

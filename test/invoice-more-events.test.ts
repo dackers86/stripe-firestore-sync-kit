@@ -151,18 +151,38 @@ describe('invoice.payment_action_required', () => {
     expect(t.db.docs.get(DOC)).toMatchObject({ status: 'open', paymentActionRequired: true });
   });
 
-  it('stops being pending when the invoice.paid and invoice.payment_failed that follow arrive', async () => {
+  it('stays pending when invoice.payment_failed follows on the open invoice, and stops when invoice.paid arrives', async () => {
     const t = setup();
     await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
     t.clock.ms += 1_000;
     await t.send('evt_test_f1', 'invoice.payment_failed', { id: 'in_test_0001' });
-    expect(t.db.docs.get(DOC)).toMatchObject({ paymentActionRequired: false });
-    t.clock.ms += 1_000;
-    await t.send('evt_test_r2', 'invoice.payment_action_required', { id: 'in_test_0001' });
+    expect(t.db.docs.get(DOC)).toMatchObject({ status: 'open', paymentActionRequired: true });
     t.state.retrieved = invoice({ status: 'paid', amount_paid: 1900 });
     t.clock.ms += 1_000;
     await t.send('evt_test_p1', 'invoice.paid', { id: 'in_test_0001' });
     expect(t.db.docs.get(DOC)).toMatchObject({ status: 'paid', paymentActionRequired: false });
+  });
+
+  it('records invoice.payment_failed without a stored flag as not pending, and keeps the other fields it fetched', async () => {
+    const t = setup();
+    await t.send('evt_test_f1', 'invoice.payment_failed', { id: 'in_test_0001' });
+    expect(t.db.docs.get(DOC)).toMatchObject({
+      status: 'open',
+      amountDue: 1900,
+      paymentActionRequired: false,
+    });
+  });
+
+  it('does not keep the flag for invoice.payment_failed when the fetched invoice is no longer open', async () => {
+    const t = setup();
+    await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
+    t.state.retrieved = invoice({ status: 'uncollectible' });
+    t.clock.ms += 1_000;
+    await t.send('evt_test_f1', 'invoice.payment_failed', { id: 'in_test_0001' });
+    expect(t.db.docs.get(DOC)).toMatchObject({
+      status: 'uncollectible',
+      paymentActionRequired: false,
+    });
   });
 
   it('arriving after the invoice was paid changes nothing', async () => {
