@@ -76,3 +76,16 @@ describe('example files', () => {
     }
   });
 });
+
+describe('scheduled backfill example: the signing secrets', () => {
+  // The secret may hold several signing secrets (during a rotation), so the example must pass a list, as the webhook does.
+  const text = readFileSync(
+    fileURLToPath(new URL('../examples/scheduled-backfill/index.ts', import.meta.url)),
+    'utf8',
+  );
+  it('splits the secret into a list before it reaches the event processor', () => {
+    expect(text.replace(/\s+/g, '')).toContain(
+      'endpointSecret:webhookSecret.value().split(/[\\s,]+/).filter(Boolean)',
+    );
+  });
+});

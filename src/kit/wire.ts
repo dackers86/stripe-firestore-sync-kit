@@ -26,7 +26,7 @@ import {
   type EventHandler,
   type WebhookFunctionOptions,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
-import type { WebhookSettings } from './settings.js';
+import { signingSecrets, type WebhookSettings } from './settings.js';
 
 /** The Stripe clients of the webhook, each made from the API key. */
 export interface KitClients {
@@ -115,7 +115,7 @@ export function webhookFunction(
   log?: WebhookFunctionOptions['log'],
 ): ReturnType<typeof createWebhookFunction> {
   return createWebhookFunction({
-    endpointSecret: settings.webhookSecret,
+    endpointSecret: signingSecrets(settings.webhookSecret),
     store: createFirestoreEventStore(db),
     ttlDays: settings.eventRetentionDays,
     // The erasure of the app marks a user in this store; an event for a marked user then writes nothing.

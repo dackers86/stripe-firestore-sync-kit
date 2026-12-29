@@ -136,11 +136,16 @@ type WebhookRaw = Pick<
   'STRIPE_API_KEY' | 'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY' | 'EVENT_RETENTION_DAYS'
 >;
 
+/** The signing secrets in the value of `STRIPE_WEBHOOK_SECRET`: one, or several separated by spaces or commas while one endpoint replaces another. */
+export function signingSecrets(value: string): string[] {
+  return value.split(/[\s,]+/).filter((secret) => secret !== '');
+}
+
 export function parseWebhookSettings(raw: WebhookRaw): WebhookSettings {
   const apiKey = apiKeyOf(raw);
   const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');
   check('STRIPE_WEBHOOK_SECRET', () =>
-    defineWebhookConfig({ endpointSecret: webhookSecret, store }),
+    defineWebhookConfig({ endpointSecret: signingSecrets(webhookSecret), store }),
   );
   const eventRetentionDays = retentionDaysOf(raw);
   const erasedMarkKey = text(raw, 'ERASED_MARK_KEY');
