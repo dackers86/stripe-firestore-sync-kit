@@ -168,7 +168,7 @@ export function defineDeliveryConfig(input: {
     throw new TypeError('apiVersion is not a Stripe API version');
   }
   return {
-    endpointSecret: [...secrets],
+    endpointSecret: [...secrets] as string[],
     apiVersion,
     mode: agreedMode({}, input.mode) ?? 'test',
     toleranceSeconds: integerInRange(input.toleranceSeconds, 300, 1, 3600, 'toleranceSeconds'),
