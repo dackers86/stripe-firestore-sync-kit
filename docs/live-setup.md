@@ -123,7 +123,7 @@ The kit does not send alerts or keep metrics, and it replays records that stay q
 - `createBackfill` lists undelivered events of the last 30 days and runs them through the processor; see "Recover missed events" in [operations.md](operations.md).
 - A record that stays `queued`: a scheduled `createQueuedEventReplay` fetches the event again and puts the job back on the queue; for an event older than Stripe keeps, resend it to the queued endpoint while Stripe allows it. The backfill's processor leaves an event that already has a record alone.
 
-An event recorded as `skipped`, for example for a missing user id, is not run again by a resend or a backfill: it is a duplicate. The kit does not offer a way to run a recorded event again.
+An event recorded as `skipped`, for example for a missing user id, is not run again by a resend or a backfill: it is a duplicate. The kit does not offer a way to run a recorded event again. For a handler added after its events arrived, see "A handler added later" in [operations.md](operations.md).
 
 ## Expiry and backups
 
