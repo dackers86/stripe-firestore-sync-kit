@@ -29,10 +29,10 @@ const script = /```js\n([\s\S]*?)\n```/.exec(section)?.[1] ?? '';
 const KEY = 'sk_' + 'test_' + 'A1b2C3d4E5f6G7h8I9j0K1l2';
 
 describe('the moving script given the kit client by mistake', () => {
-  it('sees the kit client answer only {deleted}, with no update call', async () => {
+  it('sees the kit client answer {deleted} and the email, and offer an update that sets only the email', async () => {
     const client = createStripeClient(KEY);
-    expect(await client.customers.retrieve?.('cus_test_1')).toEqual({ deleted: false });
-    expect('update' in client.customers).toBe(false);
+    expect(await client.customers.retrieve?.('cus_test_1')).toMatchObject({ deleted: false });
+    expect(typeof client.customers.update).toBe('function');
   });
 
   it('stops the pair instead of writing a link or failing half way', async () => {

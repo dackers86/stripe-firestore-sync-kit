@@ -23,6 +23,7 @@ describe('createStripeClient', () => {
   it('accepts a test-mode key and returns the two narrow calls the kit uses, without any network call', () => {
     const client = createStripeClient(TEST_KEY);
     expect(typeof client.customers.create).toBe('function');
+    expect(typeof client.customers.update).toBe('function');
     expect(typeof client.checkout.sessions.create).toBe('function');
   });
 

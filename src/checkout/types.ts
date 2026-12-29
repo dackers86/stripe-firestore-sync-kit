@@ -104,8 +104,13 @@ export interface StripeClient {
       },
       options: { readonly idempotencyKey: string },
     ): Promise<{ readonly id: string }>;
-    /** Optional. Used to confirm that a stored customer was deleted before it is replaced. */
-    retrieve?(id: string): Promise<{ readonly deleted: boolean }>;
+    /**
+     * Optional. Used to confirm that a stored customer was deleted before it is replaced, and, with `update`, to see whether a customer has an email before
+     * the kit sets one. `email` is the address the customer holds now, or null or missing when it has none.
+     */
+    retrieve?(id: string): Promise<{ readonly deleted: boolean; readonly email?: string | null }>;
+    /** Optional. Sets the email of a customer (Stripe's update a customer call). Without it, or without `retrieve`, the kit sets no email. */
+    update?(id: string, params: { readonly email: string }): Promise<unknown>;
     /**
      * Optional. Searches customers by metadata (Stripe's search API). Used only to find the customer the kit itself made for a user when Stripe refuses
      * to make it again; without it, that refusal stays. Resolves at most `limit` customers and whether there are more.

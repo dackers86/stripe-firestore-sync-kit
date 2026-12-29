@@ -22,6 +22,10 @@ const CALLS: Record<string, { files: string[]; events: string[] }> = {
     ],
     events: ['customer.created'],
   },
+  'customers.update': {
+    files: ['checkout/stripe-client.ts'],
+    events: ['customer.updated'],
+  },
   'customers.del': {
     files: ['erasure/erase-user.ts', 'erasure/stripe-client.ts'],
     events: ['customer.deleted', 'customer.subscription.deleted'],
@@ -118,6 +122,7 @@ describe('every call that changes Stripe is listed with the events it causes', (
       'customer.deleted',
       'customer.subscription.created',
       'customer.subscription.deleted',
+      'customer.updated',
       'invoice.finalized',
     ]);
   });
@@ -162,6 +167,12 @@ describe('the events of a change the kit made, fed back through the handlers as 
   it('a new customer is recorded once, for its own user', async () => {
     const world = createFeedbackWorld(kit.createMemoryErasedStore());
     await world.deliver('customer.created', { id: 'cus_test_1' });
+    expect(world.recordsOfUser()).toEqual(['stripeCustomerRecords/cus_test_1']);
+  });
+
+  it('a customer the kit gave an email is recorded once, for its own user', async () => {
+    const world = createFeedbackWorld(kit.createMemoryErasedStore());
+    await world.deliver('customer.updated', { id: 'cus_test_1' });
     expect(world.recordsOfUser()).toEqual(['stripeCustomerRecords/cus_test_1']);
   });
 

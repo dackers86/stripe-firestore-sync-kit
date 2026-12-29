@@ -13,6 +13,7 @@ interface Held {
   readonly id: string;
   readonly metadata: Record<string, string>;
   deleted: boolean;
+  email?: string;
 }
 
 /** An error shaped like the one Stripe's library throws when a key is reused with other parameters. */
@@ -27,6 +28,10 @@ function conflict(): Error {
 interface Options {
   readonly search?: 'works' | 'lags' | 'fails' | 'more' | 'missing';
   readonly createFails?: Error;
+  /** Stripe refuses a key that was used before, as when the first request carried other parameters (for example a customer made with an email by an earlier version). */
+  readonly refuseReplay?: boolean;
+  /** `customers.update` rejects with an error. */
+  readonly updateFails?: boolean;
 }
 
 /** Stripe's customers as the kit sees them: a key reused with other parameters is refused, search and retrieve read what was made. */
@@ -35,6 +40,7 @@ function fakeCustomers(options: Options = {}) {
   const keys = new Map<string, { sent: string; id: string }>();
   const created: { params: unknown; key: string }[] = [];
   const queries: string[] = [];
+  const updates: { id: string; email: string }[] = [];
   const customers: StripeClient['customers'] = {
     create: (params, { idempotencyKey }) => {
       created.push({ params, key: idempotencyKey });
@@ -42,13 +48,25 @@ function fakeCustomers(options: Options = {}) {
       const sent = JSON.stringify(params);
       const first = keys.get(idempotencyKey);
       if (first !== undefined)
-        return first.sent === sent ? Promise.resolve({ id: first.id }) : Promise.reject(conflict());
+        return first.sent === sent && options.refuseReplay !== true
+          ? Promise.resolve({ id: first.id })
+          : Promise.reject(conflict());
       const id = `cus_fake${String(held.length + 1)}`;
       held.push({ id, metadata: { ...params.metadata }, deleted: false });
       keys.set(idempotencyKey, { sent, id });
       return Promise.resolve({ id });
     },
-    retrieve: (id) => Promise.resolve({ deleted: held.find((c) => c.id === id)?.deleted ?? true }),
+    retrieve: (id) => {
+      const c = held.find((h) => h.id === id);
+      return Promise.resolve({ deleted: c?.deleted ?? true, email: c?.email ?? null });
+    },
+    update: (id, params) => {
+      updates.push({ id, email: params.email });
+      if (options.updateFails === true) return Promise.reject(new Error('update refused'));
+      const c = held.find((h) => h.id === id);
+      if (c !== undefined) c.email = params.email;
+      return Promise.resolve({});
+    },
     ...(options.search === 'missing'
       ? {}
       : {
@@ -65,7 +83,7 @@ function fakeCustomers(options: Options = {}) {
           },
         }),
   };
-  return { customers, held, created, queries };
+  return { customers, held, created, queries, updates };
 }
 
 function setup(options: Options = {}, email = 'first.fake@example.test') {
@@ -89,7 +107,7 @@ function setup(options: Options = {}, email = 'first.fake@example.test') {
 
 /** The first checkout makes the customer; its record is then lost, as when a document is deleted by hand. */
 async function lostLink(options: Options = {}) {
-  const s = setup(options);
+  const s = setup({ refuseReplay: true, ...options });
   expect(await s.checkout({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
   const original = await s.store.get(UID);
   expect(original).toBe('cus_fake1');
@@ -106,7 +124,7 @@ async function lostLink(options: Options = {}) {
   return { ...s, store: emptyStore, again };
 }
 
-describe('a changed email after a lost customer link', () => {
+describe('the search fallback, when Stripe refuses the key of an earlier request', () => {
   it('finds the customer the kit made by its metadata, links it, and makes no second customer', async () => {
     const s = await lostLink();
     expect(await s.again({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
@@ -119,7 +137,7 @@ describe('a changed email after a lost customer link', () => {
   });
 
   it('asks for the configured customer metadata too, and escapes quotes and backslashes', async () => {
-    const stripeCustomers = fakeCustomers();
+    const stripeCustomers = fakeCustomers({ refuseReplay: true });
     const store = createMemoryCustomerStore();
     const odd = "uid|a'b\\c";
     const deps = {
@@ -248,5 +266,72 @@ describe('the installation guide on a lost customer link', () => {
     expect(guide).toContain('searches Stripe for the customer by the metadata');
     expect(guide).toContain('exactly one');
     expect(guide).toContain('Customers: read');
+  });
+});
+
+describe('a changed email after a lost customer link', () => {
+  it('replays the creation under the same key, links the same customer and does not search', async () => {
+    const s = await lostLink({ refuseReplay: false });
+    expect(await s.again({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
+    expect(await s.store.get(UID)).toBe('cus_fake1');
+    expect(s.held).toHaveLength(1);
+    expect(s.queries).toEqual([]);
+    expect(s.created).toHaveLength(2);
+    expect(s.created[1]?.key).toBe(s.created[0]?.key);
+    // the email is never part of the create request
+    expect(JSON.stringify(s.created)).not.toContain('example.test');
+  });
+
+  it('sets the email with an update only when the customer has none: the first email stays', async () => {
+    const s = await lostLink({ refuseReplay: false });
+    expect(s.held[0]?.email).toBe('first.fake@example.test');
+    expect(s.updates).toEqual([{ id: 'cus_fake1', email: 'first.fake@example.test' }]);
+    await s.again({ uid: UID, priceId: PAY });
+    expect(s.updates).toHaveLength(1);
+    expect(s.held[0]?.email).toBe('first.fake@example.test');
+  });
+
+  it('sets the email when the customer made earlier has none', async () => {
+    const s = await lostLink({ refuseReplay: false });
+    delete s.held[0]?.email;
+    await s.again({ uid: UID, priceId: PAY });
+    expect(s.held[0]?.email).toBe('second.fake@example.test');
+  });
+
+  it('does not block the checkout when the update fails, and logs no address', async () => {
+    const stripeCustomers = fakeCustomers({ updateFails: true });
+    const fake = createFakeStripe();
+    const logs: unknown[] = [];
+    const checkout = createCheckoutSession({
+      stripe: { ...fake.client, customers: stripeCustomers.customers },
+      store: createMemoryCustomerStore(),
+      prices: { [PAY]: 'payment' },
+      successUrls: ['https://app.example.test/done'],
+      cancelUrls: ['https://app.example.test/cancel'],
+      customerEmail: () => 'first.fake@example.test',
+      log: (entry) => logs.push(entry),
+    });
+    expect(await checkout({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
+    expect(stripeCustomers.updates).toHaveLength(1);
+    expect(JSON.stringify(logs)).not.toContain('example.test');
+  });
+
+  it('makes the customer with no email call when the client cannot update', async () => {
+    const stripeCustomers = fakeCustomers();
+    const withoutUpdate: StripeClient['customers'] = {
+      create: (params, options) => stripeCustomers.customers.create(params, options),
+      retrieve: (id) =>
+        stripeCustomers.customers.retrieve?.(id) ?? Promise.resolve({ deleted: true }),
+    };
+    const result = await ensureCustomer(
+      {
+        stripe: { customers: withoutUpdate },
+        store: createMemoryCustomerStore(),
+        customerEmail: () => 'a.b@example.test',
+      },
+      UID,
+    );
+    expect(result).toEqual({ customerId: 'cus_fake1', created: true });
+    expect(stripeCustomers.updates).toEqual([]);
   });
 });

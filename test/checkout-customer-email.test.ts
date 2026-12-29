@@ -41,22 +41,24 @@ describe('customerEmail: the email of a new customer', () => {
     expect(s.customerCalls[0]?.idempotencyKey).toBe(customerIdempotencyKey(UID));
   });
 
-  it('is asked for the user id and sent on the new customer, under the same idempotency key', async () => {
+  it('is asked for the user id and set on the new customer by an update, the create request keeping the same idempotency key', async () => {
     const ask = vi.fn((uid: string) => (uid === UID ? EMAIL : undefined));
     const s = setup(ask);
     expect(await s.checkout({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
     expect(ask).toHaveBeenCalledExactlyOnceWith(UID);
-    expect(s.customerCalls[0]?.params).toEqual({ metadata: { firebaseUid: UID }, email: EMAIL });
+    expect(s.customerCalls[0]?.params).toEqual({ metadata: { firebaseUid: UID } });
+    expect(s.customerUpdates).toEqual([{ id: 'cus_fake1', email: EMAIL }]);
     expect(s.customerCalls[0]?.idempotencyKey).toBe(customerIdempotencyKey(UID));
   });
 
   it('may answer later, and an answer of nothing makes the customer with no email', async () => {
     const later = setup(() => Promise.resolve(EMAIL));
     await later.checkout({ uid: UID, priceId: PAY });
-    expect(later.customerCalls[0]?.params).toMatchObject({ email: EMAIL });
+    expect(later.customerUpdates).toEqual([{ id: 'cus_fake1', email: EMAIL }]);
     const none = setup(() => Promise.resolve(undefined));
     expect(await none.checkout({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
     expect(none.customerCalls[0]?.params).toEqual({ metadata: { firebaseUid: UID } });
+    expect(none.customerUpdates).toEqual([]);
   });
 
   it('is not asked, and nothing is sent, for a user who already has a customer', async () => {
@@ -129,13 +131,14 @@ describe('customerEmail: the email of a new customer', () => {
       customerEmail: () => EMAIL,
     });
     expect(await embedded({ uid: UID, priceId: PAY })).toMatchObject({ ok: true });
-    expect(fake.customerCalls[0]?.params).toMatchObject({ email: EMAIL });
+    expect(fake.customerUpdates).toEqual([{ id: 'cus_fake1', email: EMAIL }]);
   });
 
-  it('is sent on the customer that replaces a deleted one, and is never what finds a customer', async () => {
+  it('is set on the customer that replaces a deleted one, and is never what finds a customer', async () => {
     const fake = createFakeStripe();
     const store = createMemoryCustomerStore();
     await store.putIfAbsent(UID, 'cus_deleted1');
+    const updated: { id: string; email: string }[] = [];
     const deps = {
       stripe: {
         customers: {
@@ -143,7 +146,14 @@ describe('customerEmail: the email of a new customer', () => {
             params: Parameters<typeof fake.client.customers.create>[0],
             options: { readonly idempotencyKey: string },
           ) => fake.client.customers.create(params, options),
-          retrieve: () => Promise.resolve({ deleted: true }),
+          retrieve: vi
+            .fn()
+            .mockResolvedValueOnce({ deleted: true })
+            .mockResolvedValue({ deleted: false, email: null }),
+          update: (id: string, params: { email: string }) => {
+            updated.push({ id, email: params.email });
+            return Promise.resolve({});
+          },
         },
       },
       store,
@@ -152,12 +162,10 @@ describe('customerEmail: the email of a new customer', () => {
     expect(await replaceDeletedCustomer(deps, UID, 'cus_deleted1')).toMatchObject({
       created: true,
     });
-    expect(fake.customerCalls[0]?.params).toEqual({
-      metadata: { firebaseUid: UID },
-      email: EMAIL,
-    });
-    // the customer is found by the stored mapping only: no other Stripe call takes the email
-    expect(Object.keys(deps.stripe.customers).sort()).toEqual(['create', 'retrieve']);
+    expect(fake.customerCalls[0]?.params).toEqual({ metadata: { firebaseUid: UID } });
+    expect(updated).toEqual([{ id: 'cus_fake1', email: EMAIL }]);
+    // the customer is found by the stored mapping only: no search call takes the email
+    expect(Object.keys(deps.stripe.customers).sort()).toEqual(['create', 'retrieve', 'update']);
   });
 
   it('is left alone by ensureCustomer callers that do not set it', async () => {
@@ -187,9 +195,10 @@ describe('the installation guide on customerEmail', () => {
     expect(guide).toContain('The kit never uses an email to find or link a customer.');
   });
 
-  it('says what happens when the email changes for a user whose stored customer is missing', () => {
-    expect(guide).toContain('Keep the email of a user the same');
+  it('says what happens when the email changes for a user whose stored customer is missing, and that a failed update does not stop checkout', () => {
+    expect(guide).toContain('the new email is set only if the customer has none');
     expect(guide).toContain('about 24 hours');
     expect(guide).toContain('`upstream_rejected`');
+    expect(guide).toContain('a failed update does not stop the checkout');
   });
 });
