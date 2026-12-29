@@ -1,0 +1,47 @@
+/** How serious a log entry of the kit is: a failure is an error, a refusal a warning, and a normal answer stays at info. */
+export type Severity = 'error' | 'warn' | 'info';
+
+/** Something went wrong that the operator has to look at: a handler, a queue or a replay failed, a secret is missing, or Stripe failed or refused the kit. */
+const FAILURES: ReadonlySet<string> = new Set([
+  'processing_failed',
+  'misconfigured',
+  'enqueue_failed',
+  'replay_failed',
+  'replay_given_up',
+  'upstream_error',
+  'upstream_rejected',
+]);
+
+/**
+ * Refused: a request or event of the wrong mode, version or shape, or one that failed the signature check. Anyone can send such a request to the
+ * public endpoint, so these stay below error.
+ */
+const REFUSALS: ReadonlySet<string> = new Set([
+  'api_version_mismatch',
+  'live_event_refused',
+  'test_event_refused',
+  'mode_mismatch',
+  'live_mode_refused',
+  'replay_refused',
+  'replay_unavailable',
+  'replay_give_up_held',
+  'invalid_job',
+  'app_check_refused',
+  'no_match',
+  'malformed_header',
+  'missing_header',
+  'stale',
+  'invalid_body',
+  'invalid_event',
+  'missing_raw_body',
+  'method_not_allowed',
+  'body_too_large',
+]);
+
+/** The severity of an entry, from its fixed code. An entry with no known code stays at info. */
+export function severityOf(entry: { readonly code?: unknown }): Severity {
+  const { code } = entry;
+  if (typeof code !== 'string') return 'info';
+  if (FAILURES.has(code)) return 'error';
+  return REFUSALS.has(code) ? 'warn' : 'info';
+}
