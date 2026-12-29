@@ -39,6 +39,12 @@ const promotionCodesSwitch = defineString('ALLOW_PROMOTION_CODES', {
     'Let the buyer enter a promotion code in each checkout session of the kit: on or off.',
   input: { select: { options: [{ value: 'off' }, { value: 'on' }] } },
 });
+const confirmPaymentsSwitch = defineString('CONFIRM_PAYMENTS', {
+  default: 'off',
+  description:
+    'Let the confirm function also confirm a one-off payment session: on or off. It only matters when the confirm function is deployed.',
+  input: { select: { options: [{ value: 'off' }, { value: 'on' }] } },
+});
 const eventRetentionDays = defineInt('EVENT_RETENTION_DAYS', { default: 30 });
 const enforceAppCheck = defineString('ENFORCE_APP_CHECK', {
   default: 'off',
@@ -86,11 +92,12 @@ export function readWebhookSettings(): WebhookSettings {
   });
 }
 
-/** The checked settings of the optional confirm function: the API key and the erasure key, not the signing secret or any price or page. */
+/** The checked settings of the optional confirm function: the API key, the erasure key and the payments switch, not the signing secret or any price or page. */
 export function readConfirmSettings(): ConfirmSettings {
   return parseConfirmSettings({
     STRIPE_API_KEY: read('STRIPE_API_KEY', stripeApiKey),
     ERASED_MARK_KEY: read('ERASED_MARK_KEY', erasedMarkKey),
+    CONFIRM_PAYMENTS: read('CONFIRM_PAYMENTS', confirmPaymentsSwitch),
   });
 }
 
