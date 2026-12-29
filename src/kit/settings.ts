@@ -136,11 +136,16 @@ type WebhookRaw = Pick<
   'STRIPE_API_KEY' | 'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY' | 'EVENT_RETENTION_DAYS'
 >;
 
+/** The signing secrets in the value of `STRIPE_WEBHOOK_SECRET`: one, or several separated by spaces or commas while one endpoint replaces another. */
+export function signingSecrets(value: string): string[] {
+  return value.split(/[\s,]+/).filter((secret) => secret !== '');
+}
+
 export function parseWebhookSettings(raw: WebhookRaw): WebhookSettings {
   const apiKey = apiKeyOf(raw);
   const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');
   check('STRIPE_WEBHOOK_SECRET', () =>
-    defineWebhookConfig({ endpointSecret: webhookSecret, store }),
+    defineWebhookConfig({ endpointSecret: signingSecrets(webhookSecret), store }),
   );
   const eventRetentionDays = retentionDaysOf(raw);
   const erasedMarkKey = text(raw, 'ERASED_MARK_KEY');
@@ -180,6 +185,16 @@ export function appCheckEnforced(value: string): boolean {
   if (value !== 'on' && value !== 'off' && value !== '')
     throw new KitSettingError('ENFORCE_APP_CHECK');
   return value === 'on';
+}
+
+/**
+ * The cap on the instances of the webhook function, from the environment variable `WEBHOOK_MAX_INSTANCES` that the deploy reads from the
+ * instance's `.env` file. A whole number from 1 to 999 sets it. Unset, empty or anything else leaves it out, so the platform's own limit applies
+ * as before: a wrong value never changes the function and never stops a deploy.
+ */
+export function webhookInstanceCap(value: string | undefined): number | undefined {
+  const text = value?.trim();
+  return text !== undefined && INSTANCES.test(text) ? Number(text) : undefined;
 }
 
 /** Refuses a cap on instances that is set and is not a whole number from 1 to 999. */

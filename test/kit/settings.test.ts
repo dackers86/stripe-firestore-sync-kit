@@ -134,6 +134,17 @@ describe('function kit settings', () => {
     expectRefusal(refused({ [name]: value }), name);
   });
 
+  it('accepts several signing secrets in the webhook secret, and refuses a list with a wrong one', () => {
+    const second = ['whsec', 'z'.repeat(32)].join('_');
+    expect(() =>
+      parseWebhookSettings({ ...good, STRIPE_WEBHOOK_SECRET: `${signing} ${second}` }),
+    ).not.toThrow();
+    expectRefusal(
+      refused({ STRIPE_WEBHOOK_SECRET: `${signing} ${MARK}` }, parseWebhookSettings),
+      'STRIPE_WEBHOOK_SECRET',
+    );
+  });
+
   it.each([
     ['STRIPE_API_KEY', MARK],
     ['STRIPE_WEBHOOK_SECRET', ''],

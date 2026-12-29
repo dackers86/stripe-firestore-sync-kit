@@ -16,8 +16,8 @@ for (const match of params.matchAll(/define(String|Int)\('([A-Z_]+)',\s*\{([^}]*
   const defaultValue = /default:\s*('[^']*'|\d+)/.exec(match[3] ?? '')?.[1] ?? '';
   declared.set(name, defaultValue.replace(/^'|'$/g, ''));
 }
-// A name that the setup page sets at install and that params.ts does not declare.
-const outsideParams = new Set(['FUNCTION_DEFAULT_REGION']);
+// Names that the setup page sets and that params.ts does not declare: the region at install, and the webhook cap, which is read from the environment at load.
+const outsideParams = new Set(['FUNCTION_DEFAULT_REGION', 'WEBHOOK_MAX_INSTANCES']);
 
 const section = page.slice(page.indexOf('## Settings'), page.indexOf('## App Check and the cap'));
 const rows = section

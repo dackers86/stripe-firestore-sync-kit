@@ -82,7 +82,11 @@ export const recoverMissedEvents = onSchedule(
       }),
     );
     const process = createEventProcessor({
-      endpointSecret: webhookSecret.value(),
+      // The secret may hold more than one signing secret, separated by spaces or commas, as in the webhook.
+      endpointSecret: webhookSecret
+        .value()
+        .split(/[\s,]+/)
+        .filter(Boolean),
       store: createFirestoreEventStore(db), // the same collection as the webhook
       handlers,
     });

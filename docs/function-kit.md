@@ -106,6 +106,7 @@ Each setting is a text or number parameter of the instance. A list is separated 
 | `EVENT_RETENTION_DAYS`    | `30`                                                                                   | a whole number, 1 to 365: days a webhook event record is kept           | `30`                          |
 | `ENFORCE_APP_CHECK`       | `off`                                                                                  | `on` or `off`                                                           | `on`                          |
 | `CALLABLE_MAX_INSTANCES`  | `10`                                                                                   | a whole number, 1 to 999                                                | `10`                          |
+| `WEBHOOK_MAX_INSTANCES`   | not set: the platform's own limit applies                                              | a whole number, 1 to 999; anything else leaves it unset                 | `20`                          |
 | `FUNCTION_DEFAULT_REGION` | no default in the kit: the install asks, or the instance's `.env` file sets it         | a Google Cloud region                                                   | `us-central1`                 |
 
 `AUTOMATIC_TAX` and `ALLOW_PROMOTION_CODES` turn on the same Checkout option for every price in both lists, and only the checkout function reads them: unset, they are `off`; any other value makes the checkout function answer `misconfigured`, and the portal is not affected.

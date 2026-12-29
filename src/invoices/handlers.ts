@@ -49,7 +49,8 @@ function subscriptionId(event: WebhookEvent): unknown {
  * The invoice link, email and address are never read into the document. The subscription id is stored as a reference only.
  *
  * `invoice.payment_action_required` sets `paymentActionRequired` to true on the invoice document only while the fetched invoice is `open` (never on a paid,
- * void or uncollectible one); every other invoice event sets it to false, so the flag always follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
+ * void or uncollectible one). `invoice.payment_failed` on an invoice that is still `open` leaves the stored flag as it was (false when nothing is stored); every other
+ * invoice event sets it to false, so the flag follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
  * subscription id from the event, asks Stripe to preview that subscription's next invoice, and writes it under the document id
  * `upcoming_<subscription id>` with the status `upcoming`; the next preview replaces it. A preview fetched before the stored one is not written.
  * When Stripe has no next invoice to preview (`invoice_upcoming_none`), a stored preview is removed, on the revision read before the fetch
@@ -73,15 +74,15 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
   const mode = clientMode(input.stripe);
 
   const forEvent =
-    (paymentActionRequired: boolean): EventHandler =>
+    (paymentActionRequired: boolean, keepFlag = false): EventHandler =>
     async (event) => {
       const id = objectId(event);
       if (typeof id !== 'string' || !INVOICE_ID.test(id)) return { skipped: 'no_invoice_id' };
-      return retryOnConflict(() => syncInvoice(id, paymentActionRequired));
+      return retryOnConflict(() => syncInvoice(id, paymentActionRequired, keepFlag));
     };
 
   /** One attempt: the revision, then the fetch, then the write. */
-  async function syncInvoice(id: string, paymentActionRequired: boolean) {
+  async function syncInvoice(id: string, paymentActionRequired: boolean, keepFlag: boolean) {
     const revision = await input.invoices.revision(id); // read before the fetch
     const observedAt = now();
     const invoice = await orGone(() => input.stripe.invoices.retrieve(id));
@@ -104,6 +105,8 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       ...(typeof invoice.subscription === 'string' ? { subscriptionId: invoice.subscription } : {}),
       // The event type alone is not proof: a paid, void or uncollectible invoice needs no action, whatever event arrives late.
       paymentActionRequired: paymentActionRequired && invoice.status === 'open',
+      // A failed payment on an open invoice does not say the customer's action is done: the stored flag stays.
+      ...(keepFlag && invoice.status === 'open' ? { keepPaymentAction: true } : {}),
       created: invoice.created,
       observedAt,
     };
@@ -113,7 +116,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
   const handler = forEvent(false);
   const handlers: Record<string, EventHandler> = {
     'invoice.paid': handler,
-    'invoice.payment_failed': handler,
+    'invoice.payment_failed': forEvent(false, true),
     'invoice.finalized': handler,
     'invoice.voided': handler,
     'invoice.marked_uncollectible': handler,

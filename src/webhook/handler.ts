@@ -1,4 +1,4 @@
-import { verifySignature } from './signature.js';
+import { verifySignature, type VerifyResult } from './signature.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import type { EventRecord, EventStore } from './store.js';
 import { errorClassOf, errorCodeEntry } from './gone.js';
@@ -57,8 +57,11 @@ export interface LogEntry {
 }
 
 export interface WebhookConfigInput {
-  /** The endpoint signing secret (`whsec_...`). Supplied from a secret parameter at run time, never written to a file or a log. */
-  readonly endpointSecret: string;
+  /**
+   * The endpoint signing secret (`whsec_...`), or a list of up to five while one endpoint is replaced by another: a request signed with any
+   * secret of the list is accepted. Supplied from a secret parameter at run time, never written to a file or a log.
+   */
+  readonly endpointSecret: string | readonly string[];
   readonly store: EventStore;
   /** Seconds between the signing time and now that are still accepted. 1 to 3600, default 300. Zero is refused. */
   readonly toleranceSeconds?: number;
@@ -83,7 +86,9 @@ export interface WebhookConfigInput {
   readonly log?: (entry: LogEntry) => void;
 }
 
-export interface WebhookConfig extends WebhookConfigInput {
+export interface WebhookConfig extends Omit<WebhookConfigInput, 'endpointSecret'> {
+  /** Every accepted signing secret, checked. */
+  readonly endpointSecret: readonly string[];
   readonly toleranceSeconds: number;
   readonly ttlDays: number;
   readonly maxBodyBytes: number;
@@ -103,6 +108,8 @@ export interface WebhookResponse {
   readonly body: Readonly<Record<string, string | boolean>>;
 }
 
+/** The most signing secrets one endpoint accepts: two cover a replacement, a few more leave room for a slow one. */
+const MAX_SECRETS = 5;
 const SECRET_SHAPE = /^whsec_[A-Za-z0-9_+/=-]{8,200}$/;
 const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/;
 const EVENT_TYPE = /^[a-z0-9_.]{1,100}$/;
@@ -139,14 +146,21 @@ function integerInRange(
 
 /** The settings the inline and the queued handler share: the secret, the limits and the expected API version, checked and defaulted. */
 export function defineDeliveryConfig(input: {
-  readonly endpointSecret: string;
+  readonly endpointSecret: string | readonly string[];
   readonly toleranceSeconds?: number | undefined;
   readonly ttlDays?: number | undefined;
   readonly maxBodyBytes?: number | undefined;
   readonly apiVersion?: string | undefined;
   readonly mode?: StripeKeyMode | undefined;
 }): DeliveryConfig & { readonly ttlDays: number } {
-  if (typeof input.endpointSecret !== 'string' || !SECRET_SHAPE.test(input.endpointSecret)) {
+  const secrets: readonly unknown[] = Array.isArray(input.endpointSecret)
+    ? (input.endpointSecret as readonly unknown[])
+    : [input.endpointSecret];
+  if (
+    secrets.length < 1 ||
+    secrets.length > MAX_SECRETS ||
+    !secrets.every((secret) => typeof secret === 'string' && SECRET_SHAPE.test(secret))
+  ) {
     throw new TypeError('endpointSecret is not a webhook signing secret');
   }
   const apiVersion = input.apiVersion ?? STRIPE_API_VERSION;
@@ -154,7 +168,7 @@ export function defineDeliveryConfig(input: {
     throw new TypeError('apiVersion is not a Stripe API version');
   }
   return {
-    endpointSecret: input.endpointSecret,
+    endpointSecret: [...secrets] as string[],
     apiVersion,
     mode: agreedMode({}, input.mode) ?? 'test',
     toleranceSeconds: integerInRange(input.toleranceSeconds, 300, 1, 3600, 'toleranceSeconds'),
@@ -329,7 +343,8 @@ function makeProcessor(
 
 /** What `verifyDelivery` needs from a config. */
 export interface DeliveryConfig {
-  readonly endpointSecret: string;
+  /** Every accepted signing secret, checked and in the order given. */
+  readonly endpointSecret: readonly string[];
   readonly toleranceSeconds: number;
   readonly maxBodyBytes: number;
   readonly apiVersion: string;
@@ -339,6 +354,33 @@ export interface DeliveryConfig {
 export type VerifiedDelivery =
   | { readonly ok: true; readonly event: WebhookEvent; readonly receivedMs: number }
   | { readonly ok: false; readonly response: WebhookResponse };
+
+/**
+ * Verifies the signature against each secret of the list and accepts the request when one matches. Every secret is tried, so the time taken
+ * does not say which one matched. When none accepts, the answer is the most telling refusal: a signature that matched but is too old
+ * (`stale`) is reported ahead of `no_match`.
+ */
+function verifyWithAny(
+  config: DeliveryConfig,
+  rawBody: string | Uint8Array,
+  header: string | undefined,
+  receivedMs: number,
+): VerifyResult {
+  const verdicts = config.endpointSecret.map((secret) =>
+    verifySignature({
+      rawBody,
+      header,
+      secret,
+      nowSeconds: Math.floor(receivedMs / 1000),
+      toleranceSeconds: config.toleranceSeconds,
+    }),
+  );
+  return (
+    verdicts.find((verdict) => verdict.ok) ??
+    verdicts.find((verdict) => !verdict.ok && verdict.reason !== 'no_match') ??
+    verdicts[0] ?? { ok: false, reason: 'no_match' }
+  );
+}
 
 /**
  * The checks every delivery passes before anything is recorded: method, size, signature on the raw body, age, event shape and mode, in that order.
@@ -374,13 +416,7 @@ export function verifyDelivery(
     return refuse(400, 'malformed_header');
   }
   const receivedMs = now();
-  const verdict = verifySignature({
-    rawBody: request.rawBody,
-    header,
-    secret: config.endpointSecret,
-    nowSeconds: Math.floor(receivedMs / 1000),
-    toleranceSeconds: config.toleranceSeconds,
-  });
+  const verdict = verifyWithAny(config, request.rawBody, header, receivedMs);
   if (!verdict.ok) {
     log({ code: verdict.reason });
     return refuse(400, verdict.reason);

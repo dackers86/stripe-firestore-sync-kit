@@ -40,8 +40,14 @@ export interface InvoiceState {
   readonly customerId?: string;
   /** The subscription this invoice belongs to. A reference only: subscription state is kept elsewhere. */
   readonly subscriptionId?: string;
-  /** True only when the last event that wrote this document was `invoice.payment_action_required` and the invoice was still `open` when fetched (the customer has to authenticate the payment). */
+  /** True when `invoice.payment_action_required` was the last event to set it and the invoice was still `open` when fetched (the customer has to authenticate the payment); an `invoice.payment_failed` on an open invoice leaves it as it was, and any other event sets it to false. */
   readonly paymentActionRequired: boolean;
+  /**
+   * Optional. When true, the store keeps the flag it already holds for this invoice and ignores `paymentActionRequired` (a first write still stores it). The kit sets
+   * it for `invoice.payment_failed` on an invoice that is still `open`, which says nothing about whether the customer's action is still waiting. A store that ignores
+   * this field stores `paymentActionRequired` as before.
+   */
+  readonly keepPaymentAction?: boolean;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
   /** The time in milliseconds when the kit started fetching this state. It orders nothing. */

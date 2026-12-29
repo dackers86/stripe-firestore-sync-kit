@@ -92,7 +92,7 @@ The webhook endpoint needs the address of the deployed function, and the functio
 1. Write the settings in the instance's `.env` file (step 4 of the setup) and create the secrets (step 5). Create each secret before the first deploy: a deploy that finds no secret of that name creates an empty one, which has no value to read. The endpoint does not exist yet, so give `STRIPE_WEBHOOK_SECRET` a placeholder of the right shape, `whsec_REPLACE_ME`. The kit answers `misconfigured` for any other shape.
 2. Deploy the instance: `firebase deploy --only functions:<instance>`.
 3. Create the webhook endpoint in Stripe at the address of `kit-<instance>-stripeWebhook`, with the event types of the [installation guide](installation-guide.md#3-the-webhook-endpoint), and copy its signing secret, which starts with `whsec_`.
-4. Replace the value of `STRIPE_WEBHOOK_SECRET` with that secret: `firebase functions:secrets:set` for a name of your own, or a new version of the secret for a `kit-<instance>-` name, without a trailing line break. Then deploy the instance again, because a changed secret reaches the functions only on a deploy.
+4. Replace the value of `STRIPE_WEBHOOK_SECRET` with that secret: `firebase functions:secrets:set` for a name of your own, or a new version of the secret for a `kit-<instance>-` name, without a trailing line break. Then deploy the instance again, because a changed secret reaches the functions only on a deploy. While one endpoint replaces another, the value can hold both signing secrets separated by a space; set the single new secret again once the old endpoint is disabled.
 5. Send the events that arrived while the placeholder was in place again: resend the failed deliveries from the Stripe Dashboard, or run the backfill of the installation guide for that period.
 
 ## Region
@@ -116,7 +116,9 @@ With it on, both callable functions answer `unauthenticated` to a call whose tok
 
 `CALLABLE_MAX_INSTANCES` caps the instances of each of the two callable functions, 10 by default. When a function is at its cap, new requests wait and can then be refused with `429` ([manage functions](https://firebase.google.com/docs/functions/manage-functions)), so raise it if real users meet that. The cap is not a limit on calls: one instance serves many requests, and one user can use all of it.
 
-Neither setting limits calls per user, with App Check on or off. Both leave the webhook as it is: it can be called by anyone, accepts only events signed with the signing secret, and has no cap from the kit.
+`WEBHOOK_MAX_INSTANCES` is optional and not set by default. A whole number from 1 to 999 in the instance's `.env` file caps the instances of the webhook function after the next deploy; unset, empty or any other value leaves the function as it was, without a cap from the kit. Read [a burst of events](operations.md#a-burst-of-events-from-stripe) before you set it.
+
+Neither setting limits calls per user, with App Check on or off. With `WEBHOOK_MAX_INSTANCES` unset, the webhook has no cap from the kit. It can be called by anyone and accepts only events signed with the signing secret.
 
 Any other value of either setting makes both callable functions answer `misconfigured`.
 
