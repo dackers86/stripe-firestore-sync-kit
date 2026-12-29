@@ -38,6 +38,7 @@ const samples = findSamples();
 // Environment the samples read, with made-up test values only.
 process.env['GCLOUD_PROJECT'] = 'demo-stripe-kit';
 process.env['STRIPE_KEY'] = 'sk_test_' + 'emulatorfake0000000000';
+process.env['STRIPE_API_KEY'] = process.env['STRIPE_KEY'];
 process.env['STRIPE_SECRET_KEY'] = process.env['STRIPE_KEY'];
 process.env['STRIPE_TEST_SECRET_KEY'] = process.env['STRIPE_KEY'];
 process.env['STRIPE_WEBHOOK_SECRET'] = FAKE_SECRET;
