@@ -101,4 +101,19 @@ describe('the scheduled backfill of the kit', () => {
     expect(database).not.toHaveBeenCalled();
     expect(JSON.stringify(logs)).not.toContain('MARKER');
   });
+
+  it('does not call an unexpected failure a wrong setting', async () => {
+    vi.resetModules();
+    vi.doMock('../../src/kit/params.js', () => ({
+      readWebhookSettings: () => {
+        throw new RangeError('unexpected');
+      },
+    }));
+    const { runBackfill: run } = await import('../../src/kit/backfill.js');
+    const { logs, database, use } = setup([event(1)]);
+    await expect(run(use)).rejects.toThrow(RangeError);
+    expect(logs).toEqual([]);
+    expect(database).not.toHaveBeenCalled();
+    vi.doUnmock('../../src/kit/params.js');
+  });
 });

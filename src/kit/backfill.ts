@@ -8,7 +8,6 @@ import {
   createEventProcessor,
   createFirestoreErasedStore,
   createFirestoreEventStore,
-  createStripeEventsApi,
   type EventsApi,
   type LogEntry,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
@@ -20,8 +19,8 @@ export interface BackfillDeps {
   /** Called only once the settings are good. */
   readonly database: () => KitDatabase;
   readonly clients?: KitClients;
-  /** The events client; tests give their own. */
-  readonly events?: (apiKey: string) => EventsApi;
+  /** Makes the events client from the API key. */
+  readonly events: (apiKey: string) => EventsApi;
   readonly log: (
     entry:
       | LogEntry
@@ -61,7 +60,7 @@ export async function runBackfill(deps: BackfillDeps): Promise<void> {
     log: deps.log,
   });
   const result = await createBackfill({
-    events: (deps.events ?? createStripeEventsApi)(settings.apiKey),
+    events: deps.events(settings.apiKey),
     process,
     types: Object.keys(handlers),
   })();

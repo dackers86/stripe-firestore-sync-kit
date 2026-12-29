@@ -8,6 +8,7 @@ import {
   createPortalStripeClient,
   createSessionStripeClient,
   createStripeClient,
+  createStripeEventsApi,
   createStripeSubscriptionSource,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import { runBackfill } from './backfill.js';
@@ -135,6 +136,6 @@ export const recoverMissedEvents = backfillEnabled(process.env['ENABLE_SCHEDULED
         timeoutSeconds: BACKFILL_TIMEOUT_SECONDS,
         maxInstances: 1,
       },
-      () => runBackfill({ database, log: write }),
+      () => runBackfill({ database, events: createStripeEventsApi, log: write }),
     )
   : undefined;
