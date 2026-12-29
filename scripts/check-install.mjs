@@ -28,12 +28,16 @@ export function compareExports(built, esm, cjs) {
 /** The functions of the kit, which the main entry exports and nothing else. */
 const FUNCTIONS = ['createCheckoutSession', 'createPortalSession', 'stripeWebhook'];
 
+/** The optional confirm function is exported as an empty name unless `ENABLE_CONFIRM_CHECKOUT` is `on`; an empty name deploys nothing. */
+const OPTIONAL = 'confirmCheckoutSession';
+const deployedByDefault = (name) => name !== OPTIONAL;
+
 /** -> [problem strings] for the names the main entry exports through ESM and through CommonJS. */
 export function compareMain(esm, cjs) {
   const expected = FUNCTIONS.join(', ');
   return [
-    ['ESM', esm],
-    ['CommonJS', cjs],
+    ['ESM', esm.filter(deployedByDefault)],
+    ['CommonJS', cjs.filter(deployedByDefault)],
   ]
     .filter(([, names]) => names.join(', ') !== expected)
     .map(

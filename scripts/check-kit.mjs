@@ -156,7 +156,11 @@ export function evaluateLibraryImport(sources, name) {
 
 /** -> [problem strings] for the names that the packed main entry exports, through `format`. */
 export function evaluateExports(names, format = 'ESM') {
-  const found = [...names].sort().join(', ');
+  // The optional confirm function is exported as an empty name unless `ENABLE_CONFIRM_CHECKOUT` is `on`; an empty name deploys nothing.
+  const found = [...names]
+    .filter((name) => name !== 'confirmCheckoutSession')
+    .sort()
+    .join(', ');
   const expected = FUNCTIONS.join(', ');
   return found === expected
     ? []
