@@ -20,5 +20,6 @@ describe('createPaymentStripeClient', () => {
 
   it('accepts a test-mode key and returns the one call the payment handlers use, with no network call', () => {
     expect(typeof createPaymentStripeClient(TEST_KEY).paymentIntents.retrieve).toBe('function');
+    expect(typeof createPaymentStripeClient(TEST_KEY).customers?.retrieve).toBe('function');
   });
 });

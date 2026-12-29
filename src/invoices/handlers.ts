@@ -1,3 +1,5 @@
+import { ownCustomerCheck } from '../customers/own-customer.js';
+import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { InvoiceObject, InvoiceState, InvoiceStore, InvoiceStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
@@ -18,6 +20,12 @@ export interface InvoiceHandlersInput {
    * event cannot bring back the records of an erased user. Pass `false` only if no user is ever erased: events then write those records again.
    */
   readonly erased: ErasedUserStore | false;
+  /**
+   * Optional. The same `customerMetadata` the checkout functions and the subscription sync use. When set, the handler fetches the customer the object names and
+   * stores nothing unless the customer carries every one of these entries exactly; any other is skipped as `not_own_customer`. Use it when two apps share one Stripe
+   * account. It needs `stripe.customers.retrieve` (the clients of the kit have it) and costs one customer fetch for each event.
+   */
+  readonly customerMetadata?: CustomerMetadata;
 }
 
 const INVOICE_ID = /^in_[A-Za-z0-9_]{1,200}$/;
@@ -39,6 +47,9 @@ function subscriptionId(event: WebhookEvent): unknown {
   if (typeof object !== 'object' || object === null) return undefined;
   return subscriptionRefOfInvoice(object as Record<string, unknown>);
 }
+
+const stringOrUndefined = (value: unknown): string | undefined =>
+  typeof value === 'string' ? value : undefined;
 
 /**
  * The handlers for invoices, to be passed as `handlers` to the webhook handler: `invoice.paid`, `invoice.payment_failed`, `invoice.finalized`, `invoice.voided`, `invoice.marked_uncollectible`, `invoice.payment_action_required` and, when the Stripe client can preview an invoice, `invoice.upcoming`.
@@ -70,6 +81,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
     throw new TypeError('invoices must provide revision and apply');
   }
   assertErasedChoice(input.erased);
+  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 
@@ -94,6 +106,9 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       invoice.subscription_metadata as Partial<Record<string, string>> | null | undefined
     )?.['firebaseUid'];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (isOwn !== undefined && !(await isOwn(stringOrUndefined(invoice.customer)))) {
+      return { skipped: 'not_own_customer' };
+    }
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     const state: InvoiceState = {
       status: invoice.status ?? 'draft',
@@ -156,6 +171,9 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       'firebaseUid'
     ];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (isOwn !== undefined && !(await isOwn(stringOrUndefined(next.customer)))) {
+      return { skipped: 'not_own_customer' };
+    }
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     const written = await input.invoices.apply(
       `upcoming_${subscription}`,
