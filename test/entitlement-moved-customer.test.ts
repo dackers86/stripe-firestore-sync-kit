@@ -108,7 +108,37 @@ describe('entitlements of a customer that passes to another user', () => {
       },
     });
     await handlers[TYPE]?.(event as unknown as WebhookEvent);
-    expect(retrieve.get('stripeEntitlements/user_1')?.['features']).toEqual(['export', 'sso']);
+    // the delivery starts over, reads user_1 and writes the list it fetched again; nothing is emptied
+    expect(retrieve.get('stripeEntitlements/user_1')?.['features']).toEqual(['sso']);
+    expect(retrieve.get('stripeEntitlements/user_1')?.['customerMoved']).toBeUndefined();
+  });
+
+  it('does not leave features on the earlier user when the customer moves during the first delivery', async () => {
+    const t = setup();
+    // the delivery read the customer as user_1; while its list is fetched, the customer passes to user_2 and nothing is stored yet
+    t.hooks.duringList = () => {
+      t.hooks.duringList = undefined;
+      t.owner.uid = 'user_2';
+      return Promise.resolve();
+    };
+    await t.run();
+    expect(t.db.docs.get('stripeEntitlements/user_2')).toMatchObject({
+      customerId: 'cus_test_1',
+      features: ['export', 'sso'],
+    });
+    const earlier = t.db.docs.get('stripeEntitlements/user_1');
+    expect(earlier === undefined || (earlier['features'] as string[]).length === 0).toBe(true);
+  });
+
+  it('fails the delivery when the customer keeps passing between users', async () => {
+    const t = setup();
+    let list = 0;
+    t.hooks.duringList = () => {
+      list += 1;
+      t.owner.uid = list % 2 === 1 ? 'user_2' : 'user_1';
+      return Promise.resolve();
+    };
+    await expect(t.run()).rejects.toThrow();
   });
 
   it('lets the earlier user have the customer back: the mark is lifted by the next write', async () => {
