@@ -86,11 +86,13 @@ export function readWebhookSettings(): WebhookSettings {
   });
 }
 
-/** The checked settings of the optional confirm function: the API key and the erasure key, not the signing secret or any price or page. */
+/** The checked settings of the optional confirm function: the API key, the erasure key and the payments switch, not the signing secret or any price or page. */
 export function readConfirmSettings(): ConfirmSettings {
   return parseConfirmSettings({
     STRIPE_API_KEY: read('STRIPE_API_KEY', stripeApiKey),
     ERASED_MARK_KEY: read('ERASED_MARK_KEY', erasedMarkKey),
+    // From the instance's `.env` file, not a parameter: a parameter with no value stops a non-interactive deploy.
+    CONFIRM_PAYMENTS: process.env['CONFIRM_PAYMENTS'] ?? '',
   });
 }
 

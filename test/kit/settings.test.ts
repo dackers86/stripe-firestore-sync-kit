@@ -3,6 +3,7 @@ import {
   KitSettingError,
   parseCallableSettings,
   parseCheckoutOptions,
+  parseConfirmSettings,
   parseWebhookSettings,
   type RawSettings,
 } from '../../src/kit/settings.js';
@@ -24,6 +25,7 @@ const good: RawSettings = {
   PORTAL_CONFIGURATION_ID: '',
   AUTOMATIC_TAX: 'off',
   ALLOW_PROMOTION_CODES: 'off',
+  CONFIRM_PAYMENTS: 'off',
   EVENT_RETENTION_DAYS: 30,
 };
 
@@ -161,6 +163,21 @@ describe('function kit settings', () => {
 
   it('refuses a price id that is in both price settings', () => {
     expect(refused({ PAYMENT_PRICE_IDS: 'price_monthly' }).setting).toBe('PAYMENT_PRICE_IDS');
+  });
+});
+
+describe('function kit payment confirmation switch', () => {
+  const raw = { STRIPE_API_KEY: key, ERASED_MARK_KEY: 'made-up-erasure-key-for-tests' };
+  it('reads on, off and an empty value, which is off', () => {
+    expect(parseConfirmSettings({ ...raw, CONFIRM_PAYMENTS: 'on' }).payments).toBe(true);
+    expect(parseConfirmSettings({ ...raw, CONFIRM_PAYMENTS: 'off' }).payments).toBe(false);
+    expect(parseConfirmSettings({ ...raw, CONFIRM_PAYMENTS: '' }).payments).toBe(false);
+  });
+
+  it.each(['yes', 'ON', 'true', ' on', '1'])('refuses %j and names the setting', (value) => {
+    expect(() => parseConfirmSettings({ ...raw, CONFIRM_PAYMENTS: value })).toThrow(
+      'the setting CONFIRM_PAYMENTS is missing or not valid',
+    );
   });
 });
 

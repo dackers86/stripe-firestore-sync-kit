@@ -3,9 +3,11 @@ import {
   createCheckoutConfirmation,
   createFirestoreCustomerStore,
   createFirestoreErasedStore,
+  createFirestorePaymentStore,
   createFirestoreSubscriptionStore,
   type ConfirmCheckoutErrorCode,
   type ConfirmCheckoutLogEntry,
+  type createPaymentStripeClient,
   type createSessionStripeClient,
   type createStripeSubscriptionSource,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
@@ -25,6 +27,7 @@ export interface ConfirmDeps {
   /** Called only once the user is signed in and the settings are good. */
   readonly database: () => KitDatabase;
   readonly sessions: typeof createSessionStripeClient;
+  readonly payments: typeof createPaymentStripeClient;
   readonly subscriptions: typeof createStripeSubscriptionSource;
   readonly log: (entry: ConfirmCheckoutLogEntry | MisconfiguredEntry | AppCheckEntry) => void;
 }
@@ -47,7 +50,7 @@ const ANSWER: Record<ConfirmCheckoutErrorCode, FunctionsCode> = {
 export async function answerConfirm(
   request: CallableRequest,
   deps: ConfirmDeps,
-): Promise<{ subscriptionId: string }> {
+): Promise<{ subscriptionId: string } | { paymentId: string }> {
   const uid = admit(request, deps.log);
   const settings = confirmSettings(deps.log);
   const db = deps.database();
@@ -59,9 +62,20 @@ export async function answerConfirm(
       store: createFirestoreSubscriptionStore(db),
       erased: createFirestoreErasedStore(db, { key: settings.erasedMarkKey }),
     },
+    // Only with CONFIRM_PAYMENTS on: without it a payment session is answered `not_a_subscription`, as before.
+    ...(settings.payments
+      ? {
+          payments: {
+            stripe: deps.payments(settings.apiKey),
+            payments: createFirestorePaymentStore(db),
+          },
+        }
+      : {}),
     log: deps.log,
   });
   const result = await confirm({ uid, sessionId: fields(request.data)['sessionId'] });
   if (!result.ok) throw new HttpsError(ANSWER[result.code], result.code);
-  return { subscriptionId: result.subscriptionId };
+  return 'paymentId' in result
+    ? { paymentId: result.paymentId }
+    : { subscriptionId: result.subscriptionId };
 }

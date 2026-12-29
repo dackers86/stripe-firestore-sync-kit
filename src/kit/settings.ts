@@ -24,6 +24,7 @@ export interface RawSettings {
   readonly PORTAL_CONFIGURATION_ID: string;
   readonly AUTOMATIC_TAX: string;
   readonly ALLOW_PROMOTION_CODES: string;
+  readonly CONFIRM_PAYMENTS: string;
   readonly EVENT_RETENTION_DAYS: number;
 }
 
@@ -111,7 +112,11 @@ function pages(raw: Partial<RawSettings>, setting: keyof RawSettings): string[] 
 
 type CallableRaw = Omit<
   RawSettings,
-  'STRIPE_WEBHOOK_SECRET' | 'ERASED_MARK_KEY' | 'AUTOMATIC_TAX' | 'ALLOW_PROMOTION_CODES'
+  | 'STRIPE_WEBHOOK_SECRET'
+  | 'ERASED_MARK_KEY'
+  | 'AUTOMATIC_TAX'
+  | 'ALLOW_PROMOTION_CODES'
+  | 'CONFIRM_PAYMENTS'
 >;
 
 function apiKeyOf(raw: Partial<RawSettings>): string {
@@ -141,19 +146,21 @@ export function signingSecrets(value: string): string[] {
   return value.split(/[\s,]+/).filter((secret) => secret !== '');
 }
 
-/** What the optional confirm function uses: the API key, and the key that names the marks of erased users. */
+/** What the optional confirm function uses: the API key, the key that names the marks of erased users, and the one switch for one-off payments. */
 export interface ConfirmSettings {
   readonly apiKey: string;
   readonly erasedMarkKey: string;
+  /** Whether a one-off payment session is confirmed too; off unless `CONFIRM_PAYMENTS` is `on`. */
+  readonly payments: boolean;
 }
 
 export function parseConfirmSettings(
-  raw: Pick<RawSettings, 'STRIPE_API_KEY' | 'ERASED_MARK_KEY'>,
+  raw: Pick<RawSettings, 'STRIPE_API_KEY' | 'ERASED_MARK_KEY' | 'CONFIRM_PAYMENTS'>,
 ): ConfirmSettings {
   const apiKey = apiKeyOf(raw);
   const erasedMarkKey = text(raw, 'ERASED_MARK_KEY');
   check('ERASED_MARK_KEY', () => createFirestoreErasedStore(database, { key: erasedMarkKey }));
-  return { apiKey, erasedMarkKey };
+  return { apiKey, erasedMarkKey, payments: switchOn(raw, 'CONFIRM_PAYMENTS') };
 }
 
 /** Whether `ENABLE_CONFIRM_CHECKOUT` asks for the confirm function: only the value `on`, whatever its case or spaces. Anything else leaves it out. */
@@ -186,7 +193,7 @@ export interface CheckoutOptions {
 
 function switchOn(
   raw: Partial<RawSettings>,
-  setting: 'AUTOMATIC_TAX' | 'ALLOW_PROMOTION_CODES',
+  setting: 'AUTOMATIC_TAX' | 'ALLOW_PROMOTION_CODES' | 'CONFIRM_PAYMENTS',
 ): boolean {
   const value = text(raw, setting);
   if (value !== 'on' && value !== 'off' && value !== '') throw new KitSettingError(setting);

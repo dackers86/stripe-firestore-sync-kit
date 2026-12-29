@@ -61,14 +61,34 @@ async function setup(sessionOver: Record<string, unknown> = {}) {
       });
     },
   }));
+  const intents: string[] = [];
+  const payments = vi.fn(() => ({
+    mode: 'test' as const,
+    paymentIntents: {
+      retrieve: (id: string) => {
+        intents.push(id);
+        return Promise.resolve({
+          id,
+          status: 'succeeded',
+          amount: 1900,
+          currency: 'usd',
+          livemode: false,
+          created: 1_700_000_000,
+          customer: 'cus_test_1',
+          metadata: { firebaseUid: 'user_test_1' },
+        });
+      },
+    },
+  }));
   const database = vi.fn(() => db);
   const deps = {
     database,
     sessions: sessions as never,
     subscriptions: subscriptions as never,
+    payments: payments as never,
     log: (entry: unknown) => logs.push(entry),
   };
-  return { db, read, fetched, logs, database, sessions, deps };
+  return { db, read, fetched, intents, logs, database, sessions, payments, deps };
 }
 const request = (data: unknown, uid: string | null = 'user_test_1') => ({
   data,
@@ -128,6 +148,58 @@ describe('the confirm callable of the kit', () => {
       'not_a_subscription',
       undefined,
     ]);
+  });
+
+  it.each([undefined, 'off', ''])(
+    'still refuses a payment session as not a subscription, and builds no payment client, when CONFIRM_PAYMENTS is %j',
+    async (value) => {
+      stub({ CONFIRM_PAYMENTS: value });
+      const { deps, payments, intents } = await setup({
+        mode: 'payment',
+        subscription: null,
+        payment_intent: 'pi_test_0001',
+      });
+      expect(await refusal(answerConfirm(request({ sessionId: 'cs_test_1' }), deps))).toEqual([
+        'failed-precondition',
+        'not_a_subscription',
+        undefined,
+      ]);
+      expect(payments).not.toHaveBeenCalled();
+      expect(intents).toEqual([]);
+    },
+  );
+
+  it('stores the payment of a completed payment session and answers its id when CONFIRM_PAYMENTS is on', async () => {
+    stub({ CONFIRM_PAYMENTS: 'on' });
+    const { deps, db, intents } = await setup({
+      mode: 'payment',
+      subscription: null,
+      payment_intent: 'pi_test_0001',
+    });
+    await expect(answerConfirm(request({ sessionId: 'cs_test_1' }), deps)).resolves.toEqual({
+      paymentId: 'pi_test_0001',
+    });
+    expect(intents).toEqual(['pi_test_0001']);
+    expect(db.docs.has('stripePayments/pi_test_0001')).toBe(true);
+  });
+
+  it('still answers a subscription session with its id when CONFIRM_PAYMENTS is on', async () => {
+    stub({ CONFIRM_PAYMENTS: 'on' });
+    const { deps } = await setup();
+    await expect(answerConfirm(request({ sessionId: 'cs_test_1' }), deps)).resolves.toEqual({
+      subscriptionId: 'sub_test_0001',
+    });
+  });
+
+  it('answers misconfigured, naming the setting only in the log, when CONFIRM_PAYMENTS is wrong', async () => {
+    stub({ CONFIRM_PAYMENTS: 'yes' });
+    const { deps, logs } = await setup();
+    expect(await refusal(answerConfirm(request({ sessionId: 'cs_test_1' }), deps))).toEqual([
+      'failed-precondition',
+      'misconfigured',
+      undefined,
+    ]);
+    expect(logs).toContainEqual({ code: 'misconfigured', setting: 'CONFIRM_PAYMENTS' });
   });
 
   it('refuses a request with no valid session id', async () => {

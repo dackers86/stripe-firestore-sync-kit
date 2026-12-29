@@ -5,6 +5,7 @@ import { error, info, warn } from 'firebase-functions/logger';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import {
+  createPaymentStripeClient,
   createPortalStripeClient,
   createSessionStripeClient,
   createStripeClient,
@@ -117,6 +118,7 @@ export const confirmCheckoutSession = confirmCheckoutEnabled(process.env['ENABLE
         answerConfirm(request, {
           database,
           sessions: createSessionStripeClient,
+          payments: createPaymentStripeClient,
           subscriptions: createStripeSubscriptionSource,
           log: write,
         }),
