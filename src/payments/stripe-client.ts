@@ -19,6 +19,13 @@ export function createPaymentStripeClient(
     timeout: HANDLER_STRIPE_TIMEOUT_MS,
   });
   return withKeyMode(secretKey, {
+    customers: {
+      async retrieve(id) {
+        const customer = await stripe.customers.retrieve(id);
+        if (customer.deleted === true) return { id: customer.id, deleted: true, metadata: null };
+        return { id: customer.id, metadata: customer.metadata };
+      },
+    },
     paymentIntents: {
       // Only the fields the handlers read are copied out, so nothing else from the object travels further.
       async retrieve(id) {
