@@ -1,7 +1,10 @@
 import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 import { randomUUID } from 'node:crypto';
+import { groupTrial } from '../checkout/group-trials.js';
 import {
+  checkedPriceGroups,
   checkedQuantities,
+  groupmates,
   ensureCustomer,
   isMissingCustomer,
   replaceDeletedCustomer,
@@ -79,6 +82,11 @@ export interface SubscriptionSheetConfigInput {
   readonly trialDays?: Readonly<Record<string, number>>;
   /** Required when `trialDays` is set. */
   readonly trials?: TrialStore;
+  /**
+   * Optional. A name mapped to two or more price ids, used for the trial only. With `trials`, a user gets one trial for the whole group, and a
+   * claim already stored for any price of the group is honoured. The sheet still refuses only a held subscription of the same price. Give the checkout function the same value.
+   */
+  readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
   /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
   readonly customerMetadata?: CustomerMetadata;
   /**
@@ -150,6 +158,7 @@ export function defineSubscriptionSheetConfig(
   assertErasedStore(input.erased);
   const customerMetadata = checkedCustomerMetadata(input.customerMetadata);
   const quantities = checkedQuantities(input.quantities);
+  const priceGroups = checkedPriceGroups(input.priceGroups);
   let trialDays: Record<string, number> | undefined;
   if (input.trialDays !== undefined) {
     const given: unknown = input.trialDays;
@@ -186,6 +195,7 @@ export function defineSubscriptionSheetConfig(
     ...input,
     ...(customerMetadata === undefined ? {} : { customerMetadata }),
     ...(quantities === undefined ? {} : { quantities }),
+    ...(priceGroups === undefined ? {} : { priceGroups }),
     ...(trialDays === undefined ? {} : { trialDays }),
     prices,
   };
@@ -319,7 +329,12 @@ export function createSubscriptionSheet(
         config.trials !== undefined
       ) {
         const ownId = randomUUID();
-        claimed = await config.trials.claim(uid, priceId, ownId);
+        claimed = await groupTrial(
+          config.trials,
+          uid,
+          priceId,
+          groupmates(config.priceGroups, priceId),
+        ).claim(ownId);
         if (claimed) claimId = ownId;
         // A refused claim with no subscription of the user yet means that a first call (a double tap) holds the claim and is creating the subscription right
         // now, or that the trial went with a Checkout session that never finished. Look again a few times: reusing the first call's subscription keeps a double
@@ -400,7 +415,11 @@ export function createSubscriptionSheet(
         customerId,
       };
     } catch (error) {
-      if (claimed) await config.trials?.releaseClaim(uid, priceId, claimId).catch(() => undefined);
+      if (claimed && config.trials !== undefined) {
+        await groupTrial(config.trials, uid, priceId, groupmates(config.priceGroups, priceId))
+          .release(claimId)
+          .catch(() => undefined);
+      }
       return refuse(isRejectedByStripe(error) ? 'upstream_rejected' : 'upstream_error', error);
     }
   };

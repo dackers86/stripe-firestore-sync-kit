@@ -18,6 +18,7 @@ import { MAX_LIFETIME_MINUTES, MIN_LIFETIME_MINUTES, sessionExpiry } from './ses
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedStore, isErased } from '../erasure/is-erased.js';
 import { isUserId } from '../user-id.js';
+import { groupTrial } from './group-trials.js';
 import { faultEntry, isIdempotencyConflict, isRejectedByStripe } from '../stripe-fault.js';
 
 /** Fixed answers. A refusal carries one of these codes and nothing else: no message, no value from the request. */
@@ -965,8 +966,7 @@ function sessionSeller(
                 : {
                     days,
                     withoutCard: priceOptions?.trialWithoutCard,
-                    claim: (claimId) => trials.claim(uid, priceId, claimId),
-                    release: (claimId) => trials.releaseClaim(uid, priceId, claimId),
+                    ...groupTrial(trials, uid, priceId, groupmates(config.priceGroups, priceId)),
                   },
             now: config.now ?? Date.now,
             sleep: config.sleep ?? pause,
