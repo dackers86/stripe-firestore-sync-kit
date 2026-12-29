@@ -10,6 +10,7 @@ import {
   type BillingEnded,
 } from './end-billing.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
+import { CustomerSearchUnavailableError } from './search-unavailable.js';
 import { isMissing } from '../catalogue/stripe-client.js';
 import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
@@ -48,7 +49,7 @@ export interface ErasureCollections {
 
 /** A log line: a fixed code and nothing else, never a user id, customer id or error message. */
 export interface ErasureLogEntry {
-  /** `erasure_done`, `erasure_incomplete` or `invalid_user`. */
+  /** `erasure_done`, `erasure_incomplete`, `invalid_user` or `customer_search_unavailable` (the customer search was refused for good; the run goes on). */
   readonly code: string;
   /** How many discovered customer ids were not acted on because they were not proven to belong to the user. A count only, never an id. */
   readonly skippedCustomers?: number;
@@ -83,10 +84,18 @@ export interface UserErasureOptions {
    */
   readonly deleteStripeCustomer?: boolean;
   /**
+   * On by default. Set false where Stripe does not offer the customer search, or the key may not read customers, to skip it: the erasure then
+   * acts on the customers that the mapping and the customer records prove, and a customer made without a mapping is not found. Left on, a refusal
+   * that cannot go away does the same and is reported (`customerSearchUnavailable` in the result, and the log code `customer_search_unavailable`);
+   * a temporary fault still stops the run, so that a retry finishes.
+   */
+  readonly customerSearch?: boolean;
+  /**
    * Optional. The same `customerMetadata` that the checkout, payment sheet and Auth functions create customers with. When it is set, a customer found only
-   * by the search of Stripe's customers counts as the user's only if every entry matches exactly, so that an app that shares the Stripe account never ends the
-   * billing of, or deletes, another app's customer for the same user id. A found customer that does not match is left alone and counted in
-   * `skippedCustomers`. A customer that the mapping or a customer record names is still trusted. Set it whenever two apps share one Stripe account.
+   * by the search of Stripe's customers, or only by a customer record, counts as the user's only if Stripe's customer carries every entry exactly, so that an
+   * app that shares the Stripe account never ends the billing of, or deletes, another app's customer for the same user id. A found customer that does not
+   * match is left alone and counted in `skippedCustomers`. Only the customer that the mapping holds for the user is still trusted without the check. Set it
+   * whenever two apps share one Stripe account.
    */
   readonly customerMetadata?: CustomerMetadata;
   readonly log?: (entry: ErasureLogEntry) => void;
@@ -106,6 +115,8 @@ export interface ErasureSummary extends BillingEnded {
   readonly mappingRemoved: boolean;
   /** How many discovered customer ids were left alone because nothing proved they belong to this user (see `createUserErasure`). */
   readonly skippedCustomers: number;
+  /** True when Stripe refused the customer search for good in this run: a customer that was made without a mapping could not be looked for. */
+  readonly customerSearchUnavailable: boolean;
 }
 
 /**
@@ -195,6 +206,10 @@ export function createUserErasure(
   if (deleteCustomer && typeof stripe?.customers?.del !== 'function') {
     throw new TypeError('deleteStripeCustomer needs a stripe client with customers.del');
   }
+  if (options.customerSearch !== undefined && typeof options.customerSearch !== 'boolean') {
+    throw new TypeError('customerSearch must be true or false');
+  }
+  const searching = options.customerSearch !== false;
   const customerMetadata = checkedCustomerMetadata(options.customerMetadata);
   const cancelling = cancelsSubscriptions(options.cancelSubscriptions);
   const billing: unknown = options.stripe;
@@ -299,6 +314,7 @@ export function createUserErasure(
     // Find the user's customers before anything is removed. An id is trusted when the mapping holds it for this user or when its customer record names
     // this user; an id found only through a subscription or the entitlement document must pass the same test or it is skipped and counted.
     const customers = new Set<string>();
+    let searchUnavailable = false;
     const skipped = new Set<string>();
     const isCustomerId = (value: unknown): value is string =>
       typeof value === 'string' && CUSTOMER_ID.test(value);
@@ -330,9 +346,22 @@ export function createUserErasure(
       for (const doc of records.docs) if (isCustomerId(doc.id)) recorded.add(doc.id);
       // A customer made without a mapping (the write was lost) names the user in its metadata: Stripe's own search finds it, and the metadata is the
       // proof, as the customer record's `firebaseUid` is. A client without the search skips this.
+      // A refusal that cannot go away (the search is not offered, or the key may not read customers) is reported and the run goes on with the customers
+      // proven otherwise; any other failure is temporary and stops the run before anything is removed, so a retry finishes.
       // With `customerMetadata` set, the search only proves a customer that carries every entry exactly: another app that shares the account may have a customer
       // for the same user id. A found customer without them is not acted on, and is counted below.
-      const found = await stripe?.customers?.findByFirebaseUid?.(uid);
+      let found:
+        | Awaited<ReturnType<NonNullable<ErasureStripeClient['customers']['findByFirebaseUid']>>>
+        | undefined;
+      if (searching) {
+        try {
+          found = await stripe?.customers?.findByFirebaseUid?.(uid);
+        } catch (error) {
+          if (!(error instanceof CustomerSearchUnavailableError)) throw error;
+          searchUnavailable = true;
+          say({ code: 'customer_search_unavailable' });
+        }
+      }
       const unmatched = new Set<string>();
       for (const customer of found ?? []) {
         if (!isCustomerId(customer.id)) continue;
@@ -472,6 +501,7 @@ export function createUserErasure(
       stripeCustomersDeleted: stripeDeleted,
       mappingRemoved,
       skippedCustomers: skipped.size,
+      customerSearchUnavailable: searchUnavailable,
     };
   };
 }

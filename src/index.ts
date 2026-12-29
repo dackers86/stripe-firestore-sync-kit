@@ -132,6 +132,7 @@ export type {
 } from './payment-sheet/types.js';
 export { ErasureIncompleteError, createUserErasure } from './erasure/erase-user.js';
 export { createErasureStripeClient } from './erasure/stripe-client.js';
+export { CustomerSearchUnavailableError } from './erasure/search-unavailable.js';
 export type { BillingEnded } from './erasure/end-billing.js';
 export type {
   ErasureCollections,

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STRIPE_API_VERSION } from '../src/checkout/stripe-client.js';
 import { createErasureStripeClient } from '../src/erasure/stripe-client.js';
+import { CustomerSearchUnavailableError } from '../src/erasure/search-unavailable.js';
 import { resetSdk, sdk } from './support/fake-stripe-sdk.js';
 
 vi.mock('stripe', async () => ({
@@ -165,5 +166,35 @@ describe('createErasureStripeClient: the calls that end billing', () => {
       query: 'metadata["firebaseUid"]:"a\\"b\\\\c\\" OR x:\\"y"',
       limit: 100,
     });
+  });
+});
+
+describe('createErasureStripeClient: a customer search that Stripe refuses', () => {
+  const refuse = (error: unknown) => {
+    sdk.resources['customers'] = {
+      search: vi.fn().mockReturnValue({ autoPagingToArray: () => Promise.reject(error as Error) }),
+    };
+    return createErasureStripeClient(TEST_KEY).customers.findByFirebaseUid?.('user-1');
+  };
+  const stripeError = (statusCode: number) => Object.assign(new Error('refused'), { statusCode });
+
+  it('answers a refusal that cannot go away (400, 403, 404) as a search that is not available', async () => {
+    for (const status of [400, 403, 404]) {
+      await expect(refuse(stripeError(status)), String(status)).rejects.toBeInstanceOf(
+        CustomerSearchUnavailableError,
+      );
+    }
+  });
+
+  it('lets a temporary fault through as it is: rate limit, server error, no answer, an authentication failure', async () => {
+    for (const error of [
+      stripeError(429),
+      stripeError(500),
+      stripeError(401),
+      new Error('socket hang up'),
+    ]) {
+      const caught: unknown = await Promise.resolve(refuse(error)).catch((e: unknown) => e);
+      expect(caught).toBe(error);
+    }
   });
 });
