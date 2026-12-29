@@ -3,10 +3,11 @@ import {
   createCheckoutConfirmation,
   type ConfirmCheckoutLogEntry,
   type ConfirmCheckoutOptions,
+  type ConfirmPaymentOptions,
 } from '../src/checkout/confirm-session.js';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createMemoryErasedStore } from '../src/erasure/erased-memory-store.js';
-import type { SessionObject } from '../src/payments/types.js';
+import type { PaymentIntentObject, PaymentState, SessionObject } from '../src/payments/types.js';
 import { createMemorySubscriptionStore } from '../src/subscriptions/memory-store.js';
 import type { SubscriptionSnapshot } from '../src/subscriptions/types.js';
 
@@ -233,5 +234,131 @@ describe('createCheckoutConfirmation', () => {
     expect(build({ customers: {} })).toThrow('get');
     expect(build({ sync: { ...options.sync, source: {} } })).toThrow('retrieve');
     expect(build({ sync: { ...options.sync, erased: undefined } })).toThrow('erased');
+  });
+});
+
+describe('createCheckoutConfirmation with a one-off payment session', () => {
+  const intent = (over: Partial<PaymentIntentObject> = {}): PaymentIntentObject => ({
+    id: 'pi_test_0001',
+    status: 'succeeded',
+    amount: 1900,
+    currency: 'usd',
+    livemode: false,
+    created: 1_700_000_000,
+    customer: 'cus_test_1',
+    metadata: { firebaseUid: 'user_1' },
+    ...over,
+  });
+  const paid = (over: Partial<SessionObject> = {}) =>
+    session({ mode: 'payment', subscription: null, payment_intent: 'pi_test_0001', ...over });
+
+  async function paymentSetup(
+    given: { intent?: PaymentIntentObject; session?: SessionObject } = {},
+  ) {
+    const base = await setup({ session: () => Promise.resolve(given.session ?? paid()) });
+    const written = new Map<string, PaymentState>();
+    const fetched: string[] = [];
+    const payments: ConfirmPaymentOptions = {
+      stripe: {
+        paymentIntents: {
+          retrieve: (id) => {
+            fetched.push(id);
+            return Promise.resolve(given.intent ?? intent());
+          },
+        },
+      },
+      payments: {
+        revision: () => Promise.resolve('r0'),
+        apply: (id, state) => {
+          written.set(id, state);
+          return Promise.resolve('written');
+        },
+      },
+      now: () => 1_700_000_500_000,
+    };
+    return { ...base, payments, written, fetched: fetched, subscriptionsFetched: base.fetched };
+  }
+
+  it('answers not_a_subscription for a payment session unless the option is given', async () => {
+    const { confirm, subscriptionsFetched } = await paymentSetup();
+    await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'not_a_subscription' });
+    expect(subscriptionsFetched).toEqual([]);
+  });
+
+  it('stores the payment of a completed payment session of the user, from what Stripe says now', async () => {
+    const { options, payments, written, fetched, logs } = await paymentSetup();
+    const confirm = createCheckoutConfirmation({ ...options, payments });
+    await expect(confirm(ask)).resolves.toEqual({ ok: true, paymentId: 'pi_test_0001' });
+    expect(fetched).toEqual(['pi_test_0001']);
+    expect(written.get('pi_test_0001')).toMatchObject({
+      status: 'succeeded',
+      amount: 1900,
+      currency: 'usd',
+      firebaseUid: 'user_1',
+    });
+    expect(logs).toEqual([{ code: 'session_confirmed' }]);
+  });
+
+  it('refuses a payment that belongs to another user and writes nothing', async () => {
+    const { options, payments, written } = await paymentSetup({
+      intent: intent({ metadata: { firebaseUid: 'user_2' } }),
+    });
+    const confirm = createCheckoutConfirmation({ ...options, payments });
+    await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'session_not_found' });
+    expect(written.size).toBe(0);
+  });
+
+  it('refuses a payment of the other mode and writes nothing', async () => {
+    const { options, payments, written } = await paymentSetup({
+      intent: intent({ livemode: true }),
+    });
+    const confirm = createCheckoutConfirmation({ ...options, payments });
+    await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'live_mode_refused' });
+    expect(written.size).toBe(0);
+  });
+
+  it('refuses a session of another customer before it reads the payment', async () => {
+    const { options, payments, fetched } = await paymentSetup({
+      session: paid({ customer: 'cus_other' }),
+    });
+    const confirm = createCheckoutConfirmation({ ...options, payments });
+    await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'session_not_found' });
+    expect(fetched).toEqual([]);
+  });
+
+  it('answers not_synced for a completed payment session with no PaymentIntent, and not_complete for an open one', async () => {
+    const none = await paymentSetup({ session: paid({ payment_intent: null }) });
+    await expect(
+      createCheckoutConfirmation({ ...none.options, payments: none.payments })(ask),
+    ).resolves.toEqual({ ok: false, code: 'not_synced' });
+    const open = await paymentSetup({ session: paid({ status: 'open' }) });
+    await expect(
+      createCheckoutConfirmation({ ...open.options, payments: open.payments })(ask),
+    ).resolves.toEqual({ ok: false, code: 'session_not_complete' });
+  });
+
+  it('still confirms a subscription session when the option is given', async () => {
+    const base = await setup();
+    const { payments } = await paymentSetup();
+    await expect(createCheckoutConfirmation({ ...base.options, payments })(ask)).resolves.toEqual({
+      ok: true,
+      subscriptionId: 'sub_test_0001',
+    });
+  });
+
+  it('refuses a payment client of the other mode at creation, and a client without the call', async () => {
+    const { options, payments } = await paymentSetup();
+    expect(() =>
+      createCheckoutConfirmation({
+        ...options,
+        payments: { ...payments, stripe: Object.assign({ ...payments.stripe }, { mode: 'live' }) },
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createCheckoutConfirmation({
+        ...options,
+        payments: { ...payments, stripe: {} as never },
+      }),
+    ).toThrow(TypeError);
   });
 });

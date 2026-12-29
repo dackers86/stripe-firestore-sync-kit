@@ -191,6 +191,8 @@ export interface SessionObject {
   readonly customer?: string | null;
   /** The id of the subscription the session made, when it made one. */
   readonly subscription?: string | null;
+  /** The id of the PaymentIntent of a payment mode session, when it has one. */
+  readonly payment_intent?: string | null;
 }
 
 /** What is kept about one Checkout Session that expired. Identifiers, the mode and times only: no email, address or event body. */
