@@ -605,22 +605,43 @@ function isEmailAddress(value: unknown): value is string {
 }
 
 /**
- * The parameters of a new customer. The email, when the function gives one, is checked here, before Stripe is called. A failing function or a value that
- * is not an email address throws an error that holds neither the value nor the function's message.
+ * The parameters of a new customer, and the email to set on it afterwards. The email, when the function gives one, is checked here, before Stripe is called. A
+ * failing function or a value that is not an email address throws an error that holds neither the value nor the function's message. The email is not part of the
+ * create request: the request then carries the metadata only, so it is the same whatever the email, and Stripe replays the first answer for its idempotency key.
  */
 async function customerParams(deps: CustomerDeps, uid: string) {
-  const metadata = { ...deps.customerMetadata, firebaseUid: uid };
-  if (deps.customerEmail === undefined) return { metadata };
+  const params = { metadata: { ...deps.customerMetadata, firebaseUid: uid } };
+  if (deps.customerEmail === undefined) return { params };
   let email: unknown;
   try {
     email = await deps.customerEmail(uid);
   } catch {
     throw new TypeError('customerEmail failed');
   }
-  if (email === undefined) return { metadata };
+  if (email === undefined) return { params };
   if (!isEmailAddress(email))
     throw new TypeError('customerEmail must answer an email address of at most 512 characters');
-  return { metadata, email };
+  return { params, email };
+}
+
+/**
+ * Sets the email on a customer only when it has none (a deleted customer, or one with an email already, is left alone, so a later change by the buyer or the app is
+ * never overwritten). It never throws: a client that cannot read or update a customer, or a failing call, leaves the customer as it is and the checkout goes on.
+ */
+async function setEmailWhenEmpty(
+  deps: CustomerDeps,
+  customerId: string,
+  email: string | undefined,
+): Promise<void> {
+  const api = deps.stripe.customers;
+  if (email === undefined || api.retrieve === undefined || api.update === undefined) return;
+  try {
+    const held = await api.retrieve(customerId);
+    if (held.deleted || (typeof held.email === 'string' && held.email !== '')) return;
+    await api.update(customerId, { email });
+  } catch {
+    // The email is a convenience: Checkout asks the buyer for one when the customer has none.
+  }
 }
 
 function newCustomerKey(deps: CustomerDeps, uid: string): string {
@@ -641,12 +662,13 @@ export async function ensureCustomer(
 ): Promise<{ readonly customerId: string; readonly created: boolean }> {
   const known = await deps.store.get(uid);
   if (known !== undefined) return { customerId: known, created: false };
-  const params = await customerParams(deps, uid);
+  const { params, email } = await customerParams(deps, uid);
   try {
     const created = await deps.stripe.customers.create(params, {
       idempotencyKey: newCustomerKey(deps, uid),
     });
     const recorded = await deps.store.putIfAbsent(uid, created.id);
+    if (recorded === created.id) await setEmailWhenEmpty(deps, recorded, email);
     return { customerId: recorded, created: recorded === created.id };
   } catch (error) {
     const winner = await deps.store.get(uid);
@@ -715,11 +737,13 @@ export async function replaceDeletedCustomer(
   const { customers } = deps.stripe;
   if (customers.retrieve === undefined || deps.store.replace === undefined) return undefined;
   if (!(await customers.retrieve(oldId)).deleted) return undefined;
-  const created = await customers.create(await customerParams(deps, uid), {
+  const { params, email } = await customerParams(deps, uid);
+  const created = await customers.create(params, {
     idempotencyKey: `${newCustomerKey(deps, uid)}-after-${oldId}`,
   });
   const recorded = await deps.store.replace(uid, oldId, created.id);
   if (recorded === undefined) return undefined; // the mapping was removed meanwhile: leave it removed
+  if (recorded === created.id) await setEmailWhenEmpty(deps, recorded, email);
   return { customerId: recorded, created: recorded === created.id };
 }
 

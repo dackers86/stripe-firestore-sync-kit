@@ -58,6 +58,8 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
   const sessionKeys: string[] = [];
   const expireCalls: string[] = [];
   const updateCalls: string[] = [];
+  const customerUpdates: { id: string; email: string }[] = [];
+  const emails = new Map<string, string>();
   const subscriptionCalls: { customer: string; price: string }[] = [];
   const sessions: FakeSession[] = [];
   const subscriptions = (options.subscriptions ?? []).map((s, i) => ({
@@ -92,6 +94,12 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
           byKey.set(requestOptions.idempotencyKey, id);
         }
         return Promise.resolve({ id });
+      },
+      retrieve: (id) => Promise.resolve({ deleted: false, email: emails.get(id) ?? null }),
+      update(id, params) {
+        customerUpdates.push({ id, email: params.email });
+        emails.set(id, params.email);
+        return Promise.resolve({});
       },
     },
     checkout: {
@@ -173,6 +181,7 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
     sessionKeys,
     expireCalls,
     updateCalls,
+    customerUpdates,
     subscriptionCalls,
     /** The subscriptions the fake customer holds: a test of both surfaces adds the payment sheet's here. */
     subscriptions,
