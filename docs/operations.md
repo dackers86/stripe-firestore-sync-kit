@@ -206,7 +206,7 @@ Some functions rethrow a Stripe error to your own code unchanged, for example a 
 
 ## A burst of events from Stripe
 
-A bulk change in Stripe, such as an import or a price change on many subscriptions, arrives as a burst of events. Each event makes at least one Stripe read, and those reads share the rate limit of the account with your checkout ([rate limits](https://docs.stripe.com/rate-limits)). Many webhook instances at once spend that limit faster. With the function kit, `WEBHOOK_MAX_INSTANCES` caps the instances of the webhook function ([manage functions](https://firebase.google.com/docs/functions/manage-functions)). With the cap reached, further requests wait for an instance and a request that waits too long is refused, so Stripe retries the delivery later. A cap too low delays events; a cap too high leaves the burst unlimited. It is not set by default, and the kit then adds no cap of its own.
+A bulk change in Stripe, such as an import or a price change on many subscriptions, arrives as a burst of events. Handling an event can make Stripe reads, and those reads share the rate limit of the account with your checkout ([rate limits](https://docs.stripe.com/rate-limits)). Many webhook instances at once spend that limit faster. With the function kit, `WEBHOOK_MAX_INSTANCES` caps the instances of the webhook function ([manage functions](https://firebase.google.com/docs/functions/manage-functions)). With the cap reached, further requests wait for an instance and a request that waits too long is refused, so Stripe retries the delivery later. A cap too low delays events; a cap too high leaves the burst unlimited. It is not set by default, and the kit then adds no cap of its own.
 
 ## Logs
 
