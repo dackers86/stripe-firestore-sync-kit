@@ -28,9 +28,9 @@ export function compareExports(built, esm, cjs) {
 /** The functions of the kit, which the main entry exports and nothing else. */
 const FUNCTIONS = ['createCheckoutSession', 'createPortalSession', 'stripeWebhook'];
 
-/** The optional confirm function is exported as an empty name unless `ENABLE_CONFIRM_CHECKOUT` is `on`; an empty name deploys nothing. */
-const OPTIONAL = 'confirmCheckoutSession';
-const deployedByDefault = (name) => name !== OPTIONAL;
+/** The optional functions are exported as empty names unless `ENABLE_CONFIRM_CHECKOUT` or `ENABLE_SCHEDULED_BACKFILL` is `on`; an empty name deploys nothing. */
+const OPTIONAL = ['confirmCheckoutSession', 'recoverMissedEvents'];
+const deployedByDefault = (name) => !OPTIONAL.includes(name);
 
 /** -> [problem strings] for the names the main entry exports through ESM and through CommonJS. */
 export function compareMain(esm, cjs) {

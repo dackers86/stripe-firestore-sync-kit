@@ -161,6 +161,11 @@ export function confirmCheckoutEnabled(value: string | undefined): boolean {
   return value?.trim().toLowerCase() === 'on';
 }
 
+/** Whether `ENABLE_SCHEDULED_BACKFILL` asks for the scheduled backfill: only the value `on`, whatever its case or spaces. Anything else leaves it out. */
+export function backfillEnabled(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === 'on';
+}
+
 export function parseWebhookSettings(raw: WebhookRaw): WebhookSettings {
   const apiKey = apiKeyOf(raw);
   const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');

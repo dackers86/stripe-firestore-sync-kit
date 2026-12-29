@@ -31,8 +31,11 @@ describe('the entries of the package', () => {
     ).toEqual([]);
     const main = (await import('../src/main.js')) as Record<string, unknown>;
     // the optional confirm function is an empty export unless ENABLE_CONFIRM_CHECKOUT is on
-    expect(Object.keys(main).sort()).toEqual(['confirmCheckoutSession', ...FUNCTIONS]);
+    expect(Object.keys(main).sort()).toEqual(
+      ['confirmCheckoutSession', 'recoverMissedEvents', ...FUNCTIONS].sort(),
+    );
     expect(main['confirmCheckoutSession']).toBeUndefined();
+    expect(main['recoverMissedEvents']).toBeUndefined();
     for (const name of FUNCTIONS) expect(main[name], name).toHaveProperty('__endpoint');
     expect(params.declaredParams.map((param) => param.name)).toContain('STRIPE_API_KEY');
   });

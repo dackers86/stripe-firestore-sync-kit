@@ -30,6 +30,7 @@ describe('compareMain', () => {
       'confirmCheckoutSession',
       'createCheckoutSession',
       'createPortalSession',
+      'recoverMissedEvents',
       'stripeWebhook',
     ];
     expect(compareMain(names, names)).toEqual([]);
