@@ -1,6 +1,7 @@
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { answerRefusal, clientMode } from '../mode.js';
 import type { SessionStripeClient } from '../payments/types.js';
+import { WriteConflictError } from '../retry-on-conflict.js';
 import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
 import {
   assertSubscriptionStore,
@@ -82,6 +83,22 @@ function assertParts(options: ConfirmCheckoutOptions): void {
   assertUnlinkedRevision(sync.unlinked);
 }
 
+/** Whether the stored record of the subscription is for this user and customer, read once; nothing that cannot be read counts as yes. */
+async function storedForUser(
+  options: ConfirmCheckoutOptions,
+  subscriptionId: string,
+  uid: string,
+  customerId: string | undefined,
+): Promise<'yes' | 'no' | 'erased'> {
+  try {
+    const stored = await options.sync.store.storedUser?.(subscriptionId);
+    if (stored === undefined || stored.uid !== uid || stored.customerId !== customerId) return 'no';
+    return (await isErased(options.sync.erased, uid)) ? 'erased' : 'yes';
+  } catch {
+    return 'no';
+  }
+}
+
 function isMissing(error: unknown): boolean {
   return (error as { code?: unknown } | null | undefined)?.code === 'resource_missing';
 }
@@ -118,6 +135,8 @@ export function createCheckoutConfirmation(
     if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) {
       return refuse('invalid_request');
     }
+    let heldSubscription: string | undefined;
+    let heldCustomer: string | undefined;
     try {
       if (await isErased(options.sync.erased, uid)) return refuse('user_erased');
       const customer = await options.customers.get(uid);
@@ -136,6 +155,8 @@ export function createCheckoutConfirmation(
         return refuse('not_a_subscription');
       }
 
+      heldSubscription = subscriptionId;
+      heldCustomer = customer;
       const code = await syncSubscription(options.sync, subscriptionId);
       if (code === 'live_refused') return refuse('live_mode_refused');
       if (code === 'mode_mismatch') return refuse('mode_mismatch');
@@ -146,6 +167,16 @@ export function createCheckoutConfirmation(
       say({ code: 'session_confirmed' });
       return { ok: true, subscriptionId };
     } catch (error) {
+      if (error instanceof WriteConflictError && heldSubscription !== undefined) {
+        // Every try found the record changed: the writer that won, usually the webhook, has stored it. It is confirmed only when it is stored for this
+        // user and this customer. The stored record is read once.
+        const confirmed = await storedForUser(options, heldSubscription, uid, heldCustomer);
+        if (confirmed === 'erased') return refuse('user_erased');
+        if (confirmed === 'yes') {
+          say({ code: 'session_confirmed' });
+          return { ok: true, subscriptionId: heldSubscription };
+        }
+      }
       if (isMissing(error)) return refuse('session_not_found', error);
       return refuse(isRejectedByStripe(error) ? 'upstream_rejected' : 'upstream_error', error);
     }
