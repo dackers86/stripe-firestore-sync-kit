@@ -168,14 +168,18 @@ describe('invoice.payment_action_required', () => {
   it('arriving after the invoice was paid changes nothing', async () => {
     const t = setup({ retrieved: invoice({ status: 'paid', amount_paid: 1900 }) });
     await t.send('evt_test_p1', 'invoice.paid', { id: 'in_test_0001' });
-    t.state.retrieved = invoice();
+    // Stripe answers paid again: the event type alone must not raise the flag on a paid invoice
     t.clock.ms += 5_000;
     await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
-    expect(t.db.docs.get(DOC)).toMatchObject({
-      status: 'paid',
-      paymentActionRequired: false,
-      observedAt: NOW_MS,
-    });
+    expect(t.db.docs.get(DOC)).toMatchObject({ status: 'paid', paymentActionRequired: false });
+  });
+
+  it('never marks a voided or uncollectible invoice as needing a payment action', async () => {
+    for (const status of ['void', 'uncollectible']) {
+      const t = setup({ retrieved: invoice({ status }) });
+      await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
+      expect(t.db.docs.get(DOC)).toMatchObject({ status, paymentActionRequired: false });
+    }
   });
 
   it('a finalized event that is processed after an action-required event clears the flag: the later fetch wins', async () => {

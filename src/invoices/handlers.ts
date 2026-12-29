@@ -48,8 +48,8 @@ function subscriptionId(event: WebhookEvent): unknown {
  * object that is not in the mode of the client and one that is not the invoice the event named are skipped with a code and nothing is written.
  * The invoice link, email and address are never read into the document. The subscription id is stored as a reference only.
  *
- * `invoice.payment_action_required` sets `paymentActionRequired` to true on the invoice document; every other invoice event sets it to false,
- * so the flag always follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
+ * `invoice.payment_action_required` sets `paymentActionRequired` to true on the invoice document only while the fetched invoice is `open` (never on a paid,
+ * void or uncollectible one); every other invoice event sets it to false, so the flag always follows the last write. `invoice.upcoming` carries no invoice that could be fetched, so the handler reads only the
  * subscription id from the event, asks Stripe to preview that subscription's next invoice, and writes it under the document id
  * `upcoming_<subscription id>` with the status `upcoming`; the next preview replaces it. A preview fetched before the stored one is not written.
  * When Stripe has no next invoice to preview (`invoice_upcoming_none`), a stored preview is removed, on the revision read before the fetch
@@ -102,7 +102,8 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
       firebaseUid: uid,
       ...(typeof invoice.customer === 'string' ? { customerId: invoice.customer } : {}),
       ...(typeof invoice.subscription === 'string' ? { subscriptionId: invoice.subscription } : {}),
-      paymentActionRequired,
+      // The event type alone is not proof: a paid, void or uncollectible invoice needs no action, whatever event arrives late.
+      paymentActionRequired: paymentActionRequired && invoice.status === 'open',
       created: invoice.created,
       observedAt,
     };
