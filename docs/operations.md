@@ -208,6 +208,19 @@ Some functions rethrow a Stripe error to your own code unchanged, for example a 
 
 A bulk change in Stripe, such as an import or a price change on many subscriptions, arrives as a burst of events. Handling an event can make Stripe reads, and those reads share the rate limit of the account with your checkout ([rate limits](https://docs.stripe.com/rate-limits)). Many webhook instances at once spend that limit faster. With the function kit, `WEBHOOK_MAX_INSTANCES` caps the instances of the webhook function ([manage functions](https://firebase.google.com/docs/functions/manage-functions)). With the cap reached, further requests wait for an instance and a request that waits too long is refused, so Stripe retries the delivery later. A cap too low delays events; a cap too high leaves the burst unlimited. It is not set by default, and the kit then adds no cap of its own.
 
+## Check the webhook endpoint
+
+A webhook endpoint that lacks an event type, sends events in another API version or is disabled looks the same as silence: nothing arrives, and nothing says why. `npm run webhook:check` compares one endpoint with what the kit runs. You run it yourself; nothing in the repository calls Stripe for it.
+
+1. In the Stripe Dashboard, create a restricted key that can only read webhook endpoints ([restricted API keys](https://docs.stripe.com/keys/restricted-api-keys)). Put it in your shell as `STRIPE_WEBHOOK_CHECK_KEY`, never in a file. The script refuses a secret key.
+2. Run it with the parts you use (the names in the table "Events to enable" of the [installation guide](installation-guide.md)) and the address or id of the endpoint:
+
+```sh
+npm run webhook:check -- --parts createPaymentHandlers,createSubscriptionHandlers --url https://example.com/stripeWebhook
+```
+
+It lists each difference and exits with 1 if there is any: the endpoint is not enabled, its API version is not the one the kit pins, an event type of your parts is missing, or an event type of no part you chose is enabled. It sends only read requests and prints no key.
+
 ## Logs
 
 The kit's logs carry fixed codes (for example `duplicate`, `handler_skipped`, `processing_failed`, `invalid_job`, `replay_enqueued`, or a signature refusal) and the following Stripe identifiers: the event id and the event type on webhook, queued and worker log lines, and the subscription id on subscription sync log lines. Subscription sync also logs how many unlinked subscriptions it kept. The Stripe API version the event carries and the version the kit expects are logged on a version mismatch, and the error class and code of a failure are logged when the error carries them. No key, secret, signature, request body, email, name or card data is logged.
