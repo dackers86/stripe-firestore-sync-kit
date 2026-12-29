@@ -7,6 +7,7 @@ import type {
   CustomerRecordsStripeClient,
   TaxIdsState,
 } from './types.js';
+import { checkedCustomerMetadata, type CustomerMetadata } from './extra-metadata.js';
 import { isUserId } from '../user-id.js';
 import { retryOnConflict } from '../retry-on-conflict.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
@@ -23,6 +24,12 @@ export interface CustomerRecordHandlersInput {
    * event cannot bring back the records of an erased user. Pass `false` only if no user is ever erased: events then write those records again.
    */
   readonly erased: ErasedUserStore | false;
+  /**
+   * Optional. The same `customerMetadata` that the checkout, payment sheet and Auth functions create customers with. When it is set, an event for a customer that
+   * does not carry every entry exactly is skipped as `not_own_customer` and writes nothing, so that two apps on one Stripe account do not record each other's
+   * customers (the erasure treats a record that names the user as proof). Records that were stored before the setting are not removed.
+   */
+  readonly customerMetadata?: CustomerMetadata;
 }
 
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
@@ -113,6 +120,17 @@ export function createCustomerRecordHandlers(
     throw new TypeError('customers must provide revision, apply, markDeleted and applyTaxIds');
   }
   assertErasedChoice(input.erased);
+  const own = checkedCustomerMetadata(input.customerMetadata);
+  /** True when no setting is given, or the customer carries every entry with exactly the same text. */
+  const isOwn = (metadata: unknown): boolean =>
+    own === undefined ||
+    Object.entries(own).every(
+      ([key, value]) =>
+        typeof metadata === 'object' &&
+        metadata !== null &&
+        Object.hasOwn(metadata, key) &&
+        (metadata as Record<string, unknown>)[key] === value,
+    );
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
   /** A deleted customer carries no `livemode`: only a value that is there is compared. */
@@ -141,6 +159,7 @@ export function createCustomerRecordHandlers(
         'firebaseUid'
       ];
       if (!isUserId(uid)) return { skipped: 'no_user_id' } as const;
+      if (!isOwn(customer.metadata)) return { skipped: 'not_own_customer' } as const;
       if (await isErased(input.erased, uid)) return { skipped: 'user_erased' } as const;
       const taxExempt = customer.tax_exempt;
       const state: CustomerRecordState = {
@@ -195,6 +214,7 @@ export function createCustomerRecordHandlers(
           'firebaseUid'
         ];
         if (!isUserId(uid)) return { skipped: 'no_user_id' } as const;
+        if (!isOwn(customer.metadata)) return { skipped: 'not_own_customer' } as const;
         if (await isErased(input.erased, uid)) return { skipped: 'user_erased' } as const;
         const listed = await orGone(() => listTaxIds(id));
         if (listed === undefined) return { skipped: 'customer_gone' } as const;
