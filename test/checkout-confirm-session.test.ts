@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createCheckoutConfirmation,
   type ConfirmCheckoutLogEntry,
+  type ConfirmCheckoutOrPaymentResult,
   type ConfirmCheckoutOptions,
   type ConfirmPaymentOptions,
 } from '../src/checkout/confirm-session.js';
@@ -360,5 +361,54 @@ describe('createCheckoutConfirmation with a one-off payment session', () => {
         payments: { ...payments, stripe: {} as never },
       }),
     ).toThrow(TypeError);
+  });
+
+  it('refuses a user who is erased after the payment was fetched, and writes nothing', async () => {
+    const { options, payments, written, erased } = await paymentSetup();
+    const confirm = createCheckoutConfirmation({
+      ...options,
+      payments: {
+        ...payments,
+        stripe: {
+          paymentIntents: {
+            retrieve: async (id: string) => {
+              const found = await payments.stripe.paymentIntents.retrieve(id);
+              await erased.mark('user_1');
+              return found;
+            },
+          },
+        },
+      },
+    });
+    await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'user_erased' });
+    expect(written.size).toBe(0);
+  });
+
+  it('refuses a user who is erased while the payment is written, so the answer is not ok', async () => {
+    const { options, payments, erased } = await paymentSetup();
+    const confirm = createCheckoutConfirmation({
+      ...options,
+      payments: {
+        ...payments,
+        payments: {
+          ...payments.payments,
+          apply: async (id, state, revision) => {
+            const written = await payments.payments.apply(id, state, revision);
+            await erased.mark('user_1');
+            return written;
+          },
+        },
+      },
+    });
+    await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'user_erased' });
+  });
+
+  it('gives a payments value that may be undefined an answer type that holds a payment', async () => {
+    const { options, payments } = await paymentSetup();
+    const maybe: ConfirmPaymentOptions | undefined = Math.random() < 2 ? payments : undefined;
+    const confirm = createCheckoutConfirmation({ ...options, payments: maybe });
+    const result = await confirm(ask);
+    expectTypeOf(result).toEqualTypeOf<ConfirmCheckoutOrPaymentResult>();
+    expect(result).toEqual({ ok: true, paymentId: 'pi_test_0001' });
   });
 });
