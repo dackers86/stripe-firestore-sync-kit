@@ -83,8 +83,8 @@ export interface SubscriptionSheetConfigInput {
   /** Required when `trialDays` is set. */
   readonly trials?: TrialStore;
   /**
-   * Optional. Prices held as one, as for Checkout: a name mapped to two or more price ids. With `trials`, a user gets one trial for the whole group, and a
-   * claim already stored for any price of the group is honoured. Give the checkout function the same value.
+   * Optional. A name mapped to two or more price ids, used for the trial only. With `trials`, a user gets one trial for the whole group, and a
+   * claim already stored for any price of the group is honoured. The sheet still refuses only a held subscription of the same price. Give the checkout function the same value.
    */
   readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
   /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */

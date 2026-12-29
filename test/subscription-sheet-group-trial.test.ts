@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createMemoryTrialStore } from '../src/checkout/memory-trial-store.js';
 import { PRICE_RECURRING } from './support/fake-subscription-sheet-stripe.js';
@@ -48,5 +49,13 @@ describe('createSubscriptionSheet: prices held as one', () => {
 
   it('refuses a malformed group when it is configured', () => {
     expect(() => build({ plan: [PRICE] })).toThrow(TypeError);
+  });
+});
+
+describe('the guide on the payment sheet and price groups', () => {
+  it('says the sheet uses priceGroups for the trial only', () => {
+    const guide = readFileSync('docs/installation-guide.md', 'utf8');
+    expect(guide).toContain('takes `priceGroups` for the trial only');
+    expect(guide).not.toContain('takes the same `priceGroups` option and the same rule');
   });
 });
