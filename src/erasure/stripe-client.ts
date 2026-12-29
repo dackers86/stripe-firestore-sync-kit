@@ -7,6 +7,15 @@ import type { BillingStripeClient, ErasureStripeClient } from './types.js';
 /** A cancellation ends at once: no final invoice, and no credit for the time that is left. */
 const AT_ONCE = { invoice_now: false, prorate: false } as const;
 
+/** The text entries of a customer's metadata, for the erasure to compare with the app's `customerMetadata`; it is never logged or stored. */
+function textMetadata(metadata: unknown): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries((metadata ?? {}) as Record<string, unknown>).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
 /**
  * The Stripe client of the erasure and of the user-deleted handler. A secret or restricted key of test or live mode is accepted and sets the
  * client's `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here:
@@ -46,7 +55,7 @@ export function createErasureStripeClient(
             const metadata = customer.metadata as unknown as Record<string, string> | undefined;
             return metadata?.['firebaseUid'] === uid;
           })
-          .map((customer) => ({ id: customer.id }));
+          .map((customer) => ({ id: customer.id, metadata: textMetadata(customer.metadata) }));
       },
     },
     checkout: { sessions: { list: sessions.list, expire: sessions.expire } },
