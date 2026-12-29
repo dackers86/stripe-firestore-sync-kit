@@ -84,8 +84,8 @@ describe('scheduled backfill example: the signing secrets', () => {
     'utf8',
   );
   it('splits the secret into a list before it reaches the event processor', () => {
-    expect(text).toContain(
-      'endpointSecret: webhookSecret.value().split(/[\\s,]+/).filter(Boolean)',
+    expect(text.replace(/\s+/g, '')).toContain(
+      'endpointSecret:webhookSecret.value().split(/[\\s,]+/).filter(Boolean)',
     );
   });
 });
