@@ -42,6 +42,14 @@ export interface PaymentStripeClient {
   readonly noCostSessions?: {
     retrieve(id: string): Promise<NoCostSessionObject>;
   };
+  /** Optional. `customers.retrieve`, used only when `customerMetadata` is set: the customer the object names is fetched to check its metadata. */
+  readonly customers?: {
+    retrieve(id: string): Promise<{
+      readonly id: string;
+      readonly deleted?: boolean;
+      readonly metadata: Readonly<Record<string, string>> | null;
+    }>;
+  };
 }
 
 /** What is kept about one payment. Identifiers, a status and amounts only: no card data, no email, no address. */
@@ -191,6 +199,8 @@ export interface SessionObject {
   readonly customer?: string | null;
   /** The id of the subscription the session made, when it made one. */
   readonly subscription?: string | null;
+  /** The id of the PaymentIntent of a payment mode session, when it has one. */
+  readonly payment_intent?: string | null;
 }
 
 /** What is kept about one Checkout Session that expired. Identifiers, the mode and times only: no email, address or event body. */

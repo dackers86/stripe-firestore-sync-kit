@@ -118,6 +118,8 @@ With it on, both callable functions answer `unauthenticated` to a call whose tok
 
 `WEBHOOK_MAX_INSTANCES` is optional and not set by default. A whole number from 1 to 999 in the instance's `.env` file caps the instances of the webhook function after the next deploy; unset, empty or any other value leaves the function as it was, without a cap from the kit. Read [a burst of events](operations.md#a-burst-of-events-from-stripe) before you set it.
 
+`ENABLE_CONFIRM_CHECKOUT` is optional and not set by default, and the kit then deploys the three functions above and nothing else. `on` in the instance's `.env` file adds a fourth callable, `confirmCheckoutSession`, after the next deploy (`kit-<instance>-confirmCheckoutSession`). A success page calls it with `{ sessionId }`, and it stores the subscription of that session at once instead of waiting for the webhook, as [the installation guide](installation-guide.md) describes. It reads `STRIPE_API_KEY` and `ERASED_MARK_KEY`, and it counts toward `CALLABLE_MAX_INSTANCES`. Any value other than `on` leaves it out.
+
 Neither setting limits calls per user, with App Check on or off. With `WEBHOOK_MAX_INSTANCES` unset, the webhook has no cap from the kit. It can be called by anyone and accepts only events signed with the signing secret.
 
 Any other value of either setting makes both callable functions answer `misconfigured`.

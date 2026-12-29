@@ -37,6 +37,7 @@ export function createSessionStripeClient(
             metadata: session.metadata,
             customer: idOf(session.customer),
             subscription: idOf(session.subscription),
+            payment_intent: idOf(session.payment_intent),
           };
         },
       },

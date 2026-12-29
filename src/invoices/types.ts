@@ -28,6 +28,14 @@ export interface InvoiceStripeClient {
      */
     createPreview?(params: { subscription: string }): Promise<InvoiceObject>;
   };
+  /** Optional. `customers.retrieve`, used only when `customerMetadata` is set: the customer the object names is fetched to check its metadata. */
+  readonly customers?: {
+    retrieve(id: string): Promise<{
+      readonly id: string;
+      readonly deleted?: boolean;
+      readonly metadata: Readonly<Record<string, string>> | null;
+    }>;
+  };
 }
 
 /** What is kept about one invoice, or, under an `upcoming_` id with status `upcoming`, about the preview of a subscription's next invoice. Identifiers, a status and amounts only: no card data, email, address or invoice link. */

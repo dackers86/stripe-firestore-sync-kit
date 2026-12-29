@@ -263,6 +263,8 @@ describe('imports of the built functions', () => {
 
   it('accepts exactly the three functions that a deployment creates, in either format', () => {
     expect(evaluateExports([...FUNCTIONS])).toEqual([]);
+    // the optional confirm function is an empty name while it is off
+    expect(evaluateExports(['confirmCheckoutSession', ...FUNCTIONS])).toEqual([]);
     expect(evaluateExports(['stripeWebhook', 'extra'], 'CommonJS')).toEqual([
       'the packed main entry exports extra, stripeWebhook through CommonJS; expected createCheckoutSession, createPortalSession, stripeWebhook',
     ]);

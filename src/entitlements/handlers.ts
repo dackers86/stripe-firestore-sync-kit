@@ -1,3 +1,5 @@
+import { ownCustomerCheck } from '../customers/own-customer.js';
+import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import { orGone } from '../webhook/gone.js';
 import type { EntitlementState, EntitlementStore, EntitlementsStripeClient } from './types.js';
@@ -17,6 +19,12 @@ export interface EntitlementHandlersInput {
    * event cannot bring back the records of an erased user. Pass `false` only if no user is ever erased: events then write those records again.
    */
   readonly erased: ErasedUserStore | false;
+  /**
+   * Optional. The same `customerMetadata` the checkout functions and the subscription sync use. When set, the handler fetches the customer the object names and
+   * stores nothing unless the customer carries every one of these entries exactly; any other is skipped as `not_own_customer`. Use it when two apps share one Stripe
+   * account. It needs `stripe.customers.retrieve` (the clients of the kit have it) and costs one customer fetch for each event.
+   */
+  readonly customerMetadata?: CustomerMetadata;
 }
 
 /** The event type Stripe sends when a customer's entitlements change. */
@@ -76,6 +84,7 @@ export function createEntitlementHandlers(
     throw new TypeError('entitlements must provide revision, apply and clearCustomer');
   }
   assertErasedChoice(input.erased);
+  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 
@@ -102,6 +111,7 @@ export function createEntitlementHandlers(
       'firebaseUid'
     ];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
+    if (isOwn !== undefined && !(await isOwn(id))) return { skipped: 'not_own_customer' };
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     // The list is the state: it is fetched after the record's revision is read, and written only on that revision, else fetched again.
     let holders: readonly { readonly uid: string; readonly revision: string }[] = [];

@@ -141,6 +141,26 @@ export function signingSecrets(value: string): string[] {
   return value.split(/[\s,]+/).filter((secret) => secret !== '');
 }
 
+/** What the optional confirm function uses: the API key, and the key that names the marks of erased users. */
+export interface ConfirmSettings {
+  readonly apiKey: string;
+  readonly erasedMarkKey: string;
+}
+
+export function parseConfirmSettings(
+  raw: Pick<RawSettings, 'STRIPE_API_KEY' | 'ERASED_MARK_KEY'>,
+): ConfirmSettings {
+  const apiKey = apiKeyOf(raw);
+  const erasedMarkKey = text(raw, 'ERASED_MARK_KEY');
+  check('ERASED_MARK_KEY', () => createFirestoreErasedStore(database, { key: erasedMarkKey }));
+  return { apiKey, erasedMarkKey };
+}
+
+/** Whether `ENABLE_CONFIRM_CHECKOUT` asks for the confirm function: only the value `on`, whatever its case or spaces. Anything else leaves it out. */
+export function confirmCheckoutEnabled(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === 'on';
+}
+
 export function parseWebhookSettings(raw: WebhookRaw): WebhookSettings {
   const apiKey = apiKeyOf(raw);
   const webhookSecret = text(raw, 'STRIPE_WEBHOOK_SECRET');

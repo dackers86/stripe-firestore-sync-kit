@@ -22,5 +22,6 @@ describe('createInvoiceStripeClient', () => {
     const client = createInvoiceStripeClient(TEST_KEY);
     expect(typeof client.invoices.retrieve).toBe('function');
     expect(typeof client.invoices.createPreview).toBe('function');
+    expect(typeof client.customers?.retrieve).toBe('function');
   });
 });
