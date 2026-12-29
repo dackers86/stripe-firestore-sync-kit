@@ -24,7 +24,12 @@ export interface SessionHandlersInput {
    * given back after the session is recorded, once per delivery; a failing release makes the event fail, so Stripe delivers it again.
    */
   readonly trials?: TrialStore;
+  /** Optional. The `priceGroups` of the checkout function: the claim of every price of the trial price's group is given back together. */
+  readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
 }
+
+import { groupTrial } from '../checkout/group-trials.js';
+import { checkedPriceGroups, groupmates } from '../checkout/create-session.js';
 
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
 const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
@@ -61,6 +66,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
     throw new TypeError('trials must provide releaseClaim');
   }
   assertErasedChoice(input.erased);
+  const priceGroups = checkedPriceGroups(input.priceGroups);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 
@@ -108,7 +114,14 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
     const answer = await retryOnConflict(syncOnce);
     // Only after the write: a delivery that fails before it has given nothing back, so its repeat cannot free a claim made meanwhile.
     if (claim !== undefined) {
-      await input.trials?.releaseClaim(claim.uid, claim.priceId, claim.claimId);
+      if (input.trials !== undefined) {
+        await groupTrial(
+          input.trials,
+          claim.uid,
+          claim.priceId,
+          groupmates(priceGroups, claim.priceId),
+        ).release(claim.claimId);
+      }
     }
     return answer;
   };
