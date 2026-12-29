@@ -158,4 +158,5 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 21 Dec 2026
 | Firebase: App Check for Cloud Functions | https://firebase.google.com/docs/app-check/cloud-functions | enforcement refuses missing and invalid tokens | 2026-11-27 |
 | Firebase: App Check request metrics for Cloud Functions | https://firebase.google.com/docs/app-check/monitor-functions-metrics | check calls before enforcing | 2026-11-27 |
 | Firebase: manage functions | https://firebase.google.com/docs/functions/manage-functions | maximum instances | 2026-11-26 |
+| Stripe: rate limits | https://docs.stripe.com/rate-limits | limits are per account, per second, with a global limit for all API use | 2026-12-29 |
 | StrykerJS: incremental mode | https://stryker-mutator.io/docs/stryker-js/incremental/ | `--incremental` tracks changes to code and tests, runs mutation testing only on what changed, and still gives the full report | 2026-11-23 |

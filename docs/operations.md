@@ -204,6 +204,10 @@ The kit's own boundaries do not carry that text out. The webhook answers with an
 
 Some functions rethrow a Stripe error to your own code unchanged, for example a sync or a payment-sheet call. Do not log such an error whole, and never log a key. Removing key text from those errors would change the error shape the kit gives its callers, so it is an accepted limit.
 
+## A burst of events from Stripe
+
+A bulk change in Stripe, such as an import or a price change on many subscriptions, arrives as a burst of events. Handling an event can make Stripe reads, and those reads share the rate limit of the account with your checkout ([rate limits](https://docs.stripe.com/rate-limits)). Many webhook instances at once spend that limit faster. With the function kit, `WEBHOOK_MAX_INSTANCES` caps the instances of the webhook function ([manage functions](https://firebase.google.com/docs/functions/manage-functions)). With the cap reached, further requests wait for an instance and a request that waits too long is refused, so Stripe retries the delivery later. A cap too low delays events; a cap too high leaves the burst unlimited. It is not set by default, and the kit then adds no cap of its own.
+
 ## Check the webhook endpoint
 
 A webhook endpoint that lacks an event type, sends events in another API version or is disabled looks the same as silence: nothing arrives, and nothing says why. `npm run webhook:check` compares one endpoint with what the kit runs. You run it yourself; nothing in the repository calls Stripe for it.

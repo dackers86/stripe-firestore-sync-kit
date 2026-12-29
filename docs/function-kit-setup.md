@@ -116,7 +116,9 @@ With it on, both callable functions answer `unauthenticated` to a call whose tok
 
 `CALLABLE_MAX_INSTANCES` caps the instances of each of the two callable functions, 10 by default. When a function is at its cap, new requests wait and can then be refused with `429` ([manage functions](https://firebase.google.com/docs/functions/manage-functions)), so raise it if real users meet that. The cap is not a limit on calls: one instance serves many requests, and one user can use all of it.
 
-Neither setting limits calls per user, with App Check on or off. Both leave the webhook as it is: it can be called by anyone, accepts only events signed with the signing secret, and has no cap from the kit.
+`WEBHOOK_MAX_INSTANCES` is optional and not set by default. A whole number from 1 to 999 in the instance's `.env` file caps the instances of the webhook function after the next deploy; unset, empty or any other value leaves the function as it was, without a cap from the kit. Read [a burst of events](operations.md#a-burst-of-events-from-stripe) before you set it.
+
+Neither setting limits calls per user, with App Check on or off. With `WEBHOOK_MAX_INSTANCES` unset, the webhook has no cap from the kit. It can be called by anyone and accepts only events signed with the signing secret.
 
 Any other value of either setting makes both callable functions answer `misconfigured`.
 
