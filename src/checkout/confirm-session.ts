@@ -76,7 +76,7 @@ export interface ConfirmCheckoutOptions {
    * Optional, and off unless given. With it, a completed payment mode session of the user is stored as the webhook would store its payment, and the
    * call answers `{ ok: true, paymentId }`. Without it a payment session is answered `not_a_subscription`, as before.
    */
-  readonly payments?: ConfirmPaymentOptions;
+  readonly payments?: ConfirmPaymentOptions | undefined;
 }
 
 /** What the caller supplies. `uid` is the verified id from the auth context, never from the request data. */
@@ -146,11 +146,12 @@ function isMissing(error: unknown): boolean {
  * limiting: the caller applies that, for example per user.
  */
 export function createCheckoutConfirmation(
-  options: ConfirmCheckoutOptions & { readonly payments: ConfirmPaymentOptions },
-): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutOrPaymentResult>;
+  options: ConfirmCheckoutOptions & { readonly payments?: undefined },
+): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutResult>;
+// A `payments` value that may be undefined can answer a payment, so its answer type holds both.
 export function createCheckoutConfirmation(
   options: ConfirmCheckoutOptions,
-): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutResult>;
+): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutOrPaymentResult>;
 export function createCheckoutConfirmation(
   options: ConfirmCheckoutOptions,
 ): (request: ConfirmCheckoutRequest) => Promise<ConfirmCheckoutOrPaymentResult> {
