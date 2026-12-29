@@ -39,12 +39,6 @@ const promotionCodesSwitch = defineString('ALLOW_PROMOTION_CODES', {
     'Let the buyer enter a promotion code in each checkout session of the kit: on or off.',
   input: { select: { options: [{ value: 'off' }, { value: 'on' }] } },
 });
-const confirmPaymentsSwitch = defineString('CONFIRM_PAYMENTS', {
-  default: 'off',
-  description:
-    'Let the confirm function also confirm a one-off payment session: on or off. It only matters when the confirm function is deployed.',
-  input: { select: { options: [{ value: 'off' }, { value: 'on' }] } },
-});
 const eventRetentionDays = defineInt('EVENT_RETENTION_DAYS', { default: 30 });
 const enforceAppCheck = defineString('ENFORCE_APP_CHECK', {
   default: 'off',
@@ -97,7 +91,8 @@ export function readConfirmSettings(): ConfirmSettings {
   return parseConfirmSettings({
     STRIPE_API_KEY: read('STRIPE_API_KEY', stripeApiKey),
     ERASED_MARK_KEY: read('ERASED_MARK_KEY', erasedMarkKey),
-    CONFIRM_PAYMENTS: read('CONFIRM_PAYMENTS', confirmPaymentsSwitch),
+    // From the instance's `.env` file, not a parameter: a parameter with no value stops a non-interactive deploy.
+    CONFIRM_PAYMENTS: process.env['CONFIRM_PAYMENTS'] ?? '',
   });
 }
 
