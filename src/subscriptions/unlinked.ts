@@ -38,7 +38,13 @@ export async function attachUnlinkedSubscriptions(
   for (const record of records) {
     const code = await syncSubscription(options, record.id);
     // an object of another mode is left as it is, like one with no user
-    if (code === 'no_uid' || code === 'live_refused' || code === 'mode_mismatch') remaining += 1;
+    if (
+      code === 'no_uid' ||
+      code === 'live_refused' ||
+      code === 'mode_mismatch' ||
+      code === 'not_own_customer'
+    )
+      remaining += 1;
     else attached += 1;
   }
   return { attached, remaining, truncated };

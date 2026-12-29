@@ -13,6 +13,8 @@ export interface SubscriptionSnapshot {
   readonly customerId: string;
   /** The Firebase user id written by the checkout function (on the subscription, or on its customer). Absent for a subscription the kit did not create. */
   readonly uid: string | undefined;
+  /** The customer's own text metadata as Stripe sent it, read only for the `customerMetadata` check and never stored. Absent when the customer is deleted or was not expanded. */
+  readonly customerMetadata?: Readonly<Record<string, string>>;
   /** True when Stripe says the customer was deleted: no user id can be read from it, and no later link to a user is possible. Absent is read as false. */
   readonly customerDeleted?: boolean;
   /** Stripe's own status word, for example `active`, `past_due` or `canceled`. */

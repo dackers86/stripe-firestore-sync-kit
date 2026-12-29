@@ -11,6 +11,7 @@ import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { subscriptionRefOfInvoice } from '../invoices/subscription-ref.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 import { retryOnConflict } from '../retry-on-conflict.js';
+import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
 
 /** The event types that keep subscription state right: the subscription's own events and the invoice events that change its status. */
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -36,7 +37,7 @@ export const SUBSCRIPTION_EVENT_TYPES = [
 export const SUBSCRIPTION_SESSION_EVENT = 'checkout.session.completed';
 
 export interface SubscriptionSyncLog {
-  /** `written`, `conflict` (the record changed during the fetch, which is made again), `skipped_terminal`, `no_subscription`, `not_found`, `live_refused`, `mode_mismatch`, `no_uid` or `user_erased`. */
+  /** `written`, `conflict` (the record changed during the fetch, which is made again), `skipped_terminal`, `no_subscription`, `not_found`, `live_refused`, `mode_mismatch`, `no_uid`, `not_own_customer` or `user_erased`. */
   readonly code: string;
   readonly subscriptionId?: string;
   /** On `no_uid`, when an unlinked store is set: how many unlinked subscriptions are kept now, counting at most 100. */
@@ -66,6 +67,12 @@ export interface SubscriptionSyncOptions {
    * `user_erased`. Pass `false` only if no user is ever erased: events then write those records again.
    */
   readonly erased: ErasedUserStore | false;
+  /**
+   * Optional. The same `customerMetadata` the checkout functions use. When set, a subscription is stored only if its customer carries every one of these
+   * entries exactly; any other is skipped as `not_own_customer` with nothing stored and no hook run. Use it when two apps share one Stripe account (the
+   * user id alone cannot tell whose customer it is). Customers made before you set it lack the entries and are skipped until you add them.
+   */
+  readonly customerMetadata?: CustomerMetadata;
 }
 
 const UNLINKED_LOG_LIMIT = 100;
@@ -131,7 +138,13 @@ export async function syncSubscription(
   subscriptionId: string,
 ): Promise<string> {
   assertErasedChoice(options.erased);
-  return retryOnConflict(() => syncOnce(options, subscriptionId));
+  const customerMetadata = checkedCustomerMetadata(options.customerMetadata);
+  return retryOnConflict(() =>
+    syncOnce(
+      customerMetadata === undefined ? options : { ...options, customerMetadata },
+      subscriptionId,
+    ),
+  );
 }
 
 /**
@@ -170,6 +183,22 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     log({ code, subscriptionId });
     return code; // nothing is written or removed for an object of another mode
   }
+  const required = Object.entries(options.customerMetadata ?? {});
+  // A deleted customer carries no metadata to check, so only a subscription this deployment already stores for that customer is let through.
+  const heldBefore =
+    required.length > 0 && snapshot.customerDeleted === true
+      ? (await options.store.storedUser?.(subscriptionId))?.customerId === snapshot.customerId
+      : true;
+  if (
+    required.length > 0 &&
+    (snapshot.customerDeleted === true
+      ? !heldBefore
+      : required.some(([key, value]) => snapshot.customerMetadata?.[key] !== value))
+  ) {
+    // another app's customer on a shared account: nothing is stored, kept or run for it
+    log({ code: 'not_own_customer', subscriptionId });
+    return 'not_own_customer';
+  }
   if (snapshot.uid === undefined) {
     if (snapshot.customerDeleted === true) {
       // a deleted customer can never be linked to a user: keep nothing about it, and drop a record kept earlier
@@ -206,7 +235,8 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     log({ code: 'user_erased', subscriptionId });
     return 'user_erased';
   }
-  const stored = { ...snapshot, uid: snapshot.uid };
+  const stored: SubscriptionWritten = { ...snapshot, uid: snapshot.uid };
+  delete (stored as { customerMetadata?: unknown }).customerMetadata; // read for the check only, never stored
   // who held the subscription before: the write is made only on the revision read at the start, so this is still true when it is written
   const before = await options.store.storedUser?.(subscriptionId);
   // The users the subscription left whose run has not succeeded yet: an earlier one that is still waiting, and the one it leaves now. A store that can
@@ -272,6 +302,7 @@ export function createSubscriptionHandlers(
       code === 'live_refused' ||
       code === 'mode_mismatch' ||
       code === 'no_uid' ||
+      code === 'not_own_customer' ||
       code === 'user_erased'
     ) {
       return { skipped: code };

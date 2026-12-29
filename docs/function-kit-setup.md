@@ -81,6 +81,10 @@ ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 
 Settings and secrets are read when a request arrives. A missing or wrong value makes the function answer `misconfigured` without saying which setting. Look in the log of the function: its `misconfigured` entry names the setting, never its value.
 
+## One Stripe account for each Firebase project
+
+Use one Stripe account (or sandbox) for each Firebase project. Stripe sends every event of an account to every endpoint on it, and a user id is the same kind of value in every app, so two deployments on one account can store each other's subscriptions. The function kit has no setting that tells the apps apart: sharing an account is possible only with the library functions, whose `customerMetadata` setting is described in the installation guide, so give each function kit its own account.
+
 ## First deploy
 
 The webhook endpoint needs the address of the deployed function, and the function needs the endpoint's signing secret. So the first deploy goes in this order:
