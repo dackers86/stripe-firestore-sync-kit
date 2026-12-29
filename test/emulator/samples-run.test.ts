@@ -181,6 +181,11 @@ const RUNS: Record<SampleId, () => Promise<void>> = {
     await webhook(mod);
     expect(await call(mod, 'readAccess', {})).toEqual({ entitled: false, plan: null });
   },
+  'examples/scheduled-backfill/index.ts': async () => {
+    const mod = await load('examples/scheduled-backfill/index.ts');
+    // Stripe is a stand-in that lists no events, so the run lists none and records nothing.
+    await expect((mod['recoverMissedEvents'] as Callable).run({})).resolves.toBeUndefined();
+  },
   'docs/user-erasure.md#0': async () => {
     const mod = await load('docs/user-erasure.md#0'); // the sample starts the app itself
     const uid = `erase_${String(Date.now())}`;
