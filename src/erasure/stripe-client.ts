@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { isMissing } from '../catalogue/stripe-client.js';
 import { STRIPE_API_VERSION, checkoutSessionCalls, everyPage } from '../checkout/stripe-client.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
+import { CustomerSearchUnavailableError, isPermanentRefusal } from './search-unavailable.js';
 import type { BillingStripeClient, ErasureStripeClient } from './types.js';
 
 /** A cancellation ends at once: no final invoice, and no credit for the time that is left. */
@@ -39,7 +40,10 @@ export function createErasureStripeClient(
         const value = uid.replace(/[\\"]/g, '\\$&');
         const found = await everyPage(
           stripe.customers.search({ query: `metadata["firebaseUid"]:"${value}"`, limit: 100 }),
-        );
+        ).catch((error: unknown) => {
+          // Stripe does not offer the search everywhere, and a restricted key may not read customers: a refusal that a retry cannot change is told apart from a temporary fault
+          throw isPermanentRefusal(error) ? new CustomerSearchUnavailableError() : error;
+        });
         // Stripe's `:` match is not exact (it ignores case), and user ids are case sensitive, so only a customer whose metadata is exactly the user id counts
         return found
           .filter((customer) => {

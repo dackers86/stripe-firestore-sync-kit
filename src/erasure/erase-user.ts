@@ -10,6 +10,7 @@ import {
   type BillingEnded,
 } from './end-billing.js';
 import type { ErasureDatabase, ErasureStripeClient } from './types.js';
+import { CustomerSearchUnavailableError } from './search-unavailable.js';
 import { isErasableUserId, isUserId } from '../user-id.js';
 
 /** The collections the erasure removes records from. Each name is a default that the app may have changed when it created the store. */
@@ -34,7 +35,7 @@ export interface ErasureCollections {
 
 /** A log line: a fixed code and nothing else, never a user id, customer id or error message. */
 export interface ErasureLogEntry {
-  /** `erasure_done`, `erasure_incomplete` or `invalid_user`. */
+  /** `erasure_done`, `erasure_incomplete`, `invalid_user` or `customer_search_unavailable` (the customer search was refused for good; the run goes on). */
   readonly code: string;
   /** How many discovered customer ids were not acted on because they were not proven to belong to the user. A count only, never an id. */
   readonly skippedCustomers?: number;
@@ -68,6 +69,13 @@ export interface UserErasureOptions {
    * keeps its own records of payments and invoices (see the erasure document). Needs `stripe`.
    */
   readonly deleteStripeCustomer?: boolean;
+  /**
+   * On by default. Set false where Stripe does not offer the customer search, or the key may not read customers, to skip it: the erasure then
+   * acts on the customers that the mapping and the customer records prove, and a customer made without a mapping is not found. Left on, a refusal
+   * that cannot go away does the same and is reported (`customerSearchUnavailable` in the result, and the log code `customer_search_unavailable`);
+   * a temporary fault still stops the run, so that a retry finishes.
+   */
+  readonly customerSearch?: boolean;
   readonly log?: (entry: ErasureLogEntry) => void;
 }
 
@@ -85,6 +93,8 @@ export interface ErasureSummary extends BillingEnded {
   readonly mappingRemoved: boolean;
   /** How many discovered customer ids were left alone because nothing proved they belong to this user (see `createUserErasure`). */
   readonly skippedCustomers: number;
+  /** True when Stripe refused the customer search for good in this run: a customer that was made without a mapping could not be looked for. */
+  readonly customerSearchUnavailable: boolean;
 }
 
 /**
@@ -174,6 +184,10 @@ export function createUserErasure(
   if (deleteCustomer && typeof stripe?.customers?.del !== 'function') {
     throw new TypeError('deleteStripeCustomer needs a stripe client with customers.del');
   }
+  if (options.customerSearch !== undefined && typeof options.customerSearch !== 'boolean') {
+    throw new TypeError('customerSearch must be true or false');
+  }
+  const searching = options.customerSearch !== false;
   const cancelling = cancelsSubscriptions(options.cancelSubscriptions);
   const billing: unknown = options.stripe;
   if (cancelling) assertBillingClient(billing);
@@ -277,6 +291,7 @@ export function createUserErasure(
     // Find the user's customers before anything is removed. An id is trusted when the mapping holds it for this user or when its customer record names
     // this user; an id found only through a subscription or the entitlement document must pass the same test or it is skipped and counted.
     const customers = new Set<string>();
+    let searchUnavailable = false;
     const skipped = new Set<string>();
     const isCustomerId = (value: unknown): value is string =>
       typeof value === 'string' && CUSTOMER_ID.test(value);
@@ -292,7 +307,20 @@ export function createUserErasure(
       for (const doc of records.docs) if (isCustomerId(doc.id)) customers.add(doc.id);
       // A customer made without a mapping (the write was lost) names the user in its metadata: Stripe's own search finds it, and the metadata is the
       // proof, as the customer record's `firebaseUid` is. A client without the search skips this.
-      const found = await stripe?.customers?.findByFirebaseUid?.(uid);
+      // A refusal that cannot go away (the search is not offered, or the key may not read customers) is reported and the run goes on with the customers
+      // proven otherwise; any other failure is temporary and stops the run before anything is removed, so a retry finishes.
+      let found:
+        | Awaited<ReturnType<NonNullable<ErasureStripeClient['customers']['findByFirebaseUid']>>>
+        | undefined;
+      if (searching) {
+        try {
+          found = await stripe?.customers?.findByFirebaseUid?.(uid);
+        } catch (error) {
+          if (!(error instanceof CustomerSearchUnavailableError)) throw error;
+          searchUnavailable = true;
+          say({ code: 'customer_search_unavailable' });
+        }
+      }
       for (const customer of found ?? []) if (isCustomerId(customer.id)) customers.add(customer.id);
       const claimed = new Set<string>();
       const subscriptions = await database
@@ -421,6 +449,7 @@ export function createUserErasure(
       stripeCustomersDeleted: stripeDeleted,
       mappingRemoved,
       skippedCustomers: skipped.size,
+      customerSearchUnavailable: searchUnavailable,
     };
   };
 }
