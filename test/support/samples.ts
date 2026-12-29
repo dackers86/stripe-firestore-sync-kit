@@ -49,6 +49,7 @@ export const RUN_SAMPLES = [
   'docs/user-erasure.md#2',
   'examples/checkout-and-portal/index.ts',
   'examples/entitlement-claims/index.ts',
+  'examples/scheduled-backfill/index.ts',
 ] as const;
 
 export type SampleId = (typeof RUN_SAMPLES)[number];

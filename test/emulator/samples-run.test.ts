@@ -38,6 +38,7 @@ const samples = findSamples();
 // Environment the samples read, with made-up test values only.
 process.env['GCLOUD_PROJECT'] = 'demo-stripe-kit';
 process.env['STRIPE_KEY'] = 'sk_test_' + 'emulatorfake0000000000';
+process.env['STRIPE_API_KEY'] = process.env['STRIPE_KEY'];
 process.env['STRIPE_SECRET_KEY'] = process.env['STRIPE_KEY'];
 process.env['STRIPE_TEST_SECRET_KEY'] = process.env['STRIPE_KEY'];
 process.env['STRIPE_WEBHOOK_SECRET'] = FAKE_SECRET;
@@ -180,6 +181,11 @@ const RUNS: Record<SampleId, () => Promise<void>> = {
     const mod = await load('examples/entitlement-claims/index.ts');
     await webhook(mod);
     expect(await call(mod, 'readAccess', {})).toEqual({ entitled: false, plan: null });
+  },
+  'examples/scheduled-backfill/index.ts': async () => {
+    const mod = await load('examples/scheduled-backfill/index.ts');
+    // Stripe is a stand-in that lists no events, so the run lists none and records nothing.
+    await expect((mod['recoverMissedEvents'] as Callable).run({})).resolves.toBeUndefined();
   },
   'docs/user-erasure.md#0': async () => {
     const mod = await load('docs/user-erasure.md#0'); // the sample starts the app itself
