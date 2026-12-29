@@ -172,6 +172,48 @@ describe('createCheckoutConfirmation', () => {
     await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'not_synced' });
   });
 
+  describe('when the record keeps changing while it is written (the webhook writes it at the same time)', () => {
+    /** A store whose every write finds the record changed, as the writer that wins each round stores it. */
+    const alwaysConflicting = (
+      under: ReturnType<typeof createMemorySubscriptionStore>,
+      stored: SubscriptionSnapshot,
+    ) => ({
+      ...under,
+      upsert: async (...args: Parameters<typeof under.upsert>) => {
+        await under.upsert({ ...stored, uid: stored.uid ?? 'user_1' }, args[1], args[2]);
+        return 'conflict' as const;
+      },
+    });
+    const conflicting = async (stored: SubscriptionSnapshot, noRead = false) => {
+      const t = await setup();
+      const store = alwaysConflicting(t.subscriptions, stored);
+      const unreadable: Partial<typeof store> = { ...store };
+      delete unreadable.storedUser;
+      const sync = { ...t.options.sync, store: noRead ? (unreadable as typeof store) : store };
+      return { ...t, confirm: createCheckoutConfirmation({ ...t.options, sync }) };
+    };
+
+    it('answers ok when the stored record belongs to the user, instead of a failure for a stored purchase', async () => {
+      const { confirm } = await conflicting(snapshot());
+      await expect(confirm(ask)).resolves.toEqual({ ok: true, subscriptionId: 'sub_test_0001' });
+    }, 20_000);
+
+    it('keeps the failure when the stored record is for another user or customer', async () => {
+      for (const over of [{ uid: 'user_2' }, { customerId: 'cus_test_2' }]) {
+        const { confirm } = await conflicting(snapshot(over));
+        await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'upstream_error' });
+      }
+    }, 20_000);
+
+    it('keeps the failure when the store cannot say who holds the record, or an erased user asks', async () => {
+      const blind = await conflicting(snapshot(), true);
+      await expect(blind.confirm(ask)).resolves.toEqual({ ok: false, code: 'upstream_error' });
+      const erasedOne = await conflicting(snapshot());
+      await erasedOne.erased.mark('user_1');
+      await expect(erasedOne.confirm(ask)).resolves.toEqual({ ok: false, code: 'user_erased' });
+    }, 20_000);
+  });
+
   it('answers upstream_error when the hook fails, so that the app can try again', async () => {
     const { confirm } = await setup({ afterWrite: () => Promise.reject(new Error('no')) });
     await expect(confirm(ask)).resolves.toEqual({ ok: false, code: 'upstream_error' });
