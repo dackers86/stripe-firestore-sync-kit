@@ -229,6 +229,28 @@ export function webhookInstanceCap(value: string | undefined): number | undefine
   return text !== undefined && INSTANCES.test(text) ? Number(text) : undefined;
 }
 
+/** The names of the settings read when the deploy loads the entry, whose value is set and is not one the kit knows. */
+export type UnknownSwitch =
+  'ENABLE_CONFIRM_CHECKOUT' | 'ENABLE_SCHEDULED_BACKFILL' | 'WEBHOOK_MAX_INSTANCES';
+
+/**
+ * The settings of the deploy step (the two switches and the webhook cap) that are set to a value the kit does not know: a switch is `on` or
+ * `off`, a cap a whole number from 1 to 999, and empty or unset is fine. Those settings read a wrong value as off or unset and never stop a
+ * deploy, so this only names them, so that the entry can warn. The value is never returned.
+ */
+export function unknownSwitchValues(
+  env: Readonly<Record<string, string | undefined>>,
+): UnknownSwitch[] {
+  const named: UnknownSwitch[] = [];
+  for (const name of ['ENABLE_CONFIRM_CHECKOUT', 'ENABLE_SCHEDULED_BACKFILL'] as const) {
+    const value = env[name]?.trim().toLowerCase();
+    if (value !== undefined && value !== '' && value !== 'on' && value !== 'off') named.push(name);
+  }
+  const cap = env['WEBHOOK_MAX_INSTANCES']?.trim();
+  if (cap !== undefined && cap !== '' && !INSTANCES.test(cap)) named.push('WEBHOOK_MAX_INSTANCES');
+  return named;
+}
+
 /** Refuses a cap on instances that is set and is not a whole number from 1 to 999. */
 export function checkInstanceCap(value: string | undefined): void {
   if (value !== undefined && !INSTANCES.test(value))
