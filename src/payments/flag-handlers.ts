@@ -8,6 +8,8 @@ import type {
 } from './types.js';
 import { paymentStateOf } from './payment-state.js';
 import { isUserId } from '../user-id.js';
+import { ownCustomerCheck } from '../customers/own-customer.js';
+import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
@@ -36,6 +38,13 @@ export interface FlagHandlersInput {
    * late (a later backfill, for example). Without it such an event is skipped as `payment_not_recorded` and its flag is not set.
    */
   readonly payments?: PaymentStore;
+  /**
+   * Optional. The same `customerMetadata` the checkout functions and the subscription sync use, for two apps that share one Stripe account. When set, a payment
+   * or invoice that has no document yet is waited for or written only when its customer carries every one of these entries exactly; any other is skipped as
+   * `not_own_customer`. A document that exists is flagged without reading the customer. The client must then provide `customers.retrieve`
+   * (`createFlagStripeClient` does).
+   */
+  readonly customerMetadata?: CustomerMetadata;
 }
 
 const CHARGE_ID = /^(ch|py)_[A-Za-z0-9_]{1,200}$/;
@@ -100,6 +109,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   }
 
   assertErasedChoice(input.erased);
+  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata);
   const mode = clientMode(input.stripe);
 
   /** The flags as Stripe has them now, or why nothing is to be written. */
@@ -127,6 +137,8 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     if (refused !== undefined) return { skipped: refused };
     const uid = (intent.metadata as Partial<Record<string, string>> | undefined)?.['firebaseUid'];
     if (!isUserId(uid)) return flagInvoice(paymentId, paidAt, read);
+    if (isOwn !== undefined && !(await isOwn(intent.customer)))
+      return { skipped: 'not_own_customer' };
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
     // a payment that is still not written after a week is not going to be: answer 200 instead of 500 for the rest of Stripe's retries
     if (now() - paidAt * 1000 >= PAYMENT_WAIT_MS) {
@@ -163,6 +175,8 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
     const written = await write(input.invoiceFlags, invoice.id, read);
     if (written === 'written') return undefined;
     if (written !== 'missing') return written;
+    if (isOwn !== undefined && !(await isOwn(invoice.customer)))
+      return { skipped: 'not_own_customer' };
     // an invoice that is still not written a week after its payment is not going to be (it was paid before the kit was installed, for example): skip it, as for a payment.
     // The week is counted from the payment (`paidAt`, seconds), not from the invoice's or the PaymentIntent's creation: an old invoice that is paid now still waits for its document.
     if (now() - paidAt * 1000 >= PAYMENT_WAIT_MS) return { skipped: 'invoice_not_recorded' };

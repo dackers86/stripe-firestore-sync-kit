@@ -3,13 +3,15 @@ import { checkedCustomerMetadata } from './extra-metadata.js';
 
 /** The part of a Stripe client the check needs: the customer, fetched by id. */
 export interface CustomerLookup {
-  readonly customers?: {
-    retrieve(id: string): Promise<{
-      readonly id?: string;
-      readonly deleted?: boolean;
-      readonly metadata?: Readonly<Record<string, string>> | null;
-    }>;
-  };
+  readonly customers?:
+    | {
+        retrieve(id: string): Promise<{
+          readonly id?: string;
+          readonly deleted?: boolean;
+          readonly metadata?: Readonly<Record<string, string>> | null;
+        }>;
+      }
+    | undefined;
 }
 
 /**
