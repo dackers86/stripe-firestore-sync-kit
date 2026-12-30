@@ -928,6 +928,18 @@ function sessionSeller(
       if (await isErased(config.erased, uid)) return refuse('user_erased');
       const sell = async ({ customerId: customer, created }: Customer) => {
         const metadata = { firebaseUid: uid };
+        const quantity =
+          config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
+            ? (config.quantities[priceId] ?? 1)
+            : 1;
+        // the payment records the price, and the quantity only when the buyer cannot change it
+        const paymentMetadata = {
+          ...metadata,
+          kitPriceId: priceId,
+          ...(priceOptions?.adjustableQuantity === undefined
+            ? { kitQuantity: String(quantity) }
+            : {}),
+        };
         const params: CheckoutSessionParams = {
           mode,
           customer,
@@ -942,10 +954,7 @@ function sessionSeller(
                       ...priceOptions.adjustableQuantity,
                     },
                   }),
-              quantity:
-                config.quantities !== undefined && Object.hasOwn(config.quantities, priceId)
-                  ? (config.quantities[priceId] ?? 1)
-                  : 1,
+              quantity,
               ...(config.taxRates !== undefined && Object.hasOwn(config.taxRates, priceId)
                 ? { tax_rates: config.taxRates[priceId] ?? [] }
                 : {}),
@@ -957,7 +966,7 @@ function sessionSeller(
             ? { invoice_creation: { enabled: true as const, invoice_data: { metadata } } }
             : {}),
           ...(mode === 'payment'
-            ? { payment_intent_data: { metadata } }
+            ? { payment_intent_data: { metadata: paymentMetadata } }
             : { subscription_data: { metadata } }),
           ...(config.taxIdCollection === undefined
             ? {}
