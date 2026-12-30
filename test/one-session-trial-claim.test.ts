@@ -73,6 +73,7 @@ function setup(
 const conflict = Object.assign(new Error('key in use'), { statusCode: 409 });
 const rejected = Object.assign(new Error('bad request'), { statusCode: 400 });
 const lost = Object.assign(new Error('connection lost'), { type: 'StripeConnectionError' });
+const limited = Object.assign(new Error('rate limited'), { statusCode: 429 });
 
 const session = (
   params: CheckoutSessionParams,
@@ -174,6 +175,13 @@ describe('the free trial claim of a call whose session was not made', () => {
       await expect(t.run()).rejects.toThrow(failure.message);
       expect([...new Set(t.released)]).toEqual(released);
     }
+  });
+
+  it('is kept after a rate limit: an earlier try of the same call may have made the session', async () => {
+    const t = setup(limited, () => ({ subscriptions: [{ id: 'sub_1', status: 'active' }] }));
+    expect(await t.run()).toEqual({ refused: 'already_subscribed', status: 'active' });
+    expect(t.claimed).toHaveLength(1);
+    expect(t.released).toEqual([]);
   });
 
   it('is kept when Stripe may have made the session: a lost connection is not a refusal', async () => {
