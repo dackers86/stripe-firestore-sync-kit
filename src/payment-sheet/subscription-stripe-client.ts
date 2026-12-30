@@ -117,6 +117,7 @@ export function createSubscriptionSheetStripeClient(
             payment_behavior: params.payment_behavior,
             payment_settings: params.payment_settings,
             metadata: { ...params.metadata },
+            ...(params.automatic_tax === undefined ? {} : { automatic_tax: params.automatic_tax }),
             ...(params.trial_period_days === undefined
               ? {}
               : { trial_period_days: params.trial_period_days }),

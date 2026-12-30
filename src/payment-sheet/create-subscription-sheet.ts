@@ -34,6 +34,8 @@ export type SubscriptionSheetErrorCode =
   | 'already_subscribed'
   /** A subscription to another price of the same price group waits for its first payment. */
   | 'payment_pending'
+  /** Automatic tax is on and the customer has no address Stripe can calculate tax for. Nothing was made. */
+  | 'tax_location_invalid'
   | 'upstream_error'
   /** Stripe refused the call in a way that trying again cannot fix: a revoked key, a key without the permission, or a request Stripe will not accept. */
   | 'upstream_rejected'
@@ -93,6 +95,12 @@ export interface SubscriptionSheetConfigInput {
   /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
   readonly customerMetadata?: CustomerMetadata;
   /**
+   * Optional, off by default. `true` creates each subscription with Stripe automatic tax turned on ([Stripe Tax for subscriptions](https://docs.stripe.com/tax/subscriptions)).
+   * Stripe then needs a customer address it can tax: a customer without one is refused with `tax_location_invalid`, and a trial claim taken for the call is given back.
+   * A subscription that is still waiting for its first payment is reused as it was made. Any other value than `true` or `false` is refused.
+   */
+  readonly automaticTax?: boolean;
+  /**
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
    */
@@ -119,6 +127,13 @@ const POLLS = 4;
 const POLL_MS = 400;
 /** A subscription in one of these states is one the user already has. A `trialing` one is too, unless its setup intent is still pending (see below). */
 const HELD = new Set(['active', 'past_due', 'unpaid', 'paused']);
+
+/** Whether Stripe refused the create call because the customer has no address it can calculate tax for (a 400 `customer_tax_location_invalid`). */
+function isTaxLocationFault(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const e = error as { statusCode?: unknown; code?: unknown; raw?: { code?: unknown } };
+  return e.statusCode === 400 && (e.code ?? e.raw?.code) === 'customer_tax_location_invalid';
+}
 
 /** Checks the config and copies the allowlist, so editing the list passed in later cannot widen it. */
 export function defineSubscriptionSheetConfig(
@@ -194,6 +209,8 @@ export function defineSubscriptionSheetConfig(
       );
     }
   }
+  if (input.automaticTax !== undefined && typeof input.automaticTax !== 'boolean')
+    throw new TypeError('automaticTax must be true or false');
   return {
     ...input,
     ...(customerMetadata === undefined ? {} : { customerMetadata }),
@@ -392,6 +409,7 @@ export function createSubscriptionSheet(
             payment_behavior: 'default_incomplete',
             payment_settings: { save_default_payment_method: 'on_subscription' },
             metadata: { firebaseUid: uid },
+            ...(config.automaticTax === true ? { automatic_tax: { enabled: true as const } } : {}),
             // The trial starts now, before any card: if none is added, Stripe cancels at its end and does not bill.
             ...(claimed && trialDays !== undefined
               ? {
@@ -408,6 +426,7 @@ export function createSubscriptionSheet(
               existing.map((s) => s.id),
               claimed,
               customerId,
+              config.automaticTax === true,
             ),
           },
         );
@@ -452,6 +471,8 @@ export function createSubscriptionSheet(
           .release(claimId)
           .catch(() => undefined);
       }
+      if (config.automaticTax === true && isTaxLocationFault(error))
+        return refuse('tax_location_invalid', error);
       return refuse(isRejectedByStripe(error) ? 'upstream_rejected' : 'upstream_error', error);
     }
   };
