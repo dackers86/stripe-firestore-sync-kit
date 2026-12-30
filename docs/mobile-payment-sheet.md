@@ -129,18 +129,18 @@ Call it from your own server function exactly as shown above for the payment she
 - **Delayed payment methods.** Some methods take time to pay, and by default the sheet does not show them. When one is used, the sheet's result `completed` does not mean the money has arrived. Unlock access from the payment record the kit stores, once that record shows the payment as paid, and not from the sheet's result.
 - **What to show for each code.** Show the message for the refusal code the function returns:
 
-| Code                                 | What the app shows                                                    |
-| ------------------------------------ | --------------------------------------------------------------------- |
-| `unauthenticated`                    | Ask the user to sign in again.                                        |
-| `invalid_request`                    | A general error. The app may be out of date.                          |
-| `price_not_allowed`                  | The item is not for sale.                                             |
-| `price_not_supported`                | The item is sold on the website, not in the app.                      |
-| `payment_pending`                    | The purchase is being processed. Wait, and do not report a failure.   |
-| `already_subscribed`                 | The user already has this plan (subscription sheet only).             |
-| `user_erased`                        | The account is closed. Nothing is bought.                             |
-| `upstream_error`                     | Try again later.                                                      |
-| `upstream_rejected`                  | Try again later, or contact support.                                  |
-| `live_mode_refused`, `mode_mismatch` | A setup error for the app owner, not the buyer. Show a general error. |
+| Code                                 | What the app shows                                                                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unauthenticated`                    | Ask the user to sign in again.                                                                                                                           |
+| `invalid_request`                    | A general error. The app may be out of date.                                                                                                             |
+| `price_not_allowed`                  | The item is not for sale.                                                                                                                                |
+| `price_not_supported`                | This price cannot be paid in the app.                                                                                                                    |
+| `payment_pending`                    | The purchase is being processed. Wait, and do not report a failure. The one-off sheet returns it, and so does Checkout while an abandoned plan holds it. |
+| `already_subscribed`                 | The user already has this plan (subscription sheet only).                                                                                                |
+| `user_erased`                        | The account is closed. Nothing is bought.                                                                                                                |
+| `upstream_error`                     | Try again later.                                                                                                                                         |
+| `upstream_rejected`                  | Try again later, or contact support.                                                                                                                     |
+| `live_mode_refused`, `mode_mismatch` | A setup error for the app owner, not the buyer. Show a general error.                                                                                    |
 
 ## Manage the subscription from the app
 
