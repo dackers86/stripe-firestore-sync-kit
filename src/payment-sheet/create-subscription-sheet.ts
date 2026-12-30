@@ -208,7 +208,7 @@ export function defineSubscriptionSheetConfig(
  *
  * The price, quantity and trial come from the Stripe price and the config, never from the request. A user who holds a subscription to the price is refused with
  * `already_subscribed`; one that still waits for a payment method is reused, so the same user and price twice gives one subscription. The function never grants
- * access: the subscription sync does. A trial is claimed in the trial store before the subscription is created and released if creating it fails.
+ * access: the subscription sync does. A trial is claimed in the trial store before the subscription is created and released when Stripe rejects the create call.
  */
 export function createSubscriptionSheet(
   input: SubscriptionSheetConfigInput,
@@ -260,6 +260,7 @@ export function createSubscriptionSheet(
 
     let claimed = false;
     let claimId: string | undefined; // the id of the claim, when this call holds one
+    let createSent = false; // after that, only a rejection by Stripe shows that no subscription was made
     try {
       if (await isErased(config.erased, uid)) return refuse('user_erased');
       const price = await config.stripe.prices.retrieve(priceId);
@@ -355,6 +356,7 @@ export function createSubscriptionSheet(
       const reused = reusable !== undefined;
       if (reusable !== undefined) subscription = reusable;
       else {
+        createSent = true;
         subscription = await config.stripe.subscriptions.create(
           {
             customer: customerId,
@@ -415,7 +417,7 @@ export function createSubscriptionSheet(
         customerId,
       };
     } catch (error) {
-      if (claimed && config.trials !== undefined) {
+      if (claimed && config.trials !== undefined && (!createSent || isRejectedByStripe(error))) {
         await groupTrial(config.trials, uid, priceId, groupmates(config.priceGroups, priceId))
           .release(claimId)
           .catch(() => undefined);

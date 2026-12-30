@@ -15,9 +15,10 @@ function setup(
     sessions?: CheckoutSessionSummary[];
     subscriptions?: { id: string; status: string }[];
   },
+  openBefore: CheckoutSessionSummary[] = [],
 ) {
   const state = {
-    sessions: [] as CheckoutSessionSummary[],
+    sessions: openBefore,
     subscriptions: [] as { id: string; status: string }[],
   };
   const released: string[] = [];
@@ -131,6 +132,36 @@ describe('the free trial claim of a call whose session was not made', () => {
     expect(await t.run()).toMatchObject({ reused: true });
     expect(t.claimed).toHaveLength(1);
     expect(t.released).toEqual([]);
+  });
+
+  it('is kept when the connection is lost and nothing shows yet', async () => {
+    const t = setup(lost, () => ({}));
+    await expect(t.run()).rejects.toThrow('connection lost');
+    expect(t.released).toEqual([]);
+  });
+
+  it('is released when Stripe rejects the request and nothing else is there', async () => {
+    const t = setup(rejected, () => ({}));
+    await expect(t.run()).rejects.toThrow('bad request');
+    expect([...new Set(t.released)]).toEqual(t.claimed);
+  });
+
+  it('keeps the claim of a replaced session after a lost connection, and releases it after a rejection', async () => {
+    const old = (params: CheckoutSessionParams) =>
+      session(params, {
+        kitRequest: 'another request',
+        trialPriceId: PRICE,
+        trialClaimId: 'claim_old',
+      });
+    for (const [failure, released] of [
+      [lost, []],
+      [rejected, ['claim_old']],
+    ] as const) {
+      const before = old({ mode: 'subscription', metadata: {} } as never);
+      const t = setup(failure, () => ({}), [{ ...before, created: 900_000_000 }]);
+      await expect(t.run()).rejects.toThrow(failure.message);
+      expect([...new Set(t.released)]).toEqual(released);
+    }
   });
 
   it('is kept when Stripe may have made the session: a lost connection is not a refusal', async () => {

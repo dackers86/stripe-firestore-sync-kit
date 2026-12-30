@@ -127,13 +127,13 @@ describe('createSubscriptionSheet: a double tap on a trial price', () => {
     ) => {
       if (first) {
         first = false;
-        return Promise.reject(new Error('stripe down'));
+        return Promise.reject(Object.assign(new Error('bad request'), { statusCode: 400 }));
       }
       return create(...args);
     };
     expect(await sheet({ uid: UID, priceId: PRICE })).toEqual({
       ok: false,
-      code: 'upstream_error',
+      code: 'upstream_rejected',
     });
     expect(await sheet({ uid: UID, priceId: PRICE })).toMatchObject({
       ok: true,

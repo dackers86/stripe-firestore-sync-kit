@@ -214,9 +214,11 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   /** The claim the new session carries: this call's, or the one of the session it replaces. */
   const claimId = claimed ? ownId : carriedId;
   let created: { readonly id: string } | undefined;
-  /** The claim of the replaced session, when no session made by this call carries it any more. */
+  // True from the moment the create call is sent until Stripe is known to have rejected it: a session may exist and carry the claim.
+  let mayExist = false;
+  /** The claim of the replaced session, when no session made by this call can carry it. */
   const giveBackCarried = async (): Promise<void> => {
-    if (trialCarried && carriedId !== undefined && created === undefined)
+    if (trialCarried && carriedId !== undefined && created === undefined && !mayExist)
       await trial?.release(carriedId).catch(() => undefined);
   };
   try {
@@ -268,15 +270,17 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       first.subscriptions.map((subscription) => subscription.id).sort(),
     ])}`;
     try {
+      mayExist = true;
       created = await stripe.checkout.sessions.create(sent, { idempotencyKey });
     } catch (error) {
+      const refusedRequest = isRejectedByStripe(error);
+      mayExist = !refusedRequest;
       // Stripe refuses a key that another request is using right now: that request may have made the session.
       const snapshot = await look();
       const [winner] = openOf(snapshot);
-      // This call's own claim goes back when Stripe rejected the request and no session carries the claim. After any other failure, a key in use
-      // included, Stripe may have made the session or the other call may still make it, and it would carry the claim: it is kept, so that no second
-      // trial can follow.
-      const refusedRequest = isRejectedByStripe(error);
+      // A claim, this call's own or a carried one, goes back only when Stripe rejected the request and no session carries it. After any other
+      // failure, a key in use included, Stripe may have made the session or the other call may still make it, and it would carry the claim: it is
+      // kept, so that no second trial can follow.
       const giveBackOwn = async (): Promise<void> => {
         const carried = snapshot.sessions.some((s) => s.metadata?.['trialClaimId'] === ownId);
         if (claimed && refusedRequest && !carried)
@@ -320,7 +324,8 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       ? { session: winner, reused: true }
       : refused('session_conflict');
   } catch (error) {
-    if (claimed && created === undefined) await trial?.release(ownId).catch(() => undefined);
+    if (claimed && created === undefined && !mayExist)
+      await trial?.release(ownId).catch(() => undefined);
     await giveBackCarried();
     throw error;
   }

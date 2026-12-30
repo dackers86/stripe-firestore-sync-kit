@@ -226,14 +226,27 @@ describe('createSubscriptionSheet: trials', () => {
   it('releases the trial when creating the subscription fails, so a retry still has it', async () => {
     const trials = createMemoryTrialStore();
     const failing = setup(
-      { failCreate: new Error('stripe down') },
+      { failCreate: Object.assign(new Error('bad request'), { statusCode: 400 }) },
       { trialDays: { [PRICE]: 14 }, trials },
     );
     expect(await failing.sheet({ uid: UID, priceId: PRICE })).toEqual({
       ok: false,
-      code: 'upstream_error',
+      code: 'upstream_rejected',
     });
     expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(true); // the failed call did not use the trial up
+  });
+
+  it('keeps the claim when the create call times out: Stripe may have made the subscription', async () => {
+    const trials = createMemoryTrialStore();
+    const { sheet } = setup(
+      { failCreate: new Error('stripe down') },
+      { trialDays: { [PRICE]: 14 }, trials },
+    );
+    expect(await sheet({ uid: UID, priceId: PRICE })).toEqual({
+      ok: false,
+      code: 'upstream_error',
+    });
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false);
   });
 
   it('keeps the trial used when the subscription was made and a later step fails, because a retry reuses that subscription', async () => {
