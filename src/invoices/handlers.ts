@@ -132,7 +132,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
   const handlers: Record<string, EventHandler> = {
     'invoice.paid': handler,
     'invoice.payment_failed': forEvent(false, true),
-    'invoice.finalized': handler,
+    'invoice.finalized': forEvent(false, true),
     'invoice.voided': handler,
     'invoice.marked_uncollectible': handler,
     'invoice.payment_action_required': forEvent(true),

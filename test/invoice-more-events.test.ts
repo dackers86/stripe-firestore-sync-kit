@@ -163,6 +163,14 @@ describe('invoice.payment_action_required', () => {
     expect(t.db.docs.get(DOC)).toMatchObject({ status: 'paid', paymentActionRequired: false });
   });
 
+  it('stays pending when a late invoice.finalized follows on the open invoice', async () => {
+    const t = setup();
+    await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
+    t.clock.ms += 1_000;
+    await t.send('evt_test_a1', 'invoice.finalized', { id: 'in_test_0001' });
+    expect(t.db.docs.get(DOC)).toMatchObject({ status: 'open', paymentActionRequired: true });
+  });
+
   it('records invoice.payment_failed without a stored flag as not pending, and keeps the other fields it fetched', async () => {
     const t = setup();
     await t.send('evt_test_f1', 'invoice.payment_failed', { id: 'in_test_0001' });
@@ -200,14 +208,6 @@ describe('invoice.payment_action_required', () => {
       await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
       expect(t.db.docs.get(DOC)).toMatchObject({ status, paymentActionRequired: false });
     }
-  });
-
-  it('a finalized event that is processed after an action-required event clears the flag: the later fetch wins', async () => {
-    const t = setup();
-    await t.send('evt_test_r1', 'invoice.payment_action_required', { id: 'in_test_0001' });
-    t.clock.ms += 1_000;
-    await t.send('evt_test_a1', 'invoice.finalized', { id: 'in_test_0001' });
-    expect(t.db.docs.get(DOC)).toMatchObject({ status: 'open', paymentActionRequired: false });
   });
 
   it('skips an invoice that is not test mode or has no user id, writing nothing', async () => {
