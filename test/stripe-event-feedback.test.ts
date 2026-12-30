@@ -79,12 +79,12 @@ const CALLS: Record<string, { files: string[]; events: string[] }> = {
     ],
     events: ['customer.subscription.created', 'invoice.created', 'invoice.finalized'],
   },
-  'paymentIntents.cancel': {
+  'invoices.voidInvoice': {
     files: ['checkout/stripe-client.ts'],
-    events: ['payment_intent.canceled'],
+    events: ['invoice.voided', 'customer.subscription.updated'],
   },
   'subscriptions.cancel': {
-    files: ['checkout/stripe-client.ts', 'erasure/end-billing.ts', 'erasure/stripe-client.ts'],
+    files: ['erasure/end-billing.ts', 'erasure/stripe-client.ts'],
     events: ['customer.subscription.deleted'],
   },
   'subscriptionSchedules.cancel': {
@@ -130,9 +130,10 @@ describe('every call that changes Stripe is listed with the events it causes', (
       'customer.deleted',
       'customer.subscription.created',
       'customer.subscription.deleted',
+      'customer.subscription.updated',
       'customer.updated',
       'invoice.finalized',
-      'payment_intent.canceled',
+      'invoice.voided',
     ]);
   });
 });
@@ -202,11 +203,16 @@ describe('the events of a change the kit made, fed back through the handlers as 
     await world.redeliver();
     expect(world.record('stripeSubscriptions/sub_test_1')).toMatchObject({ status: 'canceled' });
   });
+});
 
-  it('a payment the kit cancelled is recorded once, for its own user', async () => {
+describe('the events of an invoice the kit voided', () => {
+  it('a voided invoice is recorded as Stripe has it, once, for its own user', async () => {
     const world = createFeedbackWorld(kit.createMemoryErasedStore());
-    await world.deliver('payment_intent.canceled', { id: 'pi_test_1' });
+    await world.deliver('invoice.voided', { id: 'in_test_1' });
     await world.redeliver();
-    expect(world.recordsOfUser()).toEqual(['stripePayments/pi_test_1']);
+    expect(world.recordsOfUser().filter((path) => path.includes('in_test_1'))).toHaveLength(1);
+    await world.deliver('customer.subscription.updated', { id: 'sub_test_1' });
+    await world.redeliver();
+    expect(world.record('stripeSubscriptions/sub_test_1')).toBeDefined();
   });
 });

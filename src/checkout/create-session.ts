@@ -136,8 +136,9 @@ export interface CheckoutConfigInput {
   /**
    * Optional. Off when absent. A subscription of the payment sheet whose first payment was never started makes Checkout answer `payment_pending` until
    * Stripe expires it, about 23 hours after it was made. With this, in whole minutes from 10 to 1380, Checkout cancels such a subscription once it is that
-   * old, and then sells as usual. The payment is cancelled first, which Stripe refuses once the buyer has started to pay: a subscription with a payment in
-   * progress, one that needs the buyer to act, or one that is paid is never cancelled, and neither is one that cannot be read. A free trial is not touched:
+   * old, and then sells as usual. The first invoice is voided, which makes Stripe expire the subscription, and only after the payment is read again and still
+   * has not been started: a subscription with a payment in progress, one that needs the buyer to act, or one that is paid is never cancelled, and neither is
+   * one that cannot be read. A free trial is not touched:
    * a subscription that gave a trial is not waiting for a payment, and the trial claim stays as it was. Anything else is a `TypeError` when the config is defined.
    */
   readonly cancelAbandonedAfterMinutes?: number;

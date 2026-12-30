@@ -120,7 +120,7 @@ describe('Checkout and an abandoned payment sheet subscription', () => {
     expect(await plain.buy()).toEqual(pending);
   });
 
-  it('keeps the subscription when Stripe refuses the cancel because the buyer started to pay', async () => {
+  it('keeps the subscription when the cancel is refused', async () => {
     const t = setup(unpaid(600), { cancelAbandonedAfterMinutes: 30 });
     t.cancelUnpaid.mockRejectedValueOnce(new Error('payment intent is processing'));
     expect(await t.buy()).toEqual(pending);

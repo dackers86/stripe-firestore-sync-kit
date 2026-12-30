@@ -110,19 +110,15 @@ describe('createStripeClient: a subscription waiting for its first payment', () 
     status: 'open',
     payment: { type: 'payment_intent', payment_intent: intent },
   });
-  const sdkWith = (subscription: unknown, intentStatus: string | null, cancels: string[] = []) => {
+  const sdkWith = (subscription: unknown, intentStatus: string | null, voided: string[] = []) => {
     const retrieve = vi.fn().mockResolvedValue(subscription);
-    sdk.resources['subscriptions'] = {
-      retrieve,
-      cancel: vi.fn(() => {
-        cancels.push('subscription');
-        return Promise.resolve({});
-      }),
-    };
+    sdk.resources['subscriptions'] = { retrieve };
     sdk.resources['paymentIntents'] = {
       retrieve: vi.fn().mockResolvedValue({ status: intentStatus }),
-      cancel: vi.fn((id: string) => {
-        cancels.push(id);
+    };
+    sdk.resources['invoices'] = {
+      voidInvoice: vi.fn((id: string) => {
+        voided.push(id);
         return Promise.resolve({});
       }),
     };
@@ -161,45 +157,40 @@ describe('createStripeClient: a subscription waiting for its first payment', () 
     }
   });
 
-  it('cancels the payment first and the subscription after it, when nobody started to pay', async () => {
-    const order: string[] = [];
-    sdkWith(waiting([open('pi_1')]), 'requires_payment_method', order);
+  it('voids the first invoice, when nobody started to pay', async () => {
+    const voided: string[] = [];
+    sdkWith(waiting([open('pi_1')]), 'requires_payment_method', voided);
     await createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1');
-    expect(order).toEqual(['pi_1', 'subscription']);
+    expect(voided).toEqual(['in_1']);
   });
 
-  it('cancels nothing when the payment has been started meanwhile, including a buyer who is acting', async () => {
+  it('voids nothing when the payment has been started meanwhile, including a buyer who is acting', async () => {
     for (const status of ['requires_action', 'processing', 'requires_confirmation', 'succeeded']) {
-      const order: string[] = [];
-      sdkWith(waiting([open('pi_1')]), status, order);
+      const voided: string[] = [];
+      sdkWith(waiting([open('pi_1')]), status, voided);
       await expect(
         createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1'),
       ).rejects.toThrow('has been started');
-      expect(order, status).toEqual([]);
+      expect(voided, status).toEqual([]);
     }
   });
 
-  it('cancels nothing when the subscription is no longer incomplete or has no open payment', async () => {
+  it('voids nothing when the subscription is no longer incomplete or has no open payment', async () => {
     for (const found of [waiting([open('pi_1')], 'active'), waiting([])]) {
-      const order: string[] = [];
-      sdkWith(found, 'requires_payment_method', order);
+      const voided: string[] = [];
+      sdkWith(found, 'requires_payment_method', voided);
       await expect(
         createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1'),
       ).rejects.toThrow('not waiting for a first payment');
-      expect(order).toEqual([]);
+      expect(voided).toEqual([]);
     }
   });
 
-  it('leaves the subscription when Stripe refuses to cancel the payment', async () => {
-    const order: string[] = [];
-    sdkWith(waiting([open('pi_1')]), 'requires_payment_method', order);
-    sdk.resources['paymentIntents'] = {
-      retrieve: vi.fn().mockResolvedValue({ status: 'requires_payment_method' }),
-      cancel: vi.fn().mockRejectedValue(new Error('refused')),
-    };
+  it('passes on the refusal when Stripe will not void the invoice', async () => {
+    sdkWith(waiting([open('pi_1')]), 'requires_payment_method');
+    sdk.resources['invoices'] = { voidInvoice: vi.fn().mockRejectedValue(new Error('refused')) };
     await expect(
       createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1'),
     ).rejects.toThrow('refused');
-    expect(order).toEqual([]);
   });
 });

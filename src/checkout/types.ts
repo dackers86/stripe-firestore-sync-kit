@@ -103,8 +103,7 @@ export interface StripeClient {
       id: string,
     ): Promise<{ readonly created: number; readonly paymentStatus: string | null }>;
     /**
-     * Optional. Cancels a subscription whose first payment was never started: the payment is cancelled first, which Stripe refuses once the buyer has
-     * started to pay, and only then the subscription. Used only with `cancelAbandonedAfterMinutes`.
+     * Optional. Ends a subscription whose first payment was never started by voiding its first invoice, which makes the subscription `incomplete_expired`. It first reads the payment again and refuses unless it is still `requires_payment_method`. Used only with `cancelAbandonedAfterMinutes`.
      */
     cancelUnpaid?(id: string): Promise<void>;
   };
