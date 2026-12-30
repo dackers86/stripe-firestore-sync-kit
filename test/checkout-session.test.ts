@@ -56,7 +56,9 @@ describe('createCheckoutSession: success paths', () => {
         success_url: OK_URL,
         cancel_url: CANCEL_URL,
         metadata: { firebaseUid: UID },
-        payment_intent_data: { metadata: { firebaseUid: UID } },
+        payment_intent_data: {
+          metadata: { firebaseUid: UID, kitPriceId: PAY, kitQuantity: '1' },
+        },
       },
     ]);
     expect(await s.store.get(UID)).toBe('cus_fake1');
