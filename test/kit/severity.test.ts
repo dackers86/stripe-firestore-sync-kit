@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { severityOf } from '../../src/kit/severity.js';
 
 describe('the severity of a log entry of the kit', () => {
+  it('logs the backfill summary as a warning when some event failed, and as info otherwise', () => {
+    expect(severityOf({ code: 'backfill', failed: 2 })).toBe('warn');
+    expect(severityOf({ code: 'backfill', failed: 0 })).toBe('info');
+    expect(severityOf({ code: 'backfill' })).toBe('info');
+  });
+
+  it('logs a switch with an unknown value as a warning', () => {
+    expect(severityOf({ code: 'unknown_setting_value' })).toBe('warn');
+  });
+
   it.each([
     'processing_failed',
     'misconfigured',
