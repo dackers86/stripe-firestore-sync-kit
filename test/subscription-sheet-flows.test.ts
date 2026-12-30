@@ -264,6 +264,19 @@ describe('createSubscriptionSheet: trials', () => {
     expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false);
   });
 
+  it('keeps the claim when the create call ends in a rate limit: an earlier try may have made the subscription', async () => {
+    const trials = createMemoryTrialStore();
+    const { sheet } = setup(
+      { failCreate: Object.assign(new Error('rate limited'), { statusCode: 429 }) },
+      { trialDays: { [PRICE]: 14 }, trials },
+    );
+    expect(await sheet({ uid: UID, priceId: PRICE })).toEqual({
+      ok: false,
+      code: 'upstream_error',
+    });
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false);
+  });
+
   it('keeps the trial used when the subscription was made and a later step fails, because a retry reuses that subscription', async () => {
     const trials = createMemoryTrialStore();
     const { sheet } = setup(

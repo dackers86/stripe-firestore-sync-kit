@@ -654,6 +654,7 @@ What can still happen, so that a buyer pays twice:
 - Sessions made by an earlier version of the kit, or outside the kit, are not recognised. An earlier session stays payable until it expires, by default after 24 hours.
 - A subscription made outside the kit, or by the payment sheet while Stripe's lists do not yet show a session, is not seen.
 - If the sheet takes over the trial of a Checkout session and then cannot expire that session, the trial stays claimed and the buyer's next subscription from the sheet has none.
+- If a create call ends in a rate limit, a timeout or a server error, the trial stays claimed and the buyer is not offered it again. Stripe may have made the object on an earlier try of the same call, and the kit cannot tell that it did not.
 - Two different prices of one product are two subscriptions.
 
 ### After the redirect
