@@ -1,6 +1,6 @@
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { answerRefusal, clientMode, modeRefusal } from '../mode.js';
-import { paymentStateOf } from '../payments/payment-state.js';
+import { noCostStateOf, paymentStateOf } from '../payments/payment-state.js';
 import type { PaymentStore, PaymentStripeClient, SessionStripeClient } from '../payments/types.js';
 import { retryOnConflict, WriteConflictError } from '../retry-on-conflict.js';
 import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
@@ -184,7 +184,12 @@ export function createCheckoutConfirmation(
     parts: ConfirmPaymentOptions,
     uid: string,
     intentId: string | null | undefined,
+    sessionId: string,
+    customer: string,
   ): Promise<ConfirmCheckoutOrPaymentResult> => {
+    if (intentId === null || intentId === undefined) {
+      return confirmNoCost(parts, uid, sessionId, customer);
+    }
     if (typeof intentId !== 'string' || !PAYMENT_ID.test(intentId)) return refuse('not_synced');
     const now = parts.now ?? Date.now;
     const attempt = async (): Promise<'conflict' | ConfirmCheckoutErrorCode | undefined> => {
@@ -214,6 +219,44 @@ export function createCheckoutConfirmation(
     return { ok: true, paymentId: intentId };
   };
 
+  /**
+   * Stores a completed order with nothing to pay, such as one with a 100% promotion code, which has no PaymentIntent: the session is fetched
+   * again and written under its id, as the payment handlers write it. Without `noCostSessions` on the payment client it stays `not_synced`.
+   */
+  const confirmNoCost = async (
+    parts: ConfirmPaymentOptions,
+    uid: string,
+    sessionId: string,
+    customer: string,
+  ): Promise<ConfirmCheckoutOrPaymentResult> => {
+    const sessions = parts.stripe.noCostSessions;
+    if (sessions === undefined) return refuse('not_synced');
+    const now = parts.now ?? Date.now;
+    const attempt = async (): Promise<'conflict' | ConfirmCheckoutErrorCode | undefined> => {
+      const revision = await parts.payments.revision(sessionId); // read before the fetch
+      const observedAt = now();
+      const fetchedSession = await sessions.retrieve(sessionId);
+      const refused = modeRefusal(fetchedSession.livemode, mode);
+      if (refused !== undefined) {
+        return refused === 'live_object' ? 'live_mode_refused' : 'mode_mismatch';
+      }
+      if (fetchedSession.id !== sessionId || fetchedSession.customer !== customer) {
+        return 'session_not_found';
+      }
+      if (fetchedSession.metadata?.['firebaseUid'] !== uid) return 'session_not_found';
+      const state = noCostStateOf(fetchedSession, uid, observedAt);
+      if (state === undefined) return 'not_synced';
+      if (await isErased(options.sync.erased, uid)) return 'user_erased';
+      const written = await parts.payments.apply(sessionId, state, revision);
+      return written === 'conflict' ? written : undefined;
+    };
+    const problem = await retryOnConflict(attempt);
+    if (problem !== undefined) return refuse(problem);
+    if (await isErased(options.sync.erased, uid)) return refuse('user_erased');
+    say({ code: 'session_confirmed' });
+    return { ok: true, paymentId: sessionId };
+  };
+
   return async (request) => {
     const uid: unknown = request.uid;
     if (!isUserId(uid)) return refuse('unauthenticated');
@@ -237,7 +280,13 @@ export function createCheckoutConfirmation(
       if (refused !== undefined) return refuse(refused);
       if (session.status !== 'complete') return refuse('session_not_complete');
       if (session.mode === 'payment' && options.payments !== undefined) {
-        return await confirmPayment(options.payments, uid, session.payment_intent);
+        return await confirmPayment(
+          options.payments,
+          uid,
+          session.payment_intent,
+          sessionId,
+          customer,
+        );
       }
       const subscriptionId = session.mode === 'subscription' ? session.subscription : undefined;
       if (typeof subscriptionId !== 'string' || !SUBSCRIPTION_ID.test(subscriptionId)) {
