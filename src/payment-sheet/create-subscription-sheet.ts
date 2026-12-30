@@ -10,7 +10,7 @@ import {
   replaceDeletedCustomer,
 } from '../checkout/create-session.js';
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
-import { faultEntry, isRejectedByStripe } from '../stripe-fault.js';
+import { faultEntry, isRejectedByStripe, madeNothing } from '../stripe-fault.js';
 import type { CheckoutMode, CustomerStore, TrialStore } from '../checkout/types.js';
 import { subscriptionIdempotencyKey } from './subscription-key.js';
 import { closeCheckout } from './close-checkout.js';
@@ -417,7 +417,7 @@ export function createSubscriptionSheet(
         customerId,
       };
     } catch (error) {
-      if (claimed && config.trials !== undefined && (!createSent || isRejectedByStripe(error))) {
+      if (claimed && config.trials !== undefined && (!createSent || madeNothing(error))) {
         await groupTrial(config.trials, uid, priceId, groupmates(config.priceGroups, priceId))
           .release(claimId)
           .catch(() => undefined);

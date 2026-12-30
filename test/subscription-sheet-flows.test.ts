@@ -236,6 +236,21 @@ describe('createSubscriptionSheet: trials', () => {
     expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(true); // the failed call did not use the trial up
   });
 
+  it('releases the claim when the create call names a missing object: nothing was made', async () => {
+    const trials = createMemoryTrialStore();
+    const { sheet } = setup(
+      {
+        failCreate: Object.assign(new Error('no such price'), {
+          statusCode: 400,
+          code: 'resource_missing',
+        }),
+      },
+      { trialDays: { [PRICE]: 14 }, trials },
+    );
+    expect((await sheet({ uid: UID, priceId: PRICE })).ok).toBe(false);
+    expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(true);
+  });
+
   it('keeps the claim when the create call times out: Stripe may have made the subscription', async () => {
     const trials = createMemoryTrialStore();
     const { sheet } = setup(

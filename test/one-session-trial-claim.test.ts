@@ -146,6 +146,18 @@ describe('the free trial claim of a call whose session was not made', () => {
     expect([...new Set(t.released)]).toEqual(t.claimed);
   });
 
+  it('is released when an object the create call names is missing: nothing was made', async () => {
+    for (const statusCode of [400, 404]) {
+      const missing = Object.assign(new Error('no such price'), {
+        statusCode,
+        code: 'resource_missing',
+      });
+      const t = setup(missing, () => ({}));
+      await expect(t.run()).rejects.toThrow('no such price');
+      expect([...new Set(t.released)]).toEqual(t.claimed);
+    }
+  });
+
   it('keeps the claim of a replaced session after a lost connection, and releases it after a rejection', async () => {
     const old = (params: CheckoutSessionParams) =>
       session(params, {

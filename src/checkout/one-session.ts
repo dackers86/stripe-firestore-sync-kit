@@ -6,7 +6,7 @@
  * older. Whatever cannot be read or expired ends in a refusal, never in a second payable session.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { isRejectedByStripe } from '../stripe-fault.js';
+import { madeNothing } from '../stripe-fault.js';
 import { windowedSessionExpiry } from './session-expiry.js';
 import type { CheckoutSessionParams, CheckoutSessionSummary, StripeClient } from './types.js';
 
@@ -273,7 +273,7 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
       mayExist = true;
       created = await stripe.checkout.sessions.create(sent, { idempotencyKey });
     } catch (error) {
-      const refusedRequest = isRejectedByStripe(error);
+      const refusedRequest = madeNothing(error);
       mayExist = !refusedRequest;
       // Stripe refuses a key that another request is using right now: that request may have made the session.
       const snapshot = await look();
