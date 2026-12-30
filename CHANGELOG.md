@@ -6,6 +6,7 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- The handlers that take `customerMetadata` also take an optional `customerMapping` (#971), a store with `get`, such as the one the Checkout config uses: a customer the mapping holds for the user in its own `firebaseUid` metadata counts as yours without the metadata entries, so customers made before you set `customerMetadata` need no tagging. Off by default, it does nothing without `customerMetadata`, and the erasure does not take it.
 - `createSubscriptionSheet` takes an optional `automaticTax` (#970), off by default: with `true` each subscription is created with Stripe automatic tax turned on. A customer without an address Stripe can tax is refused with the new code `tax_location_invalid`, and no trial claim is left taken. With it off the create request and its idempotency key are unchanged. The one-off sheet has no tax setting.
 - `createPaymentSheet` and `createSubscriptionSheet` take the optional `customerEmail` function (#953), the same setting as Checkout: a customer a sheet makes gets the metadata first and the email by an update, only when it has none, and a failed update never stops the sheet. The sheets' Stripe clients gain `customers.update`, and `customers.retrieve` now also answers the email. Without it nothing changes.
 - `createFlagHandlers` and `createSessionHandlers` take the optional `customerMetadata` (#947): with it, another app's refund, dispute or expired session on a shared Stripe account is skipped as `not_own_customer` instead of being waited for or stored.
