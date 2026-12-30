@@ -181,6 +181,8 @@ export interface FlagStripeClient {
    * subscription invoice is recorded on the invoice document; without it such an event is skipped as `no_user_id`.
    */
   readonly invoices?: { forPayment(paymentIntentId: string): Promise<InvoiceObject | null> };
+  /** Optional. `customers.retrieve`, used only when `customerMetadata` is set. */
+  readonly customers?: PaymentStripeClient['customers'];
 }
 
 /** The Checkout Session fields the session handlers read. */
@@ -234,6 +236,8 @@ export interface SessionStore {
 
 /** The one Stripe call the session handlers make. The event body is never trusted for state: the session is fetched again. */
 export interface SessionStripeClient {
+  /** Optional. `customers.retrieve`, used only when `customerMetadata` is set. */
+  readonly customers?: PaymentStripeClient['customers'];
   readonly checkout: {
     readonly sessions: {
       retrieve(id: string): Promise<SessionObject>;

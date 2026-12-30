@@ -23,6 +23,13 @@ export function createSessionStripeClient(
     timeout: HANDLER_STRIPE_TIMEOUT_MS,
   });
   return withKeyMode(secretKey, {
+    customers: {
+      async retrieve(id) {
+        const customer = await stripe.customers.retrieve(id);
+        if (customer.deleted === true) return { id: customer.id, deleted: true, metadata: null };
+        return { id: customer.id, metadata: customer.metadata };
+      },
+    },
     checkout: {
       sessions: {
         async retrieve(id) {

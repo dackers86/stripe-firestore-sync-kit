@@ -1,6 +1,8 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SessionState, SessionStore, SessionStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
+import { ownCustomerCheck } from '../customers/own-customer.js';
+import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import type { TrialStore } from '../checkout/types.js';
@@ -26,6 +28,12 @@ export interface SessionHandlersInput {
   readonly trials?: TrialStore;
   /** Optional. The `priceGroups` of the checkout function: the claim of every price of the trial price's group is given back together. */
   readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Optional. The same `customerMetadata` the checkout functions and the subscription sync use, for two apps that share one Stripe account. When set, a
+   * session is recorded, and its trial claim given back, only when its customer carries every one of these entries exactly; any other is skipped as
+   * `not_own_customer`. The client must then provide `customers.retrieve` (`createSessionStripeClient` does).
+   */
+  readonly customerMetadata?: CustomerMetadata;
 }
 
 import { groupTrial } from '../checkout/group-trials.js';
@@ -67,6 +75,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   }
   assertErasedChoice(input.erased);
   const priceGroups = checkedPriceGroups(input.priceGroups);
+  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 
@@ -89,6 +98,8 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
         'firebaseUid'
       ];
       if (!isUserId(uid)) return { skipped: 'no_user_id' };
+      if (isOwn !== undefined && !(await isOwn(session.customer)))
+        return { skipped: 'not_own_customer' };
       if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
       const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
         'trialPriceId'

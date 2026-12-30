@@ -23,6 +23,7 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient & K
     timeout: HANDLER_STRIPE_TIMEOUT_MS,
   });
   const invoiceClient = createInvoiceStripeClient(secretKey);
+  const payments = createPaymentStripeClient(secretKey);
   return withKeyMode(secretKey, {
     charges: {
       async retrieve(id) {
@@ -62,7 +63,8 @@ export function createFlagStripeClient(secretKey: unknown): FlagStripeClient & K
         };
       },
     },
-    paymentIntents: createPaymentStripeClient(secretKey).paymentIntents,
+    paymentIntents: payments.paymentIntents,
+    ...(payments.customers === undefined ? {} : { customers: payments.customers }),
     invoices: {
       async forPayment(paymentIntentId) {
         const found = await stripe.invoicePayments.list({
