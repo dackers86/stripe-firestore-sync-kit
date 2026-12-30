@@ -122,7 +122,16 @@ describe('customerMetadata in the refund and dispute handlers', () => {
   });
 });
 
-function sessionRig(app: string) {
+interface SessionRig {
+  readonly claimId?: string;
+  readonly erasedUser?: boolean;
+  readonly deleted?: boolean;
+}
+
+function sessionRig(
+  app: string,
+  { claimId, erasedUser = false, deleted = false }: SessionRig = {},
+) {
   const sessions = {
     revision: vi.fn(() => Promise.resolve('r')),
     apply: vi.fn(() => Promise.resolve('written' as const)),
@@ -141,15 +150,21 @@ function sessionRig(app: string) {
               created: 1,
               expires_at: 2,
               customer: 'cus_1',
-              metadata: { firebaseUid: 'user_1', trialPriceId: 'price_1' },
+              metadata: {
+                firebaseUid: 'user_1',
+                trialPriceId: 'price_1',
+                ...(claimId === undefined ? {} : { trialClaimId: claimId }),
+              },
             }),
         },
       },
-      customers: customers(app),
+      customers: deleted
+        ? { retrieve: (id: string) => Promise.resolve({ id, deleted: true }) }
+        : customers(app),
     },
     sessions,
     trials,
-    erased: false,
+    erased: erasedUser ? { isErased: () => Promise.resolve(true) } : false,
     customerMetadata: OWN,
   } as never);
   const run = () =>
@@ -158,10 +173,29 @@ function sessionRig(app: string) {
 }
 
 describe('customerMetadata in the session handlers', () => {
-  it("skips another app's session, writes nothing and releases no claim", async () => {
+  it("skips another app's session, writes nothing and releases no claim without a claim id", async () => {
     const rig = sessionRig('other');
     await expect(rig.run()).resolves.toEqual({ skipped: 'not_own_customer' });
     expect(rig.sessions.apply).not.toHaveBeenCalled();
+    expect(rig.trials.releaseClaim).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['lacks the entries', { claimId: 'claim_1' }],
+    ['is deleted', { claimId: 'claim_1', deleted: true }],
+  ])('gives back the claim of an expired session whose customer %s', async (_, given) => {
+    const rig = sessionRig('other', given);
+    await expect(rig.run()).resolves.toEqual({ skipped: 'not_own_customer' });
+    expect(rig.sessions.apply).not.toHaveBeenCalled();
+    expect(rig.trials.releaseClaim).toHaveBeenCalledExactlyOnceWith('user_1', 'price_1', 'claim_1');
+  });
+
+  it.each([
+    ['an empty claim id', { claimId: '' }],
+    ['an erased user', { claimId: 'claim_1', erasedUser: true }],
+  ])('releases nothing for a skipped session with %s', async (_, given) => {
+    const rig = sessionRig('other', given);
+    await expect(rig.run()).resolves.toEqual({ skipped: 'not_own_customer' });
     expect(rig.trials.releaseClaim).not.toHaveBeenCalled();
   });
 
