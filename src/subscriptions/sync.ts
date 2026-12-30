@@ -12,6 +12,11 @@ import { subscriptionRefOfInvoice } from '../invoices/subscription-ref.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 import { retryOnConflict } from '../retry-on-conflict.js';
 import { checkedCustomerMetadata, type CustomerMetadata } from '../customers/extra-metadata.js';
+import {
+  checkedCustomerMapping,
+  isMappedCustomer,
+  type CustomerMapping,
+} from '../customers/own-customer.js';
 
 /** The event types that keep subscription state right: the subscription's own events and the invoice events that change its status. */
 export const SUBSCRIPTION_EVENT_TYPES = [
@@ -73,6 +78,13 @@ export interface SubscriptionSyncOptions {
    * user id alone cannot tell whose customer it is). Customers made before you set it lack the entries and are skipped until you add them.
    */
   readonly customerMetadata?: CustomerMetadata;
+  /**
+   * Optional, off by default; it adds to `customerMetadata` and does nothing without it. The user-to-customer mapping this deployment keeps (the store the
+   * checkout functions use; only its `get` is called). With it, a customer without the `customerMetadata` entries still counts as this deployment's own when the
+   * mapping holds that exact customer for the user id in the customer's own metadata. Only the mapping is read, never a stored customer record. Use it for
+   * customers made before `customerMetadata` was set.
+   */
+  readonly customerMapping?: CustomerMapping;
 }
 
 const UNLINKED_LOG_LIMIT = 100;
@@ -139,9 +151,14 @@ export async function syncSubscription(
 ): Promise<string> {
   assertErasedChoice(options.erased);
   const customerMetadata = checkedCustomerMetadata(options.customerMetadata);
+  const customerMapping = checkedCustomerMapping(options.customerMapping);
   return retryOnConflict(() =>
     syncOnce(
-      customerMetadata === undefined ? options : { ...options, customerMetadata },
+      {
+        ...options,
+        ...(customerMetadata === undefined ? {} : { customerMetadata }),
+        ...(customerMapping === undefined ? {} : { customerMapping }),
+      },
       subscriptionId,
     ),
   );
@@ -193,7 +210,12 @@ async function syncOnce(options: SubscriptionSyncOptions, subscriptionId: string
     required.length > 0 &&
     (snapshot.customerDeleted === true
       ? !heldBefore
-      : required.some(([key, value]) => snapshot.customerMetadata?.[key] !== value))
+      : required.some(([key, value]) => snapshot.customerMetadata?.[key] !== value) &&
+        // a customer without the entries is still own when the mapping holds it for the user the subscription names
+        !(
+          options.customerMapping !== undefined &&
+          (await isMappedCustomer(options.customerMapping, snapshot.uid, snapshot.customerId))
+        ))
   ) {
     // another app's customer on a shared account: nothing is stored, kept or run for it
     log({ code: 'not_own_customer', subscriptionId });

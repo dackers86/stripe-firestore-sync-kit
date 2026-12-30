@@ -8,6 +8,7 @@ import type {
   TaxIdsState,
 } from './types.js';
 import { checkedCustomerMetadata, type CustomerMetadata } from './extra-metadata.js';
+import { checkedCustomerMapping, isMappedCustomer, type CustomerMapping } from './own-customer.js';
 import { isUserId } from '../user-id.js';
 import { retryOnConflict } from '../retry-on-conflict.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
@@ -30,6 +31,13 @@ export interface CustomerRecordHandlersInput {
    * customers (the erasure treats a record that names the user as proof). Records that were stored before the setting are not removed.
    */
   readonly customerMetadata?: CustomerMetadata;
+  /**
+   * Optional, off by default; it adds to `customerMetadata` and does nothing without it. The user-to-customer mapping this deployment keeps (the store the
+   * checkout functions use; only its `get` is called). With it, a customer without the `customerMetadata` entries still counts as this deployment's own when the
+   * mapping holds that exact customer for the user id in the customer's own metadata. Only the mapping is read, never a stored customer record. Use it for
+   * customers made before `customerMetadata` was set.
+   */
+  readonly customerMapping?: CustomerMapping;
 }
 
 const CUSTOMER_ID = /^cus_[A-Za-z0-9_]{1,200}$/;
@@ -121,8 +129,9 @@ export function createCustomerRecordHandlers(
   }
   assertErasedChoice(input.erased);
   const own = checkedCustomerMetadata(input.customerMetadata);
+  const mapping = checkedCustomerMapping(input.customerMapping);
   /** True when no setting is given, or the customer carries every entry with exactly the same text. */
-  const isOwn = (metadata: unknown): boolean =>
+  const hasEntries = (metadata: unknown): boolean =>
     own === undefined ||
     Object.entries(own).every(
       ([key, value]) =>
@@ -131,6 +140,10 @@ export function createCustomerRecordHandlers(
         Object.hasOwn(metadata, key) &&
         (metadata as Record<string, unknown>)[key] === value,
     );
+  /** The entries, or else the customer mapping holds this customer for the user id in its metadata (only with the setting). */
+  const isOwn = async (metadata: unknown, customerId: string, uid: string): Promise<boolean> =>
+    hasEntries(metadata) ||
+    (mapping !== undefined && (await isMappedCustomer(mapping, uid, customerId)));
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
   /** A deleted customer carries no `livemode`: only a value that is there is compared. */
@@ -159,7 +172,8 @@ export function createCustomerRecordHandlers(
         'firebaseUid'
       ];
       if (!isUserId(uid)) return { skipped: 'no_user_id' } as const;
-      if (!isOwn(customer.metadata)) return { skipped: 'not_own_customer' } as const;
+      if (!(await isOwn(customer.metadata, id, uid)))
+        return { skipped: 'not_own_customer' } as const;
       if (await isErased(input.erased, uid)) return { skipped: 'user_erased' } as const;
       const taxExempt = customer.tax_exempt;
       const state: CustomerRecordState = {
@@ -214,7 +228,8 @@ export function createCustomerRecordHandlers(
           'firebaseUid'
         ];
         if (!isUserId(uid)) return { skipped: 'no_user_id' } as const;
-        if (!isOwn(customer.metadata)) return { skipped: 'not_own_customer' } as const;
+        if (!(await isOwn(customer.metadata, id, uid)))
+          return { skipped: 'not_own_customer' } as const;
         if (await isErased(input.erased, uid)) return { skipped: 'user_erased' } as const;
         const listed = await orGone(() => listTaxIds(id));
         if (listed === undefined) return { skipped: 'customer_gone' } as const;

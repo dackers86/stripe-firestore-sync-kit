@@ -1,7 +1,7 @@
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { SessionState, SessionStore, SessionStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
-import { ownCustomerCheck } from '../customers/own-customer.js';
+import { ownCustomerCheck, type CustomerMapping } from '../customers/own-customer.js';
 import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
@@ -34,6 +34,13 @@ export interface SessionHandlersInput {
    * `not_own_customer`. The client must then provide `customers.retrieve` (`createSessionStripeClient` does).
    */
   readonly customerMetadata?: CustomerMetadata;
+  /**
+   * Optional, off by default; it adds to `customerMetadata` and does nothing without it. The user-to-customer mapping this deployment keeps (the store the
+   * checkout functions use; only its `get` is called). With it, a customer without the `customerMetadata` entries still counts as this deployment's own when the
+   * mapping holds that exact customer for the user id in the customer's own metadata. Only the mapping is read, never a stored customer record. Use it for
+   * customers made before `customerMetadata` was set.
+   */
+  readonly customerMapping?: CustomerMapping;
 }
 
 import { groupTrial } from '../checkout/group-trials.js';
@@ -75,7 +82,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
   }
   assertErasedChoice(input.erased);
   const priceGroups = checkedPriceGroups(input.priceGroups);
-  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata);
+  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata, input.customerMapping);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 

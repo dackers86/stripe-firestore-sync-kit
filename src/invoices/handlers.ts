@@ -1,4 +1,4 @@
-import { ownCustomerCheck } from '../customers/own-customer.js';
+import { ownCustomerCheck, type CustomerMapping } from '../customers/own-customer.js';
 import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
 import type { InvoiceObject, InvoiceState, InvoiceStore, InvoiceStripeClient } from './types.js';
@@ -26,6 +26,13 @@ export interface InvoiceHandlersInput {
    * account. It needs `stripe.customers.retrieve` (the clients of the kit have it) and costs one customer fetch for each event.
    */
   readonly customerMetadata?: CustomerMetadata;
+  /**
+   * Optional, off by default; it adds to `customerMetadata` and does nothing without it. The user-to-customer mapping this deployment keeps (the store the
+   * checkout functions use; only its `get` is called). With it, a customer without the `customerMetadata` entries still counts as this deployment's own when the
+   * mapping holds that exact customer for the user id in the customer's own metadata. Only the mapping is read, never a stored customer record. Use it for
+   * customers made before `customerMetadata` was set.
+   */
+  readonly customerMapping?: CustomerMapping;
 }
 
 const INVOICE_ID = /^in_[A-Za-z0-9_]{1,200}$/;
@@ -81,7 +88,7 @@ export function createInvoiceHandlers(input: InvoiceHandlersInput): Record<strin
     throw new TypeError('invoices must provide revision and apply');
   }
   assertErasedChoice(input.erased);
-  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata);
+  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata, input.customerMapping);
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
 
