@@ -8,7 +8,7 @@ import type {
 } from './types.js';
 import { paymentStateOf } from './payment-state.js';
 import { isUserId } from '../user-id.js';
-import { ownCustomerCheck } from '../customers/own-customer.js';
+import { ownCustomerCheck, type CustomerMapping } from '../customers/own-customer.js';
 import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
@@ -45,6 +45,13 @@ export interface FlagHandlersInput {
    * (`createFlagStripeClient` does).
    */
   readonly customerMetadata?: CustomerMetadata;
+  /**
+   * Optional, off by default; it adds to `customerMetadata` and does nothing without it. The user-to-customer mapping this deployment keeps (the store the
+   * checkout functions use; only its `get` is called). With it, a customer without the `customerMetadata` entries still counts as this deployment's own when the
+   * mapping holds that exact customer for the user id in the customer's own metadata. Only the mapping is read, never a stored customer record. Use it for
+   * customers made before `customerMetadata` was set.
+   */
+  readonly customerMapping?: CustomerMapping;
 }
 
 const CHARGE_ID = /^(ch|py)_[A-Za-z0-9_]{1,200}$/;
@@ -109,7 +116,7 @@ export function createFlagHandlers(input: FlagHandlersInput): Record<string, Eve
   }
 
   assertErasedChoice(input.erased);
-  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata);
+  const isOwn = ownCustomerCheck(input.stripe, input.customerMetadata, input.customerMapping);
   const mode = clientMode(input.stripe);
 
   /** The flags as Stripe has them now, or why nothing is to be written. */
