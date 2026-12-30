@@ -32,6 +32,8 @@ export type SubscriptionSheetErrorCode =
   | 'price_not_allowed'
   | 'price_not_supported'
   | 'already_subscribed'
+  /** A subscription to another price of the same price group waits for its first payment. */
+  | 'payment_pending'
   | 'upstream_error'
   /** Stripe refused the call in a way that trying again cannot fix: a revoked key, a key without the permission, or a request Stripe will not accept. */
   | 'upstream_rejected'
@@ -83,8 +85,9 @@ export interface SubscriptionSheetConfigInput {
   /** Required when `trialDays` is set. */
   readonly trials?: TrialStore;
   /**
-   * Optional. A name mapped to two or more price ids, used for the trial only. With `trials`, a user gets one trial for the whole group, and a
-   * claim already stored for any price of the group is honoured. The sheet still refuses only a held subscription of the same price. Give the checkout function the same value.
+   * Optional. A name mapped to two or more price ids, held as one: a subscription or open session of another price of the group
+   * counts. With `trials`, a user gets one trial for the whole group, and a claim already stored for any price of the group is honoured. Give the
+   * checkout function the same value.
    */
   readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
   /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
@@ -280,9 +283,30 @@ export function createSubscriptionSheet(
         config.stripe.subscriptions.list({ customer: customerId, price: priceId });
       let existing = await listed();
       if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
+      // Prices of one group are held as one, as in Checkout. A subscription to another of them is never reused for this price.
+      const mates = groupmates(config.priceGroups, priceId);
+      const mateRefusal = async (
+        except?: string,
+      ): Promise<'already_subscribed' | 'payment_pending' | undefined> => {
+        const lists = await Promise.all(
+          mates.map((price) => config.stripe.subscriptions.list({ customer: customerId, price })),
+        );
+        const others = lists.flat().filter((s) => s.id !== except);
+        if (others.some((s) => HELD.has(s.status) || s.status === 'trialing'))
+          return 'already_subscribed';
+        return others.some((s) => s.status === 'incomplete') ? 'payment_pending' : undefined;
+      };
+      const held = await mateRefusal();
+      if (held !== undefined) return refuse(held);
 
       // No Checkout Session of the price may stay payable beside the subscription of this sheet.
-      const forPrice = () => ({ stripe: config.stripe, customer: customerId, priceId, now });
+      const forPrice = () => ({
+        stripe: config.stripe,
+        customer: customerId,
+        priceId,
+        groupmates: mates,
+        now,
+      });
       const closeBefore = () => {
         const makesNew = !existing.some(
           (s) => s.status === 'incomplete' || s.status === 'trialing',
@@ -290,6 +314,11 @@ export function createSubscriptionSheet(
         return closeCheckout({
           ...forPrice(),
           takeTrial: makesNew && trialDays !== undefined && config.trials !== undefined,
+          // A price without a trial takes none over: the claim of a session it closes goes back.
+          release:
+            trialDays === undefined && config.trials !== undefined
+              ? groupTrial(config.trials, uid, priceId, mates).release
+              : undefined,
         });
       };
       let before;
@@ -303,6 +332,8 @@ export function createSubscriptionSheet(
         customerId = replacement.customerId;
         existing = await listed();
         if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
+        const replacementHeld = await mateRefusal();
+        if (replacementHeld !== undefined) return refuse(replacementHeld);
         before = await closeBefore(); // once: a second failure is answered as it is
       }
       if (before.paid) return refuse('already_subscribed');
@@ -330,12 +361,7 @@ export function createSubscriptionSheet(
         config.trials !== undefined
       ) {
         const ownId = randomUUID();
-        claimed = await groupTrial(
-          config.trials,
-          uid,
-          priceId,
-          groupmates(config.priceGroups, priceId),
-        ).claim(ownId);
+        claimed = await groupTrial(config.trials, uid, priceId, mates).claim(ownId);
         if (claimed) claimId = ownId;
         // A refused claim with no subscription of the user yet means that a first call (a double tap) holds the claim and is creating the subscription right
         // now, or that the trial went with a Checkout session that never finished. Look again a few times: reusing the first call's subscription keeps a double
@@ -348,6 +374,8 @@ export function createSubscriptionSheet(
           await sleep(POLL_MS);
           existing = await listed();
           if (existing.some((s) => HELD.has(s.status))) return refuse('already_subscribed');
+          const polled = await mateRefusal();
+          if (polled !== undefined) return refuse(polled);
           reusable = await waiting(existing);
         }
       }
@@ -396,6 +424,8 @@ export function createSubscriptionSheet(
       const another = (s: { readonly id: string; readonly status: string }) =>
         s.id !== subscription.id && HELD.has(s.status);
       if (after.paid || after.subscriptions.some(another)) return refuse('already_subscribed');
+      const madeMeanwhile = await mateRefusal(subscription.id);
+      if (madeMeanwhile !== undefined) return refuse(madeMeanwhile);
 
       const key = await config.stripe.ephemeralKeys.create(
         { customer: customerId },
