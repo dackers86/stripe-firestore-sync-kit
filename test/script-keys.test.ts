@@ -11,6 +11,7 @@ import { run as smokeCheckout } from '../scripts/smoke-checkout.mjs';
 import { run as checkWebhookEndpoint } from '../scripts/check-webhook-endpoint.mjs';
 // @ts-expect-error -- a plain script with no type declarations
 import { checkPrerequisites } from '../scripts/test-integration.mjs';
+import { run as tagCustomers } from '../scripts/tag-customers.mjs';
 import { integrationKey } from './integration/support.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,6 +65,25 @@ describe('what writes to Stripe takes a test-mode secret key only', () => {
       expect(made).not.toHaveBeenCalled();
     }
   });
+});
+
+describe('the customer tagging script writes with a live key only when told twice', () => {
+  it.each([fake('sk', 'live'), fake('rk', 'live'), 'pk_test_short', ''])(
+    'refuses %# without --allow-live, before any client',
+    async (key) => {
+      const open = vi.fn();
+      const lines: string[] = [];
+      const code = await tagCustomers({
+        args: ['--project', 'demo', '--metadata', '{"app":"mine"}', '--write'],
+        env: { STRIPE_API_KEY: key },
+        out: (line) => lines.push(line),
+        open,
+      });
+      expect(code).toBe(2);
+      expect(lines.join(' ')).not.toContain(key === '' ? 'sk_' : key);
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('the endpoint check reads with a restricted key only', () => {
@@ -130,12 +150,13 @@ describe('the scripts and checks of the repository', () => {
     (name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
   );
 
-  it('only the three guarded commands can reach Stripe: a new one must be added here with its refusal', () => {
+  it('only the guarded commands can reach Stripe: a new one must be added here with its refusal', () => {
     const reaches =
       /new Stripe\(|import\(\s*'stripe'\s*\)|from 'stripe'|api\.stripe\.com|(?:spawn|spawnSync|execFile|execFileSync)\(\s*'stripe'|create\w*StripeClient\(/;
     expect(scripts.filter((name) => reaches.test(read(`scripts/${name}`)))).toEqual([
       'check-webhook-endpoint.mjs',
       'smoke-checkout.mjs',
+      'tag-customers.mjs',
       'test-integration.mjs',
     ]);
   });
