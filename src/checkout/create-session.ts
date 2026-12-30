@@ -134,6 +134,15 @@ export interface CheckoutConfigInput {
    */
   readonly sessionLifetimeMinutes?: number;
   /**
+   * Optional. Off when absent. A subscription of the payment sheet whose first payment was never started makes Checkout answer `payment_pending` until
+   * Stripe expires it, about 23 hours after it was made. With this, in whole minutes from 10 to 1380, Checkout cancels such a subscription once it is that
+   * old, and then sells as usual. The first invoice is voided, which makes Stripe expire the subscription, and only after the payment is read again and still
+   * has not been started: a subscription with a payment in progress, one that needs the buyer to act, or one that is paid is never cancelled, and neither is
+   * one that cannot be read. A free trial is not touched:
+   * a subscription that gave a trial is not waiting for a payment, and the trial claim stays as it was. Anything else is a `TypeError` when the config is defined.
+   */
+  readonly cancelAbandonedAfterMinutes?: number;
+  /**
    * Optional. Options for the sessions of individual prices, keyed by price id (a price from the allowlist or from the catalogue). A price without an
    * entry gets none. An option name the kit does not know (`customerCreation` included) or a value an option does not allow is refused when the
    * config is defined.
@@ -535,6 +544,15 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
       lifetime > MAX_LIFETIME_MINUTES)
   )
     throw new TypeError('sessionLifetimeMinutes must be a whole number from 30 to 1440');
+  const abandoned: unknown = input.cancelAbandonedAfterMinutes;
+  if (
+    abandoned !== undefined &&
+    (typeof abandoned !== 'number' ||
+      !Number.isInteger(abandoned) ||
+      abandoned < 10 ||
+      abandoned > 1380)
+  )
+    throw new TypeError('cancelAbandonedAfterMinutes must be a whole number from 10 to 1380');
   if (input.customerEmail !== undefined && typeof input.customerEmail !== 'function')
     throw new TypeError('customerEmail must be a function');
   const quantities = checkedQuantities(input.quantities);
@@ -1008,6 +1026,10 @@ function sessionSeller(
             now: config.now ?? Date.now,
             sleep: config.sleep ?? pause,
             lifetimeMinutes: config.sessionLifetimeMinutes,
+            abandonedAfterMs:
+              config.cancelAbandonedAfterMinutes === undefined
+                ? undefined
+                : config.cancelAbandonedAfterMinutes * 60_000,
           });
           return outcome;
         }

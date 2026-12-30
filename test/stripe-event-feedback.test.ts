@@ -79,6 +79,10 @@ const CALLS: Record<string, { files: string[]; events: string[] }> = {
     ],
     events: ['customer.subscription.created', 'invoice.created', 'invoice.finalized'],
   },
+  'invoices.voidInvoice': {
+    files: ['checkout/stripe-client.ts'],
+    events: ['invoice.voided', 'customer.subscription.updated'],
+  },
   'subscriptions.cancel': {
     files: ['erasure/end-billing.ts', 'erasure/stripe-client.ts'],
     events: ['customer.subscription.deleted'],
@@ -126,8 +130,10 @@ describe('every call that changes Stripe is listed with the events it causes', (
       'customer.deleted',
       'customer.subscription.created',
       'customer.subscription.deleted',
+      'customer.subscription.updated',
       'customer.updated',
       'invoice.finalized',
+      'invoice.voided',
     ]);
   });
 });
@@ -196,5 +202,17 @@ describe('the events of a change the kit made, fed back through the handlers as 
     await world.billing.subscriptions.cancel('sub_test_1');
     await world.redeliver();
     expect(world.record('stripeSubscriptions/sub_test_1')).toMatchObject({ status: 'canceled' });
+  });
+});
+
+describe('the events of an invoice the kit voided', () => {
+  it('a voided invoice is recorded as Stripe has it, once, for its own user', async () => {
+    const world = createFeedbackWorld(kit.createMemoryErasedStore());
+    await world.deliver('invoice.voided', { id: 'in_test_1' });
+    await world.redeliver();
+    expect(world.recordsOfUser().filter((path) => path.includes('in_test_1'))).toHaveLength(1);
+    await world.deliver('customer.subscription.updated', { id: 'sub_test_1' });
+    await world.redeliver();
+    expect(world.record('stripeSubscriptions/sub_test_1')).toBeDefined();
   });
 });

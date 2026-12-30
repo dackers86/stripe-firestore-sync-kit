@@ -70,6 +70,24 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
         (await everyPage(stripe.subscriptions.list({ ...params, status: 'all', limit: 100 }))).map(
           (s) => ({ id: s.id, status: s.status }),
         ),
+      firstPayment: async (id) => {
+        const read = await openPayment(stripe, id);
+        return { created: read.created, paymentStatus: read.status };
+      },
+      cancelUnpaid: async (id) => {
+        // The status is read again just before: only a payment nobody started is ended. Voiding the first invoice of an incomplete subscription
+        // ends the subscription (`incomplete_expired`) and makes the invoice unpayable; the invoice's own payment intent cannot be cancelled directly.
+        const read = await openPayment(stripe, id);
+        if (
+          read.subscriptionStatus !== 'incomplete' ||
+          read.invoiceId === null ||
+          read.status === null
+        )
+          throw new Error('the subscription is not waiting for a first payment');
+        if (read.status !== 'requires_payment_method')
+          throw new Error('the first payment has been started');
+        await stripe.invoices.voidInvoice(read.invoiceId);
+      },
     },
     customers: {
       create: (params, options) => stripe.customers.create(params, options),
@@ -108,4 +126,38 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
       },
     },
   });
+}
+
+/**
+ * Reads a subscription and the payment intent of its first invoice. Stripe lists the payments of an invoice (`payments`, expanded here) and no longer
+ * puts the payment intent on the invoice itself; the intent is then read by its id (only to learn its status). `status` is null when the invoice has no open payment intent.
+ */
+async function openPayment(
+  stripe: Stripe,
+  id: string,
+): Promise<{
+  readonly created: number;
+  readonly subscriptionStatus: string;
+  readonly invoiceId: string | null;
+  readonly status: string | null;
+}> {
+  const subscription = await stripe.subscriptions.retrieve(id, {
+    expand: ['latest_invoice.payments'],
+  });
+  const invoice = subscription.latest_invoice;
+  const open =
+    typeof invoice === 'object' && invoice !== null
+      ? (invoice.payments?.data ?? []).filter(
+          (p) => p.status === 'open' && p.payment.type === 'payment_intent',
+        )
+      : [];
+  const only = open.length === 1 ? open[0]?.payment.payment_intent : undefined;
+  const intentId = typeof only === 'string' ? only : (only?.id ?? null);
+  const intent = intentId === null ? null : await stripe.paymentIntents.retrieve(intentId);
+  return {
+    created: subscription.created,
+    subscriptionStatus: subscription.status,
+    invoiceId: typeof invoice === 'object' && invoice !== null ? invoice.id : null,
+    status: intent?.status ?? null,
+  };
 }

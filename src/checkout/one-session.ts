@@ -43,6 +43,11 @@ export interface OneSessionInput {
   readonly groupmates?: readonly string[];
   /** Gives back the claim of a replaced session when this price has no trial; left out when there is no trial store. */
   readonly releaseClaim?: ((claimId: string | undefined) => Promise<void>) | undefined;
+  /**
+   * Optional. When set, a subscription of the payment sheet that waits for its first payment is cancelled once it is this old in milliseconds and no
+   * payment has been started on it, instead of answering `payment_pending` until Stripe expires it. Needs `firstPayment` and `cancelUnpaid` on the client.
+   */
+  readonly abandonedAfterMs?: number | undefined;
   /** The session to make, without any trial. */
   readonly params: CheckoutSessionParams;
   /** The trial of the price, when the config has one. */
@@ -115,6 +120,38 @@ function pending({ sessions, subscriptions }: Snapshot): boolean {
   );
 }
 
+/**
+ * Cancels the subscriptions that wait for a first payment nobody started, when the setting is on. True only when every one of them is cancelled; any
+ * doubt (no setting, too young, a payment begun, a failed read or cancel) leaves all as they are and answers false.
+ */
+async function cancelAbandoned(input: OneSessionInput, snapshot: Snapshot): Promise<boolean> {
+  const { abandonedAfterMs } = input;
+  const client = input.stripe.subscriptions;
+  if (
+    abandonedAfterMs === undefined ||
+    client.firstPayment === undefined ||
+    client.cancelUnpaid === undefined
+  )
+    return false;
+  const waiting = snapshot.subscriptions.filter(
+    (s) => s.status === 'incomplete' && !snapshot.sessions.some((c) => c.subscription === s.id),
+  );
+  try {
+    for (const { id } of waiting) {
+      const read = await client.firstPayment(id);
+      if (
+        read.paymentStatus !== 'requires_payment_method' ||
+        input.now() - read.created * 1000 < abandonedAfterMs
+      )
+        return false;
+    }
+    for (const { id } of waiting) await client.cancelUnpaid(id);
+  } catch {
+    return false;
+  }
+  return waiting.length > 0;
+}
+
 /** Rejects when Stripe cannot be read or a session cannot be expired: the caller then hands out nothing. */
 export async function oneSession(input: OneSessionInput): Promise<OneSessionOutcome> {
   const { stripe, customer, priceId, trial } = input;
@@ -159,9 +196,15 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   };
 
   const empty: Snapshot = { sessions: [], subscriptions: [] };
-  const first = input.newCustomer ? empty : await look();
+  let first = input.newCustomer ? empty : await look();
   if (paid(first)) return refused('already_subscribed', heldStatus(first));
-  if (pending(first)) return refused('payment_pending');
+  if (pending(first)) {
+    if (!(await cancelAbandoned(input, first))) return refused('payment_pending');
+    // read again: a payment may have been made meanwhile, and the user may have started another call
+    first = await look();
+    if (paid(first)) return refused('already_subscribed', heldStatus(first));
+    if (pending(first)) return refused('payment_pending');
+  }
 
   const open = openOf(first);
   const same = open.find((session) => session.metadata?.['kitRequest'] === request);
