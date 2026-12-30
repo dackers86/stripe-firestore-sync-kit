@@ -12,7 +12,8 @@ import { isMain } from './is-main.mjs';
 
 const USAGE =
   'usage: tag-customers.mjs --project <id> --metadata <json> [--write] [--allow-live] [--collection <name>] [--start-after <cursor>]  (key in STRIPE_API_KEY)';
-const API_KEY = /^(?:sk|rk)_(live|test)_[A-Za-z0-9]{8,200}$/;
+const API_KEY = /^(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,200}$/;
+const LIVE_KEY = /^(?:sk|rk)_live_/;
 const VALUE_FLAGS = ['--project', '--metadata', '--collection', '--start-after'];
 const SWITCHES = ['--write', '--allow-live'];
 /** Answers that the next customer would get too, so the run stops at the first. */
@@ -150,12 +151,13 @@ export async function run({ args, env = process.env, out = console.log, open = c
     return 2;
   }
   const key = env.STRIPE_API_KEY;
-  const mode = API_KEY.exec(key ?? '')?.[1];
-  if (mode === undefined) {
+  if (!API_KEY.test(key ?? '')) {
     out('tag-customers: set STRIPE_API_KEY to a secret or restricted key');
     return 2;
   }
-  if (mode === 'live' && options['--allow-live'] !== true) {
+  // A yes or no of its own: nothing taken from the key is ever printed.
+  const live = LIVE_KEY.test(key);
+  if (live && options['--allow-live'] !== true) {
     out('tag-customers: this is a live key; add --allow-live after a run in test mode');
     return 2;
   }
@@ -180,7 +182,9 @@ export async function run({ args, env = process.env, out = console.log, open = c
     );
     return 1;
   }
-  out(`tag-customers: ${write ? 'write' : 'dry run, nothing changed'} (${mode} mode)`);
+  out(
+    `tag-customers: ${write ? 'write' : 'dry run, nothing changed'} (${live ? 'live' : 'test'} mode)`,
+  );
   out(`mapped ${result.mapped}`);
   out(`already tagged ${result.tagged}`);
   out(`${write ? 'lacked entries' : 'would change'} ${result.change}`);

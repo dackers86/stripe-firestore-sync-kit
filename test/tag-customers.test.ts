@@ -148,6 +148,7 @@ describe('the command line', () => {
     const { code, text } = await rig([...args, '--allow-live'], KEY.replace('test', 'live'));
     expect(code).toBe(0);
     expect(text).toContain('(live mode)');
+    expect(text).not.toContain('xxxx');
   });
 });
 
