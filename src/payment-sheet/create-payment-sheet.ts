@@ -249,7 +249,7 @@ export function createPaymentSheet(
           currency: price.currency,
           customer: customerId,
           automatic_payment_methods: { enabled: true },
-          metadata: { firebaseUid: uid },
+          metadata: { firebaseUid: uid, kitPriceId: priceId, kitQuantity: String(quantity) },
         },
         { uid, priceId, customerId, amount, currency: price.currency, nowMs: now() },
       );
