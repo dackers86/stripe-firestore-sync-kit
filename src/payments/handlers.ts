@@ -1,13 +1,13 @@
 import { ownCustomerCheck } from '../customers/own-customer.js';
 import type { CustomerMetadata } from '../customers/extra-metadata.js';
 import type { EventHandler, WebhookEvent } from '../webhook/handler.js';
-import type { PaymentState, PaymentStore, PaymentStripeClient } from './types.js';
+import type { PaymentStore, PaymentStripeClient } from './types.js';
 import { isUserId } from '../user-id.js';
 import type { ErasedUserStore } from '../erasure/erased-types.js';
 import { assertErasedChoice, isErased } from '../erasure/is-erased.js';
 import { clientMode, modeRefusal, withModeOnHandlers } from '../mode.js';
 import { retryOnConflict } from '../retry-on-conflict.js';
-import { paymentStateOf } from './payment-state.js';
+import { isNoCostOrder, noCostStateOf, paymentStateOf } from './payment-state.js';
 
 export interface PaymentHandlersInput {
   readonly stripe: PaymentStripeClient;
@@ -106,31 +106,14 @@ export function createPaymentHandlers(input: PaymentHandlersInput): Record<strin
     const refused = modeRefusal(session.livemode, mode);
     if (refused !== undefined) return { skipped: refused };
     if (session.id !== id) return { skipped: 'object_mismatch' };
-    const { amount_total: amount, currency } = session;
-    if (
-      session.status !== 'complete' ||
-      (session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required') ||
-      session.payment_intent !== null ||
-      amount !== 0 ||
-      currency === null
-    ) {
-      return { skipped: 'no_payment_id' };
-    }
+    if (!isNoCostOrder(session)) return { skipped: 'no_payment_id' };
     const uid = session.metadata?.['firebaseUid'];
     if (!isUserId(uid)) return { skipped: 'no_user_id' };
     if (isOwn !== undefined && !(await isOwn(session.customer)))
       return { skipped: 'not_own_customer' };
     if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-    const state: PaymentState = {
-      status: 'succeeded',
-      amount,
-      currency,
-      firebaseUid: uid,
-      ...(typeof session.customer === 'string' ? { customerId: session.customer } : {}),
-      created: session.created,
-      observedAt,
-      failureCode: null,
-    };
+    const state = noCostStateOf(session, uid, observedAt);
+    if (state === undefined) return { skipped: 'no_payment_id' };
     const written = await input.payments.apply(id, state, revision);
     return written === 'conflict' ? written : undefined;
   }

@@ -135,7 +135,7 @@ describe('createPaymentSheet: success', () => {
         currency: 'eur',
         customer: 'cus_fake1',
         automatic_payment_methods: { enabled: true },
-        metadata: { firebaseUid: UID },
+        metadata: { firebaseUid: UID, kitPriceId: PRICE, kitQuantity: '3' },
       },
     ]);
     expect(s.priceCalls).toEqual([PRICE]);
@@ -184,7 +184,7 @@ describe('createPaymentSheet: what the caller cannot set', () => {
         currency: 'eur',
         customer: 'cus_mine',
         automatic_payment_methods: { enabled: true },
-        metadata: { firebaseUid: UID },
+        metadata: { firebaseUid: UID, kitPriceId: PRICE, kitQuantity: '1' },
       },
     ]);
     expect(s.keyCalls[0]?.params).toEqual({ customer: 'cus_mine' });
