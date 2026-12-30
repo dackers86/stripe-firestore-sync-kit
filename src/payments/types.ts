@@ -59,6 +59,13 @@ export interface PaymentState {
   readonly currency: string;
   readonly firebaseUid: string;
   readonly customerId?: string;
+  /** The price the payment was made for, when the payment carries it. A payment made before the kit kept it has none. */
+  readonly priceId?: string;
+  /**
+   * The quantity the kit asked for, when it is known and final. It is left out when the buyer could change the quantity at Checkout, and for a payment
+   * made before the kit kept it.
+   */
+  readonly quantity?: number;
   /** Stripe's own `created` time, in seconds. */
   readonly created: number;
   /** The time in milliseconds when the kit started fetching this state. It orders nothing. */
