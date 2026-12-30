@@ -35,6 +35,8 @@ export interface SubscriptionSheetCreateParams {
   readonly payment_settings: { readonly save_default_payment_method: 'on_subscription' };
   /** Carries the user id, written by the server only, so later subscription events carry it. */
   readonly metadata: Readonly<Record<string, string>>;
+  /** Only when the config turns automatic tax on. */
+  readonly automatic_tax?: { readonly enabled: true };
   /** Only for a price with a trial that this user has not had. */
   readonly trial_period_days?: number;
   /** Sent with a trial: Stripe cancels the subscription if the trial ends with no payment method. */
