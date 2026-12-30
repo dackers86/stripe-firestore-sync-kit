@@ -1,4 +1,4 @@
-import type { PaymentIntentObject, PaymentState } from './types.js';
+import type { NoCostSessionObject, PaymentIntentObject, PaymentState } from './types.js';
 
 const ERROR_CODE = /^[a-z0-9_]{1,60}$/;
 
@@ -18,5 +18,38 @@ export function paymentStateOf(
     created: intent.created,
     observedAt,
     failureCode: typeof code === 'string' && ERROR_CODE.test(code) ? code : null,
+  };
+}
+
+/** Whether the session is a completed order with nothing to pay, such as one with a 100% promotion code: no PaymentIntent, a total of 0. */
+export function isNoCostOrder(session: NoCostSessionObject): boolean {
+  return (
+    session.status === 'complete' &&
+    (session.payment_status === 'paid' || session.payment_status === 'no_payment_required') &&
+    session.payment_intent === null &&
+    session.amount_total === 0 &&
+    session.currency !== null
+  );
+}
+
+/**
+ * What the kit keeps about such an order: a `succeeded` record with amount 0, or undefined when the session is not one. Shared by the payment
+ * handlers and the confirm call, so the record is the same whichever of them writes it first.
+ */
+export function noCostStateOf(
+  session: NoCostSessionObject,
+  uid: string,
+  observedAt: number,
+): PaymentState | undefined {
+  if (!isNoCostOrder(session) || session.currency === null) return undefined;
+  return {
+    status: 'succeeded',
+    amount: 0,
+    currency: session.currency,
+    firebaseUid: uid,
+    ...(typeof session.customer === 'string' ? { customerId: session.customer } : {}),
+    created: session.created,
+    observedAt,
+    failureCode: null,
   };
 }
