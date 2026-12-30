@@ -41,6 +41,8 @@ export interface OneSessionInput {
   readonly priceId: string;
   /** The other prices of the group this price is in (see `priceGroups`): what the user holds of them counts as holding this price. */
   readonly groupmates?: readonly string[];
+  /** Gives back the claim of a replaced session when this price has no trial; left out when there is no trial store. */
+  readonly releaseClaim?: ((claimId: string | undefined) => Promise<void>) | undefined;
   /** The session to make, without any trial. */
   readonly params: CheckoutSessionParams;
   /** The trial of the price, when the config has one. */
@@ -176,10 +178,11 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
   try {
     for (const session of open) {
       if (session === same) continue;
-      // A trial goes with the replacement: the claim stays, and the old session no longer gives it back when it expires.
+      // A trial goes with the replacement, at any price of the group: the claim stays, and the old session no longer gives it back
+      // when it expires.
       if (
-        session.metadata?.['kitPriceId'] === priceId &&
-        session.metadata['trialPriceId'] !== undefined &&
+        trial !== undefined &&
+        session.metadata?.['trialPriceId'] !== undefined &&
         same === undefined
       ) {
         // only the price mark is cleared: the claim id stays readable, for a repeat of this call
@@ -194,6 +197,11 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
         continue;
       }
       if ((await close(session.id)) === 'paid') return refused('already_subscribed');
+      // This price has no trial to carry: the claim of the closed session goes back now, not only when its webhook arrives.
+      if (trial === undefined && session.metadata?.['trialPriceId'] !== undefined)
+        await input
+          .releaseClaim?.(session.metadata['trialClaimId'] || undefined)
+          .catch(() => undefined);
     }
   } catch (error) {
     // A session that is still open gets its mark back, so that it gives the trial back if it expires unused; a claim that no open

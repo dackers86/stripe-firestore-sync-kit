@@ -1,7 +1,7 @@
 /**
  * What the payment sheet does about Checkout: a buyer must not be able to pay an open Checkout Session and the sheet's subscription for the
- * same price. An open session of the kit for the price is expired, which Stripe documents as no longer payable; a completed one means the
- * price is bought. Whatever cannot be read or expired rejects, and the sheet then hands out nothing.
+ * same price, or for two prices of one price group. An open session of the kit for any of these prices is expired, which Stripe
+ * documents as no longer payable; a completed one means the price is bought. Whatever cannot be read or expired rejects, and the sheet then hands out nothing.
  */
 import { SESSION_LOOKBACK_SECONDS } from '../checkout/one-session.js';
 import type { SubscriptionSheetStripeClient } from './subscription-types.js';
@@ -13,6 +13,10 @@ export interface CloseCheckoutInput {
   readonly stripe: Pick<SubscriptionSheetStripeClient, 'checkout' | 'subscriptions'>;
   readonly customer: string;
   readonly priceId: string;
+  /** The other prices of the price's group: their sessions are closed and checked too. */
+  readonly groupmates?: readonly string[];
+  /** Gives back the claim of a closed session when the sheet takes no trial for this price. */
+  readonly release?: ((claimId: string | undefined) => Promise<void>) | undefined;
   /** True when the sheet is about to make a subscription with the price's trial: a trial of an expired session then stays claimed. */
   readonly takeTrial: boolean;
   /** The clock, in milliseconds; the sessions of the last two days are read. */
@@ -32,13 +36,14 @@ export type CloseCheckoutOutcome =
 
 export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseCheckoutOutcome> {
   const { stripe, customer, priceId } = input;
+  const group = [priceId, ...(input.groupmates ?? [])];
   const sessions = async () =>
     (
       await stripe.checkout.sessions.list({
         customer,
         created: { gte: Math.floor((input.now ?? Date.now)() / 1000) - SESSION_LOOKBACK_SECONDS },
       })
-    ).filter((session) => session.metadata?.['kitPriceId'] === priceId);
+    ).filter((session) => group.includes(session.metadata?.['kitPriceId'] ?? ''));
   // The sessions are read first: a payment that completes between the two reads shows as a completed session without its subscription.
   const found = await sessions();
   const subscriptions = await stripe.subscriptions.list({ customer, price: priceId });
@@ -54,7 +59,10 @@ export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseChe
       typeof session.subscription === 'string'
         ? await stripe.subscriptions.retrieve(session.subscription)
         : null;
-    if (read === null || (read.priceIds.includes(priceId) && !ENDED.has(read.status))) {
+    if (
+      read === null ||
+      (read.priceIds.some((price) => group.includes(price)) && !ENDED.has(read.status))
+    ) {
       return { paid: true };
     }
   }
@@ -74,6 +82,9 @@ export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseChe
       const status = (await sessions()).find((s) => s.id === session.id)?.status;
       if (status === 'complete') return { paid: true };
       if (status !== 'expired') throw error;
+    }
+    if (!input.takeTrial && session.metadata?.['trialPriceId'] !== undefined) {
+      await input.release?.(session.metadata['trialClaimId'] || undefined).catch(() => undefined);
     }
   }
   return { paid: false, trialTaken, trialClaimId, subscriptions };

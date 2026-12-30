@@ -11,8 +11,8 @@ export function groupTrial(
   priceId: string,
   mates: readonly string[],
 ): {
-  claim(claimId: string): Promise<boolean>;
-  release(claimId: string | undefined): Promise<void>;
+  claim: (claimId: string) => Promise<boolean>;
+  release: (claimId: string | undefined) => Promise<void>;
 } {
   const group = [priceId, ...mates].sort();
   return {
