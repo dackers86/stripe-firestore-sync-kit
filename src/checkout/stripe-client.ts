@@ -70,6 +70,36 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
         (await everyPage(stripe.subscriptions.list({ ...params, status: 'all', limit: 100 }))).map(
           (s) => ({ id: s.id, status: s.status }),
         ),
+      firstPayment: async (id) => {
+        const s = await stripe.subscriptions.retrieve(id, {
+          expand: ['latest_invoice.payment_intent'],
+        });
+        const invoice = s.latest_invoice;
+        const intent =
+          typeof invoice === 'object' && invoice !== null
+            ? (invoice as { payment_intent?: unknown }).payment_intent
+            : null;
+        const status =
+          typeof intent === 'object' && intent !== null
+            ? (intent as { status?: unknown }).status
+            : null;
+        return { created: s.created, paymentStatus: typeof status === 'string' ? status : null };
+      },
+      cancelUnpaid: async (id) => {
+        const s = await stripe.subscriptions.retrieve(id, {
+          expand: ['latest_invoice.payment_intent'],
+        });
+        const invoice = s.latest_invoice;
+        const intent =
+          typeof invoice === 'object' && invoice !== null
+            ? (invoice as { payment_intent?: unknown }).payment_intent
+            : null;
+        if (s.status !== 'incomplete' || typeof intent !== 'object' || intent === null)
+          throw new Error('the subscription is not waiting for a first payment');
+        // Stripe refuses this once the payment has started, and then the subscription stays.
+        await stripe.paymentIntents.cancel((intent as { id: string }).id);
+        await stripe.subscriptions.cancel(id);
+      },
     },
     customers: {
       create: (params, options) => stripe.customers.create(params, options),

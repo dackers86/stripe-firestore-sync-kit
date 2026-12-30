@@ -95,6 +95,18 @@ export interface StripeClient {
       readonly customer: string;
       readonly price: string;
     }): Promise<readonly { readonly id: string; readonly status: string }[]>;
+    /**
+     * Optional. Reads a subscription that waits for its first payment: when it was made (seconds since 1970) and the status of the payment of its first
+     * invoice (Stripe's payment intent status), or null when there is none. Used only with `cancelAbandonedAfterMinutes`.
+     */
+    firstPayment?(
+      id: string,
+    ): Promise<{ readonly created: number; readonly paymentStatus: string | null }>;
+    /**
+     * Optional. Cancels a subscription whose first payment was never started: the payment is cancelled first, which Stripe refuses once the buyer has
+     * started to pay, and only then the subscription. Used only with `cancelAbandonedAfterMinutes`.
+     */
+    cancelUnpaid?(id: string): Promise<void>;
   };
   readonly customers: {
     create(

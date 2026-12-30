@@ -174,6 +174,7 @@ const NOT_EVENT_TYPES = new Set([
   'data.tiers',
   'data.currency_options',
   'latest_invoice.confirmation_secret',
+  'latest_invoice.payment_intent',
 ]);
 
 /** Every quoted string of the shape `word.word` (more dots allowed) in the source files, so a type that a builder registers behind an optional gate cannot be missed. */
