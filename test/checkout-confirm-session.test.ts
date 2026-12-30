@@ -8,7 +8,12 @@ import {
 } from '../src/checkout/confirm-session.js';
 import { createMemoryCustomerStore } from '../src/checkout/memory-store.js';
 import { createMemoryErasedStore } from '../src/erasure/erased-memory-store.js';
-import type { PaymentIntentObject, PaymentState, SessionObject } from '../src/payments/types.js';
+import type {
+  NoCostSessionObject,
+  PaymentIntentObject,
+  PaymentState,
+  SessionObject,
+} from '../src/payments/types.js';
 import { createMemorySubscriptionStore } from '../src/subscriptions/memory-store.js';
 import type { SubscriptionSnapshot } from '../src/subscriptions/types.js';
 
@@ -336,6 +341,105 @@ describe('createCheckoutConfirmation with a one-off payment session', () => {
     await expect(
       createCheckoutConfirmation({ ...open.options, payments: open.payments })(ask),
     ).resolves.toEqual({ ok: false, code: 'session_not_complete' });
+  });
+
+  describe('an order with nothing to pay', () => {
+    const free = (over: Partial<NoCostSessionObject> = {}): NoCostSessionObject => ({
+      id: 'cs_test_1',
+      status: 'complete',
+      payment_status: 'no_payment_required',
+      payment_intent: null,
+      amount_total: 0,
+      currency: 'usd',
+      livemode: false,
+      created: 1_700_000_000,
+      customer: 'cus_test_1',
+      metadata: { firebaseUid: 'user_1' },
+      ...over,
+    });
+    async function freeSetup(fetchedSession: NoCostSessionObject | null = free()) {
+      const set = await paymentSetup({ session: paid({ payment_intent: null }) });
+      const fetched: string[] = [];
+      const payments: ConfirmPaymentOptions = {
+        ...set.payments,
+        stripe: {
+          ...set.payments.stripe,
+          ...(fetchedSession === null
+            ? {}
+            : {
+                noCostSessions: {
+                  retrieve: (id: string) => {
+                    fetched.push(id);
+                    return Promise.resolve(fetchedSession);
+                  },
+                },
+              }),
+        },
+      };
+      return { ...set, payments, fetched };
+    }
+
+    it('stores the record the webhook writes, under the session id, and answers ok', async () => {
+      const { options, payments, written, fetched, logs } = await freeSetup();
+      const answer = await createCheckoutConfirmation({ ...options, payments })(ask);
+      expect(answer).toEqual({ ok: true, paymentId: 'cs_test_1' });
+      expect(fetched).toEqual(['cs_test_1']);
+      expect(written.get('cs_test_1')).toEqual({
+        status: 'succeeded',
+        amount: 0,
+        currency: 'usd',
+        firebaseUid: 'user_1',
+        customerId: 'cus_test_1',
+        created: 1_700_000_000,
+        observedAt: 1_700_000_500_000,
+        failureCode: null,
+      });
+      expect(logs).toEqual([{ code: 'session_confirmed' }]);
+    });
+
+    it('stays not_synced when the payment client cannot fetch a session', async () => {
+      const { options, payments, written } = await freeSetup(null);
+      await expect(createCheckoutConfirmation({ ...options, payments })(ask)).resolves.toEqual({
+        ok: false,
+        code: 'not_synced',
+      });
+      expect(written.size).toBe(0);
+    });
+
+    it.each([
+      ['something still to pay', { amount_total: 500, payment_status: 'unpaid' }],
+      ['a PaymentIntent', { payment_intent: 'pi_test_0001' }],
+      ['not complete', { status: 'open' }],
+    ])('writes nothing when the fetched session has %s', async (_name, over) => {
+      const { options, payments, written } = await freeSetup(free(over));
+      await expect(createCheckoutConfirmation({ ...options, payments })(ask)).resolves.toEqual({
+        ok: false,
+        code: 'not_synced',
+      });
+      expect(written.size).toBe(0);
+    });
+
+    it('refuses a session of the other mode or of another customer, and writes nothing', async () => {
+      const live = await freeSetup(free({ livemode: true }));
+      await expect(
+        createCheckoutConfirmation({ ...live.options, payments: live.payments })(ask),
+      ).resolves.toMatchObject({ ok: false });
+      const other = await freeSetup(free({ customer: 'cus_test_2' }));
+      await expect(
+        createCheckoutConfirmation({ ...other.options, payments: other.payments })(ask),
+      ).resolves.toEqual({ ok: false, code: 'session_not_found' });
+      expect(live.written.size + other.written.size).toBe(0);
+    });
+
+    it('refuses an erased user and writes nothing', async () => {
+      const { options, payments, written, erased } = await freeSetup();
+      await erased.mark('user_1');
+      await expect(createCheckoutConfirmation({ ...options, payments })(ask)).resolves.toEqual({
+        ok: false,
+        code: 'user_erased',
+      });
+      expect(written.size).toBe(0);
+    });
   });
 
   it('still confirms a subscription session when the option is given', async () => {
