@@ -78,6 +78,19 @@ console.log(counts); // written, unchanged, user_not_found, claims_too_large, su
 - **A user with no stored subscription** gets no claim. Any value under `claimName` is removed, whoever set it.
 - **Do not write the user ids to a log.** Keep the counts only. Listing users is [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/manage-users#list_all_users) work that this function does not do for you.
 
+## Tag existing customers
+
+For an app that turns `customerMetadata` on after it already has customers, `scripts/tag-customers.mjs` (in the repository, not in the package) adds the missing entries to the customers in the kit's customer mapping. It is run by hand from a clone of this repository (`npm ci`, then `npm run build`).
+
+It walks the mapping, never Stripe's customer list, so a customer the kit never mapped is not reached. It sends only the keys a customer lacks. A key that is there with another value is left as it is and counted as `differing value`, for you to decide. It prints counts only.
+
+1. Make a [restricted key](https://docs.stripe.com/keys) for this job: Customers **Read** for the dry run, Customers **Write** for the write run, nothing else. Delete it afterwards.
+2. Sign in so that the script can read your project's Firestore (application default credentials), and put the key in the `STRIPE_API_KEY` environment variable. It is never passed as an argument.
+3. Run the dry run, which only reads: `node scripts/tag-customers.mjs --project <project id> --metadata '{"app":"mine"}'`
+4. Read the counts, then run the same command with `--write`.
+
+Do this in a test project with a test key first. With a live key the script stops before any call unless you also pass `--allow-live`. Use `--collection` if your customer store does not use `stripeCustomers`. The run stops at the first rate limit answer, or when the key is refused; run it again, with the `--start-after` value it prints to skip what is done. Customers that are already tagged are not written again. Afterwards, follow the installation guide's order of steps for subscriptions stored before the tag.
+
 ## Find deleted users that are still billed
 
 A user-deleted event that is dropped (no retry on the trigger, a fault longer than the retry window) and a bulk `deleteUsers` (which fires no event) leave the user's customer mapping and Stripe subscriptions in place, so the deleted user goes on being billed. `createDeletedUsersCheck` finds them. Run it from trusted server code, for example a scheduled function or a script:
