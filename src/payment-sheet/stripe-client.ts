@@ -22,7 +22,13 @@ export function createPaymentSheetStripeClient(
   return withKeyMode(secretKey, {
     customers: {
       create: (params, options) => stripe.customers.create(params, options),
-      retrieve: async (id) => ({ deleted: (await stripe.customers.retrieve(id)).deleted === true }),
+      retrieve: async (id) => {
+        const customer = await stripe.customers.retrieve(id);
+        return customer.deleted === true
+          ? { deleted: true }
+          : { deleted: false, email: customer.email };
+      },
+      update: (id, params) => stripe.customers.update(id, { email: params.email }),
       search: async (params) => {
         const found = await stripe.customers.search(params);
         return {
