@@ -192,7 +192,7 @@ describe('Checkout first, then the payment sheet', () => {
     expect(await trials.claim(UID, PRICE, 'claim_test')).toBe(false);
   });
 
-  it('gives back the claim it took from Checkout when the sheet then fails to create', async () => {
+  it('gives back the claim it took from Checkout when Stripe rejects the sheet create', async () => {
     const trials = createMemoryTrialStore();
     const t = setup(
       {},
@@ -203,8 +203,8 @@ describe('Checkout first, then the payment sheet', () => {
     );
     await t.web();
     (t.sheetClient.subscriptions as { create: unknown }).create = () =>
-      Promise.reject(new Error('stripe down'));
-    expect(await t.app()).toMatchObject({ ok: false, code: 'upstream_error' });
+      Promise.reject(Object.assign(new Error('bad request'), { statusCode: 400 }));
+    expect(await t.app()).toMatchObject({ ok: false, code: 'upstream_rejected' });
     expect(await trials.claim(UID, PRICE, 'claim_next')).toBe(true);
   });
 });
