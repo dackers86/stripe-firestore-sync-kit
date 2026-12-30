@@ -99,30 +99,61 @@ describe('createStripeClient: the Checkout Sessions of a customer', () => {
 });
 
 describe('createStripeClient: a subscription waiting for its first payment', () => {
-  const waiting = (status: unknown) => ({
+  /** A subscription as Stripe answers it now: the payments of the invoice are listed, the invoice carries no payment intent. */
+  const waiting = (payments: unknown[], status = 'incomplete') => ({
     id: 'sub_fake1',
-    status: 'incomplete',
+    status,
     created: 1_700_000_000,
-    latest_invoice: { id: 'in_1', payment_intent: status },
+    latest_invoice: { id: 'in_1', payments: { data: payments } },
   });
+  const open = (intent: unknown) => ({
+    status: 'open',
+    payment: { type: 'payment_intent', payment_intent: intent },
+  });
+  const sdkWith = (subscription: unknown, intentStatus: string | null, cancels: string[] = []) => {
+    const retrieve = vi.fn().mockResolvedValue(subscription);
+    sdk.resources['subscriptions'] = {
+      retrieve,
+      cancel: vi.fn(() => {
+        cancels.push('subscription');
+        return Promise.resolve({});
+      }),
+    };
+    sdk.resources['paymentIntents'] = {
+      retrieve: vi.fn().mockResolvedValue({ status: intentStatus }),
+      cancel: vi.fn((id: string) => {
+        cancels.push(id);
+        return Promise.resolve({});
+      }),
+    };
+    return retrieve;
+  };
 
-  it('reads when it was made and the status of the payment of its first invoice', async () => {
-    const retrieve = vi.fn().mockResolvedValue(waiting({ id: 'pi_1', status: 'processing' }));
-    sdk.resources['subscriptions'] = { retrieve };
+  it('reads when it was made and the status of the open payment of its first invoice', async () => {
+    const retrieve = sdkWith(waiting([open('pi_1')]), 'processing');
     const read = await createStripeClient(TEST_KEY).subscriptions.firstPayment?.('sub_fake1');
-    expect(retrieve).toHaveBeenCalledWith('sub_fake1', {
-      expand: ['latest_invoice.payment_intent'],
-    });
+    expect(retrieve).toHaveBeenCalledWith('sub_fake1', { expand: ['latest_invoice.payments'] });
     expect(read).toEqual({ created: 1_700_000_000, paymentStatus: 'processing' });
   });
 
-  it('answers no payment when the invoice has none or was not expanded', async () => {
+  it('reads an intent that Stripe sent expanded, too', async () => {
+    sdkWith(waiting([open({ id: 'pi_1' })]), 'requires_payment_method');
+    expect(await createStripeClient(TEST_KEY).subscriptions.firstPayment?.('sub_fake1')).toEqual({
+      created: 1_700_000_000,
+      paymentStatus: 'requires_payment_method',
+    });
+  });
+
+  it('answers no payment when there is no open payment intent, or more than one, or the invoice was not expanded', async () => {
     for (const found of [
-      waiting(null),
-      { ...waiting(null), latest_invoice: 'in_1' },
-      { ...waiting(null), latest_invoice: null },
+      waiting([]),
+      waiting([{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_1' } }]),
+      waiting([{ status: 'open', payment: { type: 'charge', charge: 'ch_1' } }]),
+      waiting([open('pi_1'), open('pi_2')]),
+      { ...waiting([]), latest_invoice: 'in_1' },
+      { ...waiting([]), latest_invoice: null },
     ]) {
-      sdk.resources['subscriptions'] = { retrieve: vi.fn().mockResolvedValue(found) };
+      sdkWith(found, 'requires_payment_method');
       expect(await createStripeClient(TEST_KEY).subscriptions.firstPayment?.('sub_fake1')).toEqual({
         created: 1_700_000_000,
         paymentStatus: null,
@@ -130,43 +161,45 @@ describe('createStripeClient: a subscription waiting for its first payment', () 
     }
   });
 
-  it('cancels the payment first and the subscription after it', async () => {
+  it('cancels the payment first and the subscription after it, when nobody started to pay', async () => {
     const order: string[] = [];
-    sdk.resources['subscriptions'] = {
-      retrieve: vi
-        .fn()
-        .mockResolvedValue(waiting({ id: 'pi_1', status: 'requires_payment_method' })),
-      cancel: vi.fn(() => {
-        order.push('subscription');
-        return Promise.resolve({});
-      }),
-    };
-    sdk.resources['paymentIntents'] = {
-      cancel: vi.fn((id: string) => {
-        order.push(id);
-        return Promise.resolve({});
-      }),
-    };
+    sdkWith(waiting([open('pi_1')]), 'requires_payment_method', order);
     await createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1');
     expect(order).toEqual(['pi_1', 'subscription']);
   });
 
-  it('leaves the subscription when Stripe refuses to cancel the payment, or when it is not waiting', async () => {
-    const cancel = vi.fn();
-    sdk.resources['subscriptions'] = {
-      retrieve: vi.fn().mockResolvedValue(waiting({ id: 'pi_1', status: 'processing' })),
-      cancel,
-    };
-    sdk.resources['paymentIntents'] = { cancel: vi.fn().mockRejectedValue(new Error('refused')) };
-    await expect(
-      createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1'),
-    ).rejects.toThrow('refused');
-    for (const found of [{ ...waiting({ id: 'pi_1' }), status: 'active' }, waiting(null)]) {
-      sdk.resources['subscriptions'] = { retrieve: vi.fn().mockResolvedValue(found), cancel };
+  it('cancels nothing when the payment has been started meanwhile, including a buyer who is acting', async () => {
+    for (const status of ['requires_action', 'processing', 'requires_confirmation', 'succeeded']) {
+      const order: string[] = [];
+      sdkWith(waiting([open('pi_1')]), status, order);
+      await expect(
+        createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1'),
+      ).rejects.toThrow('has been started');
+      expect(order, status).toEqual([]);
+    }
+  });
+
+  it('cancels nothing when the subscription is no longer incomplete or has no open payment', async () => {
+    for (const found of [waiting([open('pi_1')], 'active'), waiting([])]) {
+      const order: string[] = [];
+      sdkWith(found, 'requires_payment_method', order);
       await expect(
         createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1'),
       ).rejects.toThrow('not waiting for a first payment');
+      expect(order).toEqual([]);
     }
-    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('leaves the subscription when Stripe refuses to cancel the payment', async () => {
+    const order: string[] = [];
+    sdkWith(waiting([open('pi_1')]), 'requires_payment_method', order);
+    sdk.resources['paymentIntents'] = {
+      retrieve: vi.fn().mockResolvedValue({ status: 'requires_payment_method' }),
+      cancel: vi.fn().mockRejectedValue(new Error('refused')),
+    };
+    await expect(
+      createStripeClient(TEST_KEY).subscriptions.cancelUnpaid?.('sub_fake1'),
+    ).rejects.toThrow('refused');
+    expect(order).toEqual([]);
   });
 });

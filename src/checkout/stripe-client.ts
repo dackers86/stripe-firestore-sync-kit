@@ -71,33 +71,17 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
           (s) => ({ id: s.id, status: s.status }),
         ),
       firstPayment: async (id) => {
-        const s = await stripe.subscriptions.retrieve(id, {
-          expand: ['latest_invoice.payment_intent'],
-        });
-        const invoice = s.latest_invoice;
-        const intent =
-          typeof invoice === 'object' && invoice !== null
-            ? (invoice as { payment_intent?: unknown }).payment_intent
-            : null;
-        const status =
-          typeof intent === 'object' && intent !== null
-            ? (intent as { status?: unknown }).status
-            : null;
-        return { created: s.created, paymentStatus: typeof status === 'string' ? status : null };
+        const read = await openPayment(stripe, id);
+        return { created: read.created, paymentStatus: read.status };
       },
       cancelUnpaid: async (id) => {
-        const s = await stripe.subscriptions.retrieve(id, {
-          expand: ['latest_invoice.payment_intent'],
-        });
-        const invoice = s.latest_invoice;
-        const intent =
-          typeof invoice === 'object' && invoice !== null
-            ? (invoice as { payment_intent?: unknown }).payment_intent
-            : null;
-        if (s.status !== 'incomplete' || typeof intent !== 'object' || intent === null)
+        // The status is read again just before: only a payment nobody started is cancelled, and Stripe itself refuses a payment that has begun.
+        const read = await openPayment(stripe, id);
+        if (read.subscriptionStatus !== 'incomplete' || read.intentId === null)
           throw new Error('the subscription is not waiting for a first payment');
-        // Stripe refuses this once the payment has started, and then the subscription stays.
-        await stripe.paymentIntents.cancel((intent as { id: string }).id);
+        if (read.status !== 'requires_payment_method')
+          throw new Error('the first payment has been started');
+        await stripe.paymentIntents.cancel(read.intentId);
         await stripe.subscriptions.cancel(id);
       },
     },
@@ -138,4 +122,38 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
       },
     },
   });
+}
+
+/**
+ * Reads a subscription and the payment intent of its first invoice. Stripe lists the payments of an invoice (`payments`, expanded here) and no longer
+ * puts the payment intent on the invoice itself; the intent is then read by its id. `status` is null when the invoice has no open payment intent.
+ */
+async function openPayment(
+  stripe: Stripe,
+  id: string,
+): Promise<{
+  readonly created: number;
+  readonly subscriptionStatus: string;
+  readonly intentId: string | null;
+  readonly status: string | null;
+}> {
+  const subscription = await stripe.subscriptions.retrieve(id, {
+    expand: ['latest_invoice.payments'],
+  });
+  const invoice = subscription.latest_invoice;
+  const open =
+    typeof invoice === 'object' && invoice !== null
+      ? (invoice.payments?.data ?? []).filter(
+          (p) => p.status === 'open' && p.payment.type === 'payment_intent',
+        )
+      : [];
+  const only = open.length === 1 ? open[0]?.payment.payment_intent : undefined;
+  const intentId = typeof only === 'string' ? only : (only?.id ?? null);
+  const intent = intentId === null ? null : await stripe.paymentIntents.retrieve(intentId);
+  return {
+    created: subscription.created,
+    subscriptionStatus: subscription.status,
+    intentId,
+    status: intent?.status ?? null,
+  };
 }
