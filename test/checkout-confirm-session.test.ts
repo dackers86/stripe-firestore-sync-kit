@@ -397,6 +397,17 @@ describe('createCheckoutConfirmation with a one-off payment session', () => {
       expect(logs).toEqual([{ code: 'session_confirmed' }]);
     });
 
+    it('refuses a session with no user id, or with another user id, and writes nothing', async () => {
+      for (const metadata of [null, {}, { firebaseUid: 'user_2' }]) {
+        const { options, payments, written } = await freeSetup(free({ metadata }));
+        await expect(createCheckoutConfirmation({ ...options, payments })(ask)).resolves.toEqual({
+          ok: false,
+          code: 'session_not_found',
+        });
+        expect(written.size).toBe(0);
+      }
+    });
+
     it('stays not_synced when the payment client cannot fetch a session', async () => {
       const { options, payments, written } = await freeSetup(null);
       await expect(createCheckoutConfirmation({ ...options, payments })(ask)).resolves.toEqual({

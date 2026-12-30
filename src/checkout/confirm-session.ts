@@ -243,6 +243,7 @@ export function createCheckoutConfirmation(
       if (fetchedSession.id !== sessionId || fetchedSession.customer !== customer) {
         return 'session_not_found';
       }
+      if (fetchedSession.metadata?.['firebaseUid'] !== uid) return 'session_not_found';
       const state = noCostStateOf(fetchedSession, uid, observedAt);
       if (state === undefined) return 'not_synced';
       if (await isErased(options.sync.erased, uid)) return 'user_erased';
