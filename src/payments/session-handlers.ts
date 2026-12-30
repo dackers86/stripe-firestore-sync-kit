@@ -30,8 +30,8 @@ export interface SessionHandlersInput {
   readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
   /**
    * Optional. The same `customerMetadata` the checkout functions and the subscription sync use, for two apps that share one Stripe account. When set, a
-   * session is recorded, and its trial claim given back, only when its customer carries every one of these entries exactly; any other is skipped as
-   * `not_own_customer`. The client must then provide `customers.retrieve` (`createSessionStripeClient` does).
+   * session is recorded only when its customer carries every one of these entries exactly; any other is skipped as `not_own_customer`, and its trial claim
+   * is still given back when the session carries a claim id (`trialClaimId`). The client must then provide `customers.retrieve` (`createSessionStripeClient` does).
    */
   readonly customerMetadata?: CustomerMetadata;
   /**
@@ -92,6 +92,13 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
     let claim:
       | { readonly uid: string; readonly priceId: string; readonly claimId: string | undefined }
       | undefined;
+    /** The trial claim the expired session carries, or nothing when its metadata names no price. */
+    const claimOf = (uid: string, metadata: unknown) => {
+      const held = metadata as Partial<Record<string, string>> | null | undefined;
+      const priceId = held?.['trialPriceId'];
+      if (typeof priceId !== 'string' || !PRICE_ID.test(priceId)) return undefined;
+      return { uid, priceId, claimId: held?.['trialClaimId'] || undefined };
+    };
     /** One attempt: the revision, then the fetch, then the write. */
     const syncOnce = async () => {
       const revision = await input.sessions.revision(id); // read before the fetch
@@ -105,12 +112,14 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
         'firebaseUid'
       ];
       if (!isUserId(uid)) return { skipped: 'no_user_id' };
-      if (isOwn !== undefined && !(await isOwn(session.customer)))
+      if (isOwn !== undefined && !(await isOwn(session.customer))) {
+        // A customer that is deleted or lost its entries: nothing is recorded, but an expired session made nothing, so its claim goes back.
+        // Only a claim id finds it in this app's trial store: without one, another app's session could free a claim of this app.
+        const carried = claimOf(uid, session.metadata);
+        if (carried?.claimId !== undefined && !(await isErased(input.erased, uid))) claim = carried;
         return { skipped: 'not_own_customer' };
+      }
       if (await isErased(input.erased, uid)) return { skipped: 'user_erased' };
-      const trialPrice = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
-        'trialPriceId'
-      ];
       const state: SessionState = {
         status: 'expired',
         mode: session.mode,
@@ -121,12 +130,7 @@ export function createSessionHandlers(input: SessionHandlersInput): Record<strin
       };
       const written = await input.sessions.apply(id, state, revision);
       if (written === 'conflict') return written;
-      if (typeof trialPrice === 'string' && PRICE_ID.test(trialPrice)) {
-        const held = (session.metadata as Partial<Record<string, string>> | null | undefined)?.[
-          'trialClaimId'
-        ];
-        claim = { uid, priceId: trialPrice, claimId: held === '' ? undefined : held };
-      }
+      claim = claimOf(uid, session.metadata);
       return undefined;
     };
     const answer = await retryOnConflict(syncOnce);
