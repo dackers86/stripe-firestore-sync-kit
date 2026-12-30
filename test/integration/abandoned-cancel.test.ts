@@ -2,7 +2,7 @@ import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STRIPE_API_VERSION, createStripeClient } from '../../src/checkout/stripe-client.js';
 import { TAG_KEY, createCleanup, integrationKey, runTag, waitFor } from './support.js';
-import { ifOwned, owned } from './own.js';
+import { belongsTo, claim, ifOwned, owned } from './own.js';
 
 const key = integrationKey();
 
@@ -105,15 +105,18 @@ describe.skipIf(key === undefined)('abandoned subscription cancel: Stripe test A
       sepa_debit: { iban: 'DE89370400440532013000' },
       billing_details: { name: 'Test Buyer', email: 'buyer@example.com' },
     });
-    await stripe.paymentIntents.confirm(intent, {
-      payment_method: method.id,
-      mandate_data: {
-        customer_acceptance: {
-          type: 'online',
-          online: { ip_address: '127.0.0.1', user_agent: 'kit integration test' },
+    await stripe.paymentIntents.confirm(
+      await claim(stripe.paymentIntents, intent, belongsTo(customer)),
+      {
+        payment_method: method.id,
+        mandate_data: {
+          customer_acceptance: {
+            type: 'online',
+            online: { ip_address: '127.0.0.1', user_agent: 'kit integration test' },
+          },
         },
       },
-    });
+    );
     await waitFor(
       async () =>
         (await stripe.subscriptions.retrieve(sub.id)).status === 'active' ? true : undefined,
