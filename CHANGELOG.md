@@ -6,6 +6,7 @@ Notable changes to this repository, newest first.
 
 ### Added
 
+- `createSubscriptionSheet` takes an optional `automaticTax` (#970), off by default: with `true` each subscription is created with Stripe automatic tax turned on. A customer without an address Stripe can tax is refused with the new code `tax_location_invalid`, and no trial claim is left taken. With it off the create request and its idempotency key are unchanged. The one-off sheet has no tax setting.
 - `createPaymentSheet` and `createSubscriptionSheet` take the optional `customerEmail` function (#953), the same setting as Checkout: a customer a sheet makes gets the metadata first and the email by an update, only when it has none, and a failed update never stops the sheet. The sheets' Stripe clients gain `customers.update`, and `customers.retrieve` now also answers the email. Without it nothing changes.
 - `createFlagHandlers` and `createSessionHandlers` take the optional `customerMetadata` (#947): with it, another app's refund, dispute or expired session on a shared Stripe account is skipped as `not_own_customer` instead of being waited for or stored.
 - A one-off payment carries the price id and the quantity in its metadata (#952), from the payment sheet and from Checkout in payment mode, and the payment document keeps them as the optional fields `priceId` and `quantity`. A payment made before this has neither. For a Checkout price with `adjustableQuantity` the metadata and the document have no quantity, because the buyer can change it.
