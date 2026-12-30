@@ -4,6 +4,7 @@ import { groupTrial } from '../checkout/group-trials.js';
 import {
   checkedPriceGroups,
   checkedQuantities,
+  type CustomerEmail,
   groupmates,
   ensureCustomer,
   isMissingCustomer,
@@ -93,6 +94,13 @@ export interface SubscriptionSheetConfigInput {
   /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
   readonly customerMetadata?: CustomerMetadata;
   /**
+   * Optional. Decides the email of a customer this function creates: it gets the user id and answers an email address, or nothing for a customer with no
+   * email. The customer is made with the metadata only and the email is then set by an update, only when the customer has none; a failed update never stops
+   * the sheet. It is asked only when a customer is made, and an email is never used to find or link a customer. An answer that is not an email address, or a
+   * function that fails, answers `upstream_error` before Stripe is called. Give it the same function as the Checkout config.
+   */
+  readonly customerEmail?: CustomerEmail;
+  /**
    * Optional. The erased-user store the erasure writes to. A user it marks is refused with `user_erased`, before anything is made and again before
    * anything is handed out, so a sign-in token issued before the erasure cannot start a payment. Without it nobody is refused for this.
    */
@@ -159,6 +167,8 @@ export function defineSubscriptionSheetConfig(
     prices[id] = mode;
   }
   assertErasedStore(input.erased);
+  if (input.customerEmail !== undefined && typeof input.customerEmail !== 'function')
+    throw new TypeError('customerEmail must be a function');
   const customerMetadata = checkedCustomerMetadata(input.customerMetadata);
   const quantities = checkedQuantities(input.quantities);
   const priceGroups = checkedPriceGroups(input.priceGroups);
