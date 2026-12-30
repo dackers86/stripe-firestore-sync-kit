@@ -5,6 +5,7 @@ import {
   parseCheckoutOptions,
   parseConfirmSettings,
   parseWebhookSettings,
+  unknownSwitchValues,
   type RawSettings,
 } from '../../src/kit/settings.js';
 
@@ -216,3 +217,36 @@ function refusedCheckout(change: Record<string, unknown>): KitSettingError {
   }
   throw new Error('the switch was accepted');
 }
+
+describe('unknownSwitchValues', () => {
+  it('names nothing when the switches are unset, empty, on, off or a valid cap', () => {
+    expect(unknownSwitchValues({})).toEqual([]);
+    expect(
+      unknownSwitchValues({
+        ENABLE_CONFIRM_CHECKOUT: ' On ',
+        ENABLE_SCHEDULED_BACKFILL: 'off',
+        WEBHOOK_MAX_INSTANCES: '12',
+      }),
+    ).toEqual([]);
+    expect(
+      unknownSwitchValues({ ENABLE_SCHEDULED_BACKFILL: '', WEBHOOK_MAX_INSTANCES: '  ' }),
+    ).toEqual([]);
+  });
+
+  it('names a switch with a value the kit does not know, never the value', () => {
+    const named = unknownSwitchValues({
+      ENABLE_CONFIRM_CHECKOUT: 'yes',
+      ENABLE_SCHEDULED_BACKFILL: 'true',
+      WEBHOOK_MAX_INSTANCES: 'abc',
+    });
+    expect(named).toEqual([
+      'ENABLE_CONFIRM_CHECKOUT',
+      'ENABLE_SCHEDULED_BACKFILL',
+      'WEBHOOK_MAX_INSTANCES',
+    ]);
+    expect(unknownSwitchValues({ WEBHOOK_MAX_INSTANCES: '0' })).toEqual(['WEBHOOK_MAX_INSTANCES']);
+    expect(unknownSwitchValues({ WEBHOOK_MAX_INSTANCES: '1000' })).toEqual([
+      'WEBHOOK_MAX_INSTANCES',
+    ]);
+  });
+});

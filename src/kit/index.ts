@@ -22,7 +22,12 @@ import {
   stripeApiKey,
   stripeWebhookSecret,
 } from './params.js';
-import { backfillEnabled, confirmCheckoutEnabled, webhookInstanceCap } from './settings.js';
+import {
+  backfillEnabled,
+  confirmCheckoutEnabled,
+  unknownSwitchValues,
+  webhookInstanceCap,
+} from './settings.js';
 import { severityOf } from './severity.js';
 import { answerWebhook } from './webhook.js';
 
@@ -39,12 +44,20 @@ function database() {
 }
 
 /** Writes an entry at the severity of its code: failures as errors, refusals as warnings, the rest as info. */
-function write(entry: { readonly code?: unknown }): void {
+function write(entry: {
+  readonly code?: unknown;
+  readonly failed?: unknown;
+  readonly setting?: unknown;
+}): void {
   const severity = severityOf(entry);
   if (severity === 'error') error(entry);
   else if (severity === 'warn') warn(entry);
   else info(entry);
 }
+
+// A wrong value of a switch is read as off or unset and never stops a deploy, so each one is named here, at load, without its value.
+for (const setting of unknownSwitchValues(process.env))
+  write({ code: 'unknown_setting_value', setting });
 
 /** The time limit of the webhook function, in seconds. Each Stripe call in a handler is limited to 10 seconds a try, so one call and its retries end inside it. */
 const WEBHOOK_TIMEOUT_SECONDS = 60;

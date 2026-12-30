@@ -36,12 +36,19 @@ const REFUSALS: ReadonlySet<string> = new Set([
   'missing_raw_body',
   'method_not_allowed',
   'body_too_large',
+  'unknown_setting_value',
 ]);
 
 /** The severity of an entry, from its fixed code. An entry with no known code stays at info. */
-export function severityOf(entry: { readonly code?: unknown }): Severity {
+export function severityOf(entry: {
+  readonly code?: unknown;
+  readonly failed?: unknown;
+}): Severity {
   const { code } = entry;
   if (typeof code !== 'string') return 'info';
+  // the summary of a backfill run is a warning when some listed event could not be applied
+  if (code === 'backfill')
+    return typeof entry.failed === 'number' && entry.failed > 0 ? 'warn' : 'info';
   if (FAILURES.has(code)) return 'error';
   return REFUSALS.has(code) ? 'warn' : 'info';
 }
