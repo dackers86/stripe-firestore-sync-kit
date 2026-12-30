@@ -983,6 +983,10 @@ function sessionSeller(
             uid,
             priceId,
             groupmates: groupmates(config.priceGroups, priceId),
+            releaseClaim:
+              trials === undefined
+                ? undefined
+                : groupTrial(trials, uid, priceId, groupmates(config.priceGroups, priceId)).release,
             params,
             trial:
               days === undefined || trials === undefined

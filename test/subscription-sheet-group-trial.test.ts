@@ -53,9 +53,9 @@ describe('createSubscriptionSheet: prices held as one', () => {
 });
 
 describe('the guide on the payment sheet and price groups', () => {
-  it('says the sheet uses priceGroups for the trial only', () => {
+  it('says the sheet holds the prices of a group as one', () => {
     const guide = readFileSync('docs/installation-guide.md', 'utf8');
-    expect(guide).toContain('takes `priceGroups` for the trial only');
-    expect(guide).not.toContain('takes the same `priceGroups` option and the same rule');
+    expect(guide).toContain('holds the prices of a group as one too');
+    expect(guide).not.toContain('takes `priceGroups` for the trial only');
   });
 });
