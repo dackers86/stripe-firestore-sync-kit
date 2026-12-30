@@ -37,6 +37,23 @@ describe('createPaymentSheetStripeClient: the key', () => {
 });
 
 describe('createPaymentSheetStripeClient: the calls made through the SDK', () => {
+  it('reads the email of a customer and sets only the email on an update', async () => {
+    const retrieve = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'cus_fake1', email: 'a@example.test', name: 'x' })
+      .mockResolvedValueOnce({ id: 'cus_fake2', deleted: true });
+    const update = vi.fn().mockResolvedValue({ id: 'cus_fake1' });
+    sdk.resources['customers'] = { retrieve, update };
+    const client = createPaymentSheetStripeClient(TEST_KEY);
+    expect(await client.customers.retrieve?.('cus_fake1')).toEqual({
+      deleted: false,
+      email: 'a@example.test',
+    });
+    expect(await client.customers.retrieve?.('cus_fake2')).toEqual({ deleted: true });
+    await client.customers.update?.('cus_fake1', { email: 'b@example.test' });
+    expect(update).toHaveBeenCalledWith('cus_fake1', { email: 'b@example.test' });
+  });
+
   it('passes the customer params and the idempotency key unchanged', async () => {
     const create = vi.fn().mockResolvedValue({ id: 'cus_fake1', extra: 'x' });
     sdk.resources['customers'] = { create };
