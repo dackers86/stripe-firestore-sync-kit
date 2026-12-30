@@ -1,5 +1,7 @@
 # Mobile payment sheet
 
+**App store rules.** Whether your app may sell a digital item or a subscription through a payment sheet depends on the app store and the country. Read [Stripe's guide to digital goods in apps](https://docs.stripe.com/mobile/digital-goods) first. This page gives no legal advice.
+
 The payment sheet function (`createPaymentSheet`) gives a native mobile app what the platform payment sheet needs from a server: a payment intent client secret, an ephemeral key secret and the Stripe customer id. Everything is created on the server, in the mode of the Stripe key: a test-mode key (`sk_test_` or `rk_test_`) makes test objects, and a live key takes real money. It is for one-off payments. A price sold in subscription mode is refused with `price_not_supported`.
 
 ## Set it up
@@ -69,7 +71,14 @@ let sheet = PaymentSheet(paymentIntentClientSecret: clientSecret, configuration:
 - The same user and price twice, such as a double tap: two calls inside the same ten-minute window of the clock, for the same price and amount, make one payment intent and answer the same client secret while it can still be paid. Stripe answers a repeated key with the first response, even after the intent is paid or canceled ([idempotent requests](https://docs.stripe.com/api/idempotent_requests)), so the function reads the intent again, and for one that is `succeeded` or `canceled` it makes a new one: a second purchase of the same item inside the window is a new payment. An intent that is `processing` can still end in a payment, so the function makes no second one and answers `payment_pending`; the app should wait and not report a failed purchase. This needs `paymentIntents.retrieve` on the client; without it the old intent is answered. After ten finished intents for the same user, price and amount in one window, the call answers `upstream_error` until the next window. The payment intent is created with an idempotency key made from a hash of the user, the price, the customer, the amount, the currency and the window, so nothing identifying is sent. A double tap that falls across a window boundary can make a second payment intent; an unconfirmed payment intent charges nothing.
 - The function answers `clientSecret`, `ephemeralKeySecret` and `customerId`, and nothing else. A refusal is one of these codes: `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported`, `payment_pending`, `user_erased`, `upstream_error`, `upstream_rejected`, `live_mode_refused`, `mode_mismatch`. Pass `erased` to refuse a user whose records were erased (see [user-erasure.md](user-erasure.md#a-sign-in-token-from-before-the-erasure)).
 - No card data is handled or stored. A price or payment intent whose mode differs from the key's mode is refused: `live_mode_refused` when the key is in test mode, `mode_mismatch` when it is in live mode.
-- A call creates a new payment intent, except a repeat for the same user, price and amount inside the ten-minute window (see above), which gets the same one. Call it once per payment attempt. The function does no rate limiting: apply it in the caller, for example per user.
+- A call creates a new payment intent, except a repeat for the same user, price and amount inside the ten-minute window (see above), which gets the same one. Call it once per payment attempt. The function does no rate limiting: apply it in the caller, for example per user. An earlier unpaid payment intent for the same user and price is not cancelled when a later one is made: it stays payable at the amount it was made with, so check its status in the Stripe Dashboard if you change or retire a price.
+
+## Not in the sheets
+
+The sheets do not do these. Use Checkout where it offers them, or add them in your own code.
+
+- **Tax.** The sheets do not calculate tax, so a price that your Checkout sessions tax is sold without tax in the app. A one-off payment needs Stripe's tax calculation before its payment intent is made ([tax on a payment intent](https://docs.stripe.com/tax/payment-intent)), which this kit does not make, so one-off sheet payments stay unsupported for tax.
+- **Promotion codes.** A sheet cannot take a promotion code.
 
 ## The Stripe API version of the ephemeral key
 
@@ -105,7 +114,7 @@ Call it from your own server function exactly as shown above for the payment she
 
 - **`intentType`.** `payment` when the first invoice has an amount to pay: the client secret is a payment intent secret, used as in the example above. `setup` when the user gets a trial: the first invoice is free, Stripe starts the subscription as `trialing` and gives a setup intent, and the client secret is that setup intent's secret. The app passes it to the platform's setup intent entry point of the payment sheet (the call differs from the payment intent one; check the SDK reference, which was not checked here).
 - **No access is granted here.** The function writes no entitlement, claim or subscription document. The subscription sync does that when Stripe reports the subscription active (or trialing), as it does for a Checkout subscription.
-- **Beside Checkout.** Before and after it makes or reuses a subscription, the function expires an open Checkout session of the price; one that was paid, or is processing, answers `already_subscribed`, and a list or expiry that fails answers `upstream_error` with no secret. The Stripe client needs `checkout.sessions.list`, `expire` and `update`. While the sheet's subscription is unpaid, Checkout for that price answers `payment_pending` (up to 23 hours): offer the sheet again.
+- **Beside Checkout.** Before and after it makes or reuses a subscription, the function expires an open Checkout session of the price; one that was paid, or is processing, answers `already_subscribed`, and a list or expiry that fails answers `upstream_error` with no secret. The Stripe client needs `checkout.sessions.list`, `expire` and `update`. While the sheet's subscription is unpaid, Checkout for that price answers `payment_pending` for up to 23 hours, the time Stripe takes to expire an incomplete subscription ([subscription statuses](https://docs.stripe.com/billing/subscriptions/overview)). In the app, offer the sheet again. A website has no sheet, so it should tell the user that a purchase of this plan is still being processed and ask them to try again later, instead of offering the plan again.
 - **The same user and price twice.** The function does not make a second subscription while one is waiting. A subscription of that user and price that is `incomplete`, or `trialing` with its setup intent still waiting for the user (Stripe keeps the intent on the subscription after the payment method is set, with status `succeeded`, so only its status tells), is reused, and the call returns a client secret read from it. A user who holds the subscription (`active`, `trialing` with the payment method set, `past_due`, `unpaid` or `paused`) is refused with `already_subscribed`. A canceled or expired subscription does not count. Two calls for the same user and price within ten minutes, before the customer has any subscription to the price, also share an idempotency key, so a double tap makes one subscription (the key changes once a subscription exists, so a new subscription after a cancel is never a replay of the old one).
   - **A double tap on a trial price.** Both calls try to claim the trial. The one that wins creates the subscription. The other, with its claim refused and no subscription of the user yet, looks again up to four times, 0.4 seconds apart, and answers with the first call's subscription, so both taps get the same client secret and no tap fails. If nothing shows up in that time (the trial was claimed by a Checkout session that was never finished, so no subscription is being made), it makes a subscription without the trial, under its own idempotency key.
   - **Limits.** A double tap that falls exactly across a ten-minute boundary of the clock, or a first call that takes longer than the 1.6 seconds the second one waits, can make a second incomplete subscription without a trial. Nothing is charged twice by this: neither is active until the user pays, and once one is paid the other call is refused with `already_subscribed`; an unpaid incomplete subscription expires in Stripe. The function does not cancel it.
@@ -113,6 +122,29 @@ Call it from your own server function exactly as shown above for the payment she
   - **A sheet the user closes.** The trial starts when the subscription is created, which is before the user adds a card. A user who closes the sheet still has a `trialing` subscription, so your access rules treat them as trialing until the trial ends, and their one trial of the price is used. The subscription is created with `trial_settings.end_behavior.missing_payment_method` set to `cancel`, so if no payment method is there when the trial ends, Stripe cancels it and bills nothing ([trials](https://docs.stripe.com/billing/subscriptions/trials)). Subscriptions created by an earlier version do not have this setting. If you pass your own Stripe client, pass `trial_settings` on to Stripe.
 - **Refusals.** The codes of the payment sheet and `already_subscribed`: `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported` (a price sold in payment mode, a one-off, archived or metered price), `already_subscribed`, `user_erased`, `upstream_error`, `upstream_rejected`, `live_mode_refused` and `mode_mismatch`. A price, subscription or key that is not in the mode of the Stripe key is refused.
 - **Incomplete subscriptions expire.** Stripe expires an incomplete subscription if its first invoice is not paid in time; the function does not clean them up.
+
+## After the sheet closes
+
+- **Return address.** On iOS, set `returnURL` on the sheet's configuration. A customer may leave the app to confirm a payment, and the address brings them back ([accept a payment in a mobile app](https://docs.stripe.com/payments/mobile/accept-payment?platform=ios)).
+- **Delayed payment methods.** Some methods take time to pay, and by default the sheet does not show them. When one is used, the sheet's result `completed` does not mean the money has arrived. Unlock access from the payment record the kit stores, once that record shows the payment as paid, and not from the sheet's result.
+- **What to show for each code.** Show the message for the refusal code the function returns:
+
+| Code                                 | What the app shows                                                    |
+| ------------------------------------ | --------------------------------------------------------------------- |
+| `unauthenticated`                    | Ask the user to sign in again.                                        |
+| `invalid_request`                    | A general error. The app may be out of date.                          |
+| `price_not_allowed`                  | The item is not for sale.                                             |
+| `price_not_supported`                | The item is sold on the website, not in the app.                      |
+| `payment_pending`                    | The purchase is being processed. Wait, and do not report a failure.   |
+| `already_subscribed`                 | The user already has this plan (subscription sheet only).             |
+| `user_erased`                        | The account is closed. Nothing is bought.                             |
+| `upstream_error`                     | Try again later.                                                      |
+| `upstream_rejected`                  | Try again later, or contact support.                                  |
+| `live_mode_refused`, `mode_mismatch` | A setup error for the app owner, not the buyer. Show a general error. |
+
+## Manage the subscription from the app
+
+Customers cancel a subscription or change their card in the customer portal. The portal function (`createPortalSession`) returns a portal address for the signed-in user, and its return address must be https: a custom app address is refused. Send the return address to a link the app opens, such as a universal link (a web address that opens the app) or a web page. See the [portal session reference](https://docs.stripe.com/api/customer_portal/sessions/create).
 
 ## Checked
 
