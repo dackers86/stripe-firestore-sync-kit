@@ -93,26 +93,46 @@ The kit sets no region of its own: its functions deploy to the region that the g
 
 Each setting is a text or number parameter of the instance. A list is separated by spaces, so an unset one reads as empty. The names and defaults are those of the kit's parameters; a test checks this table against them.
 
-| Setting                     | Default                                                                                | Format                                                                                                                        | Example                       |
-| --------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `SUBSCRIPTION_PRICE_IDS`    | empty (at least one price is needed here or in `PAYMENT_PRICE_IDS`)                    | price ids, separated by spaces; a price is in one of the two lists only                                                       | `price_123 price_456`         |
-| `PAYMENT_PRICE_IDS`         | empty                                                                                  | price ids for one-time payments, separated by spaces                                                                          | `price_789`                   |
-| `CHECKOUT_SUCCESS_URLS`     | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                                                                           | `https://example.com/done`    |
-| `CHECKOUT_CANCEL_URLS`      | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                                                                           | `https://example.com/cancel`  |
-| `PORTAL_RETURN_URLS`        | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                                                                           | `https://example.com/account` |
-| `PORTAL_CONFIGURATION_ID`   | empty, which leaves the configuration out and uses Stripe's default                    | one portal configuration id from the same mode as the key                                                                     | `bpc_...`                     |
-| `AUTOMATIC_TAX`             | `off`                                                                                  | `on` or `off`: Stripe calculates tax for each checkout                                                                        | `on`                          |
-| `ALLOW_PROMOTION_CODES`     | `off`                                                                                  | `on` or `off`: the buyer can enter a promotion code at checkout                                                               | `on`                          |
-| `EVENT_RETENTION_DAYS`      | `30`                                                                                   | a whole number, 1 to 365: days a webhook event record is kept                                                                 | `30`                          |
-| `CONFIRM_PAYMENTS`          | not set: off                                                                           | `on` or `off`: the confirm function also confirms a one-off payment session; only read when `ENABLE_CONFIRM_CHECKOUT` is `on` | `on`                          |
-| `ENFORCE_APP_CHECK`         | `off`                                                                                  | `on` or `off`                                                                                                                 | `on`                          |
-| `ENABLE_CONFIRM_CHECKOUT`   | not set: no `confirmCheckoutSession` function is deployed                              | `on` adds the callable that confirms a checkout session; anything else leaves it out                                          | `on`                          |
-| `ENABLE_SCHEDULED_BACKFILL` | not set: no scheduled function and no Cloud Scheduler job                              | `on` adds `recoverMissedEvents`, which runs every six hours; anything else leaves it out                                      | `on`                          |
-| `CALLABLE_MAX_INSTANCES`    | `10`                                                                                   | a whole number, 1 to 999                                                                                                      | `10`                          |
-| `WEBHOOK_MAX_INSTANCES`     | not set: the platform's own limit applies                                              | a whole number, 1 to 999; anything else leaves it unset                                                                       | `20`                          |
-| `FUNCTION_DEFAULT_REGION`   | no default in the kit: the install asks, or the instance's `.env` file sets it         | a Google Cloud region                                                                                                         | `us-central1`                 |
+### You must set
+
+These have no working default: a callable function answers `misconfigured` while a price or a page list is empty.
+
+| Setting                  | Default                                                                                | Format                                                                  | Example                       |
+| ------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------- |
+| `SUBSCRIPTION_PRICE_IDS` | empty (at least one price is needed here or in `PAYMENT_PRICE_IDS`)                    | price ids, separated by spaces; a price is in one of the two lists only | `price_123 price_456`         |
+| `PAYMENT_PRICE_IDS`      | empty                                                                                  | price ids for one-time payments, separated by spaces                    | `price_789`                   |
+| `CHECKOUT_SUCCESS_URLS`  | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                     | `https://example.com/done`    |
+| `CHECKOUT_CANCEL_URLS`   | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                     | `https://example.com/cancel`  |
+| `PORTAL_RETURN_URLS`     | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                     | `https://example.com/account` |
+
+### Set when you use this function
+
+Each is off or unset by default; set it only when you use what it names.
+
+| Setting                     | Default                                                                        | Format                                                                                                                        | Example       |
+| --------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `PORTAL_CONFIGURATION_ID`   | empty, which leaves the configuration out and uses Stripe's default            | one portal configuration id from the same mode as the key                                                                     | `bpc_...`     |
+| `AUTOMATIC_TAX`             | `off`                                                                          | `on` or `off`: Stripe calculates tax for each checkout                                                                        | `on`          |
+| `ALLOW_PROMOTION_CODES`     | `off`                                                                          | `on` or `off`: the buyer can enter a promotion code at checkout                                                               | `on`          |
+| `CONFIRM_PAYMENTS`          | not set: off                                                                   | `on` or `off`: the confirm function also confirms a one-off payment session; only read when `ENABLE_CONFIRM_CHECKOUT` is `on` | `on`          |
+| `ENABLE_CONFIRM_CHECKOUT`   | not set: no `confirmCheckoutSession` function is deployed                      | `on` adds the callable that confirms a checkout session; anything else leaves it out                                          | `on`          |
+| `ENABLE_SCHEDULED_BACKFILL` | not set: no scheduled function and no Cloud Scheduler job                      | `on` adds `recoverMissedEvents`, which runs every six hours; anything else leaves it out                                      | `on`          |
+| `ENFORCE_APP_CHECK`         | `off`                                                                          | `on` or `off`                                                                                                                 | `on`          |
+| `FUNCTION_DEFAULT_REGION`   | no default in the kit: the install asks, or the instance's `.env` file sets it | a Google Cloud region                                                                                                         | `us-central1` |
+
+### Tuning
+
+The defaults suit most instances.
+
+| Setting                  | Default                                   | Format                                                        | Example |
+| ------------------------ | ----------------------------------------- | ------------------------------------------------------------- | ------- |
+| `EVENT_RETENTION_DAYS`   | `30`                                      | a whole number, 1 to 365: days a webhook event record is kept | `30`    |
+| `CALLABLE_MAX_INSTANCES` | `10`                                      | a whole number, 1 to 999                                      | `10`    |
+| `WEBHOOK_MAX_INSTANCES`  | not set: the platform's own limit applies | a whole number, 1 to 999; anything else leaves it unset       | `20`    |
 
 `AUTOMATIC_TAX` and `ALLOW_PROMOTION_CODES` turn on the same Checkout option for every price in both lists, and only the checkout function reads them: unset, they are `off`; any other value makes the checkout function answer `misconfigured`, and the portal is not affected.
+
+A wrong value of `ENABLE_CONFIRM_CHECKOUT`, `ENABLE_SCHEDULED_BACKFILL` or `WEBHOOK_MAX_INSTANCES` (for example `true` or `yes` for a switch, which reads as off, or `abc` for the cap, which reads as unset) never stops a deploy, but the function entry writes one warning, `unknown_setting_value`, that names the setting and never its value. Look for it in the logs after a deploy.
 
 The three page lists (`CHECKOUT_SUCCESS_URLS`, `CHECKOUT_CANCEL_URLS` and `PORTAL_RETURN_URLS`) are all required, and so is at least one price: if any of them is empty, both callable functions answer `misconfigured`.
 
