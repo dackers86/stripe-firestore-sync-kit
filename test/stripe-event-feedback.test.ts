@@ -23,7 +23,11 @@ const CALLS: Record<string, { files: string[]; events: string[] }> = {
     events: ['customer.created'],
   },
   'customers.update': {
-    files: ['checkout/stripe-client.ts'],
+    files: [
+      'checkout/stripe-client.ts',
+      'payment-sheet/stripe-client.ts',
+      'payment-sheet/subscription-stripe-client.ts',
+    ],
     events: ['customer.updated'],
   },
   'customers.del': {
