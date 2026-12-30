@@ -77,12 +77,13 @@ describe('Checkout trial days', () => {
     expect(second).toEqual(first);
   });
 
-  it('gives the trial back when Stripe cannot create the session', async () => {
+  it('gives the trial back when Stripe rejects the session', async () => {
     const trials = createMemoryTrialStore();
-    const failing = setup({ trials }, { failSession: new Error('boom') });
+    const rejected = Object.assign(new Error('bad request'), { statusCode: 400 });
+    const failing = setup({ trials }, { failSession: rejected });
     expect(await failing.checkout({ uid: 'user_1', priceId: SUB })).toEqual({
       ok: false,
-      code: 'upstream_error',
+      code: 'upstream_rejected',
     });
     const working = setup({ trials });
     await working.checkout({ uid: 'user_1', priceId: SUB });

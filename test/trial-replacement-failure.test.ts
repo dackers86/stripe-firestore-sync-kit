@@ -13,11 +13,16 @@ const NO = 'https://app.example/no';
 /** A checkout with a 7 day trial, and a switch that makes one kind of Stripe call fail while it is on. */
 function setup() {
   let time = Date.parse('2026-12-01T12:00:00Z');
-  const failing = { call: undefined as string | undefined };
+  const failing = {
+    call: undefined as string | undefined,
+    status: undefined as number | undefined,
+  };
   const fake = createFakeStripe({
     clock: () => time,
     pause: (call) =>
-      call === failing.call ? Promise.reject(new Error('down')) : Promise.resolve(),
+      call === failing.call
+        ? Promise.reject(Object.assign(new Error('down'), { statusCode: failing.status }))
+        : Promise.resolve(),
   });
   const trials = createMemoryTrialStore();
   const checkout = createCheckoutSession({
@@ -51,18 +56,28 @@ describe('a failed Stripe call while a session with the trial is replaced', () =
     expect(t.fake.sessions[0]?.metadata['trialPriceId']).toBe(PRICE);
   });
 
-  it('gives the trial back when the replacement could not be made', async () => {
+  it('gives the trial back when Stripe rejects the replacement', async () => {
     const t = setup();
     await t.buy();
     t.later(61_000);
     t.failing.call = 'sessions.create';
-    expect(await t.buy(OTHER)).toEqual({ ok: false, code: 'upstream_error' });
+    t.failing.status = 400;
+    expect(await t.buy(OTHER)).toEqual({ ok: false, code: 'upstream_rejected' });
     expect(t.fake.sessions.map((s) => s.status)).toEqual(['expired']);
     // the user can still get the trial
     t.failing.call = undefined;
     t.later(61_000);
     expect(await t.buy(OTHER)).toMatchObject({ ok: true });
     expect(t.fake.sessionCalls.at(-1)?.subscription_data?.trial_period_days).toBe(7);
+  });
+
+  it('keeps the claim when the create call of the replacement fails unclearly', async () => {
+    const t = setup();
+    await t.buy();
+    t.later(61_000);
+    t.failing.call = 'sessions.create';
+    expect(await t.buy(OTHER)).toEqual({ ok: false, code: 'upstream_error' });
+    expect(await t.trials.claim(UID, PRICE, 'claim_next')).toBe(false);
   });
 
   it('keeps the claim when the trial mark of the old session could not be cleared', async () => {

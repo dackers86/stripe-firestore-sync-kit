@@ -70,7 +70,9 @@ describe('one trial for a group of prices', () => {
 
   it('gives every price of the group back together when the session cannot be made', async () => {
     const trials = createMemoryTrialStore();
-    const failing = createFakeStripe({ failSession: new Error('boom') });
+    const failing = createFakeStripe({
+      failSession: Object.assign(new Error('boom'), { statusCode: 400 }),
+    });
     const store = createMemoryCustomerStore();
     await store.putIfAbsent(UID, 'cus_existing');
     const checkout = createCheckoutSession({
