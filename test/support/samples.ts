@@ -33,6 +33,7 @@ export const RUN_SAMPLES = [
   'README.md#0',
   'docs/client-readable-catalogue.md#0',
   'docs/client-readable-catalogue.md#1',
+  'docs/client-readable-catalogue.md#2',
   'docs/installation-guide.md#0',
   'docs/installation-guide.md#1',
   'docs/installation-guide.md#2',

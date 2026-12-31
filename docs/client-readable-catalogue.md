@@ -80,6 +80,29 @@ Deploy that file instead of `firestore.rules`, or copy the block into your own r
 
 **The trade-off.** `allow read: if true` lets anyone with your project's public config read every display document, signed in or not, and run a list query over the whole collection. That is what a public price list is, but it means the names, descriptions, image urls and prices of every active product are public. Do not put anything in a Stripe product name, description or image that you would not put on a public page. Reads also cost Firestore reads, and a client can read the whole collection. To limit that, serve the page from a cache or a function instead and leave the collection closed (the default). Rules do not filter fields: a client that can read a document reads all of it.
 
+## A plan that is archived but still held
+
+An archived price leaves the display. A subscriber who still holds that price therefore finds no plan name in `stripeCatalogueDisplay`, and a client cannot read the name of the plan they hold. The private catalogue keeps it: an archived price stays in `stripePrices` with `active: false`, and its product stays in `stripeProducts` with the `active` value it had (`false` only when the product itself was archived). A deleted product or price is marked `deleted: true` and keeps its name too. Only your server reads those collections, through the Admin SDK, which the rules do not restrict.
+
+Show the name from a function that checks the subscriber first, and return the name only:
+
+```ts
+// db: your Firestore database; uid: the signed-in user's id; subscriptionId: from the client, checked below
+async function planName(uid: string, subscriptionId: string): Promise<string | null> {
+  const sub = await db.collection('stripeSubscriptions').doc(subscriptionId).get();
+  if (!sub.exists || sub.get('uid') !== uid) return null; // not this user's subscription
+  const priceId = (sub.get('priceIds') as string[] | undefined)?.[0];
+  if (priceId === undefined) return null;
+  const price = await db.collection('stripePrices').doc(priceId).get();
+  const productId = price.get('productId') as string | undefined;
+  if (productId === undefined) return null;
+  const product = await db.collection('stripeProducts').doc(productId).get();
+  return (product.get('name') as string | undefined) ?? null;
+}
+```
+
+The example reads the default collection names; if you changed `stripeSubscriptions`, `stripePrices` or `stripeProducts`, use your names. A price or product the kit never synced has no document, so the function returns null: show a generic name then.
+
 ## Checked
 
 Unit tests cover the projection (which products and prices are left out), the store with a fake database, and the bounded refresh (removal, rewrite, no write when unchanged, batch size, cursor, a failing product, objects of the other mode, a product Stripe does not know). The Firestore emulator tests prove that, with the opt-in rules, a client can read the display collection, cannot create, change or delete in it, and cannot read or write `stripeProducts` or `stripePrices`, and that with the shipped rules the display collection is closed. A separate emulator test pages through a display collection with the refresh and checks that the private collections are untouched. A deployed project is not tested. The rules follow the structure in [the Firebase guide to security rules](https://firebase.google.com/docs/firestore/security/get-started).
