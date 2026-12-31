@@ -108,6 +108,13 @@ export const recoverMissedEvents = onSchedule(
   },
 );
 
+/**
+ * The product metadata keys your project publishes (see docs/client-readable-catalogue.md, "Publish chosen product metadata"). The refresh
+ * rebuilds each display document, so it must list the same keys as the handlers and syncCatalogue, or the metadata is removed each day.
+ * REPLACE_ME: list your keys, or leave the list empty only if you publish no product metadata.
+ */
+const PUBLISHED_METADATA_KEYS: readonly string[] = [];
+
 /** Pages of 100 products a daily run may read: 10 pages cover 1,000 products. The cursor is saved after each page, so a larger catalogue, or a run that stops at the time limit, finishes over several days. */
 const MAX_CATALOGUE_PAGES = 10;
 
@@ -126,7 +133,9 @@ export const refreshCatalogueDaily = onSchedule(
   async () => {
     const db = getFirestore();
     const stripe = createCatalogueStripeClient(stripeKey.value()); // the key sets the mode
-    const display = createFirestoreDisplayCatalogue(db);
+    const display = createFirestoreDisplayCatalogue(db, {
+      publicMetadataKeys: PUBLISHED_METADATA_KEYS,
+    });
     // The cursor lives outside the display collection, so the refresh never reads it as a product.
     const state = db.collection('kitOps').doc('catalogueRefresh');
     let after = ((await state.get()).get('after') as string | null | undefined) ?? undefined;

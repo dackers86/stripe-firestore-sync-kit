@@ -186,6 +186,7 @@ Notable changes to this repository, newest first.
 - Archived prices no longer push current ones out of the client-readable catalogue (#644). The price query read 100 prices of any state, so a product with many archived prices could lose active prices or its whole display document. It now reads active prices only.
 
 - A payment that is still processing is now recorded (#645). The payment handlers take `payment_intent.processing`, so add that event type to your Stripe webhook endpoint.
+- The scheduled example `refreshCatalogueDaily` passes `publicMetadataKeys` to the display catalogue it refreshes, so the product metadata you publish is kept (#1023). Its list must match your handlers and sync.
 
 ### Added
 
