@@ -64,6 +64,21 @@ describe('scheduled backfill example', () => {
   });
 });
 
+describe('scheduled catalogue refresh example', () => {
+  const text = readFileSync(
+    fileURLToPath(new URL('../examples/scheduled-backfill/index.ts', import.meta.url)),
+    'utf8',
+  );
+  it('exports the daily refresh and runs it every 24 hours', () => {
+    expect(typeof scheduledBackfill.refreshCatalogueDaily).toBe('function');
+    expect(text).toContain("schedule: 'every 24 hours'");
+  });
+  it('logs a warning when Stripe no longer has a product, and keeps its cursor', () => {
+    expect(text).toMatch(/if \(result\.gone\.length > 0\) \{\s*warn\(/);
+    expect(text).toContain("db.collection('kitOps').doc('catalogueRefresh')");
+  });
+});
+
 describe('example files', () => {
   it('hold no key-shaped value and no real-looking price id', () => {
     for (const file of EXAMPLE_FILES) {

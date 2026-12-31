@@ -117,6 +117,7 @@ const report = await check(); // { checked, gone, unchecked, ended, changed, fai
 ### What to do with the lists of gone ids
 
 - **`gone` from the deleted-users check** lists user ids that Auth says are gone. They are for your own review, not for a log. Read them, check each one, and pass only the ones you reviewed to `endBilling`, as above. Leave the others: the next run lists them again until their mapping is removed.
+- **`gone` from the display refresh** lists product ids that Stripe no longer has for a public price list document (a product archived or deleted while no event reached the kit). The scheduled example `refreshCatalogueDaily` (`examples/scheduled-backfill`) runs the refresh every day and logs a warning for each non-empty `gone` list, so nothing waits unseen. The refresh keeps the document; for a product you know was deleted, remove it with `display.replace(id, null)`, and check the others in the Dashboard. See [the client-readable catalogue](client-readable-catalogue.md).
 - **`reconciled.goneIds` from the catalogue reconcile** lists product and price ids that your store holds as active and that Stripe no longer has (a delete whose event was missed). They stay active in your store, and the kit does not change them. For each id, check in the Stripe Dashboard that it is archived or deleted, then mark or remove it in your own catalogue store.
 
 ## Order of stored state
