@@ -26,6 +26,7 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
     intervalCount: 1,
     billingScheme: 'per_unit',
     usageType: 'licensed',
+    taxBehavior: 'inclusive',
     lookupKey: 'internal-key',
     ...over,
   },
@@ -48,6 +49,7 @@ describe('displayProduct', () => {
           id: 'price_test_1',
           amount: 1900,
           currency: 'eur',
+          taxBehavior: 'inclusive',
           type: 'recurring',
           interval: 'month',
           intervalCount: 1,
@@ -56,6 +58,7 @@ describe('displayProduct', () => {
           id: 'price_test_2',
           amount: 2900,
           currency: 'eur',
+          taxBehavior: 'inclusive',
           type: 'recurring',
           interval: 'month',
           intervalCount: 1,
@@ -64,6 +67,7 @@ describe('displayProduct', () => {
           id: 'price_test_3',
           amount: 100,
           currency: 'usd',
+          taxBehavior: 'inclusive',
           type: 'recurring',
           interval: 'month',
           intervalCount: 1,
@@ -81,6 +85,16 @@ describe('displayProduct', () => {
     ]) {
       expect(text).not.toContain(leak);
     }
+  });
+
+  it('gives the tax behaviour of each price, and null for a value it does not know', () => {
+    const doc = displayProduct(PRODUCT, [
+      row('price_a', { taxBehavior: 'exclusive' }),
+      row('price_b', { taxBehavior: 'unspecified' }),
+      row('price_c', { taxBehavior: undefined }), // a record written before the field was kept
+      row('price_d', { taxBehavior: 'other' }),
+    ]);
+    expect(doc?.prices.map((p) => p.taxBehavior)).toEqual(['exclusive', 'unspecified', null, null]);
   });
 
   it('sorts by amount before id within a currency, and by id when the amounts are equal', () => {
@@ -143,6 +157,7 @@ describe('displayProduct', () => {
           id: 'price_test_1',
           amount: 0,
           currency: 'eur',
+          taxBehavior: 'inclusive',
           type: 'one_time',
           interval: null,
           intervalCount: null,

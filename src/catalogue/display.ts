@@ -30,6 +30,8 @@ export interface DisplayPrice {
   /** In the smallest currency unit. */
   readonly amount: number;
   readonly currency: string;
+  /** Whether `amount` includes tax; null when not known. `unspecified` is a price whose tax behaviour was never set. */
+  readonly taxBehavior: 'inclusive' | 'exclusive' | 'unspecified' | null;
   /** `one_time` or `recurring`. */
   readonly type: string;
   readonly interval: string | null;
@@ -116,12 +118,14 @@ export function displayProduct(
     if (data['billingScheme'] === 'tiered' || data['usageType'] === 'metered') continue;
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0) continue;
     if (typeof currency !== 'string' || typeof type !== 'string') continue;
+    const tax = data['taxBehavior'];
     const interval = data['interval'];
     const intervalCount = data['intervalCount'];
     prices.push({
       id,
       amount,
       currency,
+      taxBehavior: tax === 'inclusive' || tax === 'exclusive' || tax === 'unspecified' ? tax : null,
       type,
       interval: typeof interval === 'string' ? interval : null,
       intervalCount: typeof intervalCount === 'number' ? intervalCount : null,

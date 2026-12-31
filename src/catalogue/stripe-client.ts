@@ -48,6 +48,7 @@ export function toPriceObject(price: Stripe.Price): PriceObject {
             usage_type: price.recurring.usage_type,
           },
     billing_scheme: price.billing_scheme,
+    tax_behavior: price.tax_behavior,
     tiers_mode: price.tiers_mode,
     ...(price.tiers === undefined
       ? {}

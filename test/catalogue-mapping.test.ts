@@ -84,6 +84,11 @@ describe('productState', () => {
 });
 
 describe('priceState', () => {
+  it('keeps the tax behaviour of a price, and null when Stripe did not say', () => {
+    expect(priceState(price({ tax_behavior: 'inclusive' }), 5).taxBehavior).toBe('inclusive');
+    expect(priceState(price(), 5).taxBehavior).toBeNull();
+  });
+
   it('keeps the amount and the recurring interval', () => {
     expect(priceState(price(), 5)).toMatchObject({
       productId: 'prod_fake1',

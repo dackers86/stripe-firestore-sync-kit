@@ -38,6 +38,8 @@ export interface PriceObject {
   readonly tiers?: readonly PriceTierObject[];
   /** The amounts in the currencies of a price with currency options; Stripe sends them only when asked to expand them. */
   readonly currency_options?: Readonly<Record<string, { readonly unit_amount: number | null }>>;
+  /** `inclusive`, `exclusive` or `unspecified`: whether the amount includes tax. */
+  readonly tax_behavior?: string | null;
   readonly lookup_key: string | null;
   readonly livemode: boolean;
   readonly created: number;
@@ -82,6 +84,11 @@ export interface PriceState {
   readonly currencyOptions?: Readonly<
     Record<string, { readonly unitAmount: number | null }>
   > | null;
+  /**
+   * `inclusive`, `exclusive` or `unspecified`; null when Stripe did not say. A record written before the kit kept it lacks the field until the price is
+   * synced again.
+   */
+  readonly taxBehavior?: string | null;
   readonly type: string;
   readonly interval: string | null;
   readonly intervalCount: number | null;

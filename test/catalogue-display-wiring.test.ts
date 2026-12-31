@@ -70,6 +70,7 @@ describe('createFirestoreDisplayCatalogue', () => {
           id: 'price_test_1',
           amount: 1900,
           currency: 'eur',
+          taxBehavior: null,
           type: 'recurring',
           interval: 'month',
           intervalCount: 1,

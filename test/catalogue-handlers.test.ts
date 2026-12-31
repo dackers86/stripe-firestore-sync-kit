@@ -267,6 +267,7 @@ describe('price events', () => {
       interval: 'month',
       intervalCount: 1,
       billingScheme: null,
+      taxBehavior: null,
       usageType: null,
       currencyOptions: null,
       tiersMode: null,

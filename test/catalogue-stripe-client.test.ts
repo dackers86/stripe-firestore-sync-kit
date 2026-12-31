@@ -101,6 +101,12 @@ describe('the mapping of what Stripe returns', () => {
     ).toMatchObject({ product: 'prod_test_2', recurring: null });
   });
 
+  it('copies the tax behaviour of a price', () => {
+    expect(toPriceObject({ ...rawPrice, tax_behavior: 'exclusive' } as never).tax_behavior).toBe(
+      'exclusive',
+    );
+  });
+
   it('copies the billing scheme, the tiers mode and the tiers, and only those fields of a tier', () => {
     const tiered = {
       ...rawPrice,

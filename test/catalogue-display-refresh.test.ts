@@ -51,6 +51,7 @@ function setup(ids: string[]) {
           id: `price_${id}`,
           amount: 1900,
           currency: 'eur',
+          taxBehavior: null,
           type: 'one_time',
           interval: null,
           intervalCount: null,
