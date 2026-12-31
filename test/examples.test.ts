@@ -73,7 +73,7 @@ describe('scheduled catalogue refresh example', () => {
     expect(typeof scheduledBackfill.refreshCatalogueDaily).toBe('function');
     expect(text).toContain("schedule: 'every 24 hours'");
   });
-  it('logs a warning when Stripe no longer has a product, and keeps its cursor', () => {
+  it('logs a warning for a product Stripe does not know, and keeps its cursor', () => {
     expect(text).toMatch(/if \(result\.gone\.length > 0\) \{\s*warn\(/);
     expect(text).toContain("db.collection('kitOps').doc('catalogueRefresh')");
   });

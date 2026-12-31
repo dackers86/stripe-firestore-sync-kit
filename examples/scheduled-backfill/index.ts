@@ -108,12 +108,12 @@ export const recoverMissedEvents = onSchedule(
   },
 );
 
-/** Pages of 100 products a daily run may read: 20 pages cover 2,000 products. The cursor is kept, so a larger catalogue finishes over several days. */
-const MAX_CATALOGUE_PAGES = 20;
+/** Pages of 100 products a daily run may read: 10 pages cover 1,000 products. The cursor is saved after each page, so a larger catalogue, or a run that stops at the time limit, finishes over several days. */
+const MAX_CATALOGUE_PAGES = 10;
 
 /**
  * Every day: checks the public price list (the display catalogue) against Stripe, product by product, and fixes what drifted. A product
- * that Stripe no longer has is logged as a warning, so you can look at it in the Dashboard and mark it in your own catalogue store.
+ * that Stripe does not know (deleted, or an id of another account or mode) is logged as a warning, so you can look at it in the Dashboard. An archived product is removed from the list and is not logged.
  * Needs the display collection, see docs/client-readable-catalogue.md; a catalogue without one has nothing to refresh.
  */
 export const refreshCatalogueDaily = onSchedule(
@@ -135,7 +135,7 @@ export const refreshCatalogueDaily = onSchedule(
       const result = await refreshDisplayCatalogue({ stripe, display, maxProducts: 100, after });
       pages += 1;
       if (result.gone.length > 0) {
-        warn('catalogue products Stripe no longer has', { gone: [...result.gone] });
+        warn('catalogue products Stripe does not know', { gone: [...result.gone] });
       }
       info('catalogue refresh page', {
         checked: result.checked,
