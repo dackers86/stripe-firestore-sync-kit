@@ -456,8 +456,8 @@ export function createSubscriptionSheet(
       const madeMeanwhile = await mateRefusal(subscription.id);
       if (madeMeanwhile !== undefined) {
         // Two sheets opened at once for two prices of one group each made a subscription and see the other's. The call ends the one it made and handed out
-        // to nobody, so the next try is not blocked for hours. It never ends one it reused or one a repeated request shares with another call, and
-        // Stripe ends nothing whose payment has been started.
+        // to nobody, so the next try is not blocked for hours. It never ends one it reused or one a repeated request handed to it, and the ending
+        // is refused once the payment has been started. A call that made one that a repeated request was then handed can still end it.
         if (
           madeMeanwhile === 'payment_pending' &&
           !reused &&
