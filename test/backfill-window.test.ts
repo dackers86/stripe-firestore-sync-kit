@@ -255,6 +255,25 @@ describe('resuming a backfill run', () => {
     expect(result.last).toEqual(resumeAfter);
   });
 
+  it('reports where it got to, past a failed event, in reached', async () => {
+    const t = setup(all, {}, (id) => id === 'evt_test_008');
+    const result = await t.run();
+    expect(result.last).toEqual({ id: 'evt_test_009', created: NOW_S - 9 * MINUTE });
+    expect(result.reached).toEqual({ id: 'evt_test_001', created: NOW_S - MINUTE });
+  });
+
+  it('keeps the resume point as reached when it handled nothing', async () => {
+    const resumeAfter = { id: 'evt_test_001', created: NOW_S - MINUTE };
+    const t = setup(all, { resumeAfter });
+    const result = await t.run();
+    expect(result.reached).toEqual(resumeAfter);
+  });
+
+  it('gives no reached event when nothing was handled and no resume point was given', async () => {
+    const t = setup([]);
+    expect((await t.run()).reached).toBeUndefined();
+  });
+
   it('refuses a resume point that is not an id and a time', () => {
     const base = {
       events: fakeApi([]).api,
