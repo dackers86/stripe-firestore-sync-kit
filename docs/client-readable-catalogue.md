@@ -18,6 +18,29 @@ It holds no metadata, no lookup keys, no customer data, no timestamps. It holds 
 
 Product ids of your own are kept: Stripe allows letters, numbers, `_` and `-` ([create a product](https://docs.stripe.com/api/products/create)). Prices are kept only with a `price_` id, so an old plan with an id of your own is left out: the handlers skip its events with `unsupported_id`, and `syncCatalogue` counts it in `refused`.
 
+## A plan that is archived but still held
+
+An archived price leaves the display. A subscriber who still holds that price therefore finds no plan name in `stripeCatalogueDisplay`, and a client cannot read the name of the plan they hold. The private catalogue keeps it: an archived price stays in `stripePrices` with `active: false`, and its product stays in `stripeProducts` with `active: false`. A deleted product or price is marked `deleted: true` and keeps its name too. Only your server reads those collections, through the Admin SDK, which the rules do not restrict.
+
+Show the name from a function that checks the subscriber first, and return the name only:
+
+```ts
+// db: your Firestore database; uid: the signed-in user's id; subscriptionId: from the client, checked below
+async function planName(uid: string, subscriptionId: string): Promise<string | null> {
+  const sub = await db.collection('stripeSubscriptions').doc(subscriptionId).get();
+  if (!sub.exists || sub.get('uid') !== uid) return null; // not this user's subscription
+  const priceId = (sub.get('priceIds') as string[] | undefined)?.[0];
+  if (priceId === undefined) return null;
+  const price = await db.collection('stripePrices').doc(priceId).get();
+  const productId = price.get('productId') as string | undefined;
+  if (productId === undefined) return null;
+  const product = await db.collection('stripeProducts').doc(productId).get();
+  return (product.get('name') as string | undefined) ?? null;
+}
+```
+
+The example reads the default collection names; if you changed `stripeSubscriptions`, `stripePrices` or `stripeProducts`, use your names. A price or product the kit never synced has no document, so the function returns null: show a generic name then.
+
 ## Set it up
 
 ```ts
