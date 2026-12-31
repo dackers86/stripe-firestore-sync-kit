@@ -102,8 +102,9 @@ export async function refreshDisplayCatalogue(
         const refused = page.data.length - own.length;
         skipped += refused;
         document = displayProduct(
-          { ...productState(live, observedAt) },
+          { ...productState(live, observedAt, display.publicMetadataKeys) },
           own.map((p) => ({ id: p.id, data: { ...priceState(p, observedAt) } })),
+          display.publicMetadataKeys,
         );
         if (document === null && refused > 0) continue; // never remove on an answer of another mode
       }

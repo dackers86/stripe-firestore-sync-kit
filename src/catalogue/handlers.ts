@@ -57,7 +57,8 @@ export function createCatalogueHandlers(
   }
   const now = input.now ?? Date.now;
   const mode = clientMode(input.stripe);
-  const deps = { stripe: input.stripe, catalogue: input.catalogue, mode, now };
+  const metadataKeys = input.display?.publicMetadataKeys;
+  const deps = { stripe: input.stripe, catalogue: input.catalogue, mode, now, metadataKeys };
 
   // Only a deletion event may tombstone a missing object; any other event leaves the stored record alone when Stripe has nothing for the id.
   const onProduct =

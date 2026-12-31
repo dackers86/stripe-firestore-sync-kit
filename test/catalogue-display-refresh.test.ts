@@ -89,6 +89,17 @@ describe('refreshDisplayCatalogue', () => {
     });
   });
 
+  it('keeps the listed metadata when it rewrites a document', async () => {
+    const s = setup(['prod_a']);
+    s.products.set('prod_a', product('prod_a', { metadata: { order: '1', other: 'no' } }));
+    const display = createFirestoreDisplayCatalogue(s.db, { publicMetadataKeys: ['order'] });
+    expect(await refreshDisplayCatalogue({ stripe: s.stripe, display })).toMatchObject({
+      written: 1,
+    });
+    expect(s.db.docs.get(`${DISPLAY}/prod_a`)).toMatchObject({ metadata: { order: '1' } });
+    expect(JSON.stringify(s.db.docs.get(`${DISPLAY}/prod_a`))).not.toContain('other');
+  });
+
   it('removes the display document of an archived product', async () => {
     const s = setup(['prod_a', 'prod_b', 'prod_c']);
     s.products.set('prod_a', product('prod_a', { active: false }));

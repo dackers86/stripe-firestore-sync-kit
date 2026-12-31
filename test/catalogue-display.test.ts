@@ -167,6 +167,60 @@ describe('displayProduct', () => {
   });
 });
 
+describe('public metadata', () => {
+  const product = {
+    ...PRODUCT,
+    metadata: { features: 'Exports,  API', order: '2', internalNote: 'not listed', blank: '  ' },
+  };
+  const rows = [row('price_test_1')];
+
+  it('is left out unless a key is listed', () => {
+    expect(displayProduct(product, rows)).not.toHaveProperty('metadata');
+    expect(displayProduct(product, rows, [])).not.toHaveProperty('metadata');
+    expect(displayProduct(product, rows, ['missing', 'blank'])).not.toHaveProperty('metadata');
+    expect(createFirestoreDisplayCatalogue(createFakePaymentDb()).publicMetadataKeys).toEqual([]);
+  });
+
+  it('holds the listed keys and no other', () => {
+    const doc = displayProduct(product, rows, ['features', 'order', 'toString']);
+    expect(doc?.metadata).toEqual({ features: 'Exports, API', order: '2' });
+    expect(JSON.stringify(doc)).not.toContain('not listed');
+  });
+
+  it('is published by refresh, and removed when the key is no longer listed', async () => {
+    const db = createFakePaymentDb();
+    db.docs.set('stripeProducts/prod_test_1', product);
+    db.docs.set('stripePrices/price_test_1', row('price_test_1').data);
+    await createFirestoreDisplayCatalogue(db, { publicMetadataKeys: ['order'] }).refresh(
+      'prod_test_1',
+    );
+    expect(db.docs.get('stripeCatalogueDisplay/prod_test_1')).toMatchObject({
+      metadata: { order: '2' },
+    });
+    await createFirestoreDisplayCatalogue(db).refresh('prod_test_1');
+    expect(db.docs.get('stripeCatalogueDisplay/prod_test_1')).not.toHaveProperty('metadata');
+  });
+
+  it('refuses a list that is not a list of metadata keys', () => {
+    const db = createFakePaymentDb();
+    for (const publicMetadataKeys of [
+      'order',
+      [''],
+      ['a'.repeat(41)],
+      ['a[0]'],
+      ['__name__'],
+      [5],
+      Array.from({ length: 51 }, (_, i) => `k${String(i)}`),
+    ]) {
+      expect(() =>
+        createFirestoreDisplayCatalogue(db, {
+          publicMetadataKeys: publicMetadataKeys as readonly string[],
+        }),
+      ).toThrow(TypeError);
+    }
+  });
+});
+
 describe('createFirestoreDisplayCatalogue', () => {
   const seed = (db: ReturnType<typeof createFakePaymentDb>) => {
     const product: Record<string, unknown> = { ...PRODUCT };

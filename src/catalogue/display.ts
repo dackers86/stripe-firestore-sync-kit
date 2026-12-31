@@ -1,5 +1,6 @@
 import type { UnlinkedDatabase } from '../subscriptions/unlinked-firestore-store.js';
 import { PRICE_ID, PRODUCT_ID } from './ids.js';
+import { listedMetadata } from './mapping.js';
 
 /** A Firestore database that can also list one collection in document id order, as `orderBy('__name__')` does. */
 export interface DisplayDatabase extends UnlinkedDatabase {
@@ -38,7 +39,7 @@ export interface DisplayPrice {
   readonly intervalCount: number | null;
 }
 
-/** The document a client may read: display fields only, no metadata, no customer data, no timestamps. */
+/** The document a client may read: display fields only, no customer data, no timestamps, and no metadata except the listed keys. */
 export interface DisplayProduct {
   readonly name: string;
   readonly description: string | null;
@@ -46,16 +47,22 @@ export interface DisplayProduct {
   /** The default price, when it is one of `prices`; else null. */
   readonly defaultPriceId: string | null;
   readonly prices: readonly DisplayPrice[];
+  /** The product metadata of the keys in `publicMetadataKeys`, public to whoever can read the document. Missing when there is none. */
+  readonly metadata?: Readonly<Record<string, string>>;
 }
 
 /** Anything that refreshes the display document of one product. */
 export interface DisplayCatalogue {
+  /** The product metadata keys to publish. The handlers and the sync keep these, and no other, in the private product record. */
+  readonly publicMetadataKeys?: readonly string[];
   /** Rebuilds the display document of a product from the private catalogue. Resolves `written` or `removed`. */
   refresh(productId: string): Promise<'written' | 'removed'>;
 }
 
 /** What a bounded refresh of the whole display collection needs from the store. */
 export interface DisplayStore {
+  /** The product metadata keys to publish; the bounded refresh uses them. */
+  readonly publicMetadataKeys?: readonly string[];
   /** The ids of up to `limit` display documents (1 to 500) in id order, after the id `after` when given. Reads only the display collection. */
   listIds(after: string | undefined, limit: number): Promise<string[]>;
   /**
@@ -103,6 +110,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 export function displayProduct(
   product: Readonly<Record<string, unknown>> | undefined,
   priceRows: readonly { readonly id: string; readonly data: Readonly<Record<string, unknown>> }[],
+  publicMetadataKeys: readonly string[] = [],
 ): DisplayProduct | null {
   if (product === undefined || product['active'] !== true || product['deleted'] === true)
     return null;
@@ -139,6 +147,7 @@ export function displayProduct(
   const description = product['description'];
   const images = product['images'];
   const defaultPriceId = product['defaultPriceId'];
+  const metadata = listedMetadata(product['metadata'], publicMetadataKeys);
   return {
     name,
     description: typeof description === 'string' ? description : null,
@@ -148,6 +157,7 @@ export function displayProduct(
         ? defaultPriceId
         : null,
     prices,
+    ...(metadata === null ? {} : { metadata }),
   };
 }
 
@@ -158,7 +168,19 @@ export interface FirestoreDisplayCatalogueOptions {
   readonly productsCollection?: string;
   /** The private prices collection. Default `stripePrices`. */
   readonly pricesCollection?: string;
+  /**
+   * The product metadata keys copied into the display document, at most 50. Empty by default: no metadata is published. **Every value of a
+   * listed key becomes public** to anyone who can read the display collection, so list only keys made to be shown, and pass the same display
+   * catalogue to the handlers and the sync.
+   */
+  readonly publicMetadataKeys?: readonly string[];
 }
+
+/** A Stripe metadata key is up to 40 characters with no square brackets; Firestore reserves field names like `__name__`. */
+const isMetadataKey = (key: unknown): boolean =>
+  typeof key === 'string' &&
+  /^[^[\]]{1,40}$/.test(key) &&
+  !(key.startsWith('__') && key.endsWith('__'));
 
 const COLLECTION = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 /** A product with more active prices than this shows the first ones in the sort order of its query; a catalogue page does not need more. */
@@ -185,7 +207,13 @@ export function createFirestoreDisplayCatalogue(
   if (new Set([display, products, prices]).size !== 3) {
     throw new TypeError('the display collection must differ from the private collections');
   }
+  const listed: unknown = options.publicMetadataKeys ?? [];
+  if (!Array.isArray(listed) || listed.length > 50 || !listed.every(isMetadataKey)) {
+    throw new TypeError('publicMetadataKeys must be up to 50 Stripe metadata keys');
+  }
+  const publicMetadataKeys = Object.freeze([...new Set(listed as string[])]);
   return {
+    publicMetadataKeys,
     async refresh(productId) {
       if (!PRODUCT_ID.test(productId)) throw new TypeError('not a product id');
       const product = await db.runTransaction(async (transaction) =>
@@ -200,6 +228,7 @@ export function createFirestoreDisplayCatalogue(
       const document = displayProduct(
         product,
         snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
+        publicMetadataKeys,
       );
       const ref = db.collection(display).doc(productId);
       return db.runTransaction((transaction) => Promise.resolve(put(transaction, ref, document)));
