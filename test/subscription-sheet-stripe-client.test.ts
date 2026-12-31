@@ -54,6 +54,21 @@ describe('createSubscriptionSheetStripeClient: customers, prices and keys', () =
     expect(update).toHaveBeenCalledWith('cus_fake1', { email: 'b@example.test' });
   });
 
+  it('copies the billing and shipping address of a customer when it has them', async () => {
+    const address = { line1: '1 Test Street', country: 'US' };
+    const retrieve = vi
+      .fn()
+      .mockResolvedValue({ id: 'cus_fake1', email: null, address, shipping: { address } });
+    sdk.resources['customers'] = { retrieve };
+    const client = createSubscriptionSheetStripeClient(TEST_KEY);
+    expect(await client.customers.retrieve?.('cus_fake1')).toEqual({
+      deleted: false,
+      email: null,
+      address,
+      shippingAddress: address,
+    });
+  });
+
   it('passes the customer params and the idempotency key unchanged', async () => {
     const create = vi.fn().mockResolvedValue({ id: 'cus_fake1' });
     sdk.resources['customers'] = { create };

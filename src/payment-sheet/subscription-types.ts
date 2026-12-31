@@ -1,5 +1,15 @@
 import type { StripeClient } from '../checkout/types.js';
 
+/** The fields of a Stripe address that the subscription sheet function reads, and only with automatic tax on. */
+export interface SubscriptionSheetAddress {
+  readonly line1?: string | null;
+  readonly line2?: string | null;
+  readonly city?: string | null;
+  readonly state?: string | null;
+  readonly postal_code?: string | null;
+  readonly country?: string | null;
+}
+
 /** The part of a Stripe price that the subscription sheet function reads. */
 export interface SubscriptionSheetPrice {
   readonly id: string;
@@ -24,6 +34,8 @@ export interface SubscriptionSheetSubscription {
   readonly firebaseUid: string | null;
   readonly invoiceClientSecret: string | null;
   readonly setupClientSecret: string | null;
+  /** Set on the answer of `create` only: true when Stripe answered a repeated request with the subscription of the first one, so another call holds it too. */
+  readonly replayed?: boolean;
 }
 
 /** The parameters sent to Stripe to create the subscription. Every value is built by the kit from its own config, its own stores and the Stripe price. */
@@ -59,7 +71,13 @@ export interface SubscriptionSheetStripeClient {
      * Optional. Says whether Stripe reports the customer as deleted; without it a deleted customer is not replaced. With `update`, it also shows whether a
      * customer has an email before the kit sets one: `email` is the address the customer holds now, or null or missing when it has none.
      */
-    retrieve?(id: string): Promise<{ readonly deleted: boolean; readonly email?: string | null }>;
+    retrieve?(id: string): Promise<{
+      readonly deleted: boolean;
+      readonly email?: string | null;
+      /** The billing and shipping addresses. With `automaticTax` the idempotency key of the create call follows them; a client of your own copies them here. */
+      readonly address?: SubscriptionSheetAddress | null;
+      readonly shippingAddress?: SubscriptionSheetAddress | null;
+    }>;
     /** Optional. Sets the email of a customer (Stripe's update a customer call). Without it, or without `retrieve`, the kit sets no email. */
     update?(id: string, params: { readonly email: string }): Promise<unknown>;
     /** Optional. Finds the customer the kit made for a user by its metadata when Stripe refuses to make it again; without it that refusal stays. */
@@ -97,5 +115,11 @@ export interface SubscriptionSheetStripeClient {
       params: SubscriptionSheetCreateParams,
       options: { readonly idempotencyKey: string },
     ): Promise<SubscriptionSheetSubscription>;
+    /**
+     * Optional. Ends a subscription that waits for its first payment, and rejects when that payment has been started or the subscription no longer waits.
+     * With it, a call that made a subscription while another price of the group waits for its payment ends its own and answers `payment_pending`, so the
+     * next try is not blocked; without it, its own stays until Stripe expires it.
+     */
+    cancelUnpaid?(id: string): Promise<void>;
   };
 }

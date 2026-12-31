@@ -50,20 +50,16 @@ describe('the bounded display refresh on the emulator', () => {
     const stripe: DisplayRefreshStripe = {
       products: {
         retrieve: (id) =>
-          Promise.resolve(
-            id === 'prod_b'
-              ? null
-              : {
-                  id,
-                  name: id.slice(5),
-                  active: true,
-                  description: null,
-                  default_price: null,
-                  images: [],
-                  livemode: false,
-                  created: 1,
-                },
-          ),
+          Promise.resolve({
+            id,
+            name: id.slice(5),
+            active: id !== 'prod_b', // archived
+            description: null,
+            default_price: null,
+            images: [],
+            livemode: false,
+            created: 1,
+          }),
       },
       prices: {
         list: ({ product }) =>

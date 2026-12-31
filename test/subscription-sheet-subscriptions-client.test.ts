@@ -27,6 +27,7 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
       confirmation_secret: { client_secret: 'pi_fake1_secret_fake1', type: 'payment_intent' },
     },
     pending_setup_intent: null,
+    lastResponse: { headers: {} },
     ...over,
   });
 
@@ -207,5 +208,62 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
     await expect(client.subscriptions.create(params, { idempotencyKey: 'k' })).rejects.toThrow(
       'declined',
     );
+  });
+
+  it('says whether Stripe answered a repeated request, whatever the case of the header', async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(subscription())
+      .mockResolvedValueOnce(
+        subscription({ lastResponse: { headers: { 'idempotent-replayed': 'true' } } }),
+      )
+      .mockResolvedValueOnce(
+        subscription({ lastResponse: { headers: { 'Idempotent-Replayed': 'true' } } }),
+      );
+    sdk.resources['subscriptions'] = { create };
+    const client = createSubscriptionSheetStripeClient(TEST_KEY);
+    const params = {
+      customer: 'cus_fake1',
+      items: [{ price: 'price_fake1', quantity: 1 }],
+      payment_behavior: 'default_incomplete' as const,
+      payment_settings: { save_default_payment_method: 'on_subscription' as const },
+      metadata: { firebaseUid: 'uid-1' },
+    };
+    const answers = [
+      await client.subscriptions.create(params, { idempotencyKey: 'k' }),
+      await client.subscriptions.create(params, { idempotencyKey: 'k' }),
+      await client.subscriptions.create(params, { idempotencyKey: 'k' }),
+    ];
+    expect(answers.map((a) => a.replayed)).toEqual([false, true, true]);
+  });
+
+  it('ends a subscription through the same guarded read as Checkout: only an unpaid first payment is voided', async () => {
+    const retrieveSub = vi.fn().mockResolvedValue({
+      id: 'sub_fake1',
+      status: 'incomplete',
+      latest_invoice: {
+        id: 'in_fake1',
+        payments: {
+          data: [
+            { status: 'open', payment: { type: 'payment_intent', payment_intent: 'pi_fake1' } },
+          ],
+        },
+      },
+    });
+    const retrieveIntent = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'pi_fake1', status: 'requires_payment_method' })
+      .mockResolvedValueOnce({ id: 'pi_fake1', status: 'processing' });
+    const voidInvoice = vi.fn().mockResolvedValue({});
+    sdk.resources['subscriptions'] = { retrieve: retrieveSub };
+    sdk.resources['paymentIntents'] = { retrieve: retrieveIntent };
+    sdk.resources['invoices'] = { voidInvoice };
+    const client = createSubscriptionSheetStripeClient(TEST_KEY);
+    await client.subscriptions.cancelUnpaid?.('sub_fake1');
+    expect(voidInvoice).toHaveBeenCalledWith('in_fake1');
+    await expect(client.subscriptions.cancelUnpaid?.('sub_fake1')).rejects.toThrow(
+      'the first payment has been started',
+    );
+    expect(voidInvoice).toHaveBeenCalledTimes(1);
   });
 });

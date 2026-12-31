@@ -64,6 +64,55 @@ describe('the scheduled backfill of the kit', () => {
     expect(asked[0]).toMatchObject({ delivery_success: false });
   });
 
+  it('stops cleanly after about 480 seconds, so the summary is logged before the platform limit', async () => {
+    stub();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { logs, use } = setup([event(2), event(1)]);
+      let calls = 0;
+      const slow = {
+        ...use,
+        events: () => ({
+          list: () => {
+            calls += 1;
+            // a run that ignores its time would page for ever: end the test instead
+            if (calls > 3) return Promise.reject(new Error('paged past the time limit'));
+            vi.setSystemTime(Date.now() + 481_000);
+            return Promise.resolve({ data: [event(2), event(1)], has_more: true });
+          },
+        }),
+      } as unknown as typeof use;
+      await runBackfill(slow);
+      expect(logs.at(-1)).toMatchObject({ code: 'backfill', applied: 0, stopped: 'time_limit' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not stop a run that stays inside 480 seconds', async () => {
+    stub();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { logs, use } = setup([event(2), event(1)]);
+      let slowed = false;
+      const quick = {
+        ...use,
+        events: () => ({
+          list: () => {
+            // the first request takes 479 seconds, the others no time
+            if (!slowed) vi.setSystemTime(Date.now() + 479_000);
+            slowed = true;
+            return Promise.resolve({ data: [event(2), event(1)], has_more: false });
+          },
+        }),
+      } as unknown as typeof use;
+      await runBackfill(quick);
+      expect(logs.at(-1)).toMatchObject({ code: 'backfill', applied: 2, stopped: 'complete' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('counts an event the webhook already handled as a duplicate and changes nothing', async () => {
     stub();
     const { logs, use } = setup([event(1)]);
