@@ -66,6 +66,7 @@ describe('the mapping of what Stripe returns', () => {
       description: null,
       default_price: 'price_test_1',
       images: [],
+      metadata: { secret: 'x' },
       livemode: false,
       created: 1,
     });

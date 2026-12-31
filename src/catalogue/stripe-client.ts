@@ -25,6 +25,7 @@ export function toProductObject(
     description: live.description,
     default_price: idOf(live.default_price),
     images: [...live.images],
+    metadata: { ...live.metadata },
     livemode: live.livemode,
     created: live.created,
   };

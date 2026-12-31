@@ -54,6 +54,7 @@ describe('productState', () => {
       description: 'A fake description',
       defaultPriceId: 'price_fake1',
       images: [],
+      metadata: null,
       created: 1_800_000_000,
       deleted: false,
       observedAt: 5,

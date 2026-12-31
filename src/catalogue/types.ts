@@ -8,6 +8,8 @@ export interface ProductObject {
   readonly default_price: string | null;
   /** The urls of the product's images, as Stripe sends them. Optional: a client that does not copy them is still accepted. */
   readonly images?: readonly string[];
+  /** The product's metadata. Only the keys listed with `publicMetadataKeys` of the display catalogue are kept. */
+  readonly metadata?: Readonly<Record<string, string>>;
   readonly livemode: boolean;
   /** Seconds since the epoch, set by Stripe. */
   readonly created: number;
@@ -59,7 +61,7 @@ export interface PriceTier {
   readonly flatAmount: number | null;
 }
 
-/** What is kept about one product. Public catalogue text and identifiers only: no metadata. */
+/** What is kept about one product. Public catalogue text and identifiers, and no metadata except the keys listed for the display. */
 export interface ProductState {
   readonly name: string;
   readonly active: boolean;
@@ -67,6 +69,8 @@ export interface ProductState {
   readonly defaultPriceId: string | null;
   /** The product's image urls for display: https urls only, at most 8, each at most 2048 characters. */
   readonly images: readonly string[];
+  /** The metadata of the listed keys; null when no key is listed or the product has none of them. */
+  readonly metadata?: Readonly<Record<string, string>> | null;
   readonly created: number;
   /** True once Stripe no longer has the product. A deleted product never comes back. */
   readonly deleted: boolean;
