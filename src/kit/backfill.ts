@@ -11,6 +11,7 @@ import {
   type EventsApi,
   type LogEntry,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+import { nextState, planRun, readState, writeState } from './backfill-state.js';
 import { readWebhookSettings } from './params.js';
 import { KitSettingError, signingSecrets, type SettingName } from './settings.js';
 import { webhookHandlers, type KitClients, type KitDatabase } from './wire.js';
@@ -35,7 +36,8 @@ export interface BackfillDeps {
           duplicates: number;
           failed: number;
           stopped: string;
-        },
+        }
+      | { code: 'backfill_gave_up' },
   ) => void;
 }
 
@@ -62,11 +64,15 @@ export async function runBackfill(deps: BackfillDeps): Promise<void> {
     handlers,
     log: deps.log,
   });
+  const now = Date.now();
+  const state = await readState(db);
+  const plan = planRun(state, now);
   const result = await createBackfill({
     events: deps.events(settings.apiKey),
     process,
     types: Object.keys(handlers),
     timeBudgetMs: BACKFILL_TIME_BUDGET_MS,
+    ...(plan.resumeAfter === undefined ? {} : { resumeAfter: plan.resumeAfter }),
   })();
   deps.log({
     code: 'backfill',
@@ -76,4 +82,7 @@ export async function runBackfill(deps: BackfillDeps): Promise<void> {
     failed: result.failed,
     stopped: result.stopped,
   });
+  const after = nextState(state, plan, now, result);
+  if (after.gaveUp !== undefined) deps.log({ code: 'backfill_gave_up' });
+  await writeState(db, after.state);
 }

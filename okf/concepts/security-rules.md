@@ -35,6 +35,7 @@ The kit writes its collections from the server. The server client libraries bypa
 | `stripeEvents` | nothing | none |
 | `stripeCustomers` | nothing: the mapping from a user to a Stripe customer is for the server only | none |
 | `stripeTrials` | nothing | none |
+| `stripeBackfillState` | nothing | none |
 | `stripeUnlinkedSubscriptions` | nothing | none |
 | `stripeErasedUsers` | nothing | none |
 | any other collection | nothing | none |

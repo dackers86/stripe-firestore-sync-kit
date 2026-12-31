@@ -101,3 +101,56 @@ describe('a Checkout order with nothing to pay', () => {
     expect(db.docs.get(DOC)).toBeUndefined();
   });
 });
+
+describe('a Checkout order with nothing to pay: the price and the quantity', () => {
+  const metadata = (extra: Record<string, string>) => ({ firebaseUid: 'user_test_1', ...extra });
+
+  it('keeps the price id and the quantity from the session metadata', async () => {
+    const { db, completed } = setup(
+      session({ metadata: metadata({ kitPriceId: 'price_abc123', kitQuantity: '3' }) }),
+    );
+    await completed();
+    expect(db.docs.get(DOC)).toMatchObject({ priceId: 'price_abc123', quantity: 3 });
+  });
+
+  it('keeps the price id only when the buyer could change the quantity', async () => {
+    const { db, completed } = setup(
+      session({ metadata: metadata({ kitPriceId: 'price_abc123' }) }),
+    );
+    await completed();
+    const doc = db.docs.get(DOC);
+    expect(doc).toMatchObject({ priceId: 'price_abc123' });
+    expect(doc).not.toHaveProperty('quantity');
+  });
+
+  it.each([
+    ['a quantity of zero', { kitPriceId: 'price_abc123', kitQuantity: '0' }],
+    ['a quantity with a sign', { kitPriceId: 'price_abc123', kitQuantity: '-2' }],
+    ['a quantity above the limit', { kitPriceId: 'price_abc123', kitQuantity: '10001' }],
+    ['a quantity that is not a number', { kitPriceId: 'price_abc123', kitQuantity: 'many' }],
+  ])('drops %s, as for a payment', async (_, extra) => {
+    const { db, completed } = setup(session({ metadata: metadata(extra) }));
+    await completed();
+    const doc = db.docs.get(DOC);
+    expect(doc).toMatchObject({ priceId: 'price_abc123' });
+    expect(doc).not.toHaveProperty('quantity');
+  });
+
+  it('drops a price id of the wrong shape and keeps a valid quantity, as for a payment', async () => {
+    const { db, completed } = setup(
+      session({ metadata: metadata({ kitPriceId: 'prod_abc', kitQuantity: '2' }) }),
+    );
+    await completed();
+    const doc = db.docs.get(DOC);
+    expect(doc).not.toHaveProperty('priceId');
+    expect(doc).toMatchObject({ quantity: 2 });
+  });
+
+  it('has neither for an order made before the kit wrote them', async () => {
+    const { db, completed } = setup(session());
+    await completed();
+    const doc = db.docs.get(DOC);
+    expect(doc).not.toHaveProperty('priceId');
+    expect(doc).not.toHaveProperty('quantity');
+  });
+});

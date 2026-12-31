@@ -162,6 +162,14 @@ describe('priceState', () => {
     });
   });
 
+  it('keeps the quantity transformation of a price, and null when there is none', () => {
+    expect(priceState(price(), 5).transformQuantity).toBeNull();
+    expect(
+      priceState(price({ transform_quantity: { divide_by: 5, round: 'down' } }), 5)
+        .transformQuantity,
+    ).toEqual({ divideBy: 5, round: 'down' });
+  });
+
   it('has null currency options for a price that has none', () => {
     expect(priceState(price(), 5).currencyOptions).toBeNull();
     expect(priceState(price({ currency_options: {} }), 5).currencyOptions).toBeNull();

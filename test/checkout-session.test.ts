@@ -55,7 +55,7 @@ describe('createCheckoutSession: success paths', () => {
         line_items: [{ price: PAY, quantity: 1 }],
         success_url: OK_URL,
         cancel_url: CANCEL_URL,
-        metadata: { firebaseUid: UID },
+        metadata: { firebaseUid: UID, kitPriceId: PAY, kitQuantity: '1' },
         payment_intent_data: {
           metadata: { firebaseUid: UID, kitPriceId: PAY, kitQuantity: '1' },
         },
