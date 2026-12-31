@@ -37,6 +37,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- With `automaticTax`, a buyer who adds an address after `tax_location_invalid` can retry at once (#992): Stripe saves that refusal under the idempotency key, which stayed the same for up to ten minutes. The key now holds a hash of the customer's billing and shipping address, read before the create call. A Stripe client you build yourself answers `address` and `shippingAddress` from `customers.retrieve`.
 - `refreshDisplayCatalogue` uses only objects in the mode of the client's key and no longer removes the document of a product Stripe does not know (#986): a key of the wrong account or mode could remove documents, or publish a product of the other mode. The result gains `skipped` and `gone`. A product deleted while no event reached the kit now keeps its document until you remove it. A client you build yourself for a live key must carry `mode: 'live'`.
 - The lockfile now holds newer versions of two development dependencies, `ws` and `js-yaml` (#998), within their existing ranges, so the audit step passes again. Nothing in the published package changes.
 - With `customerMetadata` set, an expired Checkout session whose customer is deleted or lacks the entries gives its trial claim back when the session carries a claim id (#974). It is still skipped as `not_own_customer` and nothing is recorded.

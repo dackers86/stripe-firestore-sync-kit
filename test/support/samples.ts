@@ -42,6 +42,7 @@ export const RUN_SAMPLES = [
   'docs/mobile-payment-sheet.md#0',
   'docs/mobile-payment-sheet.md#1',
   'docs/mobile-payment-sheet.md#2',
+  'docs/mobile-payment-sheet.md#3',
   'docs/operations.md#0',
   'docs/operations.md#1',
   'docs/user-erasure.md#0',

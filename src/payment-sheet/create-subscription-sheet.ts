@@ -13,7 +13,7 @@ import {
 import { STRIPE_API_VERSION } from '../checkout/stripe-client.js';
 import { faultEntry, isRejectedByStripe, madeNothing } from '../stripe-fault.js';
 import type { CheckoutMode, CustomerStore, TrialStore } from '../checkout/types.js';
-import { subscriptionIdempotencyKey } from './subscription-key.js';
+import { subscriptionIdempotencyKey, taxAddressHash } from './subscription-key.js';
 import { closeCheckout } from './close-checkout.js';
 import type {
   SubscriptionSheetStripeClient,
@@ -411,6 +411,11 @@ export function createSubscriptionSheet(
       const reused = reusable !== undefined;
       if (reusable !== undefined) subscription = reusable;
       else {
+        // Stripe saves a tax refusal under the key, so the key follows the address. Read before the create call: a failed read gives the trial claim back.
+        const customer =
+          config.automaticTax === true
+            ? await config.stripe.customers.retrieve?.(customerId)
+            : undefined;
         createSent = true;
         subscription = await config.stripe.subscriptions.create(
           {
@@ -437,6 +442,7 @@ export function createSubscriptionSheet(
               claimed,
               customerId,
               config.automaticTax === true,
+              customer === undefined ? undefined : taxAddressHash(customer),
             ),
           },
         );
