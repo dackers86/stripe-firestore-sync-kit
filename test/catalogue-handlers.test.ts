@@ -124,6 +124,7 @@ describe('product events', () => {
       description: 'All features',
       defaultPriceId: 'price_test_1',
       images: [],
+      metadata: null,
       created: 1_798_765_000,
       deleted: false,
       observedAt: NOW_MS,
@@ -228,17 +229,18 @@ describe('product events', () => {
     expect((doc?.['description'] as string).length).toBeLessThanOrEqual(500);
   });
 
-  it('keeps no metadata or other field of the product', async () => {
+  it('keeps no metadata value and no other field of the product when no key is listed', async () => {
     const t = setup();
     t.state.product = {
       ...product(),
       metadata: { secret: 'x' },
       images: ['https://example.test/i.png'],
-    } as ProductObject;
+    };
     await t.send('evt_test_p1', 'product.created', {
       id: 'prod_test_1',
       metadata: { secret: 'y' },
     });
+    expect(t.db.docs.get(PRODUCT_DOC)).toMatchObject({ metadata: null });
     expect(Object.keys(t.db.docs.get(PRODUCT_DOC) ?? {}).sort()).toEqual([
       'active',
       'created',
@@ -246,6 +248,7 @@ describe('product events', () => {
       'deleted',
       'description',
       'images',
+      'metadata',
       'name',
       'observedAt',
       'revision',
@@ -267,6 +270,7 @@ describe('price events', () => {
       interval: 'month',
       intervalCount: 1,
       billingScheme: null,
+      taxBehavior: null,
       usageType: null,
       currencyOptions: null,
       transformQuantity: null,

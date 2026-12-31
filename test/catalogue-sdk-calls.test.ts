@@ -51,6 +51,7 @@ describe('createCatalogueStripeClient: products through the SDK', () => {
       description: null,
       default_price: 'price_fake9',
       images: ['https://files.example.test/pro.png'],
+      metadata: {},
       livemode: false,
       created: 1_800_000_000,
     });

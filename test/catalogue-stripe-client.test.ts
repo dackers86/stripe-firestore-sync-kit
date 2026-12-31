@@ -66,6 +66,7 @@ describe('the mapping of what Stripe returns', () => {
       description: null,
       default_price: 'price_test_1',
       images: [],
+      metadata: { secret: 'x' },
       livemode: false,
       created: 1,
     });
@@ -108,6 +109,12 @@ describe('the mapping of what Stripe returns', () => {
       divide_by: 5,
       round: 'up',
     });
+  });
+
+  it('copies the tax behaviour of a price', () => {
+    expect(toPriceObject({ ...rawPrice, tax_behavior: 'exclusive' } as never).tax_behavior).toBe(
+      'exclusive',
+    );
   });
 
   it('copies the billing scheme, the tiers mode and the tiers, and only those fields of a tier', () => {

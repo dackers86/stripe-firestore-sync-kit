@@ -108,7 +108,8 @@ export async function syncCatalogue(options: CatalogueSyncOptions): Promise<Cata
   const now = options.now ?? Date.now;
   const mode = clientMode(options.stripe);
 
-  const deps = { stripe: options.stripe, catalogue: options.catalogue, mode, now };
+  const metadataKeys = options.display?.publicMetadataKeys;
+  const deps = { stripe: options.stripe, catalogue: options.catalogue, mode, now, metadataKeys };
   const touched = new Set<string>();
   const listedProducts = new Set<string>();
   const listedPrices = new Set<string>();
