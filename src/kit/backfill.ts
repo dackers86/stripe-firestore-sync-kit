@@ -15,6 +15,9 @@ import { readWebhookSettings } from './params.js';
 import { KitSettingError, signingSecrets, type SettingName } from './settings.js';
 import { webhookHandlers, type KitClients, type KitDatabase } from './wire.js';
 
+/** The function may run 540 seconds; a run stops itself at 480, so its summary is logged before the platform ends it. */
+const BACKFILL_TIME_BUDGET_MS = 480_000;
+
 export interface BackfillDeps {
   /** Called only once the settings are good. */
   readonly database: () => KitDatabase;
@@ -63,6 +66,7 @@ export async function runBackfill(deps: BackfillDeps): Promise<void> {
     events: deps.events(settings.apiKey),
     process,
     types: Object.keys(handlers),
+    timeBudgetMs: BACKFILL_TIME_BUDGET_MS,
   })();
   deps.log({
     code: 'backfill',
