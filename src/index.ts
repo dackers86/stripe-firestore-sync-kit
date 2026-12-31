@@ -115,6 +115,7 @@ export type {
 export { createSubscriptionSheetStripeClient } from './payment-sheet/subscription-stripe-client.js';
 export type {
   SubscriptionSheetCreateParams,
+  SubscriptionSheetAddress,
   SubscriptionSheetPrice,
   SubscriptionSheetStripeClient,
   SubscriptionSheetSubscription,
