@@ -43,6 +43,7 @@ export interface FakeSession {
   readonly livemode: boolean;
   readonly created: number;
   readonly customer: string;
+  readonly mode?: string;
   metadata: Readonly<Record<string, string>>;
   subscription: string | null;
 }
@@ -127,6 +128,7 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
             status: 'open',
             created: Math.floor((options.clock?.() ?? Date.now()) / 1000),
             customer: params.customer,
+            mode: params.mode,
             metadata: { ...params.metadata },
             subscription: null,
             ...fixed,

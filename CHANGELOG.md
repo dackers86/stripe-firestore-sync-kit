@@ -37,6 +37,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- A one-off order with nothing to pay, such as one made free by a 100 percent promotion code, now keeps `priceId` and `quantity` in its record (#989). Checkout in payment mode also writes `kitPriceId`, and `kitQuantity` unless the buyer can change the quantity, to the metadata of the session, and the record reads them with the same checks as for a payment. Sessions of payment mode are left out of the sessions that a subscription checkout and the payment sheet look at, and the Checkout client's session list gains the optional `mode`. An order paid for before this has no price or quantity in its record, and a session made before this carries neither.
 - With `customerMetadata` set, an expired Checkout session whose customer is deleted or lacks the entries gives its trial claim back when the session carries a claim id (#974). It is still skipped as `not_own_customer` and nothing is recorded.
 - An open invoice keeps `paymentActionRequired` when `invoice.finalized` arrives after `invoice.payment_action_required` (#950). Stripe does not guarantee the order of events, and the late event wrote false.
 - A create call that ends in a rate limit, a timeout or a server error keeps the free trial claim (#973), in Checkout and in the payment sheet, because Stripe may have made the object on an earlier try; the installation guide says so and tests pin it.

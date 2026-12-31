@@ -43,6 +43,7 @@ export function checkoutSessionCalls(
         livemode: s.livemode,
         created: s.created,
         metadata: s.metadata,
+        mode: s.mode,
         subscription:
           typeof s.subscription === 'string' ? s.subscription : (s.subscription?.id ?? null),
       })),
