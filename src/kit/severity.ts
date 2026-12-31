@@ -38,6 +38,8 @@ const REFUSALS: ReadonlySet<string> = new Set([
   'method_not_allowed',
   'body_too_large',
   'unknown_setting_value',
+  // Checkout could not read or cancel an abandoned sheet subscription (a missing key permission, or a payment that began meanwhile)
+  'abandoned_cancel_failed',
 ]);
 
 /** The severity of an entry, from its fixed code. An entry with no known code stays at info. */
