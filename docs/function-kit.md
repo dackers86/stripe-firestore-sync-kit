@@ -5,6 +5,8 @@
 
 The kit is the main entry of the package `@dacks_developer/stripe-firestore-sync-kit`: an install by name deploys its three functions, and [the setup page](function-kit-setup.md) shows how. It exports `stripeWebhook`, which handles subscriptions, invoices, payments, refund and dispute flags and entitlements, and the callables `createCheckoutSession` and `createPortalSession` for a signed-in user. The callable functions do no rate limiting, and require App Check only when it is turned on. Use separate Firebase projects for test and live: records do not store the mode, so one project must never hold both.
 
+**Customers and subscribers from before the install** are not loaded by the webhook: a subscription, entitlement or invoice record appears when Stripe next sends an event for it. [Moving existing customers](installation-guide.md#moving-existing-customers) gives the steps for loading them, including the entitlements step.
+
 ## Install
 
 You need a Firebase project, Node.js 22 or later ([requirements](installation-guide.md#before-you-install)) and firebase-tools 15.32.0 or later. In the project folder:
