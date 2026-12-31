@@ -92,6 +92,51 @@ describe('tagging the mapped customers', () => {
     expect(later.customers.retrieve.mock.calls[0]).toEqual(['cus_half']);
   });
 
+  /** A mapping listing that fails after it has given `ids`. */
+  const failing = (given: readonly string[]): TagStore => ({
+    async *listMappings() {
+      yield* store(given).listMappings();
+      throw new Error('secret detail cus_x');
+    },
+  });
+
+  it('keeps the counts and the cursor when the mapping fails part-way', async () => {
+    await expect(
+      tagCustomers({
+        store: failing(['cus_none', 'cus_half']),
+        stripe: client(customers),
+        metadata: WANTED,
+        write: true,
+      }),
+    ).resolves.toMatchObject({
+      mapped: 2,
+      changed: 2,
+      stopped: 'mapping_failed',
+      next: 'cus_half',
+    });
+  });
+
+  it('prints them and exits non-zero, with no id or message', async () => {
+    const lines: string[] = [];
+    const code = await run({
+      args: ['--project', 'demo', '--metadata', JSON.stringify(WANTED), '--write'],
+      env: { STRIPE_API_KEY: KEY },
+      out: (line) => lines.push(line),
+      open: () =>
+        Promise.resolve({ store: failing(['cus_none', 'cus_half']), stripe: client(customers) }),
+    });
+    expect(code).toBe(1);
+    expect(lines).toContain('changed 2');
+    expect(lines).toContain('stopped early: mapping_failed. Run again with --start-after cus_half');
+    expect(lines.join('\n')).not.toMatch(/user_|secret detail|cus_x|cus_none/);
+  });
+
+  it('says the mapping could not be read when it gave nothing', async () => {
+    await expect(
+      tagCustomers({ store: failing([]), stripe: client(customers), metadata: WANTED }),
+    ).rejects.toThrow();
+  });
+
   it('counts another failure and goes on', async () => {
     const stripe = client({ ...customers, cus_none: failure({ type: 'StripeAPIError' }) });
     await expect(
