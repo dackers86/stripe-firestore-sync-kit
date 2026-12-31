@@ -37,6 +37,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- `refreshDisplayCatalogue` uses only objects in the mode of the client's key and no longer removes the document of a product Stripe does not know (#986): a key of the wrong account or mode could remove documents, or publish a product of the other mode. The result gains `skipped` and `gone`. A product deleted while no event reached the kit now keeps its document until you remove it. A client you build yourself for a live key must carry `mode: 'live'`.
 - With `customerMetadata` set, an expired Checkout session whose customer is deleted or lacks the entries gives its trial claim back when the session carries a claim id (#974). It is still skipped as `not_own_customer` and nothing is recorded.
 - An open invoice keeps `paymentActionRequired` when `invoice.finalized` arrives after `invoice.payment_action_required` (#950). Stripe does not guarantee the order of events, and the late event wrote false.
 - A create call that ends in a rate limit, a timeout or a server error keeps the free trial claim (#973), in Checkout and in the payment sheet, because Stripe may have made the object on an earlier try; the installation guide says so and tests pin it.
