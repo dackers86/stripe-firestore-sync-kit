@@ -1,7 +1,12 @@
 import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import Stripe from 'stripe';
 import { isMissing } from '../catalogue/stripe-client.js';
-import { STRIPE_API_VERSION, checkoutSessionCalls, everyPage } from '../checkout/stripe-client.js';
+import {
+  STRIPE_API_VERSION,
+  cancelUnpaidSubscription,
+  checkoutSessionCalls,
+  everyPage,
+} from '../checkout/stripe-client.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type {
   SubscriptionSheetStripeClient,
@@ -134,8 +139,12 @@ export function createSubscriptionSheetStripeClient(
           },
           { idempotencyKey: options.idempotencyKey },
         );
-        return copyOut(created);
+        const replayed = Object.entries(created.lastResponse.headers).some(
+          ([name, value]) => name.toLowerCase() === 'idempotent-replayed' && value === 'true',
+        );
+        return { ...copyOut(created), replayed };
       },
+      cancelUnpaid: (id) => cancelUnpaidSubscription(stripe, id),
     },
   });
 }

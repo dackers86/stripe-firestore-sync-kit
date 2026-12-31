@@ -24,6 +24,8 @@ export interface SubscriptionSheetSubscription {
   readonly firebaseUid: string | null;
   readonly invoiceClientSecret: string | null;
   readonly setupClientSecret: string | null;
+  /** Set on the answer of `create` only: true when Stripe answered a repeated request with the subscription of the first one, so another call holds it too. */
+  readonly replayed?: boolean;
 }
 
 /** The parameters sent to Stripe to create the subscription. Every value is built by the kit from its own config, its own stores and the Stripe price. */
@@ -97,5 +99,11 @@ export interface SubscriptionSheetStripeClient {
       params: SubscriptionSheetCreateParams,
       options: { readonly idempotencyKey: string },
     ): Promise<SubscriptionSheetSubscription>;
+    /**
+     * Optional. Ends a subscription that waits for its first payment, and rejects when that payment has been started or the subscription no longer waits.
+     * With it, a call that made a subscription while another price of the group waits for its payment ends its own and answers `payment_pending`, so the
+     * next try is not blocked; without it, its own stays until Stripe expires it.
+     */
+    cancelUnpaid?(id: string): Promise<void>;
   };
 }
