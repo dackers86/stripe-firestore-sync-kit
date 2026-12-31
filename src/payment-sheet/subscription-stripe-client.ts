@@ -56,9 +56,14 @@ export function createSubscriptionSheetStripeClient(
       create: (params, options) => stripe.customers.create(params, options),
       retrieve: async (id) => {
         const customer = await stripe.customers.retrieve(id);
-        return customer.deleted === true
-          ? { deleted: true }
-          : { deleted: false, email: customer.email };
+        if (customer.deleted === true) return { deleted: true };
+        const shipping = customer.shipping?.address;
+        return {
+          deleted: false,
+          email: customer.email,
+          ...(customer.address ? { address: customer.address } : {}),
+          ...(shipping ? { shippingAddress: shipping } : {}),
+        };
       },
       update: (id, params) => stripe.customers.update(id, { email: params.email }),
       search: async (params) => {
