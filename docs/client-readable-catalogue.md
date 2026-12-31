@@ -20,7 +20,7 @@ Product ids of your own are kept: Stripe allows letters, numbers, `_` and `-` ([
 
 ## A plan that is archived but still held
 
-An archived price leaves the display. A subscriber who still holds that price therefore finds no plan name in `stripeCatalogueDisplay`, and a client cannot read the name of the plan they hold. The private catalogue keeps it: an archived price stays in `stripePrices` with `active: false`, and its product stays in `stripeProducts` with `active: false`. A deleted product or price is marked `deleted: true` and keeps its name too. Only your server reads those collections, through the Admin SDK, which the rules do not restrict.
+An archived price leaves the display. A subscriber who still holds that price therefore finds no plan name in `stripeCatalogueDisplay`, and a client cannot read the name of the plan they hold. The private catalogue keeps it: an archived price stays in `stripePrices` with `active: false`, and its product stays in `stripeProducts` with the `active` value it had (`false` only when the product itself was archived). A deleted product or price is marked `deleted: true` and keeps its name too. Only your server reads those collections, through the Admin SDK, which the rules do not restrict.
 
 Show the name from a function that checks the subscriber first, and return the name only:
 
