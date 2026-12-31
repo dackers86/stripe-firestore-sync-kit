@@ -115,8 +115,9 @@ describe('the scheduled backfill of the kit', () => {
 
   it('counts an event the webhook already handled as a duplicate and changes nothing', async () => {
     stub();
-    const { logs, use } = setup([event(1)]);
+    const { db, logs, use } = setup([event(1)]);
     await runBackfill(use);
+    db.docs.delete('stripeBackfillState/position'); // a full pass lists it again
     await runBackfill(use);
     expect(logs.at(-1)).toMatchObject({ code: 'backfill', listed: 1, applied: 0, duplicates: 1 });
   });
