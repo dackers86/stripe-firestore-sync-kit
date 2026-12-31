@@ -95,7 +95,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 
 /**
  * The display document of a product, or null when it has none: the product is missing, inactive or deleted, or it has no price a client can show.
- * A price is shown only when it is active, not deleted, charged per unit with a whole amount, and not metered (a tiered or usage-based price has no
+ * A price is shown only when it is active, not deleted, charged per unit with a whole amount, not metered, and not divided into groups of units (a tiered, usage-based or per-group price has no
  * single amount). Prices are sorted by currency, then amount, then id, so the same input gives the same document.
  */
 export function displayProduct(
@@ -114,6 +114,8 @@ export function displayProduct(
     if (data['active'] !== true || data['deleted'] === true) continue;
     if (!PRICE_ID.test(id)) continue; // an old plan an earlier sync wrote cannot be sold
     if (data['billingScheme'] === 'tiered' || data['usageType'] === 'metered') continue;
+    // 10 per group of 5 is not 10 each: a price that divides the quantity has no single amount to show
+    if (data['transformQuantity'] != null) continue;
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0) continue;
     if (typeof currency !== 'string' || typeof type !== 'string') continue;
     const interval = data['interval'];

@@ -38,6 +38,8 @@ export interface PriceObject {
   readonly tiers?: readonly PriceTierObject[];
   /** The amounts in the currencies of a price with currency options; Stripe sends them only when asked to expand them. */
   readonly currency_options?: Readonly<Record<string, { readonly unit_amount: number | null }>>;
+  /** A price that charges per group of units: the quantity is divided by `divide_by` and rounded `up` or `down`. Null or missing when there is none. */
+  readonly transform_quantity?: { readonly divide_by: number; readonly round: string } | null;
   readonly lookup_key: string | null;
   readonly livemode: boolean;
   readonly created: number;
@@ -82,6 +84,11 @@ export interface PriceState {
   readonly currencyOptions?: Readonly<
     Record<string, { readonly unitAmount: number | null }>
   > | null;
+  /**
+   * The quantity transformation of a price that charges per group of units, so a price of 10 per 5 is not 10 each; null when there is none. A record written
+   * before the kit kept it lacks the field until the price is synced again.
+   */
+  readonly transformQuantity?: { readonly divideBy: number; readonly round: string } | null;
   readonly type: string;
   readonly interval: string | null;
   readonly intervalCount: number | null;

@@ -105,6 +105,7 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
       unit_amount: 1200,
       type: 'recurring',
       recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+      transform_quantity: null,
       lookup_key: null,
       livemode: false,
       created: 1_800_000_000,

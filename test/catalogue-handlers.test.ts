@@ -269,6 +269,7 @@ describe('price events', () => {
       billingScheme: null,
       usageType: null,
       currencyOptions: null,
+      transformQuantity: null,
       tiersMode: null,
       tiers: null,
       lookupKey: null,

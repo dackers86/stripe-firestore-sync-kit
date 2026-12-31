@@ -88,6 +88,17 @@ describe('refreshDisplayCatalogue', () => {
     });
   });
 
+  it('leaves a price that charges per group of units out of the display', async () => {
+    const s = setup(['prod_a']);
+    s.prices.set('prod_a', [
+      price('price_prod_a', 'prod_a'),
+      price('price_grouped', 'prod_a', { transform_quantity: { divide_by: 5, round: 'up' } }),
+    ]);
+    await refreshDisplayCatalogue({ stripe: s.stripe, display: s.display });
+    const doc = s.db.docs.get(`${DISPLAY}/prod_a`) as { prices: { id: string }[] };
+    expect(doc.prices.map((p) => p.id)).toEqual(['price_prod_a']);
+  });
+
   it('removes the display document of an archived or deleted product', async () => {
     const s = setup(['prod_a', 'prod_b', 'prod_c']);
     s.products.set('prod_a', product('prod_a', { active: false }));

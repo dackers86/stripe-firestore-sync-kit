@@ -37,6 +37,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The catalogue keeps the quantity transformation of a price (#993) as `transformQuantity` in the private price record, and a price that charges per group of units, such as 10 EUR per 5, is left out of the public display, for events and for the refresh, instead of showing as 10 EUR each. A price record written before this has no such field until the price is synced again, and shows as before until then.
 - With `customerMetadata` set, an expired Checkout session whose customer is deleted or lacks the entries gives its trial claim back when the session carries a claim id (#974). It is still skipped as `not_own_customer` and nothing is recorded.
 - An open invoice keeps `paymentActionRequired` when `invoice.finalized` arrives after `invoice.payment_action_required` (#950). Stripe does not guarantee the order of events, and the late event wrote false.
 - A create call that ends in a rate limit, a timeout or a server error keeps the free trial claim (#973), in Checkout and in the payment sheet, because Stripe may have made the object on an earlier try; the installation guide says so and tests pin it.
