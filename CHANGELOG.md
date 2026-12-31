@@ -36,6 +36,7 @@ Notable changes to this repository, newest first.
 
 - The subscription record now keeps `requiresAttention` (#693): null, or the reason, the invoice id and the failure time when Stripe reports that an invoice of the subscription cannot be finalized (`collection_details.requires_attention`). The status does not change for it, so a subscription can be `active` while an invoice cannot collect payment; read this field if you provision access from the status. The claims are unchanged. The subscription sync now also fetches the subscription on `invoice.finalization_failed` and `invoice.finalized`, because Stripe's pages name no event for setting or clearing the field; add those two types to your webhook endpoint if you subscribe to a list of types. A record stored before this change has no `requiresAttention` until its next sync.
 - The installation guide says which Node versions the kit's CI tests (22 and 24, as in the CI workflow), so the list matches the workflow (part of #790). A test holds the guide to that matrix.
+- The scheduled example runs the catalogue refresh every day (`refreshCatalogueDaily`) and logs a warning for each product Stripe does not know, and the operations guide says so (#1014).
 
 ### Fixed
 
