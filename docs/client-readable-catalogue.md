@@ -18,29 +18,6 @@ It holds no metadata, no lookup keys, no customer data, no timestamps. It holds 
 
 Product ids of your own are kept: Stripe allows letters, numbers, `_` and `-` ([create a product](https://docs.stripe.com/api/products/create)). Prices are kept only with a `price_` id, so an old plan with an id of your own is left out: the handlers skip its events with `unsupported_id`, and `syncCatalogue` counts it in `refused`.
 
-## A plan that is archived but still held
-
-An archived price leaves the display. A subscriber who still holds that price therefore finds no plan name in `stripeCatalogueDisplay`, and a client cannot read the name of the plan they hold. The private catalogue keeps it: an archived price stays in `stripePrices` with `active: false`, and its product stays in `stripeProducts` with the `active` value it had (`false` only when the product itself was archived). A deleted product or price is marked `deleted: true` and keeps its name too. Only your server reads those collections, through the Admin SDK, which the rules do not restrict.
-
-Show the name from a function that checks the subscriber first, and return the name only:
-
-```ts
-// db: your Firestore database; uid: the signed-in user's id; subscriptionId: from the client, checked below
-async function planName(uid: string, subscriptionId: string): Promise<string | null> {
-  const sub = await db.collection('stripeSubscriptions').doc(subscriptionId).get();
-  if (!sub.exists || sub.get('uid') !== uid) return null; // not this user's subscription
-  const priceId = (sub.get('priceIds') as string[] | undefined)?.[0];
-  if (priceId === undefined) return null;
-  const price = await db.collection('stripePrices').doc(priceId).get();
-  const productId = price.get('productId') as string | undefined;
-  if (productId === undefined) return null;
-  const product = await db.collection('stripeProducts').doc(productId).get();
-  return (product.get('name') as string | undefined) ?? null;
-}
-```
-
-The example reads the default collection names; if you changed `stripeSubscriptions`, `stripePrices` or `stripeProducts`, use your names. A price or product the kit never synced has no document, so the function returns null: show a generic name then.
-
 ## Set it up
 
 ```ts
@@ -102,6 +79,29 @@ match /stripeCatalogueDisplay/{id} {
 Deploy that file instead of `firestore.rules`, or copy the block into your own rules. The kit writes with the Admin SDK, which bypasses the rules, so clients never need write access.
 
 **The trade-off.** `allow read: if true` lets anyone with your project's public config read every display document, signed in or not, and run a list query over the whole collection. That is what a public price list is, but it means the names, descriptions, image urls and prices of every active product are public. Do not put anything in a Stripe product name, description or image that you would not put on a public page. Reads also cost Firestore reads, and a client can read the whole collection. To limit that, serve the page from a cache or a function instead and leave the collection closed (the default). Rules do not filter fields: a client that can read a document reads all of it.
+
+## A plan that is archived but still held
+
+An archived price leaves the display. A subscriber who still holds that price therefore finds no plan name in `stripeCatalogueDisplay`, and a client cannot read the name of the plan they hold. The private catalogue keeps it: an archived price stays in `stripePrices` with `active: false`, and its product stays in `stripeProducts` with the `active` value it had (`false` only when the product itself was archived). A deleted product or price is marked `deleted: true` and keeps its name too. Only your server reads those collections, through the Admin SDK, which the rules do not restrict.
+
+Show the name from a function that checks the subscriber first, and return the name only:
+
+```ts
+// db: your Firestore database; uid: the signed-in user's id; subscriptionId: from the client, checked below
+async function planName(uid: string, subscriptionId: string): Promise<string | null> {
+  const sub = await db.collection('stripeSubscriptions').doc(subscriptionId).get();
+  if (!sub.exists || sub.get('uid') !== uid) return null; // not this user's subscription
+  const priceId = (sub.get('priceIds') as string[] | undefined)?.[0];
+  if (priceId === undefined) return null;
+  const price = await db.collection('stripePrices').doc(priceId).get();
+  const productId = price.get('productId') as string | undefined;
+  if (productId === undefined) return null;
+  const product = await db.collection('stripeProducts').doc(productId).get();
+  return (product.get('name') as string | undefined) ?? null;
+}
+```
+
+The example reads the default collection names; if you changed `stripeSubscriptions`, `stripePrices` or `stripeProducts`, use your names. A price or product the kit never synced has no document, so the function returns null: show a generic name then.
 
 ## Checked
 
