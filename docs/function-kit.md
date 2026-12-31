@@ -107,6 +107,8 @@ These have no working default: a callable function answers `misconfigured` while
 | `CHECKOUT_CANCEL_URLS`   | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                     | `https://example.com/cancel`  |
 | `PORTAL_RETURN_URLS`     | empty, but required: an empty list makes the callable functions answer `misconfigured` | page addresses, separated by spaces                                     | `https://example.com/account` |
 
+The function kit has no product catalogue: it deploys no catalogue handlers, and nothing publishes your products or prices to the client. For a client-readable price list, use the library ([client-readable catalogue](client-readable-catalogue.md)).
+
 ### Set when you use this function
 
 Each is off or unset by default; set it only when you use what it names.
@@ -131,6 +133,8 @@ The defaults suit most instances.
 | `EVENT_RETENTION_DAYS`   | `30`                                      | a whole number, 1 to 365: days a webhook event record is kept | `30`    |
 | `CALLABLE_MAX_INSTANCES` | `10`                                      | a whole number, 1 to 999                                      | `10`    |
 | `WEBHOOK_MAX_INSTANCES`  | not set: the platform's own limit applies | a whole number, 1 to 999; anything else leaves it unset       | `20`    |
+
+With `ENABLE_SCHEDULED_BACKFILL` on, keep `EVENT_RETENTION_DAYS` at 30 or more. A webhook event record lasts that many days from receipt, and Stripe lists an undelivered event for 30 days, so a shorter record lets the scheduled run handle the same event again; the run's `applied` count then includes it.
 
 `AUTOMATIC_TAX` and `ALLOW_PROMOTION_CODES` turn on the same Checkout option for every price in both lists, and only the checkout function reads them: unset, they are `off`; any other value makes the checkout function answer `misconfigured`, and the portal is not affected.
 
@@ -172,7 +176,7 @@ The function kit has no erasure function and no user-deleted trigger. Erasing a 
 
 ## Missed events
 
-The kit has no backfill, and deploys no scheduled function. A webhook delivery that fails is retried by Stripe for up to three days in live mode, and three times over a few hours in a sandbox ([webhooks](https://docs.stripe.com/webhooks)). After Stripe's last retry the kit does not recover the event, so a failure during an outage longer than that stays missed unless you recover it. Stripe still lists the event as undelivered for 30 days ([undelivered events](https://docs.stripe.com/webhooks/process-undelivered-events)), so a scheduled function of your own can recover it.
+The kit's backfill is off unless `ENABLE_SCHEDULED_BACKFILL` is `on`, which deploys the scheduled function `recoverMissedEvents`. A webhook delivery that fails is retried by Stripe for up to three days in live mode, and three times over a few hours in a sandbox ([webhooks](https://docs.stripe.com/webhooks)). After Stripe's last retry the webhook does not recover the event, so an outage longer than that leaves events missed unless a scheduled run recovers them. Stripe still lists the event as undelivered for 30 days ([undelivered events](https://docs.stripe.com/webhooks/process-undelivered-events)), so a scheduled run can recover it: the setting above, or a function of your own.
 
 The example in `examples/scheduled-backfill/index.ts` (in the repository, not in the package) is one to copy. Its function `recoverMissedEvents` runs every six hours through the same handlers as the webhook, and logs how many events it listed, applied and failed. Keep its handler list the same as the webhook's, give it the same secrets, and check the `failed` count after an outage. The steps and the limits are in "Recover missed events" in [operations.md](operations.md).
 
