@@ -15,6 +15,7 @@ import { faultEntry, isRejectedByStripe, madeNothing } from '../stripe-fault.js'
 import type { CheckoutMode, CustomerStore, TrialStore } from '../checkout/types.js';
 import { subscriptionIdempotencyKey, taxAddressHash } from './subscription-key.js';
 import { closeCheckout } from './close-checkout.js';
+import { endUnpaid } from './end-unpaid.js';
 import type {
   SubscriptionSheetStripeClient,
   SubscriptionSheetSubscription,
@@ -93,6 +94,13 @@ export interface SubscriptionSheetConfigInput {
    * checkout function the same value.
    */
   readonly priceGroups?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Optional, off by default; it acts only with `priceGroups`. `true` lets a call end the user's subscription to another price of the group that
+   * still waits for its first payment, instead of answering `payment_pending`. The payment is read again first: a subscription whose payment has
+   * been started is left, and so is a paid, active or trialing one. A sheet still open for the ended subscription can no longer pay. The Stripe
+   * client needs `subscriptions.cancelUnpaid`. Any other value than `true` or `false` is refused.
+   */
+  readonly endUnpaidForAnotherPrice?: boolean;
   /** Optional. Metadata added to each customer the kit creates, beside `firebaseUid`; give every function that creates customers the same value. */
   readonly customerMetadata?: CustomerMetadata;
   /**
@@ -221,6 +229,16 @@ export function defineSubscriptionSheetConfig(
   }
   if (input.automaticTax !== undefined && typeof input.automaticTax !== 'boolean')
     throw new TypeError('automaticTax must be true or false');
+  if (
+    input.endUnpaidForAnotherPrice !== undefined &&
+    typeof input.endUnpaidForAnotherPrice !== 'boolean'
+  )
+    throw new TypeError('endUnpaidForAnotherPrice must be true or false');
+  if (
+    input.endUnpaidForAnotherPrice === true &&
+    typeof stripe.subscriptions.cancelUnpaid !== 'function'
+  )
+    throw new TypeError('endUnpaidForAnotherPrice needs stripe.subscriptions.cancelUnpaid');
   return {
     ...input,
     ...(customerMetadata === undefined ? {} : { customerMetadata }),
@@ -323,7 +341,12 @@ export function createSubscriptionSheet(
           return 'already_subscribed';
         return others.some((s) => s.status === 'incomplete') ? 'payment_pending' : undefined;
       };
-      const held = await mateRefusal();
+      let held = await mateRefusal();
+      if (held === 'payment_pending' && config.endUnpaidForAnotherPrice === true) {
+        const { subscriptions } = config.stripe;
+        await endUnpaid({ subscriptions, stripeMode, customerId, uid, prices: mates });
+        held = await mateRefusal(); // one that is still there refuses, so two are never payable at once
+      }
       if (held !== undefined) return refuse(held);
 
       // No Checkout Session of the price may stay payable beside the subscription of this sheet.
