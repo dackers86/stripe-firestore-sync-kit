@@ -48,6 +48,8 @@ export interface OneSessionInput {
    * payment has been started on it, instead of answering `payment_pending` until Stripe expires it. Needs `firstPayment` and `cancelUnpaid` on the client.
    */
   readonly abandonedAfterMs?: number | undefined;
+  /** Called with the error when reading or cancelling an abandoned subscription failed. The caller logs it; a throw here is ignored. */
+  readonly onCancelFailed?: ((error: unknown) => void) | undefined;
   /** The session to make, without any trial. */
   readonly params: CheckoutSessionParams;
   /** The trial of the price, when the config has one. */
@@ -146,7 +148,12 @@ async function cancelAbandoned(input: OneSessionInput, snapshot: Snapshot): Prom
         return false;
     }
     for (const { id } of waiting) await client.cancelUnpaid(id);
-  } catch {
+  } catch (error) {
+    try {
+      input.onCancelFailed?.(error);
+    } catch {
+      /* a failing log never changes the answer */
+    }
     return false;
   }
   return waiting.length > 0;

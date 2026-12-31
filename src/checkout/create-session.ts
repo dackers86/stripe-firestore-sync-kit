@@ -56,7 +56,8 @@ export type CheckoutResult =
  * Never a user id, price, customer, url or message.
  */
 export interface CheckoutLogEntry {
-  readonly code: CheckoutErrorCode | 'session_created' | 'session_reused';
+  readonly code:
+    CheckoutErrorCode | 'session_created' | 'session_reused' | 'abandoned_cancel_failed';
   readonly mode?: CheckoutMode;
   readonly errorClass?: string;
   readonly errorCode?: string;
@@ -553,6 +554,16 @@ function checkedConfig<T extends Omit<CheckoutConfigInput, 'successUrls' | 'canc
       abandoned > 1380)
   )
     throw new TypeError('cancelAbandonedAfterMinutes must be a whole number from 10 to 1380');
+  if (abandoned !== undefined) {
+    const calls = (input.stripe as { subscriptions?: Record<string, unknown> }).subscriptions;
+    if (
+      typeof calls?.['firstPayment'] !== 'function' ||
+      typeof calls['cancelUnpaid'] !== 'function'
+    )
+      throw new TypeError(
+        'cancelAbandonedAfterMinutes needs a client with firstPayment and cancelUnpaid',
+      );
+  }
   if (input.customerEmail !== undefined && typeof input.customerEmail !== 'function')
     throw new TypeError('customerEmail must be a function');
   const quantities = checkedQuantities(input.quantities);
@@ -1030,6 +1041,9 @@ function sessionSeller(
               config.cancelAbandonedAfterMinutes === undefined
                 ? undefined
                 : config.cancelAbandonedAfterMinutes * 60_000,
+            onCancelFailed: (error) => {
+              say({ code: 'abandoned_cancel_failed', ...faultEntry(error) });
+            },
           });
           return outcome;
         }

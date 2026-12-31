@@ -112,18 +112,43 @@ describe('Checkout and an abandoned payment sheet subscription', () => {
     }
   });
 
-  it('keeps the subscription when it cannot be read, or the client has no way to read or cancel', async () => {
-    const unreadable = setup(new Error('down'), { cancelAbandonedAfterMinutes: 30 });
+  it('keeps the subscription when it cannot be read, and logs one fixed code with the fault class', async () => {
+    const log = vi.fn();
+    const unreadable = setup(new Error('down'), { cancelAbandonedAfterMinutes: 30, log });
     expect(await unreadable.buy()).toEqual(pending);
     expect(unreadable.cancelled).toEqual([]);
-    const plain = setup(unpaid(600), { cancelAbandonedAfterMinutes: 30 }, { withMethods: false });
-    expect(await plain.buy()).toEqual(pending);
+    expect(log).toHaveBeenCalledWith({ code: 'abandoned_cancel_failed', errorClass: 'Error' });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('down');
+  });
+
+  it('logs nothing when it simply waits: too young, or a payment is under way', async () => {
+    const log = vi.fn();
+    expect(await setup(unpaid(5), { cancelAbandonedAfterMinutes: 30, log }).buy()).toEqual(pending);
+    expect(
+      await setup(
+        { ...unpaid(600), paymentStatus: 'processing' },
+        { cancelAbandonedAfterMinutes: 30, log },
+      ).buy(),
+    ).toEqual(pending);
+    expect(log.mock.calls.map(([entry]) => (entry as { code: string }).code)).not.toContain(
+      'abandoned_cancel_failed',
+    );
+  });
+
+  it('refuses the setting at config time when the client cannot read or cancel', () => {
+    expect(() =>
+      setup(unpaid(600), { cancelAbandonedAfterMinutes: 30 }, { withMethods: false }),
+    ).toThrow('cancelAbandonedAfterMinutes needs a client with firstPayment and cancelUnpaid');
+    // off: a plain client is fine
+    expect(() => setup(unpaid(600), {}, { withMethods: false })).not.toThrow();
   });
 
   it('keeps the subscription when the cancel is refused', async () => {
-    const t = setup(unpaid(600), { cancelAbandonedAfterMinutes: 30 });
+    const log = vi.fn();
+    const t = setup(unpaid(600), { cancelAbandonedAfterMinutes: 30, log });
     t.cancelUnpaid.mockRejectedValueOnce(new Error('payment intent is processing'));
     expect(await t.buy()).toEqual(pending);
+    expect(log).toHaveBeenCalledWith({ code: 'abandoned_cancel_failed', errorClass: 'Error' });
     expect(t.fake.subscriptions[0]?.status).toBe('incomplete');
     expect(t.fake.sessions).toHaveLength(0);
   });
