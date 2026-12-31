@@ -13,6 +13,7 @@ const doc = (name: string, amount = 1900): DisplayProduct => ({
       id: 'price_test_1',
       amount,
       currency: 'eur',
+      taxBehavior: null,
       type: 'one_time',
       interval: null,
       intervalCount: null,

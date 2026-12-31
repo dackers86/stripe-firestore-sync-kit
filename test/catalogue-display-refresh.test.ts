@@ -51,6 +51,7 @@ function setup(ids: string[]) {
           id: `price_${id}`,
           amount: 1900,
           currency: 'eur',
+          taxBehavior: null,
           type: 'one_time',
           interval: null,
           intervalCount: null,
@@ -97,6 +98,17 @@ describe('refreshDisplayCatalogue', () => {
     await refreshDisplayCatalogue({ stripe: s.stripe, display: s.display });
     const doc = s.db.docs.get(`${DISPLAY}/prod_a`) as { prices: { id: string }[] };
     expect(doc.prices.map((p) => p.id)).toEqual(['price_prod_a']);
+  });
+
+  it('keeps the listed metadata when it rewrites a document', async () => {
+    const s = setup(['prod_a']);
+    s.products.set('prod_a', product('prod_a', { metadata: { order: '1', other: 'no' } }));
+    const display = createFirestoreDisplayCatalogue(s.db, { publicMetadataKeys: ['order'] });
+    expect(await refreshDisplayCatalogue({ stripe: s.stripe, display })).toMatchObject({
+      written: 1,
+    });
+    expect(s.db.docs.get(`${DISPLAY}/prod_a`)).toMatchObject({ metadata: { order: '1' } });
+    expect(JSON.stringify(s.db.docs.get(`${DISPLAY}/prod_a`))).not.toContain('other');
   });
 
   it('removes the display document of an archived product', async () => {
