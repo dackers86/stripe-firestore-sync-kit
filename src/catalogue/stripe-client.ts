@@ -49,6 +49,10 @@ export function toPriceObject(price: Stripe.Price): PriceObject {
           },
     billing_scheme: price.billing_scheme,
     tiers_mode: price.tiers_mode,
+    transform_quantity:
+      price.transform_quantity == null
+        ? null
+        : { divide_by: price.transform_quantity.divide_by, round: price.transform_quantity.round },
     ...(price.tiers === undefined
       ? {}
       : {

@@ -73,6 +73,10 @@ export function priceState(price: PriceObject, observedAt: number): PriceState {
     currency: price.currency,
     unitAmount: typeof price.unit_amount === 'number' ? price.unit_amount : null,
     currencyOptions: currencyOptions(price.currency_options),
+    transformQuantity:
+      price.transform_quantity == null
+        ? null
+        : { divideBy: price.transform_quantity.divide_by, round: price.transform_quantity.round },
     type: price.type,
     interval: price.recurring?.interval ?? null,
     intervalCount: price.recurring?.interval_count ?? null,
