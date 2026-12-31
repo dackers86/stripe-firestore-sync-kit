@@ -73,6 +73,12 @@ describe('scheduled catalogue refresh example', () => {
     expect(typeof scheduledBackfill.refreshCatalogueDaily).toBe('function');
     expect(text).toContain("schedule: 'every 24 hours'");
   });
+  it('builds the display catalogue with the same published metadata keys as the handlers', () => {
+    expect(text).toMatch(
+      /createFirestoreDisplayCatalogue\(db, \{\s*publicMetadataKeys: PUBLISHED_METADATA_KEYS,?\s*\}\)/,
+    );
+    expect(text).toContain('const PUBLISHED_METADATA_KEYS: readonly string[] = [];');
+  });
   it('logs a warning for a product Stripe does not know, and keeps its cursor', () => {
     expect(text).toMatch(/if \(result\.gone\.length > 0\) \{\s*warn\(/);
     expect(text).toContain("db.collection('kitOps').doc('catalogueRefresh')");
