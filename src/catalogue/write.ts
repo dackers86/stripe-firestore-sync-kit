@@ -9,6 +9,8 @@ export interface CatalogueWriteDeps {
   readonly catalogue: CatalogueStore;
   readonly mode: StripeKeyMode;
   readonly now: () => number;
+  /** The product metadata keys to keep, from the display catalogue. */
+  readonly metadataKeys?: readonly string[] | undefined;
 }
 
 /** What one write did: nothing to report, or the reason it left the record alone. */
@@ -51,7 +53,11 @@ export function writeProduct(
     const refused = modeRefusal(product.livemode, deps.mode);
     if (refused !== undefined) return { skipped: refused } as const;
     if (product.id !== id) return { skipped: 'object_mismatch' } as const;
-    return deps.catalogue.applyProduct(id, productState(product, observedAt), expected);
+    return deps.catalogue.applyProduct(
+      id,
+      productState(product, observedAt, deps.metadataKeys),
+      expected,
+    );
   }).then(outcome);
 }
 

@@ -43,6 +43,7 @@ export function checkoutSessionCalls(
         livemode: s.livemode,
         created: s.created,
         metadata: s.metadata,
+        mode: s.mode,
         subscription:
           typeof s.subscription === 'string' ? s.subscription : (s.subscription?.id ?? null),
       })),
@@ -74,20 +75,7 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
         const read = await openPayment(stripe, id);
         return { created: read.created, paymentStatus: read.status };
       },
-      cancelUnpaid: async (id) => {
-        // The status is read again just before: only a payment nobody started is ended. Voiding the first invoice of an incomplete subscription
-        // ends the subscription (`incomplete_expired`) and makes the invoice unpayable; the invoice's own payment intent cannot be cancelled directly.
-        const read = await openPayment(stripe, id);
-        if (
-          read.subscriptionStatus !== 'incomplete' ||
-          read.invoiceId === null ||
-          read.status === null
-        )
-          throw new Error('the subscription is not waiting for a first payment');
-        if (read.status !== 'requires_payment_method')
-          throw new Error('the first payment has been started');
-        await stripe.invoices.voidInvoice(read.invoiceId);
-      },
+      cancelUnpaid: (id) => cancelUnpaidSubscription(stripe, id),
     },
     customers: {
       create: (params, options) => stripe.customers.create(params, options),
@@ -126,6 +114,20 @@ export function createStripeClient(secretKey: unknown): StripeClient & KeyedStri
       },
     },
   });
+}
+
+/**
+ * Ends a subscription that waits for its first payment, only while nobody has started that payment. The status is read again just before: voiding the
+ * first invoice of an incomplete subscription ends the subscription (`incomplete_expired`) and makes the invoice unpayable; the invoice's own payment
+ * intent cannot be cancelled directly.
+ */
+export async function cancelUnpaidSubscription(stripe: Stripe, id: string): Promise<void> {
+  const read = await openPayment(stripe, id);
+  if (read.subscriptionStatus !== 'incomplete' || read.invoiceId === null || read.status === null)
+    throw new Error('the subscription is not waiting for a first payment');
+  if (read.status !== 'requires_payment_method')
+    throw new Error('the first payment has been started');
+  await stripe.invoices.voidInvoice(read.invoiceId);
 }
 
 /**

@@ -51,6 +51,7 @@ describe('createCatalogueStripeClient: products through the SDK', () => {
       description: null,
       default_price: 'price_fake9',
       images: ['https://files.example.test/pro.png'],
+      metadata: {},
       livemode: false,
       created: 1_800_000_000,
     });
@@ -105,6 +106,7 @@ describe('createCatalogueStripeClient: prices through the SDK', () => {
       unit_amount: 1200,
       type: 'recurring',
       recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+      transform_quantity: null,
       lookup_key: null,
       livemode: false,
       created: 1_800_000_000,

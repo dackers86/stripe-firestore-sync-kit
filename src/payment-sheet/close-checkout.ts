@@ -43,7 +43,11 @@ export async function closeCheckout(input: CloseCheckoutInput): Promise<CloseChe
         customer,
         created: { gte: Math.floor((input.now ?? Date.now)() / 1000) - SESSION_LOOKBACK_SECONDS },
       })
-    ).filter((session) => group.includes(session.metadata?.['kitPriceId'] ?? ''));
+    ).filter(
+      // a one-off order of the price carries the price id too, and is not a subscription
+      (session) =>
+        session.mode !== 'payment' && group.includes(session.metadata?.['kitPriceId'] ?? ''),
+    );
   // The sessions are read first: a payment that completes between the two reads shows as a completed session without its subscription.
   const found = await sessions();
   const subscriptions = await stripe.subscriptions.list({ customer, price: priceId });

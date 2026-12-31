@@ -70,6 +70,7 @@ describe('createFirestoreDisplayCatalogue', () => {
           id: 'price_test_1',
           amount: 1900,
           currency: 'eur',
+          taxBehavior: null,
           type: 'recurring',
           interval: 'month',
           intervalCount: 1,
@@ -153,6 +154,28 @@ describe('createFirestoreDisplayCatalogue', () => {
     const t = setup();
     t.db.failNextCommit = new Error('firestore down');
     await expect(t.send('product.created', 'prod_test_1')).rejects.toThrow();
+  });
+});
+
+describe('public metadata through the handlers', () => {
+  it('keeps only the listed keys, and drops one that Stripe no longer has', async () => {
+    const db = createFakePaymentDb();
+    const display = createFirestoreDisplayCatalogue(db, { publicMetadataKeys: ['order', 'trial'] });
+    const catalogue = createFirestoreCatalogueStore(db);
+    let metadata: Record<string, string> = { order: '1', trial: '14', internal: 'private' };
+    const stripe: CatalogueStripeClient = {
+      products: { retrieve: () => Promise.resolve({ ...product(), metadata }) },
+      prices: { retrieve: () => Promise.resolve(price()) },
+    };
+    const handlers = createCatalogueHandlers({ stripe, catalogue, display, now: () => 10 });
+    await fire(handlers, 'product.created', 'prod_test_1');
+    await fire(handlers, 'price.created', 'price_test_1');
+    expect(db.docs.get(DOC)).toMatchObject({ metadata: { order: '1', trial: '14' } });
+    expect(JSON.stringify([...db.docs.values()])).not.toContain('private');
+
+    metadata = { order: '2' };
+    await fire(handlers, 'product.updated', 'prod_test_1');
+    expect((db.docs.get(DOC) as { metadata: unknown }).metadata).toEqual({ order: '2' });
   });
 });
 

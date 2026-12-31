@@ -34,6 +34,7 @@ describe('the severity of a log entry of the kit', () => {
     'replay_refused',
     'replay_unavailable',
     'replay_give_up_held',
+    'backfill_gave_up',
     'invalid_job',
     'app_check_refused',
     'no_match',

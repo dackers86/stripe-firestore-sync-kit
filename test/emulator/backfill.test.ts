@@ -64,8 +64,9 @@ describe('backfill on the emulator', () => {
       return JSON.stringify(out, Object.keys(out).sort());
     };
 
-    const { last, ...counts } = await run();
+    const { last, reached, ...counts } = await run();
     expect(last?.id).toEqual(expect.any(String));
+    expect(reached).toEqual(last);
     expect(counts).toEqual({
       listed: 3,
       applied: 3,
@@ -79,8 +80,9 @@ describe('backfill on the emulator', () => {
     expect((await db.collection(events).get()).size).toBe(3);
     const before = await read();
 
-    const { last: again, ...againCounts } = await run();
+    const { last: again, reached: againReached, ...againCounts } = await run();
     expect(again?.id).toEqual(expect.any(String));
+    expect(againReached).toEqual(again);
     expect(againCounts).toEqual({
       listed: 3,
       applied: 0,

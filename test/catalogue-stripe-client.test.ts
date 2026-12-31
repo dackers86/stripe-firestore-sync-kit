@@ -66,6 +66,7 @@ describe('the mapping of what Stripe returns', () => {
       description: null,
       default_price: 'price_test_1',
       images: [],
+      metadata: { secret: 'x' },
       livemode: false,
       created: 1,
     });
@@ -92,6 +93,7 @@ describe('the mapping of what Stripe returns', () => {
       unit_amount: 1900,
       type: 'recurring',
       recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+      transform_quantity: null,
       lookup_key: null,
       livemode: false,
       created: 1,
@@ -99,6 +101,20 @@ describe('the mapping of what Stripe returns', () => {
     expect(
       toPriceObject({ ...rawPrice, product: 'prod_test_2', recurring: null } as never),
     ).toMatchObject({ product: 'prod_test_2', recurring: null });
+  });
+
+  it('copies the quantity transformation of a price, and only its two fields', () => {
+    const grouped = { ...rawPrice, transform_quantity: { divide_by: 5, round: 'up', extra: 1 } };
+    expect(toPriceObject(grouped as never).transform_quantity).toEqual({
+      divide_by: 5,
+      round: 'up',
+    });
+  });
+
+  it('copies the tax behaviour of a price', () => {
+    expect(toPriceObject({ ...rawPrice, tax_behavior: 'exclusive' } as never).tax_behavior).toBe(
+      'exclusive',
+    );
   });
 
   it('copies the billing scheme, the tiers mode and the tiers, and only those fields of a tier', () => {

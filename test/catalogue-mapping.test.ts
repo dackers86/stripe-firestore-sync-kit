@@ -54,6 +54,7 @@ describe('productState', () => {
       description: 'A fake description',
       defaultPriceId: 'price_fake1',
       images: [],
+      metadata: null,
       created: 1_800_000_000,
       deleted: false,
       observedAt: 5,
@@ -84,6 +85,11 @@ describe('productState', () => {
 });
 
 describe('priceState', () => {
+  it('keeps the tax behaviour of a price, and null when Stripe did not say', () => {
+    expect(priceState(price({ tax_behavior: 'inclusive' }), 5).taxBehavior).toBe('inclusive');
+    expect(priceState(price(), 5).taxBehavior).toBeNull();
+  });
+
   it('keeps the amount and the recurring interval', () => {
     expect(priceState(price(), 5)).toMatchObject({
       productId: 'prod_fake1',
@@ -160,6 +166,14 @@ describe('priceState', () => {
       usd: { unitAmount: 1500 },
       eur: { unitAmount: null },
     });
+  });
+
+  it('keeps the quantity transformation of a price, and null when there is none', () => {
+    expect(priceState(price(), 5).transformQuantity).toBeNull();
+    expect(
+      priceState(price({ transform_quantity: { divide_by: 5, round: 'down' } }), 5)
+        .transformQuantity,
+    ).toEqual({ divideBy: 5, round: 'down' });
   });
 
   it('has null currency options for a price that has none', () => {

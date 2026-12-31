@@ -56,46 +56,52 @@ const idempotencyKey = (customerId, metadata) =>
 
 /**
  * Walks `store.listMappings` and, with `write`, adds the missing entries to each mapped customer. -> the counts, and `stopped` (a code) with `next`
- * (the cursor of the last mapping that was finished) when an answer of Stripe ends the run early.
+ * (the cursor of the last mapping that was finished) when an answer of Stripe, or a listing that fails part-way, ends the run early.
  */
 export async function tagCustomers({ store, stripe, metadata, write = false, startAfter }) {
   const wanted = wantedEntries(metadata);
   const counts = { mapped: 0, tagged: 0, change: 0, changed: 0, gone: 0, differing: 0, errors: 0 };
   let next = startAfter;
   const mappings = store.listMappings(startAfter === undefined ? undefined : { startAfter });
-  for await (const { customerId, cursor } of mappings) {
-    try {
-      const customer = await stripe.customers.retrieve(customerId).catch((error) => {
-        if (isGone(error)) return undefined;
-        throw error;
-      });
-      if (customer === undefined || customer.deleted === true) counts.gone += 1;
-      else {
-        const held = customer.metadata ?? {};
-        const missing = Object.fromEntries(wanted.filter(([key]) => !Object.hasOwn(held, key)));
-        const differs = wanted.some(
-          ([key, value]) => Object.hasOwn(held, key) && held[key] !== value,
-        );
-        const lacks = Object.keys(missing).length > 0;
-        if (differs) counts.differing += 1;
-        if (lacks) counts.change += 1;
-        else if (!differs) counts.tagged += 1;
-        if (lacks && write) {
-          await stripe.customers.update(
-            customerId,
-            { metadata: missing },
-            { idempotencyKey: idempotencyKey(customerId, missing) },
+  try {
+    for await (const { customerId, cursor } of mappings) {
+      try {
+        const customer = await stripe.customers.retrieve(customerId).catch((error) => {
+          if (isGone(error)) return undefined;
+          throw error;
+        });
+        if (customer === undefined || customer.deleted === true) counts.gone += 1;
+        else {
+          const held = customer.metadata ?? {};
+          const missing = Object.fromEntries(wanted.filter(([key]) => !Object.hasOwn(held, key)));
+          const differs = wanted.some(
+            ([key, value]) => Object.hasOwn(held, key) && held[key] !== value,
           );
-          counts.changed += 1;
+          const lacks = Object.keys(missing).length > 0;
+          if (differs) counts.differing += 1;
+          if (lacks) counts.change += 1;
+          else if (!differs) counts.tagged += 1;
+          if (lacks && write) {
+            await stripe.customers.update(
+              customerId,
+              { metadata: missing },
+              { idempotencyKey: idempotencyKey(customerId, missing) },
+            );
+            counts.changed += 1;
+          }
         }
+      } catch (error) {
+        const stopped = Object.hasOwn(STOPS, error?.type) ? STOPS[error.type] : undefined;
+        if (stopped !== undefined) return { ...counts, stopped, next };
+        counts.errors += 1;
       }
-    } catch (error) {
-      const stopped = Object.hasOwn(STOPS, error?.type) ? STOPS[error.type] : undefined;
-      if (stopped !== undefined) return { ...counts, stopped, next };
-      counts.errors += 1;
+      counts.mapped += 1;
+      next = cursor;
     }
-    counts.mapped += 1;
-    next = cursor;
+  } catch (error) {
+    // The listing itself failed. With nothing done yet there is nothing to report but the error.
+    if (counts.mapped === 0) throw error;
+    return { ...counts, stopped: 'mapping_failed', next };
   }
   return counts;
 }

@@ -25,6 +25,7 @@ export function toProductObject(
     description: live.description,
     default_price: idOf(live.default_price),
     images: [...live.images],
+    metadata: { ...live.metadata },
     livemode: live.livemode,
     created: live.created,
   };
@@ -48,7 +49,12 @@ export function toPriceObject(price: Stripe.Price): PriceObject {
             usage_type: price.recurring.usage_type,
           },
     billing_scheme: price.billing_scheme,
+    tax_behavior: price.tax_behavior,
     tiers_mode: price.tiers_mode,
+    transform_quantity:
+      price.transform_quantity == null
+        ? null
+        : { divide_by: price.transform_quantity.divide_by, round: price.transform_quantity.round },
     ...(price.tiers === undefined
       ? {}
       : {

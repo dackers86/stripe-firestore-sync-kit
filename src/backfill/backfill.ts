@@ -99,6 +99,11 @@ export interface BackfillResult {
    * first event whose handler failed, so that event is tried again. The `resumeAfter` the run was given when it handled nothing, and none when there was none.
    */
   readonly last?: EventPosition;
+  /**
+   * The last event the run went through in oldest-first order, a failed one included: the same as `last` when nothing failed. A caller that
+   * gives up on an event that fails run after run can resume from here, knowing that it leaves that event unhandled.
+   */
+  readonly reached?: EventPosition;
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -250,6 +255,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
       let failedInARow = 0;
       let previousId: string | undefined;
       let last: EventPosition | undefined = resume;
+      let reached: EventPosition | undefined = resume;
       let moving = true;
       for (;;) {
         // the oldest event among the batches
@@ -280,7 +286,9 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
           break;
         }
         const advance = (): void => {
-          if (moving && id !== undefined) last = { id, created: createdOf(raw) };
+          if (id === undefined) return;
+          reached = { id, created: createdOf(raw) };
+          if (moving) last = reached;
         };
         const parsed = parseEventFields(raw, mode);
         if (parsed.kind !== 'event') {
@@ -297,6 +305,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
           advance();
         } catch {
           moving = false;
+          advance();
           tally.failed += 1;
           failedInARow += 1;
           if (failedInARow >= maxFailures) {
@@ -313,6 +322,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
         ...tally,
         stopped,
         ...(last === undefined ? {} : { last }),
+        ...(reached === undefined ? {} : { reached }),
       };
     } finally {
       await Promise.all(streams.map((stream) => stream.return(undefined)));
