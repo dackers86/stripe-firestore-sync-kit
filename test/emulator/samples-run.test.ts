@@ -296,6 +296,28 @@ const erased = createMemoryErasedStore();`,
     );
     expect(typeof mod['subscriptionSheet']).toBe('function');
   },
+  'docs/mobile-payment-sheet.md#3': async () => {
+    const mod = await load(
+      'docs/mobile-payment-sheet.md#3',
+      given(
+        ['createFirestoreCustomerStore'],
+        `const db = getFirestore();
+const stripe = new Stripe(globalThis.process.env['STRIPE_KEY'] ?? '');`,
+      ) +
+        "\nimport Stripe from 'stripe';\nimport { HttpsError, onCall } from 'firebase-functions/v2/https';",
+      'export { customers };',
+    );
+    const uid = `sample_address_${String(Date.now())}`;
+    const data = { line1: '1 Test Street', country: 'US' };
+    await expect(call(mod, 'setBillingAddress', data, uid)).rejects.toThrow('no_customer');
+    const customers = mod['customers'] as {
+      putIfAbsent: (uid: string, customerId: string) => Promise<string>;
+    };
+    await customers.putIfAbsent(uid, 'cus_sample1');
+    resetStripe();
+    await call(mod, 'setBillingAddress', data, uid);
+    expect(calls).toEqual(['customers.update']);
+  },
   'docs/operations.md#0': async () => {
     const mod = await load(
       'docs/operations.md#0',

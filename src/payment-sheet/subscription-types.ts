@@ -1,5 +1,15 @@
 import type { StripeClient } from '../checkout/types.js';
 
+/** The fields of a Stripe address that the subscription sheet function reads, and only with automatic tax on. */
+export interface SubscriptionSheetAddress {
+  readonly line1?: string | null;
+  readonly line2?: string | null;
+  readonly city?: string | null;
+  readonly state?: string | null;
+  readonly postal_code?: string | null;
+  readonly country?: string | null;
+}
+
 /** The part of a Stripe price that the subscription sheet function reads. */
 export interface SubscriptionSheetPrice {
   readonly id: string;
@@ -61,7 +71,13 @@ export interface SubscriptionSheetStripeClient {
      * Optional. Says whether Stripe reports the customer as deleted; without it a deleted customer is not replaced. With `update`, it also shows whether a
      * customer has an email before the kit sets one: `email` is the address the customer holds now, or null or missing when it has none.
      */
-    retrieve?(id: string): Promise<{ readonly deleted: boolean; readonly email?: string | null }>;
+    retrieve?(id: string): Promise<{
+      readonly deleted: boolean;
+      readonly email?: string | null;
+      /** The billing and shipping addresses. With `automaticTax` the idempotency key of the create call follows them; a client of your own copies them here. */
+      readonly address?: SubscriptionSheetAddress | null;
+      readonly shippingAddress?: SubscriptionSheetAddress | null;
+    }>;
     /** Optional. Sets the email of a customer (Stripe's update a customer call). Without it, or without `retrieve`, the kit sets no email. */
     update?(id: string, params: { readonly email: string }): Promise<unknown>;
     /** Optional. Finds the customer the kit made for a user by its metadata when Stripe refuses to make it again; without it that refusal stays. */

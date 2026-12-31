@@ -122,8 +122,30 @@ Call it from your own server function exactly as shown above for the payment she
 - **Trials.** The trial length comes from `trialDays` in the config, never from the request. The trial is claimed in the trial store before the subscription is created and that claim is released when Stripe rejects the create call. After a timeout or a server error Stripe may have made the subscription, so the claim is kept, and if none was made the user is not offered the trial again. So a user has the trial of a price once; a later subscription of that user to the same price has none. A reused subscription does not claim the trial again.
   - **A sheet the user closes.** The trial starts when the subscription is created, which is before the user adds a card. A user who closes the sheet still has a `trialing` subscription, so your access rules treat them as trialing until the trial ends, and their one trial of the price is used. The subscription is created with `trial_settings.end_behavior.missing_payment_method` set to `cancel`, so if no payment method is there when the trial ends, Stripe cancels it and bills nothing ([trials](https://docs.stripe.com/billing/subscriptions/trials)). Subscriptions created by an earlier version do not have this setting. If you pass your own Stripe client, pass `trial_settings` on to Stripe.
 - **Refusals.** The codes of the payment sheet and `already_subscribed`: `unauthenticated`, `invalid_request`, `price_not_allowed`, `price_not_supported` (a price sold in payment mode, a one-off, archived or metered price), `already_subscribed`, `user_erased`, `upstream_error`, `upstream_rejected`, `live_mode_refused` and `mode_mismatch`, with `automaticTax` also `tax_location_invalid`, and with `priceGroups` also `payment_pending` (a subscription to another price of the group waits for its first payment; `already_subscribed` covers one that is held or trialing). A price, subscription or key that is not in the mode of the Stripe key is refused.
-- **Automatic tax.** With `automaticTax: true` each subscription is created with [automatic tax](https://docs.stripe.com/tax/subscriptions) turned on, so Stripe needs an address it can tax on the customer. A customer without one is refused with `tax_location_invalid` before anything is made, and a trial claim taken for that call is given back. Add the address to the customer first, then ask again. Tax must also be set up in your Stripe account. Off by default: with it off the create request is unchanged. A subscription that is still waiting for its first payment is reused as it was made, so a change of this setting reaches only subscriptions made afterwards. The one-off sheet has no such setting.
+- **Automatic tax.** With `automaticTax: true` each subscription is created with [automatic tax](https://docs.stripe.com/tax/subscriptions) turned on, so Stripe needs an address it can tax on the customer. A customer without one is refused with `tax_location_invalid` before anything is made, and a trial claim taken for that call is given back. Add the address to the customer first ([how](#set-the-customers-address-for-automatic-tax)), then ask again. Stripe saves that refusal under the [idempotency key](https://docs.stripe.com/api/idempotent_requests) of the create call, so with tax on the function reads the customer before it creates and puts a hash of the billing and shipping address in the key: a changed address is a new request, and a double tap with one address still shares a key. A client you build yourself must answer `address` and `shippingAddress` from `customers.retrieve`; without them the earlier refusal can come back for up to ten minutes. Tax must also be set up in your Stripe account. Off by default: with it off the create request is unchanged. A subscription that is still waiting for its first payment is reused as it was made, so a change of this setting reaches only subscriptions made afterwards. The one-off sheet has no such setting.
 - **Incomplete subscriptions expire.** Stripe expires an incomplete subscription if its first invoice is not paid in time; the function does not clean them up.
+
+### Set the customer's address for automatic tax
+
+The kit does not set an address, so your own server function does. It writes to the customer the kit mapped to the signed-in user, and asks Stripe to check the location at once with `tax[validate_location]=immediately` ([tax on subscriptions](https://docs.stripe.com/tax/subscriptions)):
+
+```ts
+const customers = createFirestoreCustomerStore(db); // the same store as the sheet
+
+export const setBillingAddress = onCall(async (request) => {
+  const uid = request.auth?.uid; // never from the request data
+  if (!uid) throw new HttpsError('unauthenticated', 'unauthenticated');
+  const customerId = await customers.get(uid);
+  if (!customerId) throw new HttpsError('failed-precondition', 'no_customer');
+  const { line1, city, state, postal_code, country } = request.data ?? {};
+  await stripe.customers.update(customerId, {
+    address: { line1, city, state, postal_code, country }, // check these values first
+    tax: { validate_location: 'immediately' },
+  });
+});
+```
+
+`stripe` is your own Stripe client, made from your server's secret or restricted key. A location Stripe cannot tax makes the update fail with the error code `customer_tax_location_invalid`; ask the user to correct it. A user who never called the sheet has no customer yet: the first call makes one and answers `tax_location_invalid`, so the app can then ask for the address, call this function and call the sheet again.
 
 ## After the sheet closes
 
