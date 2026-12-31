@@ -262,6 +262,16 @@ const catalogueStripeClient = createCatalogueStripeClient(process.env['STRIPE_KE
     );
     expect(mod['result']).toBeDefined();
   },
+  'docs/client-readable-catalogue.md#2': async () => {
+    const mod = await load(
+      'docs/client-readable-catalogue.md#2',
+      given([], 'const db = getFirestore();'),
+      'export { planName };',
+    );
+    // No subscription of this id exists in the emulator, so the sample answers null without reading the catalogue.
+    const planName = mod['planName'] as (uid: string, id: string) => Promise<string | null>;
+    expect(await planName('sample_plan', 'sub_missing')).toBeNull();
+  },
   'docs/mobile-payment-sheet.md#0': async () => {
     const mod = await load(
       'docs/mobile-payment-sheet.md#0',
