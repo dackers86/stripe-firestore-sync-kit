@@ -129,7 +129,7 @@ export function checkTesting(text) {
 }
 
 // Hashes (sha256 of the normalised lower-case words, one to three words) of generic internal role titles. Always on; --terms and --hash-terms add to it. They hide nothing a reader could not guess.
-const DEFAULT_TERM_HASHES = new Set([
+export const DEFAULT_TERM_HASHES = new Set([
   "29f29d7d5d70e021cbb65d12519bbab5fef18908d9f2ecac32a033bb97f0c938",
   "2e2b8ffc68d369de1e758fde933c375d3211fa317244a22a95242782bff581f9",
   "4658efeda4408d5de95668aa1a45fdf7c470d1ac9e785587c6b6c88eb8febadd",
@@ -148,7 +148,7 @@ const DEFAULT_TERM_HASHES = new Set([
   "ffe5c1ade247add2dce2a820d18aea0b93587a872aad9e7fada839d40471f120",
 ]);
 // The same for each single word of those titles: a window of words is only hashed when every word is on this list (speed).
-const DEFAULT_WORD_HASHES = new Set([
+export const DEFAULT_WORD_HASHES = new Set([
   "1562206543da764123c21bd524674f0a8aaf49c8a89744c97352fe677f7e4006",
   "16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4",
   "19c64195eb8f22c39b4bad63078823ddd82e6d61847b25f1f5b969be6c891661",

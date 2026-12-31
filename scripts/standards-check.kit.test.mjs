@@ -153,7 +153,7 @@ test('the checker changes only together with its pinned SHA-256', () => {
     .digest('hex');
   assert.equal(
     actual,
-    '767e5c3dd95efc0b532a30e48195875c8919113784806bcdd52510a928c64e13',
+    '4dad13cd98a68d65fb67d4eb39bd4df75b8331fd337f3141c05cd19cd61268fa',
     'scripts/standards-check.mjs changed: update the pinned SHA-256 in this test',
   );
 });
