@@ -79,7 +79,7 @@ describe('createCheckoutSession: the payment metadata for a price that can be ad
     expect(fake.sessionCalls[0]?.payment_intent_data).toEqual({
       metadata: { firebaseUid: 'user_1', kitPriceId: PAY },
     });
-    expect(fake.sessionCalls[0]?.metadata).toEqual({ firebaseUid: 'user_1' });
+    expect(fake.sessionCalls[0]?.metadata).toEqual({ firebaseUid: 'user_1', kitPriceId: PAY });
   });
 
   it('keeps the quantity from the config when the price is fixed', async () => {
@@ -95,6 +95,11 @@ describe('createCheckoutSession: the payment metadata for a price that can be ad
     await checkout({ uid: 'user_1', priceId: PAY });
     expect(fake.sessionCalls[0]?.payment_intent_data).toEqual({
       metadata: { firebaseUid: 'user_1', kitPriceId: PAY, kitQuantity: '4' },
+    });
+    expect(fake.sessionCalls[0]?.metadata).toEqual({
+      firebaseUid: 'user_1',
+      kitPriceId: PAY,
+      kitQuantity: '4',
     });
   });
 });
