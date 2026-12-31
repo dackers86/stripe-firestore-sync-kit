@@ -979,7 +979,8 @@ function sessionSeller(
             },
           ],
           ...addresses,
-          metadata,
+          // a payment-mode session carries the price and the quantity too: an order made free by a code has no payment to carry them
+          metadata: mode === 'payment' ? paymentMetadata : metadata,
           ...(mode === 'payment' && priceOptions?.invoiceCreation === true
             ? { invoice_creation: { enabled: true as const, invoice_data: { metadata } } }
             : {}),

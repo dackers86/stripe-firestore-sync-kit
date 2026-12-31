@@ -1,7 +1,12 @@
 import { HANDLER_STRIPE_TIMEOUT_MS } from '../stripe-timeout.js';
 import Stripe from 'stripe';
 import { isMissing } from '../catalogue/stripe-client.js';
-import { STRIPE_API_VERSION, checkoutSessionCalls, everyPage } from '../checkout/stripe-client.js';
+import {
+  STRIPE_API_VERSION,
+  cancelUnpaidSubscription,
+  checkoutSessionCalls,
+  everyPage,
+} from '../checkout/stripe-client.js';
 import { assertStripeApiKey, withKeyMode, type KeyedStripeClient } from '../api-key.js';
 import type {
   SubscriptionSheetStripeClient,
@@ -56,9 +61,14 @@ export function createSubscriptionSheetStripeClient(
       create: (params, options) => stripe.customers.create(params, options),
       retrieve: async (id) => {
         const customer = await stripe.customers.retrieve(id);
-        return customer.deleted === true
-          ? { deleted: true }
-          : { deleted: false, email: customer.email };
+        if (customer.deleted === true) return { deleted: true };
+        const shipping = customer.shipping?.address;
+        return {
+          deleted: false,
+          email: customer.email,
+          ...(customer.address ? { address: customer.address } : {}),
+          ...(shipping ? { shippingAddress: shipping } : {}),
+        };
       },
       update: (id, params) => stripe.customers.update(id, { email: params.email }),
       search: async (params) => {
@@ -134,8 +144,12 @@ export function createSubscriptionSheetStripeClient(
           },
           { idempotencyKey: options.idempotencyKey },
         );
-        return copyOut(created);
+        const replayed = Object.entries(created.lastResponse.headers).some(
+          ([name, value]) => name.toLowerCase() === 'idempotent-replayed' && value === 'true',
+        );
+        return { ...copyOut(created), replayed };
       },
+      cancelUnpaid: (id) => cancelUnpaidSubscription(stripe, id),
     },
   });
 }

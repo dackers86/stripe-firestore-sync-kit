@@ -62,6 +62,13 @@ export interface BackfillOptions {
    * handled again if they were not before, and the event record answers the ones that were as duplicates.
    */
   readonly resumeAfter?: EventPosition;
+  /**
+   * The most time a run may take, in milliseconds. When it is used up the run stops cleanly with `stopped: 'time_limit'` and still returns its counts and
+   * `last`, so a caller that must finish inside a limit of its own always gets its summary. It is checked before each request to Stripe and before each
+   * event. If it runs out while the run is still paging to its oldest event, nothing is handled; pass `since` or `resumeAfter` to start nearer the end of the backlog.
+   * Without it, a run has no time limit of its own.
+   */
+  readonly timeBudgetMs?: number;
   readonly now?: () => number;
 }
 
@@ -86,7 +93,7 @@ export interface BackfillResult {
   /** Events whose handler or store failed; nothing was recorded for them. */
   readonly failed: number;
   /** Why the run stopped. */
-  readonly stopped: 'complete' | 'retention_limit' | 'max_events' | 'max_failures';
+  readonly stopped: 'complete' | 'retention_limit' | 'max_events' | 'max_failures' | 'time_limit';
   /**
    * The last event the run handled, in oldest-first order, before its first failure: pass it as `resumeAfter` to go on from there. It stops moving at the
    * first event whose handler failed, so that event is tried again. The `resumeAfter` the run was given when it handled nothing, and none when there was none.
@@ -130,6 +137,12 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
     throw new RangeError('maxFailures must be a whole number of at least 1');
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new RangeError('pageSize must be a whole number from 1 to 100');
+  const budget: unknown = options.timeBudgetMs;
+  if (
+    budget !== undefined &&
+    (typeof budget !== 'number' || !Number.isInteger(budget) || budget < 1)
+  )
+    throw new RangeError('timeBudgetMs must be a whole number of at least 1');
   if (options.types.length === 0) throw new RangeError('types must list at least one event type');
   const isSecond = (value: unknown): value is number =>
     typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -155,7 +168,13 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
       options.since ?? 0,
       resume?.created ?? 0,
     );
-    const progress = { listed: 0, reachedLimit: false };
+    const progress = { listed: 0, reachedLimit: false, outOfTime: false };
+    const started = now();
+    const timeUp = (): boolean => {
+      if (options.timeBudgetMs !== undefined && now() - started >= options.timeBudgetMs)
+        progress.outOfTime = true;
+      return progress.outOfTime;
+    };
 
     const list = async (params: EventsListParams): Promise<EventsPage> => {
       try {
@@ -179,6 +198,8 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
       let keptNewest: string | undefined;
       let keptIsFirstPage = true;
       for (let pageNumber = 1; ; pageNumber += 1) {
+        // out of time while still looking for the oldest event: nothing may be handled out of order
+        if (timeUp()) return;
         const page = await list({
           ...base,
           ...(after === undefined ? {} : { starting_after: after }),
@@ -211,6 +232,7 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
       // Oldest to newest: each page just newer than the one before, handled before the next is asked for.
       let before = keptIsFirstPage ? undefined : keptNewest;
       while (before !== undefined) {
+        if (timeUp()) return;
         const page = await list({ ...base, ending_before: before });
         yield* page.data.filter((raw) => idOf(raw) !== undefined).sort(oldestFirst);
         before = page.has_more ? idOf(page.data[0]) : undefined;
@@ -243,6 +265,10 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
         if (stream === undefined || head === undefined || head.done === true) break;
         const raw = head.value;
         heads[pick] = await stream.next();
+        if (timeUp()) {
+          stopped = 'time_limit';
+          break;
+        }
         const id = idOf(raw);
         if (id === previousId) continue; // the same event listed for two batches
         previousId = id;
@@ -279,6 +305,9 @@ export function createBackfill(options: BackfillOptions): () => Promise<Backfill
           }
         }
       }
+      // a stream that ended early for want of time left events unhandled
+      if (progress.outOfTime && (stopped === 'complete' || stopped === 'retention_limit'))
+        stopped = 'time_limit';
       return {
         listed: progress.listed,
         ...tally,

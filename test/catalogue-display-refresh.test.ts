@@ -99,13 +99,63 @@ describe('refreshDisplayCatalogue', () => {
     expect(doc.prices.map((p) => p.id)).toEqual(['price_prod_a']);
   });
 
-  it('removes the display document of an archived or deleted product', async () => {
+  it('removes the display document of an archived product', async () => {
     const s = setup(['prod_a', 'prod_b', 'prod_c']);
     s.products.set('prod_a', product('prod_a', { active: false }));
+    const result = await refreshDisplayCatalogue({ stripe: s.stripe, display: s.display });
+    expect(result).toMatchObject({ checked: 3, removed: 1, unchanged: 2 });
+    expect([...s.db.docs.keys()]).toEqual([`${DISPLAY}/prod_b`, `${DISPLAY}/prod_c`]);
+  });
+
+  it('keeps the document of a product Stripe does not know and returns its id, even for a whole batch', async () => {
+    const s = setup(['prod_a', 'prod_b']);
+    s.products.set('prod_a', null);
     s.products.set('prod_b', null);
     const result = await refreshDisplayCatalogue({ stripe: s.stripe, display: s.display });
-    expect(result).toMatchObject({ checked: 3, removed: 2, unchanged: 1 });
-    expect([...s.db.docs.keys()]).toEqual([`${DISPLAY}/prod_c`]);
+    expect(result).toMatchObject({ checked: 2, removed: 0, failed: 0, gone: ['prod_a', 'prod_b'] });
+    expect(s.db.docs.size).toBe(2);
+  });
+
+  it.each([
+    ['a test key and a live product', undefined, true],
+    ['a live key and a test product', 'live', false],
+  ])('neither publishes nor removes for %s', async (_name, mode, livemode) => {
+    const s = setup(['prod_a', 'prod_b']);
+    s.products.set('prod_a', product('prod_a', { livemode, name: 'Other mode' }));
+    s.products.set('prod_b', product('prod_b', { livemode, active: false }));
+    const before = JSON.stringify([...s.db.docs]);
+    const stripe = { ...s.stripe, ...(mode === undefined ? {} : { mode }) };
+    const result = await refreshDisplayCatalogue({ stripe, display: s.display });
+    expect(result).toMatchObject({ checked: 2, skipped: 2, written: 0, removed: 0, failed: 0 });
+    expect(JSON.stringify([...s.db.docs])).toBe(before);
+    expect(s.calls.list).toBe(0);
+  });
+
+  it('publishes live objects for a client of a live key', async () => {
+    const s = setup(['prod_a']);
+    s.products.set('prod_a', product('prod_a', { livemode: true, name: 'New name' }));
+    s.prices.set('prod_a', [price('price_prod_a', 'prod_a', { livemode: true })]);
+    const stripe = { ...s.stripe, mode: 'live' };
+    const result = await refreshDisplayCatalogue({ stripe, display: s.display });
+    expect(result).toMatchObject({ written: 1, skipped: 0 });
+  });
+
+  it('leaves out a price of the other mode and counts it', async () => {
+    const s = setup(['prod_a']);
+    s.prices.set('prod_a', [
+      price('price_prod_a', 'prod_a'),
+      price('price_other', 'prod_a', { livemode: true, unit_amount: 1 }),
+    ]);
+    const result = await refreshDisplayCatalogue({ stripe: s.stripe, display: s.display });
+    expect(result).toMatchObject({ unchanged: 1, skipped: 1 });
+  });
+
+  it('keeps the document when the only showable prices are of the other mode', async () => {
+    const s = setup(['prod_a']);
+    s.prices.set('prod_a', [price('price_prod_a', 'prod_a', { livemode: true })]);
+    const result = await refreshDisplayCatalogue({ stripe: s.stripe, display: s.display });
+    expect(result).toMatchObject({ removed: 0, skipped: 1 });
+    expect(s.db.docs.has(`${DISPLAY}/prod_a`)).toBe(true);
   });
 
   it('rewrites a document whose price changed, and removes one that has no showable price left', async () => {
@@ -161,6 +211,8 @@ describe('refreshDisplayCatalogue', () => {
       removed: 0,
       unchanged: 0,
       failed: 0,
+      skipped: 0,
+      gone: [],
       nextCursor: undefined,
     });
     expect(s.calls).toEqual({ retrieve: 0, list: 0 });
