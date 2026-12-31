@@ -25,6 +25,7 @@ const REFUSALS: ReadonlySet<string> = new Set([
   'replay_refused',
   'replay_unavailable',
   'replay_give_up_held',
+  'backfill_gave_up',
   'invalid_job',
   'app_check_refused',
   'no_match',

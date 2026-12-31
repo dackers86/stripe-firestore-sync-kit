@@ -120,6 +120,33 @@ describe('Firestore security rules on the emulator', () => {
     );
   });
 
+  it('the backfill position is closed to clients: a signed-in user and an anonymous caller cannot read, list, change or delete it', async () => {
+    const db = emulatorDb();
+    await db
+      .collection('stripeBackfillState')
+      .doc('position')
+      .set({ passStartedAt: 1, passDone: true, stuckRuns: 0 });
+    const fields = { fields: { stuckRuns: { integerValue: '9' } } };
+    for (const uid of ['user_a', null]) {
+      const who = uid ?? 'anonymous';
+      expect(await call('GET', 'stripeBackfillState/position', uid), who).toBe(403);
+      expect(await call('GET', 'stripeBackfillState', uid), who).toBe(403);
+      expect(
+        await call(
+          'PATCH',
+          'stripeBackfillState/position?updateMask.fieldPaths=stuckRuns',
+          uid,
+          fields,
+        ),
+        who,
+      ).toBe(403);
+      expect(await call('DELETE', 'stripeBackfillState/position', uid), who).toBe(403);
+    }
+    expect(
+      (await db.collection('stripeBackfillState').doc('position').get()).data()?.['stuckRuns'],
+    ).toBe(0);
+  });
+
   it('the trial records are closed to clients: a signed-in user and an anonymous caller cannot read, list, create, change or delete them', async () => {
     const db = emulatorDb();
     const id = `trial_${uniqueCollection('t')}`;
