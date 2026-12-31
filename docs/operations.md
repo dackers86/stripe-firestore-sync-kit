@@ -89,7 +89,7 @@ It walks the mapping, never Stripe's customer list, so a customer the kit never 
 3. Run the dry run, which only reads: `node scripts/tag-customers.mjs --project <project id> --metadata '{"app":"mine"}'`
 4. Read the counts, then run the same command with `--write`.
 
-Do this in a test project with a test key first. With a live key the script stops before any call unless you also pass `--allow-live`. Use `--collection` if your customer store does not use `stripeCustomers`. The run stops at the first rate limit answer, or when the key is refused; run it again, with the `--start-after` value it prints to skip what is done. Customers that are already tagged are not written again. Afterwards, follow the installation guide's order of steps for subscriptions stored before the tag.
+Do this in a test project with a test key first. With a live key the script stops before any call unless you also pass `--allow-live`. Use `--collection` if your customer store does not use `stripeCustomers`. The run stops at the first rate limit answer, when the key is refused, or when the mapping can no longer be read; run it again, with the `--start-after` value it prints to skip what is done. Customers that are already tagged are not written again. Afterwards, follow the installation guide's order of steps for subscriptions stored before the tag.
 
 ## Find deleted users that are still billed
 
