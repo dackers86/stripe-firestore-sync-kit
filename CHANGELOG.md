@@ -37,11 +37,8 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
-<<<<<<< HEAD
 - Two payment sheets opened at once for two prices of one `priceGroups` group no longer leave both buyers answered `payment_pending` for up to 23 hours (#987). A call that makes a subscription and then finds another price of the group waiting for its first payment ends the one it made (its first invoice is voided, only while that payment has not been started), answers `payment_pending`, and the next try usually goes through (an ending that fails is skipped, and the subscription expires as before). It never ends a subscription it reused, one a repeated request handed to it, or one whose payment has started; a call that made a subscription that a repeated same-price request was then handed can still end it. The sheet's Stripe client gains the optional `subscriptions.cancelUnpaid`, and the answer of `subscriptions.create` the optional `replayed`; without `cancelUnpaid` nothing changes.
-=======
 - The lockfile now holds newer versions of two development dependencies, `ws` and `js-yaml` (#998), within their existing ranges, so the audit step passes again. Nothing in the published package changes.
->>>>>>> origin/main
 - With `customerMetadata` set, an expired Checkout session whose customer is deleted or lacks the entries gives its trial claim back when the session carries a claim id (#974). It is still skipped as `not_own_customer` and nothing is recorded.
 - An open invoice keeps `paymentActionRequired` when `invoice.finalized` arrives after `invoice.payment_action_required` (#950). Stripe does not guarantee the order of events, and the late event wrote false.
 - A create call that ends in a rate limit, a timeout or a server error keeps the free trial claim (#973), in Checkout and in the payment sheet, because Stripe may have made the object on an earlier try; the installation guide says so and tests pin it.
