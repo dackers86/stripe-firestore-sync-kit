@@ -115,6 +115,7 @@ describe('createSubscriptionSheetStripeClient: automatic tax', () => {
       confirmation_secret: { client_secret: 'pi_x_secret_y', type: 'payment_intent' },
     },
     pending_setup_intent: null,
+    lastResponse: { headers: {} },
   };
 
   it('sends automatic_tax only when it is given', async () => {

@@ -460,7 +460,21 @@ export function createSubscriptionSheet(
         s.id !== subscription.id && HELD.has(s.status);
       if (after.paid || after.subscriptions.some(another)) return refuse('already_subscribed');
       const madeMeanwhile = await mateRefusal(subscription.id);
-      if (madeMeanwhile !== undefined) return refuse(madeMeanwhile);
+      if (madeMeanwhile !== undefined) {
+        // Two sheets opened at once for two prices of one group each made a subscription and see the other's. The call ends the one it made and handed out
+        // to nobody, so the next try is not blocked for hours. It never ends one it reused or one a repeated request handed to it, and the ending
+        // is refused once the payment has been started. A call that made one that a repeated request was then handed can still end it.
+        if (
+          madeMeanwhile === 'payment_pending' &&
+          !reused &&
+          subscription.replayed !== true &&
+          subscription.status === 'incomplete' &&
+          config.stripe.subscriptions.cancelUnpaid !== undefined
+        ) {
+          await config.stripe.subscriptions.cancelUnpaid(subscription.id).catch(() => undefined);
+        }
+        return refuse(madeMeanwhile);
+      }
 
       const key = await config.stripe.ephemeralKeys.create(
         { customer: customerId },

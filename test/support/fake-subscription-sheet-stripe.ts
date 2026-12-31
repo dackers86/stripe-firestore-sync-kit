@@ -34,6 +34,9 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
   const keyCalls: { params: unknown; apiVersion: string }[] = [];
   const listCalls: { customer: string; price: string }[] = [];
   const retrieveCalls: string[] = [];
+  const cancelCalls: string[] = [];
+  /** Ids of subscriptions whose first payment has been started, which the fake never ends. */
+  const started = new Set<string>();
   const createCalls: { params: SubscriptionSheetCreateParams; idempotencyKey: string }[] = [];
   /** Every subscription the fake holds, newest first, with the customer and price it belongs to. */
   const held: {
@@ -104,7 +107,7 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
         createCalls.push({ params, idempotencyKey: requestOptions.idempotencyKey });
         if (options.failCreate) return Promise.reject(options.failCreate);
         const same = bySubscriptionKey.get(requestOptions.idempotencyKey);
-        if (same !== undefined) return Promise.resolve(same);
+        if (same !== undefined) return Promise.resolve({ ...same, replayed: true });
         const id = `sub_fake${String(nextSubscription)}`;
         nextSubscription += 1;
         const trial = params.trial_period_days !== undefined;
@@ -126,6 +129,15 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
           subscription,
         });
         return Promise.resolve(subscription);
+      },
+      cancelUnpaid(id) {
+        cancelCalls.push(id);
+        const found = held.find((h) => h.subscription.id === id);
+        if (found === undefined || found.subscription.status !== 'incomplete')
+          return Promise.reject(new Error('the subscription is not waiting for a first payment'));
+        if (started.has(id)) return Promise.reject(new Error('the first payment has been started'));
+        found.subscription = { ...found.subscription, status: 'incomplete_expired' };
+        return Promise.resolve();
       },
     },
   };
@@ -166,6 +178,8 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
     keyCalls,
     listCalls,
     retrieveCalls,
+    cancelCalls,
+    started,
     createCalls,
     held,
     setStatus,
