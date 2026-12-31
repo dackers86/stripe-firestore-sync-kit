@@ -88,6 +88,7 @@ describe('createBackfill', () => {
       failed: 0,
       stopped: 'complete',
       last: { id: 'evt_test_001', created: NOW_S - 60 },
+      reached: { id: 'evt_test_001', created: NOW_S - 60 },
     });
     expect(calls).toHaveLength(5);
     expect(calls[0]).toMatchObject({
@@ -200,6 +201,7 @@ describe('createBackfill', () => {
       failed: 0,
       stopped: 'complete',
       last: { id: 'evt_test_001', created: NOW_S - 60 },
+      reached: { id: 'evt_test_001', created: NOW_S - 60 },
     });
     expect(seen).toHaveLength(3);
   });
@@ -298,6 +300,7 @@ describe('createBackfill', () => {
       refused: 2,
       failed: 1,
       stopped: 'complete',
+      reached: { id: 'evt_test_001', created: NOW_S - 60 },
     });
     expect(store.size()).toBe(1);
     expect((await run()).applied).toBe(1); // the failed event is replayed on the next run

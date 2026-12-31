@@ -175,8 +175,9 @@ export async function oneSession(input: OneSessionInput): Promise<OneSessionOutc
     ]);
     const known = new Set<string>();
     return {
-      sessions: sessions.filter((session) =>
-        group.includes(session.metadata?.['kitPriceId'] ?? ''),
+      sessions: sessions.filter(
+        (session) =>
+          session.mode !== 'payment' && group.includes(session.metadata?.['kitPriceId'] ?? ''),
       ),
       subscriptions: lists.flat().filter((s) => !known.has(s.id) && known.add(s.id)),
     };

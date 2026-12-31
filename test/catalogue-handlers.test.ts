@@ -273,6 +273,7 @@ describe('price events', () => {
       taxBehavior: null,
       usageType: null,
       currencyOptions: null,
+      transformQuantity: null,
       tiersMode: null,
       tiers: null,
       lookupKey: null,

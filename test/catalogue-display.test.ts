@@ -87,6 +87,22 @@ describe('displayProduct', () => {
     }
   });
 
+  it('leaves out a price that charges per group of units, and keeps the rest', () => {
+    const doc = displayProduct(PRODUCT, [
+      row('price_test_1'),
+      row('price_test_2', { transformQuantity: { divideBy: 5, round: 'up' } }),
+      row('price_test_3', { transformQuantity: null }),
+    ]);
+    expect(doc?.prices.map((p) => p.id)).toEqual(['price_test_1', 'price_test_3']);
+    expect(
+      displayProduct(PRODUCT, [row('price_test_2', { transformQuantity: { divideBy: 2 } })]),
+    ).toBeNull();
+  });
+
+  it('shows a price of an older record that has no such field', () => {
+    expect(displayProduct(PRODUCT, [row('price_test_1')])?.prices).toHaveLength(1);
+  });
+
   it('gives the tax behaviour of each price, and null for a value it does not know', () => {
     const doc = displayProduct(PRODUCT, [
       row('price_a', { taxBehavior: 'exclusive' }),

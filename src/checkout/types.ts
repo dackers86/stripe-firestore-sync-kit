@@ -82,6 +82,8 @@ export interface CheckoutSessionSummary {
   readonly metadata: Readonly<Record<string, string>> | null;
   /** The subscription a completed session started. */
   readonly subscription: string | null;
+  /** `payment`, `subscription` or `setup`. A client that does not say is read as a session that is not of payment mode. */
+  readonly mode?: string;
 }
 
 /**

@@ -4,6 +4,20 @@ const ERROR_CODE = /^[a-z0-9_]{1,60}$/;
 const PRICE_ID = /^price_[A-Za-z0-9_]{1,200}$/;
 const QUANTITY = /^[1-9][0-9]{0,3}$|^10000$/;
 
+/** The price id and the quantity the kit wrote into the metadata of a payment or of its session, each only when it has the shape the kit writes. */
+function priceRecordOf(
+  metadata: Readonly<Record<string, string>> | null,
+): Pick<PaymentState, 'priceId' | 'quantity'> {
+  const priceId: unknown = metadata?.['kitPriceId'];
+  const quantity: unknown = metadata?.['kitQuantity'];
+  return {
+    ...(typeof priceId === 'string' && PRICE_ID.test(priceId) ? { priceId } : {}),
+    ...(typeof quantity === 'string' && QUANTITY.test(quantity)
+      ? { quantity: Number(quantity) }
+      : {}),
+  };
+}
+
 /** What the kit keeps about a fetched PaymentIntent of a known user. Shared by the payment handlers and the flag handlers, so a payment document has one shape. */
 export function paymentStateOf(
   intent: PaymentIntentObject,
@@ -11,18 +25,13 @@ export function paymentStateOf(
   observedAt: number,
 ): PaymentState {
   const code = intent.last_payment_error?.code;
-  const priceId: unknown = intent.metadata['kitPriceId'];
-  const quantity: unknown = intent.metadata['kitQuantity'];
   return {
     status: intent.status,
     amount: intent.amount,
     currency: intent.currency,
     firebaseUid: uid,
     ...(typeof intent.customer === 'string' ? { customerId: intent.customer } : {}),
-    ...(typeof priceId === 'string' && PRICE_ID.test(priceId) ? { priceId } : {}),
-    ...(typeof quantity === 'string' && QUANTITY.test(quantity)
-      ? { quantity: Number(quantity) }
-      : {}),
+    ...priceRecordOf(intent.metadata),
     created: intent.created,
     observedAt,
     failureCode: typeof code === 'string' && ERROR_CODE.test(code) ? code : null,
@@ -56,6 +65,7 @@ export function noCostStateOf(
     currency: session.currency,
     firebaseUid: uid,
     ...(typeof session.customer === 'string' ? { customerId: session.customer } : {}),
+    ...priceRecordOf(session.metadata),
     created: session.created,
     observedAt,
     failureCode: null,
