@@ -90,7 +90,7 @@ export function changeTokens(patch) {
       found.add(m[1]);
     if (/^[+-]\s*(?:\/?\*|\/\/)/.test(line)) continue;
     for (const m of line.matchAll(/\b([a-z]+(?:_[a-z]+)+)\b/g)) found.add(m[1]);
-    for (const m of line.matchAll(/'([a-z]+(?:[/.-][a-z_-]+)+)'/g)) found.add(m[1]);
+    for (const m of line.matchAll(/'([a-z]+(?:[/.-][a-z_]+)+)'/g)) found.add(m[1]);
   }
   return [...found].slice(0, MAX_TOKENS);
 }

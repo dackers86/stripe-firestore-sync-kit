@@ -268,6 +268,13 @@ describe('changeTokens', () => {
     ]);
   });
 
+  it('reads a long run of hyphens without closing quote in no time', () => {
+    const text = `diff --git a/src/checkout/a.ts b/src/checkout/a.ts\n+  x = 'a-${'-'.repeat(40)}\n`;
+    const start = Date.now();
+    expect(changeTokens(text)).toEqual([]);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
   it('skips comment lines, plain words and every file that is not a money file', () => {
     const text =
       patch('src/checkout/a.ts', [
