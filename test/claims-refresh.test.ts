@@ -219,9 +219,39 @@ describe('what the run reports, and what it leaves alone', () => {
     expect(await t.refresh('user_1')).toEqual({
       outcome: 'claims_too_large',
       removedOldClaim: false,
+      overByBytes: JSON.stringify({ big: 'x'.repeat(990), subscription: true }).length - 1000,
     });
     expect(t.writes).toEqual([]);
     expect(t.logs).toContain('claims_too_large');
+  });
+
+  it('says how many bytes a change to a longer plan name is over, and keeps the old claim', async () => {
+    const room = 1000 - JSON.stringify({ big: '', subscription: 'pro' }).length;
+    const big = { big: 'x'.repeat(room) };
+    const t = setup(
+      { user_1: { ...big, subscription: 'pro' } },
+      { plans: { price_test_1: 'team' } },
+    );
+    await upsert(t.store, snap(), 1);
+    expect(await t.refresh('user_1')).toEqual({
+      outcome: 'claims_too_large',
+      removedOldClaim: false,
+      overByBytes: 1,
+    });
+    expect(t.writes).toEqual([]);
+    expect(t.users.get('user_1')).toEqual({ ...big, subscription: 'pro' });
+  });
+
+  it('writes a change to a shorter plan name at the same limit', async () => {
+    const room = 1000 - JSON.stringify({ big: '', subscription: 'team' }).length;
+    const big = { big: 'x'.repeat(room) };
+    const t = setup(
+      { user_1: { ...big, subscription: 'team' } },
+      { plans: { price_test_1: 'pro' } },
+    );
+    await upsert(t.store, snap(), 1);
+    expect(await t.refresh('user_1')).toEqual({ outcome: 'written', removedOldClaim: false });
+    expect(t.users.get('user_1')).toEqual({ ...big, subscription: 'pro' });
   });
 
   it('removes the claim when nothing is entitled, even when the other claims are over 1000 bytes', async () => {
