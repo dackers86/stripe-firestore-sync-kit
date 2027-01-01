@@ -87,6 +87,29 @@ describe('the deleted-users check with erase', () => {
     expect(await check()).toMatchObject({ erased: 0, changed: 2 });
   });
 
+  it('no longer lists a user whose erasure left Stripe as it is, though billing goes on', async () => {
+    const store = await filled(2);
+    const stripe = createFakeBillingStripe({});
+    stripe.add('subscription', 'sub_2', customerOf(2), 'active');
+    const check = createDeletedUsersCheck({
+      store,
+      auth: authWith(new Set([uidOf(2)])),
+      erase: {
+        users: [uidOf(2)],
+        eraseUser: createUserErasure({
+          db: createFakeErasureDb(),
+          store,
+          cancelSubscriptions: false,
+          erased: false,
+        }),
+      },
+    });
+    expect(await check()).toMatchObject({ erased: 1, failed: 0 });
+    expect(await store.get(uidOf(2))).toBeUndefined();
+    expect(stripe.status('sub_2')).toBe('active');
+    expect(await check()).toMatchObject({ gone: [] });
+  });
+
   it('erases nothing when no user is found alive', async () => {
     const { seen, eraseUser } = recorder();
     const report = await createDeletedUsersCheck({
