@@ -45,6 +45,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The scheduled backfill now stores the mode of the key that wrote its position (#1061). A run with a key of the other mode, or with a stored position that has no mode, ignores the position and makes a full pass, so events of one mode are no longer skipped because of a position taken from the other mode's events. The first run after this change makes one full pass.
 - `createSubscriptionSheet` no longer leaves a trial subscription behind (#1063) when the sheet of another price of the group was handed out just before the trial one was made: it is canceled, only while nothing was started on it, and the trial is given back. Before, both prices were refused until the unpaid subscription expired, and the trial was used up. A client you build yourself needs `subscriptions.cancelTrial` for this. Found against the Stripe test API.
 - The payment sheet page says that only the customer's billing and shipping address change the retry key of the tax refusal (#1038), so a location fixed through the payment method or the IP address alone can still get the saved refusal for up to ten minutes; set the address.
 - The claims hook and `createUserClaimsRefresh` no longer refuse a write that only removes the claim because of its size (#1037): a user with large other claims kept the claim after the subscription ended. A claim to add or change is still refused when the result would be over 1000 bytes, and then the old claim stays; the docs now say so and say to alert on `claims_too_large`.

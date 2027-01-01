@@ -5,6 +5,7 @@
  * for ever: the full pass lists it again while Stripe still keeps it.
  */
 import type { BackfillResult, EventPosition } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+import type { StripeKeyMode } from '../api-key.js';
 import type { KitDatabase } from './wire.js';
 
 export const BACKFILL_STATE_COLLECTION = 'stripeBackfillState';
@@ -15,6 +16,8 @@ export const PASS_EVERY_MS = 86_400_000;
 export const STUCK_RUNS = 3;
 
 export interface BackfillState {
+  /** The mode of the key that wrote this state: a run with a key of the other mode ignores it. */
+  readonly mode: StripeKeyMode;
   /** Where the run before got to: the next run starts after it. */
   readonly last?: EventPosition;
   /** When the current full pass began, in milliseconds. */
@@ -37,19 +40,25 @@ const whole = (value: unknown, least: number): value is number =>
 export function parseState(stored: unknown): BackfillState | undefined {
   if (typeof stored !== 'object' || stored === null) return undefined;
   const data = stored as Record<string, unknown>;
-  const { last, passStartedAt, passDone, stuckRuns } = data;
+  const { mode, last, passStartedAt, passDone, stuckRuns } = data;
+  if (mode !== 'live' && mode !== 'test') return undefined;
   if (!whole(passStartedAt, 0) || typeof passDone !== 'boolean' || !whole(stuckRuns, 0)) {
     return undefined;
   }
-  if (last === undefined) return { passStartedAt, passDone, stuckRuns };
+  if (last === undefined) return { mode, passStartedAt, passDone, stuckRuns };
   if (typeof last !== 'object' || last === null) return undefined;
   const { id, created } = last as Record<string, unknown>;
   if (typeof id !== 'string' || id === '' || !whole(created, 0)) return undefined;
-  return { last: { id, created }, passStartedAt, passDone, stuckRuns };
+  return { mode, last: { id, created }, passStartedAt, passDone, stuckRuns };
 }
 
-export function planRun(state: BackfillState | undefined, now: number): RunPlan {
-  if (state === undefined) return { startsPass: true };
+/** A state written under a key of the other mode is not used: test and live events are separate lists. */
+export function planRun(
+  state: BackfillState | undefined,
+  now: number,
+  mode: StripeKeyMode,
+): RunPlan {
+  if (state === undefined || state.mode !== mode) return { startsPass: true };
   if (state.passDone && now - state.passStartedAt >= PASS_EVERY_MS) return { startsPass: true };
   return state.last === undefined
     ? { startsPass: false }
@@ -62,6 +71,7 @@ export function nextState(
   plan: RunPlan,
   now: number,
   result: BackfillResult,
+  mode: StripeKeyMode,
 ): { state: BackfillState; gaveUp?: EventPosition } {
   const before = plan.startsPass ? undefined : state;
   const finished = result.stopped === 'complete' || result.stopped === 'retention_limit';
@@ -73,11 +83,13 @@ export function nextState(
   const passDone = (before?.passDone ?? false) || finished;
   if (stuckRuns >= STUCK_RUNS && result.reached !== undefined) {
     return {
-      state: { last: result.reached, passStartedAt, passDone, stuckRuns: 0 },
+      state: { mode, last: result.reached, passStartedAt, passDone, stuckRuns: 0 },
       gaveUp: result.reached,
     };
   }
-  return { state: { ...(last === undefined ? {} : { last }), passStartedAt, passDone, stuckRuns } };
+  return {
+    state: { mode, ...(last === undefined ? {} : { last }), passStartedAt, passDone, stuckRuns },
+  };
 }
 
 const refOf = (db: KitDatabase) => db.collection(BACKFILL_STATE_COLLECTION).doc(BACKFILL_STATE_ID);

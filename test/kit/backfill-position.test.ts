@@ -91,6 +91,7 @@ describe('the position of the scheduled backfill', () => {
     await runBackfill(use);
     expect(Object.keys(db.docs.get(STATE) ?? {}).sort()).toEqual([
       'last',
+      'mode',
       'passDone',
       'passStartedAt',
       'stuckRuns',
@@ -132,6 +133,29 @@ describe('the position of the scheduled backfill', () => {
     await runBackfill(use);
     expect(asked[0]?.created.gte).toBeLessThan(event(2).created);
     expect(db.docs.get(STATE)).toMatchObject({ last: { id: 'evt_test_001' } });
+  });
+
+  it('starts a full pass when the stored position was written under a key of the other mode', async () => {
+    const { db, asked, use } = setup([event(3), event(2), event(1)]);
+    await runBackfill(use);
+    expect(db.docs.get(STATE)).toMatchObject({ mode: 'test' });
+    vi.stubEnv('STRIPE_API_KEY', ['sk', 'live', 'x'.repeat(24)].join('_'));
+    asked.length = 0;
+    await runBackfill(use);
+    expect(asked[0]?.created.gte).toBeLessThan(event(3).created);
+    expect(db.docs.get(STATE)).toMatchObject({ mode: 'live' });
+  });
+
+  it('starts a full pass when the stored position has no mode', async () => {
+    const { db, asked, use } = setup([event(2), event(1)]);
+    db.docs.set(STATE, {
+      last: { id: 'evt_test_001', created: event(1).created },
+      passStartedAt: Date.now(),
+      passDone: true,
+      stuckRuns: 0,
+    });
+    await runBackfill(use);
+    expect(asked[0]?.created.gte).toBeLessThan(event(2).created);
   });
 
   it('logs its summary before it writes the position', async () => {

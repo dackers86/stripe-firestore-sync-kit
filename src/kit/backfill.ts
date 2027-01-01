@@ -11,6 +11,7 @@ import {
   type EventsApi,
   type LogEntry,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
+import { stripeKeyMode } from '../api-key.js';
 import { nextState, planRun, readState, writeState } from './backfill-state.js';
 import { readWebhookSettings } from './params.js';
 import { KitSettingError, signingSecrets, type SettingName } from './settings.js';
@@ -66,7 +67,8 @@ export async function runBackfill(deps: BackfillDeps): Promise<void> {
   });
   const now = Date.now();
   const state = await readState(db);
-  const plan = planRun(state, now);
+  const mode = stripeKeyMode(settings.apiKey);
+  const plan = planRun(state, now, mode);
   const result = await createBackfill({
     events: deps.events(settings.apiKey),
     process,
@@ -82,7 +84,7 @@ export async function runBackfill(deps: BackfillDeps): Promise<void> {
     failed: result.failed,
     stopped: result.stopped,
   });
-  const after = nextState(state, plan, now, result);
+  const after = nextState(state, plan, now, result, mode);
   if (after.gaveUp !== undefined) deps.log({ code: 'backfill_gave_up' });
   await writeState(db, after.state);
 }
