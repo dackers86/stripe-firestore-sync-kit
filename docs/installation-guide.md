@@ -553,7 +553,7 @@ The trigger functions are imported from `firebase-functions/identity`, the path 
 
 Grant on the record or the claim when a short delay is fine. For anything that must stop at once when a subscription ends, read the record or ask your server: a token that was issued before the end still carries the claim. A claim is a hint for rules and the UI, not the only check for something that cannot be taken back.
 
-With `plans` set, the claim is the plan name and not `true`, so a rule written for `true` stops matching on the day `plans` is added. A rule for a claim that is `true`:
+With `plans` set, the claim is the plan name when a subscribed price is listed there, and `true` otherwise, so a rule written for `true` no longer matches users on a listed price but still matches the others. A rule for a claim that is `true`:
 
 ```
 match /premium/{doc} {
