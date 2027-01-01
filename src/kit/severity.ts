@@ -40,6 +40,8 @@ const REFUSALS: ReadonlySet<string> = new Set([
   'unknown_setting_value',
   // Checkout could not read or cancel an abandoned sheet subscription (a missing key permission, or a payment that began meanwhile)
   'abandoned_cancel_failed',
+  // The kit could not end an unpaid payment sheet subscription (a missing key permission, or a payment that began meanwhile)
+  'unpaid_end_failed',
 ]);
 
 /** The severity of an entry, from its fixed code. An entry with no known code stays at info. */
