@@ -132,6 +132,7 @@ Any other value of either setting makes both callable functions answer `misconfi
 
 - Test and live use separate Firebase projects. This is required practice: stored records do not say which mode they came from, so one project must never receive both. The kit does not enforce it.
 - The kit's checkout has two switches, for automatic tax and promotion codes ([the settings](function-kit.md#settings)), and no settings for a trial or a discount. Its other settings are the prices and the return pages. To use a trial or a discount, call the library's `createCheckoutSession` with its per-price `options` (see [the installation guide](installation-guide.md#checkout-options-per-price-optionspriceid)).
+- The kit sets no custom claim, and its `stripeEntitlements` documents are closed to clients ([the function kit](function-kit.md#firestore-rules) shows an opt-in rule, and [what to gate on](installation-guide.md#what-to-gate-on) says which to use).
 - The kit has no rate limiting. It has no App Check until `ENFORCE_APP_CHECK` is `on`.
 - Refunds and disputes do not change entitlements. The kit writes the refund and dispute fields on the payment or invoice record. An entitlement changes only when Stripe sends `entitlements.active_entitlement_summary.updated`, or when the customer is deleted (`customer.deleted`), which empties its stored features.
 
