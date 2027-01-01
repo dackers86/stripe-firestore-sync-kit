@@ -445,6 +445,7 @@ export function createSubscriptionSheet(
       }
       if (reusable === 'held') return refuse('already_subscribed');
       let subscription: SubscriptionSheetSubscription;
+      let trialMade = false; // this call's create took the trial
       const reused = reusable !== undefined;
       if (reusable !== undefined) subscription = reusable;
       else {
@@ -483,6 +484,7 @@ export function createSubscriptionSheet(
             ),
           },
         );
+        trialMade = claimed && trialDays !== undefined;
         claimed = false; // the subscription exists: the trial is used, whatever happens next; a retry reuses this subscription
       }
       const subLive: unknown = subscription.livemode;
@@ -524,6 +526,21 @@ export function createSubscriptionSheet(
         // Two sheets opened at once for two prices of one group each made a subscription and see the other's, whether that one is waiting for a payment
         // or already trialing. The call ends the one it made and handed out to nobody, so the next try is not blocked for hours.
         await endOwn();
+        // A trial that this call made and nobody got is ended too, and given back: left alone it would hold the group against the other price.
+        if (
+          trialMade &&
+          subscription.replayed !== true &&
+          subscription.status === 'trialing' &&
+          config.stripe.subscriptions.cancelTrial !== undefined
+        ) {
+          try {
+            await config.stripe.subscriptions.cancelTrial(subscription.id);
+            if (config.trials !== undefined)
+              await groupTrial(config.trials, uid, priceId, mates).release(claimId);
+          } catch (error) {
+            unpaidEndFailed(error);
+          }
+        }
         return refuse(madeMeanwhile);
       }
 

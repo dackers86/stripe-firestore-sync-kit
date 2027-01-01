@@ -42,6 +42,20 @@ function copyOut(subscription: Stripe.Subscription): SubscriptionSheetSubscripti
   };
 }
 
+/** Cancels a trial only while the user has done nothing on it, read again just before: no payment method and a setup intent still waiting for one. */
+async function cancelUnstartedTrial(stripe: Stripe, id: string): Promise<void> {
+  const read = await stripe.subscriptions.retrieve(id, { expand: ['pending_setup_intent'] });
+  const setup = read.pending_setup_intent;
+  if (
+    read.status !== 'trialing' ||
+    read.default_payment_method !== null ||
+    typeof setup !== 'object' ||
+    setup?.status !== 'requires_payment_method'
+  )
+    throw new Error('the trial has been started');
+  await stripe.subscriptions.cancel(id);
+}
+
 /**
  * The Stripe client for the subscription sheet function. A secret or restricted key of test or live mode is accepted and sets the
  * client's `mode`; anything else throws before a client exists, and the message never contains the value. No request is made here:
@@ -150,6 +164,7 @@ export function createSubscriptionSheetStripeClient(
         return { ...copyOut(created), replayed };
       },
       cancelUnpaid: (id) => cancelUnpaidSubscription(stripe, id),
+      cancelTrial: (id) => cancelUnstartedTrial(stripe, id),
     },
   });
 }
