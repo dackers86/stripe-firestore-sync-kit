@@ -544,6 +544,35 @@ The trigger functions are imported from `firebase-functions/identity`, the path 
 
 **Claims.** The hook sets one custom claim per user, `subscription` by default, to `true` or a plan name when the subscription status is in `activeStatuses`, and removes it otherwise. It keeps the user's other claims and refuses to write more than 1000 bytes in total. The claims are read and written back as a whole without a precondition, so a write by another process between the two can drop a claim; see `okf/concepts/claims-and-entitlements.md` (in the repository, not in the package). [^firebase-claims] A subscription whose payment collection is paused keeps its status in Stripe, so by default it keeps the claim; set `pausedCollection` to `not_entitled` to remove the claim while collection is paused, and the claim returns when collection resumes. [^stripe-pause-payment]
 
+### What to gate on
+
+| Gate on                                                                         | Where it can be read                                                                                         | How fresh it is                                                                                                                                          |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The claim, `subscription` unless you set `claimName`                            | In the ID token, so in your rules as `request.auth.token` and in your app and server code [^firebase-claims] | Set after the subscription record is stored. An ID token keeps its old value until it is refreshed, within an hour, or at once after `getIdToken(true)`. |
+| The subscription record, `stripeSubscriptions`                                  | A signed-in client reads its own (the shipped rules); your server reads any with the Admin SDK               | As fresh as the last event the kit stored. It is the first thing written.                                                                                |
+| The entitlement record, `stripeEntitlements/{uid}`                              | Your server only: the shipped rules close it to every client                                                 | Follows only what Stripe reports in `entitlements.active_entitlement_summary.updated`.                                                                   |
+| A check on your server: the record read with the Admin SDK, or a call to Stripe | Your server                                                                                                  | As fresh as the read.                                                                                                                                    |
+
+Grant on the record or the claim when a short delay is fine. For anything that must stop at once when a subscription ends, read the record or ask your server: a token that was issued before the end still carries the claim. A claim is a hint for rules and the UI, not the only check for something that cannot be taken back.
+
+With `plans` set, the claim is the plan name when a subscribed price is listed there, and `true` otherwise, so a rule written for `true` no longer matches users on a listed price but still matches the others. A rule for a claim that is `true`:
+
+```
+match /premium/{doc} {
+  allow read: if request.auth != null && request.auth.token.subscription == true;
+}
+```
+
+A rule for a plan name (the name is the value in `plans`):
+
+```
+match /premium/{doc} {
+  allow read: if request.auth != null && request.auth.token.subscription in ['pro', 'team'];
+}
+```
+
+Use the name of your own claim if you set `claimName`. The function kit sets no claim: see [the function kit](function-kit.md#firestore-rules).
+
 ## 7. Parameters
 
 Every default and range below is the value in the code. A bad value throws a `TypeError` or `RangeError` when the part is created; the messages never contain a secret. A name column in code font is the option's name. `now`, where a part takes it, is a clock that tests replace.

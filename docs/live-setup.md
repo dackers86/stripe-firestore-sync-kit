@@ -53,7 +53,7 @@ The stored mapping from a user to a Stripe customer does not say which mode its 
    } while (pageToken);
    ```
 
-   A user who is signed in keeps the old claim in their ID token until the token is refreshed, which happens within an hour, or at once when the app calls `getIdToken(true)` or the user signs in again. Rules and functions that read the claim from the token see the old value until then.
+   A user who is signed in keeps the old claim in their ID token until the token is refreshed, which happens within an hour, or at once when the app calls `getIdToken(true)` or the user signs in again. Rules and functions that read the claim from the token see the old value until then. See [what to gate on](installation-guide.md#what-to-gate-on).
 
 5. Replace the key and the webhook signing secrets with the live ones, and add the live webhook endpoint.
 6. Deploy, then try one purchase with a card you own.

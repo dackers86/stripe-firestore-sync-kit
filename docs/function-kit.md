@@ -160,6 +160,17 @@ The kit never deploys rules. Merge [the rules](../firestore.rules) into the rule
 
 **Your own rules add to these.** Firestore grants a request when any rule allows it, and `if false` in the kit's entries does not override a rule in your file. Before you merge, search your rules for `{document=**}` and for any `allow` not tied to a named collection, and narrow it: a wide allow lets a signed-in client read `stripeCustomers` or write a `stripeSubscriptions` document. See [rules structure](https://firebase.google.com/docs/firestore/security/rules-structure).
 
+The function kit sets no custom claim, so an app gates a client on the records it can read, its own `stripeSubscriptions` documents, or on a check of your own server. The kit's `stripeEntitlements/{uid}` documents are closed to clients by these rules. To let a user read only their own, add this to the rules of the project. It is opt-in, and the shipped file stays closed. A user who can read the document sees every field, including the active feature keys, the Stripe customer id and the kit's own bookkeeping fields:
+
+```
+match /stripeEntitlements/{uid} {
+  allow read: if request.auth != null && request.auth.uid == uid;
+  allow write: if false;
+}
+```
+
+See [what to gate on](installation-guide.md#what-to-gate-on).
+
 ## Time-to-live for event records
 
 Event records carry `expiresAt`. Without a time-to-live policy on that field they are kept for ever. Create it once for each project ([time-to-live](https://firebase.google.com/docs/firestore/ttl)):
