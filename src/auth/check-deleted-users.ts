@@ -44,6 +44,8 @@ export interface CheckDeletedUsersOptions {
    * erase function as `eraseUser`, for example the one from `createUserErasure`. It is called as `eraseUser({ data: { uid } })`, one user after another, only for a
    * reviewed user that Auth says is gone at both looks, and with the same guards as `endBilling`. What it removes, ends and deletes is what you built it to do,
    * and it cannot be undone. A call that rejects, or answers `skipped`, counts as `failed`. Not together with `endBilling`.
+   * With a function built with `cancelSubscriptions: false` and without `deleteStripeCustomer`, a finished erasure removes the mapping while billing goes on, and
+   * the check no longer lists that user. `endBilling` has no such setting.
    */
   readonly erase?: {
     readonly users: readonly string[];
