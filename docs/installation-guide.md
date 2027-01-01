@@ -350,6 +350,8 @@ Deleting a payment or invoice document of the wrong user does not touch Stripe.
 
 Copy the entries of `firestore.rules` (shipped with the package) into your rules and deploy them. [^firestore-rules] A signed-in client may read its own payment, invoice, subscription and customer record documents and may write nothing; the event records and the customer mapping are closed to clients; everything else is denied. The kit writes with the Admin SDK, which bypasses the rules. The collections `stripeCheckoutSessions`, `stripeEntitlements`, `stripeProducts` and `stripePrices` fall under the final deny.
 
+**Your own rules add to these.** Firestore grants a request when any rule allows it, and `if false` in the kit's entries does not override a rule in your file. Before you merge, search your rules for `{document=**}` and for any `allow` not tied to a named collection, and narrow it: a wide allow lets a signed-in client read `stripeCustomers` or write a `stripeSubscriptions` document. See [rules structure](https://firebase.google.com/docs/firestore/security/rules-structure).
+
 Event records carry `expiresAt`. Without a time-to-live policy they are kept for ever. Create it once:
 
 ```
