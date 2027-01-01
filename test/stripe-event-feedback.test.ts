@@ -84,7 +84,11 @@ const CALLS: Record<string, { files: string[]; events: string[] }> = {
     events: ['invoice.voided', 'customer.subscription.updated'],
   },
   'subscriptions.cancel': {
-    files: ['erasure/end-billing.ts', 'erasure/stripe-client.ts'],
+    files: [
+      'erasure/end-billing.ts',
+      'erasure/stripe-client.ts',
+      'payment-sheet/subscription-stripe-client.ts',
+    ],
     events: ['customer.subscription.deleted'],
   },
   'subscriptionSchedules.cancel': {
