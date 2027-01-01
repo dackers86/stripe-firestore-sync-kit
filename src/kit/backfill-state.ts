@@ -4,8 +4,11 @@
  * A full pass from the oldest event starts once a day, and an event that fails run after run is given up on, so it cannot hold the position
  * for ever: the full pass lists it again while Stripe still keeps it.
  */
-import type { BackfillResult, EventPosition } from '@dacks_developer/stripe-firestore-sync-kit/lib';
-import type { StripeKeyMode } from '../api-key.js';
+import type {
+  BackfillResult,
+  EventPosition,
+  StripeKeyMode,
+} from '@dacks_developer/stripe-firestore-sync-kit/lib';
 import type { KitDatabase } from './wire.js';
 
 export const BACKFILL_STATE_COLLECTION = 'stripeBackfillState';

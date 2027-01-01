@@ -10,8 +10,8 @@ import {
   createFirestoreEventStore,
   type EventsApi,
   type LogEntry,
+  stripeKeyMode,
 } from '@dacks_developer/stripe-firestore-sync-kit/lib';
-import { stripeKeyMode } from '../api-key.js';
 import { nextState, planRun, readState, writeState } from './backfill-state.js';
 import { readWebhookSettings } from './params.js';
 import { KitSettingError, signingSecrets, type SettingName } from './settings.js';
