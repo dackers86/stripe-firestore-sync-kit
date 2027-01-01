@@ -1,7 +1,7 @@
 // Checks that only a pull request can be held to, for the pull request job of the workflow: no acceptance box left unticked in the description, a filled
 // state table for a change of money or erasure behaviour, every commit
 // by the expected author, no trailer on any commit message (any line such as a co-author line), and no symbolic link and no path under node_modules or dist in the
-// diff. It reads the commits and the diff with git, takes the description and the expected author from the environment (never from an argument, so a
+// diff. For a change of money or erasure behaviour it also lists the integration test files that mention what the change touches (it informs, it never fails). It reads the commits and the diff with git, takes the description and the expected author from the environment (never from an argument, so a
 // description cannot reach a shell), writes nothing, and prints a plain reason for each violation, never an address or the description.
 //
 // Usage: PR_BODY=... EXPECTED_AUTHOR='Name <address>' node scripts/pr-checks.mjs --base <40 hex> --head <40 hex>
@@ -67,6 +67,48 @@ export function checkStateTable(body, entries) {
       ];
 }
 
+const MAX_TOKENS = 30;
+
+/**
+ * The names that a change of money or erasure behaviour touches, read from the added and removed code lines of its diff (`git diff -U0`): exported
+ * names, snake_case field names and quoted error codes. Comment lines and every other file are skipped, so that a common word does not match the whole
+ * folder. An empty list means the diff names nothing that can be looked for.
+ */
+export function changeTokens(patch) {
+  const found = new Set();
+  let money = false;
+  for (const line of String(patch ?? '').split('\n')) {
+    const header = /^diff --git a\/(\S+) b\//.exec(line);
+    if (header !== null) {
+      money = MONEY_OR_ERASURE.test(header[1] ?? '');
+      continue;
+    }
+    if (!money || !/^[+-][^+-]/.test(line)) continue;
+    for (const m of line.matchAll(
+      /\bexport\s+(?:async\s+)?(?:function|const|class|interface|type|enum)\s+([A-Za-z_]\w+)/g,
+    ))
+      found.add(m[1]);
+    if (/^[+-]\s*(?:\/?\*|\/\/)/.test(line)) continue;
+    for (const m of line.matchAll(/\b([a-z]+(?:_[a-z]+)+)\b/g)) found.add(m[1]);
+    for (const m of line.matchAll(/'([a-z]+(?:[/.-][a-z_]+)+)'/g)) found.add(m[1]);
+  }
+  return [...found].slice(0, MAX_TOKENS);
+}
+
+/** The lines that tell the author which integration test files mention what the change touches. It only informs. */
+export function integrationNotes(tokens, files) {
+  if (tokens.length === 0) return [];
+  const names = tokens.join(', ');
+  if (files.length === 0)
+    return [
+      `integration-tests: no file in test/integration/ mentions ${names}; say in the Testing section, in one line, what proves this change against Stripe`,
+    ];
+  return [
+    `integration-tests: ${String(files.length)} ${files.length === 1 ? 'file mentions' : 'files mention'} ${names}; say in the Testing section, in one line, what ${files.length === 1 ? 'it shows' : 'they show'} about this change`,
+    ...files.map((f) => `  ${f}`),
+  ];
+}
+
 /** The commits by someone other than the expected author. No expected author means no check. The identity itself is never printed. */
 export function checkAuthors(commits, expected) {
   if (typeof expected !== 'string' || expected === '') return [];
@@ -130,7 +172,10 @@ export function parseArgs(argv) {
 function defaultGit(args) {
   return new Promise((resolve, reject) => {
     execFile('git', args, { maxBuffer: 20_000_000 }, (error, stdout) =>
-      error ? reject(new Error('git failed')) : resolve(stdout),
+      // `git grep` answers 1 when nothing matches, which is an answer and not a failure
+      error && !(args[0] === 'grep' && error.code === 1)
+        ? reject(new Error('git failed'))
+        : resolve(stdout),
     );
   });
 }
@@ -154,6 +199,39 @@ function parseDiff(text) {
     if (meta !== null) out.push({ mode: meta[1], path: fields[i + 1] ?? '' });
   }
   return out;
+}
+
+/** The integration test files of the head that mention the names of a money change. A failure here never fails the check. */
+async function integrationLines(options, git) {
+  try {
+    const patch = await git([
+      'diff',
+      '-U0',
+      '--no-renames',
+      `${options.base}..${options.head}`,
+      '--',
+      'src',
+    ]);
+    const tokens = changeTokens(patch);
+    if (tokens.length === 0) return [];
+    const out = await git([
+      'grep',
+      '-l',
+      '-w',
+      '-F',
+      ...tokens.flatMap((t) => ['-e', t]),
+      options.head,
+      '--',
+      'test/integration',
+    ]);
+    const files = out
+      .split('\n')
+      .map((l) => l.replace(/^[0-9a-f]{40}:/, '').trim())
+      .filter((l) => l !== '');
+    return integrationNotes(tokens, files);
+  } catch {
+    return ['integration-tests: could not look for the integration tests of this change'];
+  }
 }
 
 /** One run. `git(args)` is injected for tests; `env` holds PR_BODY and EXPECTED_AUTHOR. Answers 0 when there is no violation and 1 otherwise. */
@@ -182,6 +260,8 @@ export async function run(
     ...checkPaths(entries),
   ];
   for (const v of violations) log(`pr-checks: ${v}`);
+  if (entries.some((entry) => MONEY_OR_ERASURE.test(entry.path)))
+    for (const note of await integrationLines(options, git)) log(`pr-checks: ${note}`);
   log(`pr-checks: ${String(violations.length)} violation(s)`);
   return violations.length === 0 ? 0 : 1;
 }

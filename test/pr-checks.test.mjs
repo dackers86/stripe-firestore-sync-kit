@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   checkAuthors,
   checkBoxes,
+  changeTokens,
+  integrationNotes,
   checkStateTable,
   checkPaths,
   checkTrailers,
@@ -246,5 +248,105 @@ describe('run', () => {
     expect(r.code).toBe(1);
     expect(r.text).toContain('pr-checks: could not read the commits');
     expect(r.text).not.toContain('secret-detail-in-error');
+  });
+});
+
+describe('changeTokens', () => {
+  const patch = (path, lines) =>
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,1 @@\n${lines.join('\n')}\n`;
+
+  it('takes exported names, snake_case fields and error codes from the changed code lines of a money file', () => {
+    const text = patch('src/checkout/one-session.ts', [
+      '+export function windowedSessionExpiry(a: number): number {',
+      "+  return { expires_at: a, code: 'checkout/expired-link' };",
+      '-  const local = 1;',
+    ]);
+    expect(changeTokens(text)).toEqual([
+      'windowedSessionExpiry',
+      'expires_at',
+      'checkout/expired-link',
+    ]);
+  });
+
+  it('reads a long run of hyphens without closing quote in no time', () => {
+    const text = `diff --git a/src/checkout/a.ts b/src/checkout/a.ts\n+  x = 'a-${'-'.repeat(40)}\n`;
+    const start = Date.now();
+    expect(changeTokens(text)).toEqual([]);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
+  it('skips comment lines, plain words and every file that is not a money file', () => {
+    const text =
+      patch('src/checkout/a.ts', [
+        '+ * the expires_at of a session',
+        '+  // see line_items',
+        '+  const email = 1;',
+      ]) +
+      patch('src/webhook/b.ts', ['+export function other_thing(): void {}', '+  expires_at: 1,']);
+    expect(changeTokens(text)).toEqual([]);
+  });
+});
+
+describe('integrationNotes', () => {
+  it('lists the matching files and asks for one line about them', () => {
+    const out = integrationNotes(['expires_at'], ['test/integration/a.test.ts']).join('\n');
+    expect(out).toContain('1 file mentions');
+    expect(out).toContain('test/integration/a.test.ts');
+    expect(out).toContain('one line');
+  });
+
+  it('says so when no integration test mentions what the change touches', () => {
+    const out = integrationNotes(['expires_at'], []).join('\n');
+    expect(out).toContain('no file in test/integration/ mentions');
+  });
+
+  it('says nothing when the change has no such name', () => {
+    expect(integrationNotes([], [])).toEqual([]);
+  });
+});
+
+describe('run: integration tests of a money change', () => {
+  const sha = 'd'.repeat(40);
+  const run1 = async (over) => {
+    const lines = [];
+    const git = async (args) => {
+      if (args[0] === 'log') return `${'a'.repeat(40)}\u0001${OWNER}\u0001fix: x\n\nwhy\n\u0002`;
+      if (args[0] === 'diff' && args.includes('--raw'))
+        return ':100644 100644 aaa bbb M\u0000src/checkout/a.ts\u0000';
+      if (args[0] === 'diff') return over.patch;
+      if (args[0] === 'grep') {
+        if (over.grep instanceof Error) throw over.grep;
+        return over.grep;
+      }
+      return '';
+    };
+    const env = {
+      PR_BODY:
+        '## Acceptance criteria\n\n- [x] ok\n\n## State table\n\n| s | p |\n|--|--|\n| paid | simulated client |\n',
+      EXPECTED_AUTHOR: OWNER,
+    };
+    const code = await run({ base: sha, head: sha }, { git, env, log: (l) => lines.push(l) });
+    return { code, text: lines.join('\n') };
+  };
+  const patch =
+    'diff --git a/src/checkout/a.ts b/src/checkout/a.ts\n--- a/src/checkout/a.ts\n+++ b/src/checkout/a.ts\n@@ -1 +1 @@\n+  expires_at: 1,\n';
+
+  it('prints a matching file and still exits 0', async () => {
+    const r = await run1({ patch, grep: 'test/integration/x.test.ts\n' });
+    expect(r.text).toContain('test/integration/x.test.ts');
+    expect(r.text).toContain('pr-checks: 0 violation(s)');
+    expect(r.code).toBe(0);
+  });
+
+  it('says when no file matches and still exits 0', async () => {
+    const r = await run1({ patch, grep: '' });
+    expect(r.text).toContain('no file in test/integration/ mentions');
+    expect(r.code).toBe(0);
+  });
+
+  it('does not fail the check when the look-up itself fails', async () => {
+    const r = await run1({ patch, grep: new Error('git failed') });
+    expect(r.text).toContain('could not look');
+    expect(r.code).toBe(0);
   });
 });
