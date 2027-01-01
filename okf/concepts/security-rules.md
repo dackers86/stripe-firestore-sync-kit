@@ -46,7 +46,7 @@ Rules are not filters: a query that could return a document the client may not r
 
 ## Deploying
 
-The file ships in the package. Reference it from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and deploy with `firebase deploy --only firestore`.[^rules-start] The emulator loads the rules named in `firebase.json`; without that field it treats the project as having open rules.[^rules-test]
+The file ships in the package. Reference it from `firebase.json` with `"firestore": { "rules": "firestore.rules" }` and deploy with `firebase deploy --only firestore`. For a project that already has rules, merge these entries into its file instead of referencing this one, and check for broad allows first: Firestore grants a request when any rule allows it, so a `{document=**}` allow in your file opens the collections the kit closes.[^rules-start] The emulator loads the rules named in `firebase.json`; without that field it treats the project as having open rules.[^rules-test]
 
 ## What was checked
 

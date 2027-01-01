@@ -137,6 +137,20 @@ What remains possible:
 - A call that was already running when the mark was written can leave a customer, a customer mapping, a session or a subscription behind, although it hands out nothing. Running the erasure again removes the records the kit keeps.
 - The function kit has no erasure and passes no store.
 
+## What a default erasure leaves at Stripe
+
+A default erasure ends billing (see above) and removes the kit's Firestore records. It does not delete the Stripe customer, so these stay at Stripe:
+
+| What                                                | Left by a default erasure | Why                                                                      |
+| --------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------ |
+| The customer object and its id                      | Kept                      | The kit deletes a customer only with `deleteStripeCustomer: true`.       |
+| Email and address                                   | Kept, unchanged           | The erasure makes no customer update.                                    |
+| Saved payment methods                               | Kept                      | The erasure makes no payment method call.                                |
+| Metadata: `firebaseUid` and your `customerMetadata` | Kept, unchanged           | The erasure reads the metadata to find the customer and never writes it. |
+| Invoices, payments and refunds already made         | Kept, unchanged           | The erasure makes no invoice, payment or refund call.                    |
+
+Stripe's [customer deletion](https://docs.stripe.com/api/customers/delete) reference describes what deleting the customer removes. Nothing here claims that the data is gone from Stripe, so ask Stripe about your own legal duties.
+
 ## Deleting the Stripe customer (off by default)
 
 Set `deleteStripeCustomer: true` to delete the user's Stripe customer. Unless `cancelSubscriptions` is false, the kit first ends everything as described above, and deletes the customer only when nothing is left: Stripe's reference speaks of active subscriptions only, so nothing rests on what a deletion cancels. A restricted key therefore needs the permissions of the cancellation too, and a customer that Stripe does not know is not counted as deleted. With `cancelSubscriptions: false` the kit only deletes. In test mode a deletion on its own canceled active, trialing, incomplete, past due and paused subscriptions, left an open Checkout Session open, and left a running schedule reading `active`, which Stripe refused to cancel as already canceled and on which a test clock billed nothing more in 75 days; unpaid subscriptions were not tried. Read this first:
