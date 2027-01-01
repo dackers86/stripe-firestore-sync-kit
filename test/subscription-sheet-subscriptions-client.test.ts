@@ -266,4 +266,34 @@ describe('createSubscriptionSheetStripeClient: subscriptions', () => {
     );
     expect(voidInvoice).toHaveBeenCalledTimes(1);
   });
+
+  it('cancels a trial only while nothing was started on its setup', async () => {
+    const read = (status: string, setup: string | null, method: string | null = null) => ({
+      id: 'sub_fake1',
+      status,
+      default_payment_method: method,
+      pending_setup_intent: setup === null ? null : { id: 'seti_fake1', status: setup },
+    });
+    const retrieveSub = vi.fn().mockResolvedValue(read('trialing', 'requires_payment_method'));
+    const cancel = vi.fn().mockResolvedValue({});
+    sdk.resources['subscriptions'] = { retrieve: retrieveSub, cancel };
+    const client = createSubscriptionSheetStripeClient(TEST_KEY);
+    await client.subscriptions.cancelTrial?.('sub_fake1');
+    expect(cancel.mock.calls).toEqual([['sub_fake1']]);
+    expect(retrieveSub).toHaveBeenCalledWith('sub_fake1', { expand: ['pending_setup_intent'] });
+
+    for (const refused of [
+      read('active', 'requires_payment_method'),
+      read('trialing', 'requires_action'),
+      read('trialing', 'succeeded'),
+      read('trialing', null),
+      read('trialing', 'requires_payment_method', 'pm_fake1'),
+    ]) {
+      retrieveSub.mockResolvedValueOnce(refused);
+      await expect(client.subscriptions.cancelTrial?.('sub_fake1')).rejects.toThrow(
+        'the trial has been started',
+      );
+    }
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
 });

@@ -46,6 +46,61 @@ describe('createSubscriptionSheet: one price of a group has a trial and two shee
   });
 });
 
+describe('createSubscriptionSheet: the other price is handed out before the trial call makes its subscription', () => {
+  const build = (cancelTrial?: 'refused' | 'absent') => {
+    const trials = createMemoryTrialStore();
+    const t = setupSheet(
+      { prices: { [PRICE]: PRICE_RECURRING, [OTHER]: { ...PRICE_RECURRING, id: OTHER } } },
+      {
+        prices: { [PRICE]: 'subscription', [OTHER]: 'subscription' },
+        priceGroups: { plan: [PRICE, OTHER] },
+        trialDays: { [PRICE]: 14 },
+        trials,
+      },
+    );
+    const subscriptions = t.fake.client.subscriptions;
+    if (cancelTrial === 'absent') delete subscriptions.cancelTrial;
+    if (cancelTrial === 'refused')
+      subscriptions.cancelTrial = () => Promise.reject(new Error('Stripe is down'));
+    const create = subscriptions.create.bind(subscriptions);
+    // the other price's call finishes between the trial call's last look and its create
+    let otherAnswer: unknown;
+    subscriptions.create = async (params, options) => {
+      if (params.items[0]?.price === PRICE && otherAnswer === undefined) {
+        otherAnswer = await t.sheet({ uid: UID, priceId: OTHER });
+      }
+      return create(params, options);
+    };
+    const statuses = () => t.fake.held.map((h) => h.subscription.status).sort();
+    return { ...t, trials, statuses, other: () => otherAnswer };
+  };
+
+  it('ends the trial subscription it made and gives the trial back', async () => {
+    const t = build();
+    expect(await t.sheet({ uid: UID, priceId: PRICE })).toEqual(PENDING);
+    expect(t.other()).toMatchObject({ ok: true, intentType: 'payment' });
+    expect(t.statuses()).toEqual(['canceled', 'incomplete']);
+    // the sheet of the other price can be opened again, and the trial was not used up
+    expect(await t.sheet({ uid: UID, priceId: OTHER })).toMatchObject({ ok: true });
+    expect(await t.trials.claim(UID, PRICE, 'later')).toBe(true);
+  });
+
+  it('keeps the trial claim and logs when the trial subscription cannot be ended', async () => {
+    const t = build('refused');
+    expect(await t.sheet({ uid: UID, priceId: PRICE })).toEqual(PENDING);
+    expect(t.statuses()).toEqual(['incomplete', 'trialing']);
+    expect(t.logs.map((l) => l.code)).toContain('unpaid_end_failed');
+    expect(await t.trials.claim(UID, PRICE, 'later')).toBe(false);
+  });
+
+  it('leaves it as before for a client without cancelTrial', async () => {
+    const t = build('absent');
+    expect(await t.sheet({ uid: UID, priceId: PRICE })).toEqual(PENDING);
+    expect(t.statuses()).toEqual(['incomplete', 'trialing']);
+    expect(await t.trials.claim(UID, PRICE, 'later')).toBe(false);
+  });
+});
+
 describe('createSubscriptionSheet: one price, automatic tax, and an address that changes between two calls', () => {
   const ADDRESS = {
     line1: '1 Test Street',

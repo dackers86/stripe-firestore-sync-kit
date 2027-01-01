@@ -121,5 +121,10 @@ export interface SubscriptionSheetStripeClient {
      * next try is not blocked; without it, its own stays until Stripe expires it.
      */
     cancelUnpaid?(id: string): Promise<void>;
+    /**
+     * Optional. Cancels a trialing subscription on whose setup nothing has been started, and rejects for any other. With it, a call that made a trial
+     * subscription while another price of the group waits for its payment ends its own and gives the trial back; without it, the trial subscription stays.
+     */
+    cancelTrial?(id: string): Promise<void>;
   };
 }

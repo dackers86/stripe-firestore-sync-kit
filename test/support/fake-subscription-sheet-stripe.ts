@@ -139,6 +139,14 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
         found.subscription = { ...found.subscription, status: 'incomplete_expired' };
         return Promise.resolve();
       },
+      cancelTrial(id) {
+        cancelCalls.push(id);
+        const found = held.find((h) => h.subscription.id === id);
+        if (found === undefined || found.subscription.status !== 'trialing' || started.has(id))
+          return Promise.reject(new Error('the trial has been started'));
+        found.subscription = { ...found.subscription, status: 'canceled' };
+        return Promise.resolve();
+      },
     },
   };
   /** Sets the status of a held subscription, as a later event in Stripe would. */
