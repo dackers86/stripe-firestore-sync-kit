@@ -749,3 +749,90 @@ describe('createUserErasure: the users a subscription moved from', () => {
     expect(s.db.docs.get('stripeSubscriptions/sub_moved')?.['movedFrom']).toEqual(['uid-fake-003']);
   });
 });
+
+describe('createUserErasure: a retry after the Stripe customer was not dealt with', () => {
+  /** A client that, like Stripe, refuses to delete a customer twice and still answers a deleted one when asked for it. */
+  function deleting(failOnce: string) {
+    const billing = createFakeBillingStripe().client;
+    const gone = new Set<string>();
+    let failed = false;
+    const client: ErasureStripeClient = {
+      ...billing,
+      customers: {
+        retrieve: (id) => Promise.resolve({ id, deleted: gone.has(id) }),
+        del: (id) => {
+          if (id === failOnce && !failed) {
+            failed = true;
+            return Promise.reject(new Error('stripe down'));
+          }
+          if (gone.has(id)) {
+            return Promise.reject(Object.assign(new Error('gone'), { code: 'resource_missing' }));
+          }
+          gone.add(id);
+          return Promise.resolve({ id, deleted: true });
+        },
+      },
+    };
+    return { client, gone };
+  }
+
+  it.each([
+    ['stripeCustomer', CUSTOMER],
+    ['unlinkedSubscriptions', 'none'],
+  ])(
+    'keeps the customer record when %s fails, so a retry without a mapping or search deletes the customer',
+    async (step, failOnce) => {
+      const stripe = deleting(failOnce);
+      const s = await setup({
+        stripe: stripe.client,
+        deleteStripeCustomer: true,
+        customerSearch: false,
+      });
+      await s.store.remove(UID);
+      if (step === 'unlinkedSubscriptions') {
+        s.db.failDelete.set('stripeUnlinkedSubscriptions', new Error('down'));
+      }
+      await expect(s.erase(event(UID))).rejects.toMatchObject({ steps: [step] });
+      expect(s.db.docs.has(`stripeCustomerRecords/${CUSTOMER}`)).toBe(true);
+      s.db.failDelete.clear();
+      // The unlinked-subscription case already deleted the customer in the first run.
+      expect(await s.erase(event(UID))).toMatchObject({
+        stripeCustomersDeleted: step === 'stripeCustomer' ? 1 : 0,
+        removed: { customerRecords: 1 },
+      });
+      expect(stripe.gone.has(CUSTOMER)).toBe(true);
+      expect(s.db.docs.has(`stripeCustomerRecords/${CUSTOMER}`)).toBe(false);
+    },
+  );
+
+  it('finishes when one of several customers was deleted by the run before', async () => {
+    const stripe = deleting('cus_fake3');
+    const s = await setup({
+      stripe: stripe.client,
+      deleteStripeCustomer: true,
+      customerSearch: false,
+    });
+    s.db.put('stripeCustomerRecords/cus_fake3', { firebaseUid: UID, deleted: false });
+    await expect(s.erase(event(UID))).rejects.toMatchObject({ steps: ['stripeCustomer'] });
+    expect([...stripe.gone]).toEqual([CUSTOMER]);
+    expect(await s.erase(event(UID))).toMatchObject({
+      stripeCustomersDeleted: 1,
+      mappingRemoved: true,
+    });
+    expect([...stripe.gone]).toEqual([CUSTOMER, 'cus_fake3']);
+  });
+
+  it('still fails when Stripe does not know a customer it refuses to delete', async () => {
+    const missing = Object.assign(new Error('no such customer'), { code: 'resource_missing' });
+    const s = await setup({
+      stripe: {
+        customers: { retrieve: () => Promise.reject(missing), del: () => Promise.reject(missing) },
+      },
+      deleteStripeCustomer: true,
+      cancelSubscriptions: false,
+    });
+    await expect(s.erase(event(UID))).rejects.toMatchObject({ steps: ['stripeCustomer'] });
+    expect(s.db.docs.has(`stripeCustomerRecords/${CUSTOMER}`)).toBe(true);
+    expect(await s.store.get(UID)).toBe(CUSTOMER);
+  });
+});
