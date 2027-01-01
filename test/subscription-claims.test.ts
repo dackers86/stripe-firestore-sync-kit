@@ -142,6 +142,15 @@ describe('the subscription claims hook', () => {
     expect(t.users.get('user_1')).toEqual({ admin: true });
   });
 
+  it('removes the claim of an ended subscription even when the other claims are over 1000 bytes', async () => {
+    const big = { notes: 'x'.repeat(1100) };
+    const t = setup({ initial: { user_1: { ...big, subscription: true } } });
+    t.state.answer = () => Promise.resolve(snapshot({ status: 'canceled' }));
+    await t.deliver('evt_test_1', 'customer.subscription.deleted');
+    expect(t.users.get('user_1')).toEqual(big);
+    expect(t.logs).not.toContainEqual({ code: 'claims_too_large' });
+  });
+
   it('writes nothing for a repeat delivery, and nothing when the claims already match', async () => {
     const t = setup();
     await t.deliver('evt_test_1');

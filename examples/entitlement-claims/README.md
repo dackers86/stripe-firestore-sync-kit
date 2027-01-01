@@ -14,7 +14,7 @@ This folder is an example in the repository. It is not part of the published pac
 ## What the claim does and does not do
 
 - The hook runs only after the sync stores a state. A stale or skipped event does not change the claim.
-- The hook keeps the user's other claims. The claim is refused, and nothing is written, when the result would be larger than Firebase's 1000 byte limit. A write by another process between the hook's read and its write can still drop a claim.
+- The hook keeps the user's other claims. A claim to add or change is refused, and nothing is written, when the result would be larger than Firebase's 1000 byte limit; the old claim stays. Removing the claim is never refused for size. A write by another process between the hook's read and its write can still drop a claim.
 - A claim reaches the client when its ID token is next refreshed. After a purchase, force a refresh of the ID token before reading the claim.
 - The claim is a convenience for the app's own checks. Check the data that matters on the server as well.
 

@@ -43,6 +43,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The claims hook and `createUserClaimsRefresh` no longer refuse a write that only removes the claim because of its size (#1037): a user with large other claims kept the claim after the subscription ended. A claim to add or change is still refused when the result would be over 1000 bytes, and then the old claim stays; the docs now say so and say to alert on `claims_too_large`.
 - A retried user erasure no longer succeeds while the Stripe customer is left behind: when deleting the customer or its unlinked subscriptions fails, the customer records are kept for the retry, and a customer that an earlier run deleted no longer fails it.
 - `createSubscriptionSheet` ends the unpaid subscription it made when another price of the group is already trialing (#1039), and when two overlapping calls for one price, with a changed tax address or across a ten-minute boundary, made a subscription each (#1040), so the next try is not blocked. It never ends one it reused or one a repeated request handed to it. A failed end of an unpaid subscription, for example with a key that lacks the permission, is logged as `unpaid_end_failed` with the error class only (#1044); the answer does not change.
 - `scripts/tag-customers.mjs` prints its counts and the `--start-after` cursor when the customer mapping fails part-way through a run (#995), with `stopped early: mapping_failed` and exit code 1. Before, it printed only that the mapping could not be read.
