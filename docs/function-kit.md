@@ -158,7 +158,7 @@ Each function checks only the settings it uses. The webhook reads the API key, t
 
 The kit never deploys rules. Merge [the rules](../firestore.rules) into the rules file of the project: a rules deploy replaces the rules of the project with that file ([manage rules](https://firebase.google.com/docs/rules/manage-deploy)). They let a signed-in user read their own payment, invoice, subscription and customer records, close every other collection and close writes to every client.
 
-The function kit sets no custom claim, so an app gates a client on the records it can read, its own `stripeSubscriptions` documents, or on a check of your own server. The kit's `stripeEntitlements/{uid}` documents are closed to clients by these rules. To let a user read only their own, add this to the rules of the project. It is opt-in, and the shipped file stays closed. The document holds the Stripe customer id, so leave it out if the app should not show that:
+The function kit sets no custom claim, so an app gates a client on the records it can read, its own `stripeSubscriptions` documents, or on a check of your own server. The kit's `stripeEntitlements/{uid}` documents are closed to clients by these rules. To let a user read only their own, add this to the rules of the project. It is opt-in, and the shipped file stays closed. A user who can read the document sees its fields: the active feature keys, the Stripe customer id and the times the kit stored it:
 
 ```
 match /stripeEntitlements/{uid} {
