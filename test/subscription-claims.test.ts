@@ -195,7 +195,10 @@ describe('the subscription claims hook', () => {
     expect((await t.deliver('evt_test_1')).status).toBe(200);
     expect(t.users.get('user_1')).toEqual(big);
     expect(t.writes).toEqual([]);
-    expect(t.logs.at(-1)).toEqual({ code: 'claims_too_large' });
+    expect(t.logs.at(-1)).toEqual({
+      code: 'claims_too_large',
+      overByBytes: JSON.stringify({ ...big, subscription: true }).length - 1000,
+    });
   });
 
   it('accepts claims that end up exactly at the limit', async () => {

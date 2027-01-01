@@ -8,6 +8,8 @@ import type { ClaimsAuth } from './types.js';
 export interface ClaimsLogEntry {
   /** `claims_too_large`, `user_not_found` or `subscriptions_truncated`. */
   readonly code: string;
+  /** With `claims_too_large`: how many bytes the claims would be over the 1000 byte limit. Remove at least this much from the user's other claims. */
+  readonly overByBytes?: number;
 }
 
 export interface ClaimsConfigInput {
@@ -153,6 +155,8 @@ export interface UserClaimsRefreshResult {
   readonly outcome: UserClaimsOutcome;
   /** True when the old claim named by `oldClaimName` was present and a write removed it. */
   readonly removedOldClaim: boolean;
+  /** Only with `claims_too_large`: how many bytes over 1000 the claims would be, so at least this much must be removed from the user's other claims for the change to fit. */
+  readonly overByBytes?: number;
 }
 
 /** The steps of the claims hook for one user id, shared by the hook and by `createUserClaimsRefresh`. */
@@ -184,7 +188,7 @@ function claimsRunner(
   const apply = async (
     uid: string,
     wanted: string | true | undefined,
-  ): Promise<{ outcome: UserClaimsOutcome; removedOldClaim: boolean }> => {
+  ): Promise<UserClaimsRefreshResult> => {
     let current: Readonly<Record<string, unknown>>;
     try {
       current = (await config.auth.getUser(uid)).customClaims ?? {};
@@ -212,12 +216,11 @@ function claimsRunner(
       wanted === undefined ? others : [...others, [config.claimName, wanted]],
     );
     // A write that only removes claims is never refused for size: the claims after it are smaller than before, and a paid claim must not outlive its subscription.
-    if (
-      wanted !== undefined &&
-      Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_CLAIMS_BYTES
-    ) {
-      log({ code: 'claims_too_large' });
-      return { outcome: 'claims_too_large', removedOldClaim: false };
+    const size = Buffer.byteLength(JSON.stringify(next), 'utf8');
+    if (wanted !== undefined && size > MAX_CLAIMS_BYTES) {
+      const overByBytes = size - MAX_CLAIMS_BYTES;
+      log({ code: 'claims_too_large', overByBytes });
+      return { outcome: 'claims_too_large', removedOldClaim: false, overByBytes };
     }
     await config.auth.setCustomUserClaims(uid, Object.keys(next).length === 0 ? null : next);
     return { outcome: 'written', removedOldClaim: hasOld };
@@ -230,12 +233,14 @@ function claimsRunner(
     for (let pass = 0; pass < MAX_PASSES && wanted !== UNKNOWN; pass += 1) {
       const applied = await apply(uid, wanted);
       if (applied.outcome === 'user_not_found') return applied;
+      const outcome =
+        result.outcome === 'written' || applied.outcome === 'written' ? 'written' : applied.outcome;
       result = {
-        outcome:
-          result.outcome === 'written' || applied.outcome === 'written'
-            ? 'written'
-            : applied.outcome,
+        outcome,
         removedOldClaim: result.removedOldClaim || applied.removedOldClaim,
+        ...(outcome === 'claims_too_large' && applied.overByBytes !== undefined
+          ? { overByBytes: applied.overByBytes }
+          : {}),
       };
       const again = await wantedFor(uid);
       if (again === wanted) return result;
