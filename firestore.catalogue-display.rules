@@ -41,7 +41,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
     // Opt-in (see docs/client-readable-catalogue.md): the display catalogue is public to every client, signed in or not, and no client may write it.
-    // It holds only product names, descriptions, image urls, price amounts, currencies and intervals. The private stripeProducts and stripePrices stay closed.
+    // It holds product names, descriptions, image urls, price amounts, currencies, intervals and tax behaviour, and product metadata only for the keys the app lists (publicMetadataKeys). The private stripeProducts and stripePrices stay closed.
     match /stripeCatalogueDisplay/{id} {
       allow read: if true;
       allow write: if false;

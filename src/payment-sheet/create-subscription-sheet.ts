@@ -63,7 +63,10 @@ export type SubscriptionSheetResult =
 /** A log line: a fixed code. Never a user id, price, customer, subscription, key or message. */
 export interface SubscriptionSheetLogEntry {
   readonly code:
-    SubscriptionSheetErrorCode | 'subscription_sheet_created' | 'subscription_sheet_reused';
+    | SubscriptionSheetErrorCode
+    | 'subscription_sheet_created'
+    | 'subscription_sheet_reused'
+    | 'unpaid_end_failed';
   /** For a failed Stripe call: the class of the error (for example `StripePermissionError`), never its message. */
   readonly errorClass?: string;
   /** For a failed Stripe call: the code Stripe gave, when it is a short plain token. */
@@ -274,6 +277,10 @@ export function createSubscriptionSheet(
       /* a failing logger never changes an answer */
     }
   };
+  // A failed end of an unpaid subscription changes no answer; the log says why it did nothing, for example a key without the permission.
+  const unpaidEndFailed = (error: unknown): void => {
+    say({ code: 'unpaid_end_failed', ...faultEntry(error) });
+  };
   const refuse = (code: SubscriptionSheetErrorCode, error?: unknown): SubscriptionSheetResult => {
     say({ code, ...(error === undefined ? {} : faultEntry(error)) });
     return { ok: false, code };
@@ -344,7 +351,14 @@ export function createSubscriptionSheet(
       let held = await mateRefusal();
       if (held === 'payment_pending' && config.endUnpaidForAnotherPrice === true) {
         const { subscriptions } = config.stripe;
-        await endUnpaid({ subscriptions, stripeMode, customerId, uid, prices: mates });
+        await endUnpaid({
+          subscriptions,
+          stripeMode,
+          customerId,
+          uid,
+          prices: mates,
+          onFailed: unpaidEndFailed,
+        });
         held = await mateRefusal(); // one that is still there refuses, so two are never payable at once
       }
       if (held !== undefined) return refuse(held);
@@ -482,20 +496,34 @@ export function createSubscriptionSheet(
       const another = (s: { readonly id: string; readonly status: string }) =>
         s.id !== subscription.id && HELD.has(s.status);
       if (after.paid || after.subscriptions.some(another)) return refuse('already_subscribed');
-      const madeMeanwhile = await mateRefusal(subscription.id);
-      if (madeMeanwhile !== undefined) {
-        // Two sheets opened at once for two prices of one group each made a subscription and see the other's. The call ends the one it made and handed out
-        // to nobody, so the next try is not blocked for hours. It never ends one it reused or one a repeated request handed to it, and the ending
-        // is refused once the payment has been started. A call that made one that a repeated request was then handed can still end it.
+      // This call may end the subscription it made, and only that one: never one it reused, one a repeated request handed to it, or one whose payment
+      // has started (the ending is refused then).
+      const endOwn = async (): Promise<void> => {
         if (
-          madeMeanwhile === 'payment_pending' &&
           !reused &&
           subscription.replayed !== true &&
           subscription.status === 'incomplete' &&
           config.stripe.subscriptions.cancelUnpaid !== undefined
         ) {
-          await config.stripe.subscriptions.cancelUnpaid(subscription.id).catch(() => undefined);
+          await config.stripe.subscriptions.cancelUnpaid(subscription.id).catch(unpaidEndFailed);
         }
+      };
+      // With automatic tax the key follows the address, so an address that changed between two overlapping calls gives each its own subscription for
+      // the price. Each ends the one it made, so that two are never payable and the next try is not blocked.
+      if (!reused && subscription.replayed !== true && subscription.status === 'incomplete') {
+        for (const twin of after.subscriptions) {
+          if (twin.id === subscription.id || twin.status !== 'incomplete') continue;
+          const read = await config.stripe.subscriptions.retrieve(twin.id);
+          if (read === null || !isOwn(read)) continue;
+          await endOwn();
+          return refuse('payment_pending');
+        }
+      }
+      const madeMeanwhile = await mateRefusal(subscription.id);
+      if (madeMeanwhile !== undefined) {
+        // Two sheets opened at once for two prices of one group each made a subscription and see the other's, whether that one is waiting for a payment
+        // or already trialing. The call ends the one it made and handed out to nobody, so the next try is not blocked for hours.
+        await endOwn();
         return refuse(madeMeanwhile);
       }
 

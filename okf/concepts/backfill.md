@@ -34,7 +34,7 @@ A run can be limited with `since` and `until` (seconds), which become `created[g
 
 An event that is not in the mode of the events client, or an object that is not a usable event, is refused. A handler or store failure counts as failed, records nothing for that event, and the run goes on until the failure limit; the next run tries it again. If at least `maxFailures` of the oldest events always fail, every run stops there and the newer events wait until the cause is fixed or the limit is raised. A run lists the whole backlog but holds only a page of events for each batch of 20 event types, so the function that runs it needs time for the largest backlog and memory for one page. A failure of the Events API itself rejects with the fixed message `events_list_failed`, never Stripe's text.
 
-A run can be given `timeBudgetMs`. It is checked before each request to Stripe and before each event, and when it is used up the run stops with `stopped: 'time_limit'` and returns its counts and `last` as usual. If it runs out while the run is still paging to its oldest event, nothing is handled. The scheduled run of the function kit passes 480 seconds.
+A run can be given `timeBudgetMs`. It is checked before each request to Stripe and before each event, and when it is used up the run stops with `stopped: 'time_limit'` and returns its counts and `last` as usual. If it runs out while the run is still paging to its oldest event, nothing is handled and no position is stored, so the next run starts from the same place. The scheduled run of the function kit passes 480 seconds.
 
 ## Why running it twice is safe
 

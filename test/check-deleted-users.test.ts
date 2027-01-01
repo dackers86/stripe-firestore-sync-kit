@@ -50,6 +50,7 @@ describe.each([
       gone: [uidOf(2)],
       unchecked: 0,
       ended: 0,
+      erased: 0,
       changed: 0,
       failed: 0,
       stopped: null,

@@ -39,6 +39,7 @@ describe('the severity of a log entry of the kit', () => {
     'app_check_refused',
     'no_match',
     'abandoned_cancel_failed',
+    'unpaid_end_failed',
     'malformed_header',
     'missing_header',
     'stale',

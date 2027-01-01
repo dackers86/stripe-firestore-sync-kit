@@ -75,7 +75,7 @@ STRIPE_WEBHOOK_SECRET=whsec_REPLACE_ME
 ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 ```
 
-6. Merge the package's `firestore.rules` into the project's own rules file. A rules deploy replaces what is there, so do not copy over another file.
+6. Merge the package's `firestore.rules` into the project's own rules file. A rules deploy replaces what is there, so do not copy over another file. Before you merge, check your own rules: Firestore grants a request when any rule allows it, so a broad allow in your file (for example on `{document=**}`) opens what the kit closes. Narrow any such rule first ([rules structure](https://firebase.google.com/docs/firestore/security/rules-structure)).
 7. Start the emulators: `firebase emulators:start --only functions,firestore --project demo-<name>`. Wait for `All emulators ready`.
 8. Check the webhook with a test event signed with the signing secret, using the scheme in [Stripe's webhook documentation](https://docs.stripe.com/webhooks#verify-manually): a `credit_note.created` event should be answered 200 `skipped`, and a wrong signature 400. Check the callables: a call without sign-in is refused with `unauthenticated`.
 

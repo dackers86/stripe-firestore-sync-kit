@@ -4,7 +4,7 @@ The erasure function (`createUserErasure`) cancels one user's subscriptions, rem
 
 **Read first: erasing a user cancels their subscriptions, and this cannot be undone.** It is on by default, so that a deleted user does not go on being billed; the function needs a Stripe client for it. A canceled subscription cannot be started again ([cancel a subscription](https://docs.stripe.com/billing/subscriptions/cancel)). Set `cancelSubscriptions: false` to leave Stripe as it is: the user then goes on being billed, the billing portal can no longer find their customer, and ending the subscriptions is yours to do.
 
-`createCustomerOnUserDeleted`, the smaller handler that only removes the customer mapping, cancels in the same way before it removes the mapping, with the same `stripe` and `cancelSubscriptions` options. Use the erasure function instead of it, or as well, when the other records must go too.
+`createCustomerOnUserDeleted`, the smaller handler that only removes the customer mapping, cancels in the same way before it removes the mapping, with the same `stripe` and `cancelSubscriptions` options. When the other records must go too, use the erasure function instead of it. The smaller handler removes the mapping even if an erasure of the same user has not finished, so do not run both on one deletion if you rely on finding [unfinished erasures](#finding-erasures-that-never-finished).
 
 ## What is ended at Stripe
 
@@ -94,7 +94,11 @@ The function reads only the user id from the event. It is never something a clie
 
 ## Failures and retries
 
-If the customers cannot be found (`discovery`) or their billing cannot be ended (`cancelSubscriptions`), nothing is removed. After that every step runs even if another failed. If any step failed, the function rejects with `ErasureIncompleteError`, which names the failed steps (`discovery`, `cancelSubscriptions`, `marker`, `stripeCustomer`, `unlinkedSubscriptions`, `customerRecords`, `subscriptions`, `payments`, `invoices`, `checkoutSessions`, `entitlements`, `trials`, `claims`) and nothing else. The mapping is kept until every step has worked, so the retry still finds the customer. A platform that retries a failed trigger, or a second call, finishes the job. A repeat run removes nothing and succeeds. The log holds fixed codes only (`erasure_done`, `erasure_incomplete`, `invalid_user`).
+If the customers cannot be found (`discovery`) or their billing cannot be ended (`cancelSubscriptions`), nothing is removed. After that every step runs even if another failed, with one exception: if `stripeCustomer` or `unlinkedSubscriptions` failed, the customer records are kept, because a retry may have no other way to find the customer. A customer that an earlier run already deleted does not fail the retry. If any step failed, the function rejects with `ErasureIncompleteError`, which names the failed steps (`discovery`, `cancelSubscriptions`, `marker`, `stripeCustomer`, `unlinkedSubscriptions`, `customerRecords`, `subscriptions`, `payments`, `invoices`, `checkoutSessions`, `entitlements`, `trials`, `claims`) and nothing else. The mapping is kept until every step has worked, so the retry still finds the customer. A platform that retries a failed trigger, or a second call, finishes the job. A repeat run removes nothing and succeeds. The log holds fixed codes only (`erasure_done`, `erasure_incomplete`, `invalid_user`).
+
+### Finding erasures that never finished
+
+When the retries of the trigger are used up, nothing runs the erasure again by itself, and the erasure log holds no user id. An unfinished erasure keeps the customer mapping, so run [the deleted-users check](operations.md#find-deleted-users-that-are-still-billed) in report mode (without `endBilling` or `erase`): a user who has a mapping and is gone from Auth is listed in `gone`. Check each id, then run the check again with `erase: { users: reviewed, eraseUser: erase }`, which calls your erase function for those ids behind the check's guards. Do not pass them to `endBilling`: that removes the mapping and keeps the records, and the check no longer lists the user. The check reads the customer mappings only, so it does not list a user who never had one.
 
 ## Late events: the erased-user marker
 
@@ -136,6 +140,21 @@ What remains possible:
 - A user-created event delivered again after the erasure, which can happen when retries are on for that trigger, clears the mark and makes a customer: run the erasure again.
 - A call that was already running when the mark was written can leave a customer, a customer mapping, a session or a subscription behind, although it hands out nothing. Running the erasure again removes the records the kit keeps.
 - The function kit has no erasure and passes no store.
+
+## What a default erasure leaves at Stripe
+
+A default erasure ends billing (see above) and removes the kit's Firestore records. It does not delete the Stripe customer, so these stay at Stripe:
+
+| What                                                | Left by a default erasure               | Why                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The customer object and its id                      | Kept                                    | The kit deletes a customer only with `deleteStripeCustomer: true`.                                                                                                                                                                                                                                            |
+| Email and address                                   | Kept, unchanged                         | The erasure makes no customer update.                                                                                                                                                                                                                                                                         |
+| Saved payment methods                               | Kept                                    | The erasure makes no payment method call.                                                                                                                                                                                                                                                                     |
+| Metadata: `firebaseUid` and your `customerMetadata` | Kept, unchanged                         | The erasure reads the metadata to find the customer and never writes it.                                                                                                                                                                                                                                      |
+| Paid invoices, payments and refunds already made    | Kept, unchanged                         | The erasure makes no invoice, payment or refund call.                                                                                                                                                                                                                                                         |
+| Open and draft invoices of the subscription         | Kept; Stripe stops automatic collection | Cancelling the subscription sets `auto_advance` to false on that subscription's open and draft invoices, so they are not collected automatically and no automatic reminder is sent. They can still be paid or emailed by hand ([cancel subscriptions](https://docs.stripe.com/billing/subscriptions/cancel)). |
+
+Stripe's [customer deletion](https://docs.stripe.com/api/customers/delete) reference describes what deleting the customer removes. Nothing here claims that the data is gone from Stripe, so ask Stripe about your own legal duties.
 
 ## Deleting the Stripe customer (off by default)
 

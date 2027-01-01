@@ -80,7 +80,7 @@ STRIPE_WEBHOOK_SECRET=whsec_REPLACE_ME
 ERASED_MARK_KEY=REPLACE_ME_with_a_random_value
 ```
 
-7. Merge the package's `firestore.rules` into your project's rules file. A rules deploy replaces what is there.
+7. Merge the package's `firestore.rules` into your project's rules file. A rules deploy replaces what is there. Before you merge, check your own rules: Firestore grants a request when any rule allows it, so a broad allow in your file (for example on `{document=**}`) opens what the kit closes. Narrow any such rule first ([rules structure](https://firebase.google.com/docs/firestore/security/rules-structure)).
 
 8. Start the emulators with `firebase emulators:start --only functions,firestore --project demo-<name>` and wait for `All emulators ready`. The [setup page](function-kit-setup.md) (in the repository) has the webhook check and the rest of the steps.
 
@@ -157,6 +157,8 @@ Each function checks only the settings it uses. The webhook reads the API key, t
 ## Firestore rules
 
 The kit never deploys rules. Merge [the rules](../firestore.rules) into the rules file of the project: a rules deploy replaces the rules of the project with that file ([manage rules](https://firebase.google.com/docs/rules/manage-deploy)). They let a signed-in user read their own payment, invoice, subscription and customer records, close every other collection and close writes to every client.
+
+**Your own rules add to these.** Firestore grants a request when any rule allows it, and `if false` in the kit's entries does not override a rule in your file. Before you merge, search your rules for `{document=**}` and for any `allow` not tied to a named collection, and narrow it: a wide allow lets a signed-in client read `stripeCustomers` or write a `stripeSubscriptions` document. See [rules structure](https://firebase.google.com/docs/firestore/security/rules-structure).
 
 The function kit sets no custom claim, so an app gates a client on the records it can read, its own `stripeSubscriptions` documents, or on a check of your own server. The kit's `stripeEntitlements/{uid}` documents are closed to clients by these rules. To let a user read only their own, add this to the rules of the project. It is opt-in, and the shipped file stays closed. A user who can read the document sees every field, including the active feature keys, the Stripe customer id and the kit's own bookkeeping fields:
 
