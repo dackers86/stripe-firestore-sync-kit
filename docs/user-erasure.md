@@ -98,7 +98,7 @@ If the customers cannot be found (`discovery`) or their billing cannot be ended 
 
 ### Finding erasures that never finished
 
-When the retries of the trigger are used up, nothing runs the erasure again by itself, and the erasure log holds no user id. An unfinished erasure keeps the customer mapping, so run [the deleted-users check](operations.md#find-deleted-users-that-are-still-billed) in report mode (without `endBilling`): a user who has a mapping and is gone from Auth is listed in `gone`. Check each id, then call `erase({ data: { uid } })` for it. Do not pass it to `endBilling`: that removes the mapping and keeps the records, and the check no longer lists the user. The check reads the customer mappings only, so it does not list a user who never had one.
+When the retries of the trigger are used up, nothing runs the erasure again by itself, and the erasure log holds no user id. An unfinished erasure keeps the customer mapping, so run [the deleted-users check](operations.md#find-deleted-users-that-are-still-billed) in report mode (without `endBilling` or `erase`): a user who has a mapping and is gone from Auth is listed in `gone`. Check each id, then run the check again with `erase: { users: reviewed, eraseUser: erase }`, which calls your erase function for those ids behind the check's guards. Do not pass them to `endBilling`: that removes the mapping and keeps the records, and the check no longer lists the user. The check reads the customer mappings only, so it does not list a user who never had one.
 
 ## Late events: the erased-user marker
 

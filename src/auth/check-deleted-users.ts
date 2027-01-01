@@ -13,9 +13,15 @@ export interface AuthUserLookup {
   }>;
 }
 
-/** A fixed code, never an id: `user_gone`, `billing_ended`, `billing_end_failed` or `batch_unchecked`. */
+/** A fixed code, never an id: `user_gone`, `billing_ended`, `billing_end_failed`, `erase_done`, `erase_failed` or `batch_unchecked`. */
 export interface CheckDeletedUsersLogEntry {
-  readonly code: 'user_gone' | 'billing_ended' | 'billing_end_failed' | 'batch_unchecked';
+  readonly code:
+    | 'user_gone'
+    | 'billing_ended'
+    | 'billing_end_failed'
+    | 'erase_done'
+    | 'erase_failed'
+    | 'batch_unchecked';
 }
 
 export interface CheckDeletedUsersOptions {
@@ -34,7 +40,17 @@ export interface CheckDeletedUsersOptions {
    */
   readonly endBilling?: readonly string[];
   /**
-   * The most users that may be gone in one run before nothing is ended (a whole number from 1 to 10000, default 50). Auth set up for another project, or an empty
+   * Off by default. To erase deleted users from the check, read a report first, check its `gone` list yourself, then pass the ids you reviewed as `users` and your
+   * erase function as `eraseUser`, for example the one from `createUserErasure`. It is called as `eraseUser({ data: { uid } })`, one user after another, only for a
+   * reviewed user that Auth says is gone at both looks, and with the same guards as `endBilling`. What it removes, ends and deletes is what you built it to do,
+   * and it cannot be undone. A call that rejects, or answers `skipped`, counts as `failed`. Not together with `endBilling`.
+   */
+  readonly erase?: {
+    readonly users: readonly string[];
+    readonly eraseUser: (event: { readonly data: { readonly uid: string } }) => Promise<unknown>;
+  };
+  /**
+   * The most users that may be gone in one run before nothing is ended or erased (a whole number from 1 to 10000, default 50). Auth set up for another project, or an empty
    * answer, makes every user look gone; a run with more gone users than this stops and reports `stopped: 'too_many_gone'`.
    */
   readonly maxGone?: number;
@@ -57,18 +73,20 @@ export interface DeletedUsersRun {
 export interface DeletedUsersReport {
   /** Mappings whose user Auth answered for (the user exists, or Auth says it is gone). */
   readonly checked: number;
-  /** User ids that Auth says no longer exist, whose mapping was found. With `endBilling` false nothing was ended for them. */
+  /** User ids that Auth says no longer exist, whose mapping was found. With neither `endBilling` nor `erase` nothing was done for them. */
   readonly gone: readonly string[];
   /** Mappings whose user could not be checked: an Auth error, a timeout, an answer that did not name the user, or a user id that is not valid. Nothing is ended for them. */
   readonly unchecked: number;
   /** Gone users whose billing was ended and whose mapping was removed (only for the ids passed in `endBilling`). */
   readonly ended: number;
-  /** Users in `endBilling` that were not ended: not gone at the first look, or not clearly gone at the second look just before ending. */
+  /** Reviewed users (`endBilling`, or `erase.users`) that were left alone: not gone at the first look, or not clearly gone at the second look, or the run stopped. */
   readonly changed: number;
-  /** Set when `endBilling` was given and the run ended nothing for a safety reason: no user was found alive, or more users are gone than `maxGone`. */
+  /** Set when `endBilling` or `erase` was given and the run did nothing for a safety reason: no user was found alive, or more users are gone than `maxGone`. */
   readonly stopped: 'no_user_found' | 'too_many_gone' | null;
-  /** Gone users for which ending billing failed, so the mapping stays and a later run tries again. */
+  /** Reviewed users for which ending billing or erasing failed. A mapping that is still there is listed again by a later run. */
   readonly failed: number;
+  /** Reviewed users for which `erase.eraseUser` finished. */
+  readonly erased: number;
   /** Set when the run stopped at `maxMappings` with more mappings left: pass it as `startAfter` to the next run. Null when the run reached the last mapping. */
   readonly next: string | null;
 }
@@ -132,7 +150,7 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
  * leaves the user unchecked, and nothing is ended for it. A run that is repeated finds the same users again until their mappings are removed.
  *
  * A run may cover only part of the mappings: `maxMappings` stops it after that many, and the report's `next` is then the cursor to pass as `startAfter` to the next run,
- * so a large base is checked in several short runs. Every guard on ending (`no_user_found`, `maxGone`) is applied to the run's own part. Ending needs the same part
+ * so a large base is checked in several short runs. With `erase` the reviewed users are erased with your function instead, behind the same two looks and guards. Every guard on ending (`no_user_found`, `maxGone`) is applied to the run's own part. Ending needs the same part
  * that listed the users: pass the same `startAfter` and `maxMappings` as the run whose report you reviewed, or a reviewed user outside the part counts as `changed`.
  */
 export function createDeletedUsersCheck(
@@ -144,12 +162,20 @@ export function createDeletedUsersCheck(
     throw new TypeError('store must provide listMappings');
   if (typeof (options.auth as Partial<AuthUserLookup> | undefined)?.getUsers !== 'function')
     throw new TypeError('auth must provide getUsers');
-  const reviewed = options.endBilling;
-  if (
-    reviewed !== undefined &&
-    (!Array.isArray(reviewed) || reviewed.some((uid) => typeof uid !== 'string'))
-  )
+  const isIdList = (list: unknown): boolean =>
+    Array.isArray(list) && list.every((uid) => typeof uid === 'string');
+  const billed = options.endBilling;
+  if (billed !== undefined && !isIdList(billed))
     throw new TypeError('endBilling must be a list of user ids');
+  const given = options.erase as
+    Partial<NonNullable<CheckDeletedUsersOptions['erase']>> | null | undefined;
+  if (given !== undefined) {
+    if (typeof given?.eraseUser !== 'function' || !isIdList(given.users))
+      throw new TypeError('erase must be { users, eraseUser }');
+    if (billed !== undefined) throw new TypeError('pass endBilling or erase, not both');
+  }
+  const eraseUser = options.erase?.eraseUser;
+  const reviewed = options.erase?.users ?? billed;
   const ms = timeoutOf(options.timeoutMs);
   const limit = maxGoneOf(options.maxGone);
   const say = (entry: CheckDeletedUsersLogEntry): void => {
@@ -161,7 +187,7 @@ export function createDeletedUsersCheck(
   };
   // The same step as the user-deleted handler; it also checks the store and the Stripe client at once, so a missing client fails here and not mid-run.
   const end =
-    reviewed !== undefined && reviewed.length > 0
+    billed !== undefined && billed.length > 0
       ? createCustomerOnUserDeleted({
           store: options.store,
           ...(options.stripe === undefined ? {} : { stripe: options.stripe }),
@@ -197,8 +223,31 @@ export function createDeletedUsersCheck(
   return async (run) => {
     const { after, most } = runOf(run);
     const gone: string[] = [];
-    const tally = { checked: 0, unchecked: 0, ended: 0, failed: 0, changed: 0 };
+    const tally = { checked: 0, unchecked: 0, ended: 0, erased: 0, failed: 0, changed: 0 };
     let alive = 0;
+    const stopBilling = async (uid: string): Promise<void> => {
+      try {
+        await end?.({ data: { uid } });
+        tally.ended += 1;
+        say({ code: 'billing_ended' });
+      } catch {
+        tally.failed += 1;
+        say({ code: 'billing_end_failed' });
+      }
+    };
+    const erase = async (uid: string): Promise<void> => {
+      try {
+        const answer = await eraseUser?.({ data: { uid } });
+        // the user erasure answers `skipped` for an id it does not take: nothing was removed for it
+        if ((answer as { skipped?: unknown } | null | undefined)?.skipped !== undefined)
+          throw new Error('skipped');
+        tally.erased += 1;
+        say({ code: 'erase_done' });
+      } catch {
+        tally.failed += 1;
+        say({ code: 'erase_failed' });
+      }
+    };
     const check = async (uids: readonly string[]): Promise<void> => {
       const valid = uids.filter((uid) => isUserId(uid));
       tally.unchecked += uids.length - valid.length;
@@ -247,7 +296,7 @@ export function createDeletedUsersCheck(
     }
     await check(batch);
     let stopped: DeletedUsersReport['stopped'] = null;
-    if (end !== undefined && reviewed !== undefined) {
+    if (reviewed !== undefined) {
       const wanted = new Set<string>(reviewed);
       const candidates = gone.filter((uid) => wanted.has(uid));
       tally.changed = [...wanted].filter((uid) => !candidates.includes(uid)).length;
@@ -263,14 +312,8 @@ export function createDeletedUsersCheck(
               tally.changed += 1;
               continue;
             }
-            try {
-              await end({ data: { uid } });
-              tally.ended += 1;
-              say({ code: 'billing_ended' });
-            } catch {
-              tally.failed += 1;
-              say({ code: 'billing_end_failed' });
-            }
+            if (eraseUser !== undefined) await erase(uid);
+            else await stopBilling(uid);
           }
         }
       } else tally.changed += candidates.length;
