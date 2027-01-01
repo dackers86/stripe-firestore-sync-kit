@@ -335,6 +335,7 @@ const unlinkedRig: MakeRig = (whose, over) => {
     ...(options as object),
     customerMetadata: undefined,
     erased: false,
+    log: undefined,
   } as never);
   const attach = kit.createUnlinkedAttachHandlers(options);
   return {
@@ -397,7 +398,6 @@ function recordPart(make: MakeRig, skippedWhenNotOwn: unknown = notOwn): Record<
 }
 
 const unlinkedEntries = (): Record<Setting, Entry> => {
-  const base = recordPart(unlinkedRig, undefined);
   return {
     customerMetadata: {
       honours: async () => {
@@ -432,7 +432,15 @@ const unlinkedEntries = (): Record<Setting, Entry> => {
         expect(await rig.writes()).toBe(0);
       },
     },
-    log: base.log,
+    log: {
+      honours: async () => {
+        const logs: SubscriptionSyncLog[] = [];
+        // the first sync, which keeps the subscription without a user, is given no log: what is logged here comes from the attach itself
+        const rig = unlinkedRig('own', { log: (entry: SubscriptionSyncLog) => logs.push(entry) });
+        await rig.run();
+        expect(logs).toEqual([{ code: 'written', subscriptionId: 'sub_test_0001' }]);
+      },
+    },
   };
 };
 
