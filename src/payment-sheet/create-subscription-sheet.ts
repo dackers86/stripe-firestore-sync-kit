@@ -527,15 +527,14 @@ export function createSubscriptionSheet(
         // or already trialing. The call ends the one it made and handed out to nobody, so the next try is not blocked for hours.
         await endOwn();
         // A trial that this call made and nobody got is ended too, and given back: left alone it would hold the group against the other price.
-        const { cancelTrial } = config.stripe.subscriptions;
         if (
           trialMade &&
           subscription.replayed !== true &&
           subscription.status === 'trialing' &&
-          cancelTrial !== undefined
+          config.stripe.subscriptions.cancelTrial !== undefined
         ) {
           try {
-            await cancelTrial.call(config.stripe.subscriptions, subscription.id);
+            await config.stripe.subscriptions.cancelTrial(subscription.id);
             if (config.trials !== undefined)
               await groupTrial(config.trials, uid, priceId, mates).release(claimId);
           } catch (error) {
