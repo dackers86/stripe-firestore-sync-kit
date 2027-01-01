@@ -224,6 +224,31 @@ describe('what the run reports, and what it leaves alone', () => {
     expect(t.logs).toContain('claims_too_large');
   });
 
+  it('removes the claim when nothing is entitled, even when the other claims are over 1000 bytes', async () => {
+    const big = { big: 'x'.repeat(1100) };
+    const t = setup({ user_1: { ...big, subscription: true } });
+    expect(await t.refresh('user_1')).toEqual({ outcome: 'written', removedOldClaim: false });
+    expect(t.writes).toEqual([['user_1', big]]);
+    expect(t.logs).not.toContain('claims_too_large');
+  });
+
+  it('removes an old claim name in a write that adds nothing, even over 1000 bytes', async () => {
+    const big = { big: 'x'.repeat(1100) };
+    const t = setup({ user_1: { ...big, premium: true } }, { oldClaimName: 'premium' });
+    expect(await t.refresh('user_1')).toEqual({ outcome: 'written', removedOldClaim: true });
+    expect(t.writes).toEqual([['user_1', big]]);
+  });
+
+  it('still refuses to add a claim when the result would be over 1000 bytes', async () => {
+    const t = setup(
+      { user_1: { big: 'x'.repeat(1100), premium: true } },
+      { oldClaimName: 'premium' },
+    );
+    await upsert(t.store, snap(), 1);
+    expect((await t.refresh('user_1')).outcome).toBe('claims_too_large');
+    expect(t.writes).toEqual([]);
+  });
+
   it('throws when the read of the subscriptions fails, and writes nothing', async () => {
     const t = setup();
     const refresh = createUserClaimsRefresh({

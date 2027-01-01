@@ -164,7 +164,7 @@ const DEFAULTS: Readonly<Record<keyof ErasureCollections, string>> = {
  * customer mapping holds for the user, or the customer record of that id names this user in `firebaseUid`. An id found only through a subscription or the
  * entitlement document, with no such proof (no record, a record that names another user or no user), is left alone and counted in `skippedCustomers`.
  *
- * It is idempotent and retryable. Nothing is removed while billing could not be ended; after that every step runs even if another failed; if any failed it rejects with `ErasureIncompleteError` and keeps the mapping,
+ * It is idempotent and retryable. Nothing is removed while billing could not be ended; after that every step runs even if another failed, except that the customer records stay when deleting the customer or its unlinked subscriptions failed; if any failed it rejects with `ErasureIncompleteError` and keeps the mapping,
  * so a retry still finds the customer. A repeat run removes nothing and succeeds. Event records (`stripeEvents`) hold no user id and are not touched.
  */
 export function createUserErasure(
@@ -427,9 +427,16 @@ export function createUserErasure(
     let stripeDeleted = 0;
     if (deleteCustomer) {
       await attempt('stripeCustomer', async () => {
+        const client = stripe as ErasureStripeClient;
         for (const id of customers) {
-          await (stripe as ErasureStripeClient).customers.del(id);
-          stripeDeleted += 1;
+          try {
+            await client.customers.del(id);
+            stripeDeleted += 1;
+          } catch (error) {
+            // an earlier run may have deleted it: Stripe refuses a second deletion but still answers the customer as deleted
+            const found = await client.customers.retrieve?.(id);
+            if (found?.deleted !== true) throw error;
+          }
         }
       });
     }
@@ -442,9 +449,12 @@ export function createUserErasure(
         );
       }
     });
-    await attempt('customerRecords', async () => {
-      removed.customerRecords += await removeWhere(names.customerRecords, 'firebaseUid', uid);
-    });
+    // Without a mapping or the search, a customer record is the only way a retry finds the customer: it stays until the customer is dealt with.
+    if (!failed.includes('stripeCustomer') && !failed.includes('unlinkedSubscriptions')) {
+      await attempt('customerRecords', async () => {
+        removed.customerRecords += await removeWhere(names.customerRecords, 'firebaseUid', uid);
+      });
+    }
     await attempt('subscriptions', async () => {
       removed.subscriptions += await removeWhere(names.subscriptions, 'uid', uid);
       // another user's subscription that this user left keeps the id in its `movedFrom` list until a hook settles it
