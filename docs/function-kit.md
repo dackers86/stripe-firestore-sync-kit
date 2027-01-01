@@ -191,6 +191,8 @@ The function kit has no erasure function and no user-deleted trigger. Erasing a 
 
 The kit's backfill is off unless `ENABLE_SCHEDULED_BACKFILL` is `on`, which deploys the scheduled function `recoverMissedEvents`. A webhook delivery that fails is retried by Stripe for up to three days in live mode, and three times over a few hours in a sandbox ([webhooks](https://docs.stripe.com/webhooks)). After Stripe's last retry the webhook does not recover the event, so an outage longer than that leaves events missed unless a scheduled run recovers them. Stripe still lists the event as undelivered for 30 days ([undelivered events](https://docs.stripe.com/webhooks/process-undelivered-events)), so a scheduled run can recover it: the setting above, or a function of your own.
 
+The backfill keeps its place in one Firestore document, together with the mode (test or live) of the key that wrote it. A run with a key of the other mode ignores that place and makes a full pass, because the events of the two modes are separate lists ([test mode](https://docs.stripe.com/test-mode)).
+
 The example in `examples/scheduled-backfill/index.ts` (in the repository, not in the package) is one to copy. Its function `recoverMissedEvents` runs every six hours through the same handlers as the webhook, and logs how many events it listed, applied and failed. Keep its handler list the same as the webhook's, give it the same secrets, and check the `failed` count after an outage. The steps and the limits are in "Recover missed events" in [operations.md](operations.md).
 
 ## Logs

@@ -22,17 +22,18 @@ const result = (more: Record<string, unknown> = {}) => ({
 
 describe('where the scheduled backfill starts', () => {
   it('starts a full pass when nothing is stored', () => {
-    expect(planRun(undefined, 5 * DAY)).toEqual({ startsPass: true });
+    expect(planRun(undefined, 5 * DAY, 'test')).toEqual({ startsPass: true });
   });
 
   it('resumes from the stored position inside the day', () => {
     const state: BackfillState = {
+      mode: 'test',
       last: at('evt_a'),
       passStartedAt: 5 * DAY,
       passDone: true,
       stuckRuns: 0,
     };
-    expect(planRun(state, 5 * DAY + DAY - 1)).toEqual({
+    expect(planRun(state, 5 * DAY + DAY - 1, 'test')).toEqual({
       startsPass: false,
       resumeAfter: at('evt_a'),
     });
@@ -40,22 +41,39 @@ describe('where the scheduled backfill starts', () => {
 
   it('starts a new full pass a day after the last one began, once that one ended', () => {
     const state: BackfillState = {
+      mode: 'test',
       last: at('evt_a'),
       passStartedAt: 5 * DAY,
       passDone: true,
       stuckRuns: 0,
     };
-    expect(planRun(state, 6 * DAY)).toEqual({ startsPass: true });
+    expect(planRun(state, 6 * DAY, 'test')).toEqual({ startsPass: true });
+  });
+
+  it('starts a full pass when the stored state was written under the other mode', () => {
+    const state: BackfillState = {
+      mode: 'test',
+      last: at('evt_a'),
+      passStartedAt: 5 * DAY,
+      passDone: true,
+      stuckRuns: 0,
+    };
+    expect(planRun(state, 5 * DAY + 1, 'live')).toEqual({ startsPass: true });
+    expect(planRun({ ...state, mode: 'live' }, 5 * DAY + 1, 'test')).toEqual({ startsPass: true });
   });
 
   it('keeps resuming while the pass is not finished, however old it is', () => {
     const state: BackfillState = {
+      mode: 'test',
       last: at('evt_a'),
       passStartedAt: DAY,
       passDone: false,
       stuckRuns: 0,
     };
-    expect(planRun(state, 9 * DAY)).toEqual({ startsPass: false, resumeAfter: at('evt_a') });
+    expect(planRun(state, 9 * DAY, 'test')).toEqual({
+      startsPass: false,
+      resumeAfter: at('evt_a'),
+    });
   });
 });
 
@@ -68,8 +86,10 @@ describe('what is stored after a run', () => {
       { startsPass: true },
       7 * DAY,
       result({ last: at('evt_z'), stopped: 'time_limit' }),
+      'test',
     );
     expect(started.state).toEqual({
+      mode: 'test',
       last: at('evt_z'),
       passStartedAt: 7 * DAY,
       passDone: false,
@@ -80,6 +100,7 @@ describe('what is stored after a run', () => {
       plan,
       7 * DAY + 60,
       result({ last: at('evt_y'), stopped: 'complete' }),
+      'test',
     );
     expect(ended.state).toMatchObject({
       last: at('evt_y'),
@@ -90,23 +111,32 @@ describe('what is stored after a run', () => {
 
   it('counts a run that failed without moving the position, and resets when it moves', () => {
     const state: BackfillState = {
+      mode: 'test',
       last: at('evt_a'),
       passStartedAt: 0,
       passDone: true,
       stuckRuns: 0,
     };
     const same = result({ failed: 1, last: at('evt_a'), reached: at('evt_c') });
-    const one = nextState(state, plan, 1, same);
+    const one = nextState(state, plan, 1, same, 'test');
     expect(one.state.stuckRuns).toBe(1);
     expect(
-      nextState(one.state, plan, 2, result({ failed: 1, last: at('evt_b'), reached: at('evt_c') }))
-        .state.stuckRuns,
+      nextState(
+        one.state,
+        plan,
+        2,
+        result({ failed: 1, last: at('evt_b'), reached: at('evt_c') }),
+        'test',
+      ).state.stuckRuns,
     ).toBe(0);
-    expect(nextState(one.state, plan, 2, result({ last: at('evt_a') })).state.stuckRuns).toBe(0);
+    expect(
+      nextState(one.state, plan, 2, result({ last: at('evt_a') }), 'test').state.stuckRuns,
+    ).toBe(0);
   });
 
   it('gives up on the failing event after the set number of stuck runs and moves to where the run got to', () => {
     let state: BackfillState = {
+      mode: 'test',
       last: at('evt_a'),
       passStartedAt: 0,
       passDone: true,
@@ -114,23 +144,24 @@ describe('what is stored after a run', () => {
     };
     const same = result({ failed: 1, last: at('evt_a'), reached: at('evt_c') });
     for (let run = 1; run < STUCK_RUNS; run += 1) {
-      const out = nextState(state, plan, run, same);
+      const out = nextState(state, plan, run, same, 'test');
       expect(out.gaveUp).toBeUndefined();
       state = out.state;
     }
-    const last = nextState(state, plan, 99, same);
+    const last = nextState(state, plan, 99, same, 'test');
     expect(last.gaveUp).toEqual(at('evt_c'));
     expect(last.state).toMatchObject({ last: at('evt_c'), stuckRuns: 0 });
   });
 
   it('never moves the position back', () => {
     const state: BackfillState = {
+      mode: 'test',
       last: at('evt_a', 2_000),
       passStartedAt: 0,
       passDone: true,
       stuckRuns: 0,
     };
-    const out = nextState(state, plan, 1, result({ stopped: 'time_limit' }));
+    const out = nextState(state, plan, 1, result({ stopped: 'time_limit' }), 'test');
     expect(out.state.last).toEqual(at('evt_a', 2_000));
   });
 });
@@ -138,6 +169,7 @@ describe('what is stored after a run', () => {
 describe('reading the stored state', () => {
   it('reads what it wrote', () => {
     const state: BackfillState = {
+      mode: 'test',
       last: at('evt_a'),
       passStartedAt: 3,
       passDone: false,
@@ -151,11 +183,19 @@ describe('reading the stored state', () => {
     null,
     'text',
     {},
-    { passStartedAt: 'x', passDone: true, stuckRuns: 0 },
-    { passStartedAt: 1, passDone: 'yes', stuckRuns: 0 },
-    { passStartedAt: 1, passDone: true, stuckRuns: -1 },
-    { passStartedAt: 1, passDone: true, stuckRuns: 0, last: { id: '', created: 5 } },
-    { passStartedAt: 1, passDone: true, stuckRuns: 0, last: { id: 'evt_a', created: 1.5 } },
+    { passStartedAt: 1, passDone: true, stuckRuns: 0 },
+    { mode: 'staging', passStartedAt: 1, passDone: true, stuckRuns: 0 },
+    { mode: 'test', passStartedAt: 'x', passDone: true, stuckRuns: 0 },
+    { mode: 'test', passStartedAt: 1, passDone: 'yes', stuckRuns: 0 },
+    { mode: 'test', passStartedAt: 1, passDone: true, stuckRuns: -1 },
+    { mode: 'test', passStartedAt: 1, passDone: true, stuckRuns: 0, last: { id: '', created: 5 } },
+    {
+      mode: 'test',
+      passStartedAt: 1,
+      passDone: true,
+      stuckRuns: 0,
+      last: { id: 'evt_a', created: 1.5 },
+    },
   ])('treats %j as no state, so the next run is a full pass', (stored) => {
     expect(parseState(stored)).toBeUndefined();
   });
