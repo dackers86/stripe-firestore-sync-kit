@@ -148,7 +148,7 @@ export type UserClaimsOutcome =
 export interface UserClaimsRefreshResult {
   /**
    * `written`: the claims were changed. `unchanged`: they already matched and nothing was written. `user_not_found`: Auth does not have the user. `claims_too_large`: the
-   * result would be over 1000 bytes, so nothing was written. `subscriptions_truncated`: the user has more stored subscriptions than the largest read, so nothing was changed.
+   * adding the claim would put the result over 1000 bytes, so nothing was written and the old claim stays; a write that only removes claims is never refused for size. `subscriptions_truncated`: the user has more stored subscriptions than the largest read, so nothing was changed.
    */
   readonly outcome: UserClaimsOutcome;
   /** True when the old claim named by `oldClaimName` was present and a write removed it. */
@@ -211,7 +211,11 @@ function claimsRunner(
     const next: Record<string, unknown> = Object.fromEntries(
       wanted === undefined ? others : [...others, [config.claimName, wanted]],
     );
-    if (Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_CLAIMS_BYTES) {
+    // A write that only removes claims is never refused for size: the claims after it are smaller than before, and a paid claim must not outlive its subscription.
+    if (
+      wanted !== undefined &&
+      Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_CLAIMS_BYTES
+    ) {
       log({ code: 'claims_too_large' });
       return { outcome: 'claims_too_large', removedOldClaim: false };
     }
@@ -247,8 +251,8 @@ function claimsRunner(
  * status, and removed when none has. A subscription that is incomplete, expired or cancelled therefore never removes an entitlement that another
  * subscription grants, and the result does not depend on the order of the events. It runs only when the sync stored the state, so a stale event that
  * the sync skipped never touches a claim. Claims are read, changed in the one key this hook owns, and written back whole, because Firebase replaces
- * all claims on a write; nothing is written when the claims already match, and nothing when the result would exceed 1000 bytes (logged as
- * `claims_too_large`). After a write the claim is worked out again, up to three times, so that a subscription stored by a write that ran at the same time
+ * all claims on a write; nothing is written when the claims already match, and nothing when a claim to add would make the result exceed 1000 bytes (logged as
+ * `claims_too_large`; the claim the user has stays as it was, and a write that only removes claims is never refused for size). After a write the claim is worked out again, up to three times, so that a subscription stored by a write that ran at the same time
  * is not missed. A user with more than 10,000 stored subscriptions is left unchanged (logged as `subscriptions_truncated`). A user that does not exist in
  * Auth is logged as `user_not_found`. Any other failure throws, so the webhook answers 500 and Stripe delivers the event again.
  * Claims reach the client when its ID token is next refreshed.
