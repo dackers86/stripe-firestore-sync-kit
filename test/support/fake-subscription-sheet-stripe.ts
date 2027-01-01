@@ -4,6 +4,7 @@ import type {
   SubscriptionSheetStripeClient,
   SubscriptionSheetSubscription,
 } from '../../src/payment-sheet/subscription-types.js';
+import { createIdempotencyLedger } from './idempotency.js';
 
 export const PRICE_RECURRING: SubscriptionSheetPrice = {
   id: 'price_recurring1',
@@ -45,6 +46,8 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
     subscription: SubscriptionSheetSubscription;
   }[] = [];
   const byCustomerKey = new Map<string, string>();
+  const customerLedger = createIdempotencyLedger();
+  const subscriptionLedger = createIdempotencyLedger();
   const bySubscriptionKey = new Map<string, SubscriptionSheetSubscription>();
   let nextCustomer = 1;
   let nextSubscription = 1;
@@ -62,6 +65,8 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
       create(params, requestOptions) {
         customerCalls.push({ params, idempotencyKey: requestOptions.idempotencyKey });
         if (options.failCustomer) return Promise.reject(options.failCustomer);
+        const refused = customerLedger.check(requestOptions.idempotencyKey, params);
+        if (refused !== undefined) return Promise.reject(refused);
         let id = byCustomerKey.get(requestOptions.idempotencyKey);
         if (id === undefined) {
           id = `cus_fake${String(nextCustomer)}`;
@@ -106,6 +111,8 @@ export function createFakeSubscriptionSheetStripe(options: FakeSubscriptionSheet
       create(params, requestOptions) {
         createCalls.push({ params, idempotencyKey: requestOptions.idempotencyKey });
         if (options.failCreate) return Promise.reject(options.failCreate);
+        const refused = subscriptionLedger.check(requestOptions.idempotencyKey, params);
+        if (refused !== undefined) return Promise.reject(refused);
         const same = bySubscriptionKey.get(requestOptions.idempotencyKey);
         if (same !== undefined) return Promise.resolve({ ...same, replayed: true });
         const id = `sub_fake${String(nextSubscription)}`;

@@ -3,6 +3,7 @@ import type {
   PaymentSheetPrice,
   PaymentSheetStripeClient,
 } from '../../src/payment-sheet/types.js';
+import { createIdempotencyLedger } from './idempotency.js';
 
 export interface FakePaymentSheetOptions {
   /** What `prices.retrieve` answers, by price id. A missing id answers null (Stripe has no such price). */
@@ -40,6 +41,8 @@ export function createFakePaymentSheetStripe(options: FakePaymentSheetOptions = 
   /** Like Stripe: a key that was used before answers the intent it made, and creates nothing new. */
   const intentsByKey = new Map<string, string>();
   const byKey = new Map<string, string>();
+  const customerLedger = createIdempotencyLedger();
+  const intentLedger = createIdempotencyLedger();
   let next = 1;
   const prices = options.prices ?? { price_oneoff1: PRICE_ONE_OFF };
   const client: PaymentSheetStripeClient = {
@@ -47,6 +50,8 @@ export function createFakePaymentSheetStripe(options: FakePaymentSheetOptions = 
       create(params, requestOptions) {
         customerCalls.push({ params, idempotencyKey: requestOptions.idempotencyKey });
         if (options.failCustomer) return Promise.reject(options.failCustomer);
+        const refused = customerLedger.check(requestOptions.idempotencyKey, params);
+        if (refused !== undefined) return Promise.reject(refused);
         let id = byKey.get(requestOptions.idempotencyKey);
         if (id === undefined) {
           id = `cus_fake${String(next)}`;
@@ -79,6 +84,8 @@ export function createFakePaymentSheetStripe(options: FakePaymentSheetOptions = 
         intentCalls.push(params);
         intentKeys.push(requestOptions.idempotencyKey);
         if (options.failIntent) return Promise.reject(options.failIntent);
+        const refused = intentLedger.check(requestOptions.idempotencyKey, params);
+        if (refused !== undefined) return Promise.reject(refused);
         let id = intentsByKey.get(requestOptions.idempotencyKey);
         if (id === undefined) {
           id = `pi_fake${String(intentsByKey.size + 1)}`;

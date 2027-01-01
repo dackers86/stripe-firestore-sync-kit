@@ -1,4 +1,5 @@
 import type { CheckoutSessionParams, StripeClient } from '../../src/checkout/types.js';
+import { createIdempotencyLedger } from './idempotency.js';
 
 export interface FakeStripeOptions {
   /** Make `customers.create` reject with this error. */
@@ -50,8 +51,8 @@ export interface FakeSession {
 
 /**
  * A fake Stripe client built at run time. It never touches the network and never sees a key.
- * Like the real API, `customers.create` and `checkout.sessions.create` answer the same object for the same idempotency key (and refuse a
- * key sent with other parameters), only an open session can be expired, and a completed session starts a subscription.
+ * Like the real API, `customers.create` and `checkout.sessions.create` answer the same object for the same idempotency key and refuse a
+ * key sent with other parameters (the check is in `./idempotency.ts`). Only an open session can be expired, and a completed session starts a subscription.
  */
 export function createFakeStripe(options: FakeStripeOptions = {}) {
   const customerCalls: CustomerCall[] = [];
@@ -69,7 +70,9 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
   }));
   const priceOf = new Map((options.subscriptions ?? []).map((s, i) => [i, s.price] as const));
   const byKey = new Map<string, string>();
-  const bySessionKey = new Map<string, { params: string; session: FakeSession }>();
+  const bySessionKey = new Map<string, FakeSession>();
+  const customerLedger = createIdempotencyLedger();
+  const sessionLedger = createIdempotencyLedger();
   let next = 1;
   const pause = options.pause ?? (() => Promise.resolve());
   const answer = (session: FakeSession) => ({ ...session });
@@ -88,6 +91,8 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
       create(params, requestOptions) {
         customerCalls.push({ params, idempotencyKey: requestOptions.idempotencyKey });
         if (options.failCustomer) return Promise.reject(options.failCustomer);
+        const refused = customerLedger.check(requestOptions.idempotencyKey, params);
+        if (refused !== undefined) return Promise.reject(refused);
         let id = byKey.get(requestOptions.idempotencyKey);
         if (id === undefined) {
           id = `cus_fake${String(next)}`;
@@ -111,13 +116,10 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
           if (key !== undefined) sessionKeys.push(key);
           await pause('sessions.create');
           if (options.failSession) throw options.failSession;
-          const sent = JSON.stringify(params);
+          const refused = key === undefined ? undefined : sessionLedger.check(key, params);
+          if (refused !== undefined) throw refused;
           const first = key === undefined ? undefined : bySessionKey.get(key);
-          if (first !== undefined) {
-            if (first.params !== sent)
-              throw new Error('idempotency key reused with other parameters');
-            return answer(first.session);
-          }
+          if (first !== undefined) return answer(first);
           const n = String(sessions.length + 1);
           const fixed = options.session ?? {
             url: `https://checkout.stripe.com/c/pay/cs_test_fake${n}`,
@@ -134,7 +136,7 @@ export function createFakeStripe(options: FakeStripeOptions = {}) {
             ...fixed,
           };
           sessions.push(session);
-          if (key !== undefined) bySessionKey.set(key, { params: sent, session });
+          if (key !== undefined) bySessionKey.set(key, session);
           return answer(session);
         },
         async list(params) {
