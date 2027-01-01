@@ -138,3 +138,53 @@ describe('createSubscriptionSheet: one price, automatic tax, and an address that
     expect(t.fake.cancelCalls).toEqual([]);
   });
 });
+
+describe('createSubscriptionSheet: a failed end of an unpaid subscription is logged', () => {
+  class StripePermissionError extends Error {
+    override name = 'StripePermissionError';
+    code = 'permission_error';
+  }
+  const refused = () =>
+    Promise.reject(new StripePermissionError('secret detail sub_seed1 cus_fake1'));
+  const group = {
+    prices: { [PRICE]: 'subscription' as const, [OTHER]: 'subscription' as const },
+    priceGroups: { plan: [PRICE, OTHER] },
+  };
+  const fakePrices = {
+    prices: { [PRICE]: PRICE_RECURRING, [OTHER]: { ...PRICE_RECURRING, id: OTHER } },
+  };
+  const FAILED = {
+    code: 'unpaid_end_failed',
+    errorClass: 'StripePermissionError',
+    errorCode: 'permission_error',
+  };
+
+  it('names the error class when the unpaid subscription of another price cannot be ended', async () => {
+    const t = setupSheet(fakePrices, { ...group, endUnpaidForAnotherPrice: true });
+    const customer = await t.store.putIfAbsent(UID, 'cus_fake1');
+    t.fake.seed(customer, PRICE, 'incomplete');
+    t.fake.client.subscriptions.cancelUnpaid = refused;
+    expect(await t.sheet({ uid: UID, priceId: OTHER })).toEqual(PENDING);
+    expect(t.logs).toContainEqual(FAILED);
+    expect(JSON.stringify(t.logs)).not.toMatch(/secret detail|sub_seed1|cus_fake1/);
+  });
+
+  it('names the error class when the call cannot end the subscription it made', async () => {
+    const t = setupSheet(fakePrices, group);
+    t.fake.client.subscriptions.cancelUnpaid = refused;
+    await Promise.all([
+      t.sheet({ uid: UID, priceId: PRICE }),
+      t.sheet({ uid: UID, priceId: OTHER }),
+    ]);
+    expect(t.logs).toContainEqual(FAILED);
+    expect(JSON.stringify(t.logs)).not.toMatch(/secret detail|sub_fake|cus_fake1/);
+  });
+
+  it('logs nothing when the end works', async () => {
+    const t = setupSheet(fakePrices, { ...group, endUnpaidForAnotherPrice: true });
+    const customer = await t.store.putIfAbsent(UID, 'cus_fake1');
+    t.fake.seed(customer, PRICE, 'incomplete');
+    expect(await t.sheet({ uid: UID, priceId: OTHER })).toMatchObject({ ok: true });
+    expect(t.logs.map((l) => l.code)).not.toContain('unpaid_end_failed');
+  });
+});
