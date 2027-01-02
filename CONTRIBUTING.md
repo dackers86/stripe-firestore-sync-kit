@@ -91,7 +91,7 @@ A version is published only once every row below is recorded for the exact packa
 1. The release pull request is merged and the version tag is on `main`.
 2. The checks and the emulator tests passed on that commit (the `test` job of the release workflow, or the `tag-build` job when it is started by hand).
 3. A deployed run passed for this exact tarball. The row names the sha256 of the uncompressed tar of the package, which is the same on every machine (`gzip -dc dacks_developer-stripe-firestore-sync-kit-<version>.tgz | sha256sum`), not the hash of the `.tgz` file, whose bytes differ between machines.
-4. An integration run passed on the release commit, with its run number. Start it while `main` is at the release commit, because `integration-tests.yml` checks out the default branch. To check the commit of the run, open the `integration-result` artifact of that run and read its `commit` field; it must be the release commit.
+4. An integration run passed on the release commit, with its run number. Start it while `main` is at the release commit, because `integration-tests.yml` checks out the default branch. To check the commit of the run, open the `integration-result` artifact of that run and read its `commit` field; it must be the release commit. No pull request is merged until this row is recorded, because a merge moves `main` and the run would name another commit.
 5. Publish. Started by hand, pass that hash as the `deployed_run_sha256` input together with `publish`; on a release, set the repository variable `DEPLOYED_RUN_SHA256` to it first. The publish job compares the hash with the package built in the run and stops before npm runs when it is missing or differs.
 
 Building without publishing needs no hash.
