@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { severityOf } from '../../src/kit/severity.js';
+import { SEVERE_CODES, severityOf } from '../../src/kit/severity.js';
 
 describe('the severity of a log entry of the kit', () => {
   it('logs the backfill summary as a warning when some event failed, and as info otherwise', () => {
@@ -94,5 +94,14 @@ describe('the severity of a log entry of the kit', () => {
     const guide = readFileSync('docs/live-setup.md', 'utf8');
     expect(guide).toContain('severity>=ERROR');
     expect(guide).toContain('severity=WARNING');
+  });
+
+  it('has a row in the troubleshooting page for every code logged as a warning or an error', () => {
+    const page = readFileSync('docs/troubleshooting.md', 'utf8');
+    const rows = page.split('\n').filter((line) => line.startsWith('|'));
+    const missing = [...SEVERE_CODES.errors, ...SEVERE_CODES.warnings].filter(
+      (code) => !rows.some((row) => new RegExp('`(?:\\d{3} )?' + code + '`').test(row)),
+    );
+    expect(missing).toEqual([]);
   });
 });
