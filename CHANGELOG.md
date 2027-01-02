@@ -46,6 +46,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The lockfile now holds `minimatch` 11.0.33 for the development tools that use the 11.x line, which fixes its advisories (#509). Nothing in the published package changes.
 - The deleted-users check (`endBilling` and `erase`) now looks each reviewed user up again just before acting on that user, not once for up to 100 users, so a user that exists again while earlier ones are handled is left alone and counted in `changed`.
 - A double tap on a trial price no longer hands out two subscriptions when the user has an earlier ended subscription to it: the second call now also counts the user's own trialing subscription to the price, ends the one it made and answers `payment_pending`, or `already_subscribed` when the trial has no setup left to do. A trial call that finds the second subscription already made ends its trial and gives it back.
 - The scheduled backfill now stores the mode of the key that wrote its position (#1061). A run with a key of the other mode, or with a stored position that has no mode, ignores the position and makes a full pass, so events of one mode are no longer skipped because of a position taken from the other mode's events. The first run after this change makes one full pass.
