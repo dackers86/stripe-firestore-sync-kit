@@ -42,10 +42,9 @@ Four advisories in `qs` (below 6.16.1) were fixed by an override: `typed-rest-cl
 The advisories below stay. All are rated moderate or low and are in development tools only.
 
 * `minimatch`, development only: GHSA-g3hv-75wg-m249 (fixed in 11.0.1) and GHSA-c859-jr93-m5j4 (fixed in 11.0.8) in 10.2.6 (mutation tool) and 9.0.9 (`firebase-tools`).
-* `minimatch` 11.x copies in the lock file, development only: GHSA-p9q2-3w37-w9wr (fixed in 11.0.25), GHSA-69rp-mmxg-f33g (fixed in 11.0.23) and GHSA-x3pc-7mcg-p4r2 (fixed in 11.0.14) in 11.0.10 and 11.0.13; GHSA-49wm-jrhm-7jr8 (fixed in 11.0.12) and GHSA-2mvf-44v5-7m6v (fixed in 11.0.11) in 11.0.10.
 * `glob`, development only, through `firebase-tools`: GHSA-ph72-6qx5-m2gq (fixed in 15.0.5) and GHSA-w4g8-mp59-hhc3 (fixed in 15.0.14) in 10.5.0 and 14.0.9; GHSA-3g3m-2fjr-6pw4 (fixed in 13.0.7) in 10.5.0.
 
-The automatic fix of the audit is not used here: its forced form changes major versions. The 10.2.6, 9.0.9 and `glob` copies need a new release of the tools that bring them in, so re-check at the next releases of `firebase-tools` and `@stryker-mutator/core`, and when the audit output changes; an override or a forced major version is not used for these. The 11.x copies of `minimatch` are tracked in [#509](https://github.com/dackers86/stripe-firestore-sync-kit/issues/509).
+The automatic fix of the audit is not used here: its forced form changes major versions. The 10.2.6, 9.0.9 and `glob` copies ([#509](https://github.com/dackers86/stripe-firestore-sync-kit/issues/509)) need a new release of the tools that bring them in, so re-check at the next releases of `firebase-tools` and `@stryker-mutator/core`, and when the audit output changes; an override or a forced major version is not used for these.
 
 `npm ci` also warns that some packages are deprecated. `json-ptr` and `glob` come only from `firebase-tools`. `node-domexception` also comes with the package's dependencies (through `firebase-admin`), so a project that installs the kit can see that one warning.
 

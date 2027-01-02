@@ -44,16 +44,21 @@ describe('the advisories of the development tools', () => {
     }
   });
 
+  it('locks every 11.x copy of minimatch at a version that fixes its advisories', () => {
+    const versions = Object.entries(locked)
+      .filter(([path]) => path.endsWith('node_modules/minimatch'))
+      .map(([, entry]) => entry.version ?? '')
+      .filter((version) => version.startsWith('11.'));
+    for (const version of versions) {
+      expect(Number(version.split('.')[2]), version).toBeGreaterThanOrEqual(25);
+    }
+  });
+
   it('records each advisory that stays, with the package that carries it', () => {
     for (const [id, name] of [
       ['GHSA-g3hv-75wg-m249', 'minimatch'],
       ['GHSA-c859-jr93-m5j4', 'minimatch'],
       ['GHSA-3g3m-2fjr-6pw4', 'glob'],
-      ['GHSA-p9q2-3w37-w9wr', 'minimatch'],
-      ['GHSA-49wm-jrhm-7jr8', 'minimatch'],
-      ['GHSA-2mvf-44v5-7m6v', 'minimatch'],
-      ['GHSA-69rp-mmxg-f33g', 'minimatch'],
-      ['GHSA-x3pc-7mcg-p4r2', 'minimatch'],
       ['GHSA-ph72-6qx5-m2gq', 'glob'],
       ['GHSA-w4g8-mp59-hhc3', 'glob'],
     ]) {
