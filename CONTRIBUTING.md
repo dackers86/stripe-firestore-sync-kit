@@ -95,3 +95,11 @@ A version is published only once every row below is recorded for the exact packa
 5. Publish. Started by hand, pass that hash as the `deployed_run_sha256` input together with `publish`; on a release, set the repository variable `DEPLOYED_RUN_SHA256` to it first. The publish job compares the hash with the package built in the run and stops before npm runs when it is missing or differs.
 
 Building without publishing needs no hash.
+
+## When a release goes wrong
+
+The maintainer does every step below. The workflow publishes a package and moves `next` once, and never repeats a step by itself. Before anything else, look at what npm holds: `npm view @dacks_developer/stripe-firestore-sync-kit versions dist-tags`.
+
+1. **The version tag is on `main` and nothing was published.** The version is not in the list npm shows. Find the failed job in the run and fix its cause; a failed check or a missing deployed-run row needs no change to the tag. Then start the release by hand with the tag, and record rows 2 to 5 of the list above again for the package that run builds.
+2. **The version was published and `next` was not moved.** The version is in the list, but `next` still names the one before it. Do not publish again. Move the tag with `npm dist-tag add @dacks_developer/stripe-firestore-sync-kit@<version> next` ([npm dist-tag](https://docs.npmjs.com/cli/v11/commands/npm-dist-tag)), then check with `npm view` that `next` names the version.
+3. **The package file is older than 7 days.** The run keeps its package file for 7 days, and a later publish cannot use a file that is gone. Start the release by hand with the same tag, which builds the package again from the tag. Compare the sha256 of the uncompressed tar of the new file with the hash recorded for row 3; when they differ, a deployed run must pass again for the new file before it is published.

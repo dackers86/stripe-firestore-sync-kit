@@ -160,3 +160,4 @@ The Endive changelog (https://docs.stripe.com/changelog/endive, read 21 Dec 2026
 | Firebase: manage functions | https://firebase.google.com/docs/functions/manage-functions | maximum instances | 2026-11-26 |
 | Stripe: rate limits | https://docs.stripe.com/rate-limits | limits are per account, per second, with a global limit for all API use | 2026-12-29 |
 | StrykerJS: incremental mode | https://stryker-mutator.io/docs/stryker-js/incremental/ | `--incremental` tracks changes to code and tests, runs mutation testing only on what changed, and still gives the full report | 2026-11-23 |
+| npm: dist-tag | https://docs.npmjs.com/cli/v11/commands/npm-dist-tag | `npm dist-tag add <package>@<version> <tag>` tags a version; a hand release moves `next` with it | 2027-01-02 |
