@@ -53,6 +53,10 @@ describe.each([
       erased: 0,
       changed: 0,
       failed: 0,
+      endedUsers: [],
+      erasedUsers: [],
+      failedUsers: [],
+      skippedCustomers: 0,
       stopped: null,
       next: null,
     });

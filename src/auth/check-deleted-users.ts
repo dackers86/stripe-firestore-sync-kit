@@ -89,6 +89,14 @@ export interface DeletedUsersReport {
   readonly failed: number;
   /** Reviewed users for which `erase.eraseUser` finished. */
   readonly erased: number;
+  /** The ids of the users whose billing was ended in this run (`endBilling`), in order. For trusted server code only: do not put them in a log. */
+  readonly endedUsers: readonly string[];
+  /** The ids of the users `erase.eraseUser` finished for in this run, in order. For trusted server code only: do not put them in a log. */
+  readonly erasedUsers: readonly string[];
+  /** The ids of the users for which ending billing or erasing failed in this run, in order. They are listed again by a later run. For trusted server code only: do not put them in a log. */
+  readonly failedUsers: readonly string[];
+  /** The customers that the erase function left alone because nothing proved they belong to the user (`skippedCustomers` of its answer or of its `ErasureIncompleteError`), added up over the run. Not counted in `failed`. */
+  readonly skippedCustomers: number;
   /** Set when the run stopped at `maxMappings` with more mappings left: pass it as `startAfter` to the next run. Null when the run reached the last mapping. */
   readonly next: string | null;
 }
@@ -227,26 +235,40 @@ export function createDeletedUsersCheck(
     const gone: string[] = [];
     const tally = { checked: 0, unchecked: 0, ended: 0, erased: 0, failed: 0, changed: 0 };
     let alive = 0;
+    const endedUsers: string[] = [];
+    const erasedUsers: string[] = [];
+    const failedUsers: string[] = [];
+    let skippedCustomers = 0;
+    const leftAlone = (from: unknown): void => {
+      const n = (from as { skippedCustomers?: unknown } | null | undefined)?.skippedCustomers;
+      if (typeof n === 'number' && Number.isSafeInteger(n) && n > 0) skippedCustomers += n;
+    };
     const stopBilling = async (uid: string): Promise<void> => {
       try {
         await end?.({ data: { uid } });
         tally.ended += 1;
+        endedUsers.push(uid);
         say({ code: 'billing_ended' });
       } catch {
         tally.failed += 1;
+        failedUsers.push(uid);
         say({ code: 'billing_end_failed' });
       }
     };
     const erase = async (uid: string): Promise<void> => {
       try {
         const answer = await eraseUser?.({ data: { uid } });
+        leftAlone(answer);
         // the user erasure answers `skipped` for an id it does not take: nothing was removed for it
         if ((answer as { skipped?: unknown } | null | undefined)?.skipped !== undefined)
           throw new Error('skipped');
         tally.erased += 1;
+        erasedUsers.push(uid);
         say({ code: 'erase_done' });
-      } catch {
+      } catch (error) {
+        leftAlone(error);
         tally.failed += 1;
+        failedUsers.push(uid);
         say({ code: 'erase_failed' });
       }
     };
@@ -317,6 +339,15 @@ export function createDeletedUsersCheck(
         }
       } else tally.changed += candidates.length;
     }
-    return { ...tally, gone: gone.sort(), stopped, next };
+    return {
+      ...tally,
+      gone: gone.sort(),
+      endedUsers,
+      erasedUsers,
+      failedUsers,
+      skippedCustomers,
+      stopped,
+      next,
+    };
   };
 }
