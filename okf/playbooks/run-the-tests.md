@@ -39,7 +39,7 @@ None of the packages with an advisory is in the runtime tree of the published pa
 
 Four advisories in `qs` (below 6.16.1) were fixed by an override: `typed-rest-client` pins an older `qs`, and `package.json` makes it use 6.16.2, which other packages here already use. Remove the override when `typed-rest-client` no longer pins it.
 
-The advisories below stay. All are moderate and in development tools only.
+The advisories below stay. All are rated moderate or low and are in development tools only.
 
 * `minimatch`, development only: GHSA-g3hv-75wg-m249 (fixed in 11.0.1) and GHSA-c859-jr93-m5j4 (fixed in 11.0.8) in 10.2.6 (mutation tool) and 9.0.9 (`firebase-tools`).
 * `minimatch` 11.x copies in the lock file, development only: GHSA-p9q2-3w37-w9wr (fixed in 11.0.25), GHSA-69rp-mmxg-f33g (fixed in 11.0.23) and GHSA-x3pc-7mcg-p4r2 (fixed in 11.0.14) in 11.0.10 and 11.0.13; GHSA-49wm-jrhm-7jr8 (fixed in 11.0.12) and GHSA-2mvf-44v5-7m6v (fixed in 11.0.11) in 11.0.10.
