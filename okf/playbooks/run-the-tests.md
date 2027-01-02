@@ -39,12 +39,13 @@ None of the packages with an advisory is in the runtime tree of the published pa
 
 Four advisories in `qs` (below 6.16.1) were fixed by an override: `typed-rest-client` pins an older `qs`, and `package.json` makes it use 6.16.2, which other packages here already use. Remove the override when `typed-rest-client` no longer pins it.
 
-Two advisories stay. Each fix would force a major version on a package that did not ask for it:
+The advisories below stay. All are moderate and in development tools only.
 
-* `minimatch` 10.2.6 (mutation tool) and 9.0.9 (`firebase-tools`), development only: GHSA-g3hv-75wg-m249 (fixed in 11.0.1) and GHSA-c859-jr93-m5j4 (fixed in 11.0.8).
-* `glob` 10.5.0 (`firebase-tools`, through `exegesis` and `archiver`), development only: GHSA-3g3m-2fjr-6pw4 (fixed in 13.0.7) and GHSA-c6wh-w8c3-cv3g (fixed in 14.0.6).
+* `minimatch`, development only: GHSA-g3hv-75wg-m249 (fixed in 11.0.1) and GHSA-c859-jr93-m5j4 (fixed in 11.0.8) in 10.2.6 (mutation tool) and 9.0.9 (`firebase-tools`).
+* `minimatch` 11.x copies in the lock file, development only: GHSA-p9q2-3w37-w9wr (fixed in 11.0.25), GHSA-69rp-mmxg-f33g (fixed in 11.0.23) and GHSA-x3pc-7mcg-p4r2 (fixed in 11.0.14) in 11.0.10 and 11.0.13; GHSA-49wm-jrhm-7jr8 (fixed in 11.0.12) and GHSA-2mvf-44v5-7m6v (fixed in 11.0.11) in 11.0.10.
+* `glob`, development only, through `firebase-tools`: GHSA-ph72-6qx5-m2gq (fixed in 15.0.5) and GHSA-w4g8-mp59-hhc3 (fixed in 15.0.14) in 10.5.0 and 14.0.9; GHSA-3g3m-2fjr-6pw4 (fixed in 13.0.7) in 10.5.0.
 
-The automatic fix of the audit is not used here: its forced form changes major versions. Re-check the two at the next releases of `firebase-tools` and `@stryker-mutator/core`, and when the audit output changes; an override or a forced major version is not used for these, because the tools that bring them in do not yet declare a fixed range.
+The automatic fix of the audit is not used here: its forced form changes major versions. The 10.2.6, 9.0.9 and `glob` copies need a new release of the tools that bring them in, so re-check at the next releases of `firebase-tools` and `@stryker-mutator/core`, and when the audit output changes; an override or a forced major version is not used for these. The 11.x copies of `minimatch` are tracked in [#509](https://github.com/dackers86/stripe-firestore-sync-kit/issues/509).
 
 `npm ci` also warns that some packages are deprecated. `json-ptr` and `glob` come only from `firebase-tools`. `node-domexception` also comes with the package's dependencies (through `firebase-admin`), so a project that installs the kit can see that one warning.
 
