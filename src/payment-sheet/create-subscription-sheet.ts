@@ -499,7 +499,7 @@ export function createSubscriptionSheet(
         s.id !== subscription.id && HELD.has(s.status);
       if (after.paid || after.subscriptions.some(another)) return refuse('already_subscribed');
       // This call may end the subscription it made, and only that one: never one it reused, one a repeated request handed to it, or one whose payment
-      // has started (the ending is refused then).
+      // has started (the ending is refused then). A call that made one that a repeated request was then handed can still end it.
       const endOwn = async (): Promise<void> => {
         if (
           !reused &&
@@ -510,23 +510,8 @@ export function createSubscriptionSheet(
           await config.stripe.subscriptions.cancelUnpaid(subscription.id).catch(unpaidEndFailed);
         }
       };
-      // With automatic tax the key follows the address, so an address that changed between two overlapping calls gives each its own subscription for
-      // the price. Each ends the one it made, so that two are never payable and the next try is not blocked.
-      if (!reused && subscription.replayed !== true && subscription.status === 'incomplete') {
-        for (const twin of after.subscriptions) {
-          if (twin.id === subscription.id || twin.status !== 'incomplete') continue;
-          const read = await config.stripe.subscriptions.retrieve(twin.id);
-          if (read === null || !isOwn(read)) continue;
-          await endOwn();
-          return refuse('payment_pending');
-        }
-      }
-      const madeMeanwhile = await mateRefusal(subscription.id);
-      if (madeMeanwhile !== undefined) {
-        // Two sheets opened at once for two prices of one group each made a subscription and see the other's, whether that one is waiting for a payment
-        // or already trialing. The call ends the one it made and handed out to nobody, so the next try is not blocked for hours.
-        await endOwn();
-        // A trial that this call made and nobody got is ended too, and given back: left alone it would hold the group against the other price.
+      // A trial that this call made and nobody got is ended too, and given back: left alone it would stay payable, and hold a group against its other price.
+      const endOwnTrial = async (): Promise<void> => {
         if (
           trialMade &&
           subscription.replayed !== true &&
@@ -541,6 +526,36 @@ export function createSubscriptionSheet(
             unpaidEndFailed(error);
           }
         }
+      };
+      // Two overlapping calls can each make a subscription for the price: with automatic tax the key follows the address, so a changed address gives
+      // another key, and a call refused the trial makes one without it beside the trial one. A call that sees the other's ends the one it made, so that
+      // two are never payable and the next try is not blocked.
+      if (
+        !reused &&
+        subscription.replayed !== true &&
+        (subscription.status === 'incomplete' || trialMade)
+      ) {
+        for (const twin of after.subscriptions) {
+          if (twin.id === subscription.id) continue;
+          if (twin.status !== 'incomplete' && twin.status !== 'trialing') continue;
+          const read = await config.stripe.subscriptions.retrieve(twin.id);
+          if (read === null || !isOwn(read)) continue;
+          await endOwn();
+          await endOwnTrial();
+          // A trialing one with no setup left to do is one the user holds.
+          return refuse(
+            twin.status === 'trialing' && secretOf(read)?.type !== 'setup'
+              ? 'already_subscribed'
+              : 'payment_pending',
+          );
+        }
+      }
+      const madeMeanwhile = await mateRefusal(subscription.id);
+      if (madeMeanwhile !== undefined) {
+        // Two sheets opened at once for two prices of one group each made a subscription and see the other's, whether that one is waiting for a payment
+        // or already trialing. The call ends the one it made and handed out to nobody, so the next try is not blocked for hours.
+        await endOwn();
+        await endOwnTrial();
         return refuse(madeMeanwhile);
       }
 
