@@ -31,6 +31,7 @@ For the function kit, `npm run kit:bundle -- PROJECT/function-kits/stripe/source
 - GitHub requires a pull request for `main` with a successful `gates` check, and blocks force pushes to it and its deletion. The platform does not enforce the other checks or the security check: those are rules for whoever merges. Once per clone, `npm run hooks:install` adds a `pre-push` hook that refuses a push to `main`, and keeps an existing `pre-push` hook running after it. `git push --no-verify`, a clone without the hook, the web interface and the API get past the hook.
 - The pull request template carries a security checklist. The maintainer checks the diff against it; a tick or a statement in the pull request does not count.
 - Code from a pull request from a fork runs only on GitHub, after a maintainer has read the diff and approved the run.
+- A change to money behaviour from a fork is tested against Stripe only after it is merged: GitHub passes no repository secret to a run from a fork ([secrets in GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions)), and the integration run needs a test key.
 - Tests and examples use test keys only: no live keys, no real card data, no secrets in files, logs, fixtures or issues.
 - A pull request that changes money or erasure behaviour fills the state table of its description; `npm run check:pr` refuses an empty one on those files.
 - A pull request that adds or changes a call that changes something at Stripe lists the call and the events it causes in `test/stripe-event-feedback.test.ts`, and feeds the events a handler takes back through the handlers there.
@@ -75,6 +76,7 @@ The merge helper gives GitHub that subject and body itself, because the message 
 
 ## For maintainers
 
+- The maintainer merges and publishes.
 - Merges are made with `node scripts/merge-helper.mjs` from a clean checkout of `main`, never from the branch of the pull request.
 - Every merge needs an approval posted on the pull request for its exact head, and a security check of that head by a maintainer, recorded as `PR <number> sha <40 hex> security pass` (or `fail`) in the clearances file. A new commit voids both. Plain comments do not count.
 - For a pull request from a branch of this repository, a required check passes when its latest run on the exact head succeeded; a failed run that a later run of the same check replaced is printed and written to the merge log, never hidden. A pull request from a fork needs every run of its required jobs to have succeeded.
