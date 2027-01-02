@@ -49,7 +49,13 @@ describe('the advisories of the development tools', () => {
       ['GHSA-g3hv-75wg-m249', 'minimatch'],
       ['GHSA-c859-jr93-m5j4', 'minimatch'],
       ['GHSA-3g3m-2fjr-6pw4', 'glob'],
-      ['GHSA-c6wh-w8c3-cv3g', 'glob'],
+      ['GHSA-p9q2-3w37-w9wr', 'minimatch'],
+      ['GHSA-49wm-jrhm-7jr8', 'minimatch'],
+      ['GHSA-2mvf-44v5-7m6v', 'minimatch'],
+      ['GHSA-69rp-mmxg-f33g', 'minimatch'],
+      ['GHSA-x3pc-7mcg-p4r2', 'minimatch'],
+      ['GHSA-ph72-6qx5-m2gq', 'glob'],
+      ['GHSA-w4g8-mp59-hhc3', 'glob'],
     ]) {
       const line = record.split('\n').find((text) => text.includes(id ?? ''));
       expect(line, id).toContain(`\`${name ?? ''}\``);
