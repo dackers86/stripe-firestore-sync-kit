@@ -4,6 +4,8 @@ This guide sets the kit up in a Firebase project against Stripe in test mode. Th
 
 Pages and scripts that this guide and the other packaged documents name in code spans, such as `okf/concepts/webhook-handler.md` (in the repository, not in the package) or `scripts/smoke-checkout.mjs` (in the repository, not in the package), are repository files that are not part of the package.
 
+The pages describe `main`. The changelog in the repository lists the changes after the last published version.
+
 To remove the kit and what it wrote, see [Uninstall and clean up](../okf/playbooks/uninstall-and-clean-up.md).
 
 ## Before you install
