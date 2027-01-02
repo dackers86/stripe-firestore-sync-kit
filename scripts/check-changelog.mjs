@@ -1,5 +1,5 @@
 // Changelog check (standard library only): fails when CHANGELOG.md has no Unreleased heading, or more than one, or a version section above an Unreleased section that still has notes (the release tool adds its section on top). Each change is added under
-// that heading until a release moves it, so a missing heading means a change has nowhere to go. It prints only the problem, never the text.
+// that heading until a release moves it, so a missing heading means a change has nowhere to go. It prints only the problem, never the text. An Unreleased entry marked **Breaking also needs a "### Upgrade notes" block in that section.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,21 @@ export function checkChangelog(text) {
       ];
     }
   }
+  const body = unreleasedBody(lines, at);
+  const breaking = body.some((line) => /\*\*Breaking\b/.test(line));
+  if (breaking && !body.some((line) => /^### Upgrade notes[ \t]*$/.test(line))) {
+    return [
+      'CHANGELOG.md marks an Unreleased entry as Breaking but has no "### Upgrade notes" block',
+    ];
+  }
   return [];
+}
+
+/** The lines of the Unreleased section: from its heading to the next level-two heading. */
+function unreleasedBody(lines, at) {
+  const rest = lines.slice(at + 1);
+  const next = rest.findIndex((line) => /^## /.test(line));
+  return next === -1 ? rest : rest.slice(0, next);
 }
 
 /** -> exit code: 0 one Unreleased heading, 1 a problem or no changelog file. */

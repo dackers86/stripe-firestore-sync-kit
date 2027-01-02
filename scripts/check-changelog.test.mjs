@@ -65,3 +65,28 @@ test('Unreleased notes under a version section that sits below them pass', () =>
     [],
   );
 });
+
+test('a Breaking entry in Unreleased without an Upgrade notes block fails', () => {
+  const text =
+    '# Changelog\n\n## [Unreleased]\n\n### Changed\n\n- **Breaking for a custom store:** x\n\n## [0.0.2]\n';
+  const problems = checkChangelog(text);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /Upgrade notes/);
+});
+
+test('a Breaking entry with an Upgrade notes block passes', () => {
+  const text =
+    '# Changelog\n\n## [Unreleased]\n\n### Changed\n\n- **Breaking for a custom store:** x\n\n### Upgrade notes\n\n- y\n\n## [0.0.2]\n';
+  assert.deepEqual(checkChangelog(text), []);
+});
+
+test('an Upgrade notes block is not needed when nothing is marked Breaking', () => {
+  assert.deepEqual(checkChangelog('## [Unreleased]\n\n- note\n\n## [0.0.2]\n'), []);
+});
+
+test('a Breaking entry of an earlier version needs nothing in Unreleased', () => {
+  assert.deepEqual(
+    checkChangelog('## [Unreleased]\n\n- note\n\n## [0.0.2]\n\n- **Breaking for x:** y\n'),
+    [],
+  );
+});
