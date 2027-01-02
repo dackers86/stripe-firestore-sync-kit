@@ -44,6 +44,15 @@ const REFUSALS: ReadonlySet<string> = new Set([
   'unpaid_end_failed',
 ]);
 
+/** Every code that is logged as an error or a warning, for the tests that keep the troubleshooting page complete. */
+export const SEVERE_CODES: {
+  readonly errors: readonly string[];
+  readonly warnings: readonly string[];
+} = {
+  errors: [...FAILURES],
+  warnings: [...REFUSALS, 'backfill'],
+};
+
 /** The severity of an entry, from its fixed code. An entry with no known code stays at info. */
 export function severityOf(entry: {
   readonly code?: unknown;
