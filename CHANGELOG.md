@@ -46,6 +46,7 @@ Notable changes to this repository, newest first.
 
 ### Fixed
 
+- The deleted-users check (`endBilling` and `erase`) now looks each reviewed user up again just before acting on that user, not once for up to 100 users, so a user that exists again while earlier ones are handled is left alone and counted in `changed`.
 - The scheduled backfill now stores the mode of the key that wrote its position (#1061). A run with a key of the other mode, or with a stored position that has no mode, ignores the position and makes a full pass, so events of one mode are no longer skipped because of a position taken from the other mode's events. The first run after this change makes one full pass.
 - `createSubscriptionSheet` no longer leaves a trial subscription behind (#1063) when the sheet of another price of the group was handed out just before the trial one was made: it is canceled, only while nothing was started on it, and the trial is given back. Before, both prices were refused until the unpaid subscription expired, and the trial was used up. A client you build yourself needs `subscriptions.cancelTrial` for this. Found against the Stripe test API.
 - The payment sheet page says that only the customer's billing and shipping address change the retry key of the tax refusal (#1038), so a location fixed through the payment method or the IP address alone can still get the saved refusal for up to ten minutes; set the address.
