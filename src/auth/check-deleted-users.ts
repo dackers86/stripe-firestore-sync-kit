@@ -305,18 +305,15 @@ export function createDeletedUsersCheck(
       if (candidates.length > 0 && alive === 0) stopped = 'no_user_found';
       else if (candidates.length > 0 && gone.length > limit) stopped = 'too_many_gone';
       if (stopped === null) {
-        // A second look just before ending: a user that exists again, or that Auth cannot answer for now, is left alone.
-        for (let i = 0; i < candidates.length; i += BATCH) {
-          const slice = candidates.slice(i, i + BATCH);
-          const again = await ask(slice);
-          for (const uid of slice) {
-            if (again === undefined || !isGone(again, uid)) {
-              tally.changed += 1;
-              continue;
-            }
-            if (eraseUser !== undefined) await erase(uid);
-            else await stopBilling(uid);
+        // A second look at each user just before acting on it: a user that exists again, or that Auth cannot answer for now, is left alone.
+        for (const uid of candidates) {
+          const again = await ask([uid]);
+          if (again === undefined || !isGone(again, uid)) {
+            tally.changed += 1;
+            continue;
           }
+          if (eraseUser !== undefined) await erase(uid);
+          else await stopBilling(uid);
         }
       } else tally.changed += candidates.length;
     }
